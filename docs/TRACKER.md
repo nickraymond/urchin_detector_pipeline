@@ -715,6 +715,13 @@ YOLOX detector on it as a job. Reuse first: the trainer and recipe from `ADIN_SP
 - [ ] mosaic (four frames quilted into one canvas; in the earlier v2 recipe, not built here)
 - [ ] measure the warm-up rule (at least 300 steps, at most a third of the run: a guess for small datasets)
 - [ ] a full pre-training run on Urchinbot (hours; so far one epoch as a path check)
+      *Running (2026-11-28): 65 of 120 epochs on a scratch copy of `s8_squares` v2, val recall 0.643, precision
+      0.386; paused for the ReefCheck SAM job, about 10 h left (DESIGN §Bench results).*
+- [ ] pre-training's pace: about 2.7 s per step of 32 even with the shrunk copies (epochs of 660-744 s); find what
+      sets it (data loading, the augmentation, or the GPU) before the next long run
+- [ ] carried from QE PR 125 (QE 10): (1) a late item after Cancel overwrites "cancelling" on the Jobs page;
+      (2) the pausing message can say "finishing item n+1 of n"; (3) the focused "Stop by" box does not refresh;
+      (4) PR 125's pages were not opened in a browser by QE: check them in the next browser pass
 - [ ] the first run on Nick's real frames (needs frames with classes marked fully checked, D64)
 - [x] the Train page's frame counts (in full / boxes only / validation) follow the class checkboxes; today they
       are for the classes ticked when the page opened (QE PR 93)
