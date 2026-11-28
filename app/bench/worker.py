@@ -79,7 +79,8 @@ def board_settings(c: dict, unit) -> dict:
     if c["board"] == "pi":
         return {"threads": c.get("threads", 1), "runtime": c.get("runtime", "litert")}
     if c["board"] == "ae3":
-        return {**({"one_exec": True} if c.get("one_exec") else {}),
+        return {**({"ae3_route": "romfs0"} if c.get("ae3_route") == "romfs0" else {}),   # bite 5b-ii-b
+                **({"one_exec": True} if c.get("one_exec") else {}),
                 **({"end_in_exec": True} if c.get("end_in_exec") else {}),      # the probe's Q3
                 **({"free_first": True} if c.get("free_first") else {})}        # the probe's Q2
     if c["board"] != "n6":
@@ -100,9 +101,22 @@ AE3_HINTS = {   # S7 bite 5a: the AE3's way back is removing our /flash files, n
 }
 
 
+AE3_ROMFS_HINTS = {   # S7 bite 5b-ii-b: on the AE3's ROMFS0 route the way back is the backup's ROMFS0 (alt 6)
+    BOARD_RESET: "the AE3 reset itself during the timing (its port dropped or it showed its bootloader); the job put the "
+                 "backup's ROMFS0 back. The message names the last stage that answered: report it",
+    RESTORE_FAILED: "the AE3's ROMFS0 is NOT known to be the backup's: run nothing more on the rig. A hung AE3 needs "
+                    "RESTORE.md's power cycle first; then an AE3 restore-only card, reviewed by QE, before anything else "
+                    "(RESTORE.md \"AE3: restore a partition\", alt ROMFS0)",
+    READBACK: "the AE3's ROMFS0 read back differs from the image written: the job put the backup's ROMFS0 back; report "
+              "it before the next card",
+}
+
+
 def hint(stop: str, run: dict) -> str:
     """What to do next (HINTS); a board reset says whether ROMFS0 was put back or nothing had been written (lead 2,
     card 7: a no-write card's text said "the job put ROMFS0 back")."""
+    if run.get("board") == "ae3" and run.get("ae3_route") == "romfs0" and stop in AE3_ROMFS_HINTS:
+        return AE3_ROMFS_HINTS[stop]
     if run.get("board") == "ae3" and stop in AE3_HINTS:
         return AE3_HINTS[stop]
     if stop == RESTORE_FAILED and "raw repl" in str(run.get("error", "")).lower():     # QE 11, card 10
@@ -120,6 +134,8 @@ def _put_back(run: dict) -> str:
     """What the end of the card put back, per board (QE PR 145 nit 1): the N6's ROMFS0 target, the AE3's /flash files."""
     if not run.get("restores"):
         return ""
+    if run.get("board") == "ae3" and run["restores"][-1].get("target"):       # the ROMFS0 route (bite 5b-ii-b)
+        return " The AE3's ROMFS0 was put back from the backup."
     if run.get("board") == "ae3":
         return " Our files were removed from the AE3's /flash."
     return f" ROMFS0 was put back from {run['restores'][-1].get('target', 'the backup')}."
@@ -202,7 +218,8 @@ def main() -> None:
         _write(folder / "card.json", c)
     run = json.loads((folder / "run.json").read_text()) if (folder / "run.json").is_file() else {
         "card": c["number"], "card_sha256": c["sha256"], "unit": unit.name, "board": c["board"],
-        "fake": unit.fake, "models": c["models"], "windows": c["windows"], "n": c["n"], "started": _now()}
+        "fake": unit.fake, "models": c["models"], "windows": c["windows"], "n": c["n"], "started": _now(),
+        **({"ae3_route": c.get("ae3_route", "flash")} if c["board"] == "ae3" else {})}
     run["job_id"] = job.get("job_id")             # the page reads the job's state (a Cancel ends the worker at once)
     if c.get("power_cycle"):                          # the rig's power cycle (app/bench/power.py): no board is opened
         return _power_cycle(job, cfg, unit, folder, run)
@@ -210,8 +227,8 @@ def main() -> None:
         board = open_board(unit, c["board"], data_dir, bench=cfg.bench, log_dir=folder,
                            **board_settings(c, unit), **job.get("fake", {}))
         run["board_info"] = board.info()
-        if c.get("restore_only"):                         # the N6 rehearsal card: the restore and nothing else
-            r = board.restore()
+        if c.get("restore_only"):                         # the rehearsal card (N6; AE3, bite 5b-ii-b): the restore only
+            r = board.restore_backup() if c["board"] == "ae3" else board.restore()
             failed = _end_restore(board, run)             # restored already: the hard reset only
             if failed:
                 raise failed
@@ -226,7 +243,7 @@ def main() -> None:
             loaded = board.load_image(img["path"], img["sha256"], c.get("rom_models", []))
             run["image"] = {"path": img["path"], "sha256": img["sha256"], "bytes": img["bytes"],
                             "readback_sha256": loaded.get("readback_sha256"), "rom": loaded.get("rom")}
-        elif c.get("rom_models"):                         # models already in the N6's /rom: no write (after card 6)
+        elif c.get("rom_models"):                         # models already in /rom (N6 after card 6; AE3): no write
             loaded = board.use_rom(c["rom_models"])
         else:
             loaded = board.load_several([Model(m["name"], m["path"]) for m in c["models"]])

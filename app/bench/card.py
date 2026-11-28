@@ -86,22 +86,26 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
     # Lead call (lead 2, PR 123): an N6 card may be restore-only: it writes the backup's ROMFS0, reads it back, boots
     # and lists /rom, and times nothing (the rehearsal before card 4)
     restore_only = str(form.get("restore_only", "")).strip().lower() in ("on", "1", "true", "yes")
-    if restore_only and board != "n6":
-        problems.append("only an N6 card can be restore-only (it puts the backup's ROMFS0 back)")
+    if restore_only and board not in ("n6", "ae3"):
+        problems.append("only an N6 or AE3 card can be restore-only (it puts a ROMFS0 image back)")
     if restore_only and str(form.get("models", "")).strip():
         problems.append("a restore-only card lists no model files")
     # QE PR 148 (SPEC hard constraint 9: "restores the rig to the backup"): a restore-only card names its target, the
     # stock v5.0.1 image (D82g, the default) or the rig backup's ROMFS0 (the October state)
     restore_to = str(form.get("restore_to", "") or "stock").strip()
+    if restore_only and board == "ae3" and str(form.get("restore_to", "")).strip() not in ("", "backup"):
+        problems.append("an AE3 restore-only card puts the rig backup's ROMFS0 back (there is no stock AE3 image here)")
+    if board == "ae3":
+        restore_to = "backup"                           # the AE3 has one way back: the rig backup's ROMFS0
     if restore_to not in ("stock", "backup"):
         problems.append(f"the restore target is stock or backup, not {restore_to!r}")
-    if restore_to == "backup" and not restore_only:
+    if restore_to == "backup" and not restore_only and board == "n6":
         problems.append("only a restore-only card can name the backup as its target (every other N6 card ends on "
                         "stock, D82g)")
     # Lead call (lead 2, after card 6): an N6 card may time models already in /rom (a vendor's), with no write at all
     rom_models = [l.strip() for l in str(form.get("rom_models", "")).splitlines() if l.strip()]
-    if rom_models and board != "n6":
-        problems.append("only an N6 card can time models already in /rom")
+    if rom_models and board not in ("n6", "ae3"):
+        problems.append("only an N6 or AE3 card can time models already in /rom")
     if rom_models and (restore_only or str(form.get("models", "")).strip()):
         problems.append("a card times either model files (written to the model area) or models already in /rom, not both")
     bad = [r for r in rom_models if not ROM_NAME.match(r)]
@@ -109,6 +113,16 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
         problems.append(f"{', '.join(bad)}: a /rom model is a file name ending in .tflite, as /rom lists it")
     if len(set(rom_models)) != len(rom_models):
         problems.append("a /rom model is listed twice")
+    # S7 bite 5b-ii-b (D82): an AE3 card's route. /flash (the default, bite 5a) copies each file under the heap check;
+    # ROMFS0 writes the backup's entries plus our /rom compiles (bite 5b-i) to alt 6. Models already in /rom, and a
+    # restore-only card, go by ROMFS0 (no write, and the backup's ROMFS0 back, respectively)
+    ae3_route = str(form.get("ae3_route", "") or "flash").strip()
+    if ae3_route not in ("flash", "romfs0"):
+        problems.append(f"the AE3's route is flash or romfs0, not {ae3_route!r}")
+    if ae3_route == "romfs0" and board != "ae3":
+        problems.append("only an AE3 card has a ROMFS0 route choice (the N6 always loads by ROMFS0)")
+    if board == "ae3" and (restore_only or rom_models):
+        ae3_route = "romfs0"
     # D82f (Lead call, lead 2): an N6 card may write a whole given ROMFS0 image (OpenMV's stock romfs0.img) in place
     # of building one; its /rom models are then timed in that image, and the card ends with the backup restored
     romfs_image = None
@@ -126,6 +140,14 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
         problems.append("a power-cycle card is a Pi card with no models, no /rom models, no image and no restore")
     models = [] if restore_only or rom_models or given or power_cycle else _models(data_dir, form.get("models", ""),
                                                                                    problems)
+    if board == "ae3" and ae3_route == "romfs0" and models:      # only the AE3 step's /rom compiles (bite 5b-i)
+        from app.bench.ae3_board import rom_file_checked
+        from app.bench.board import BoardError
+        for m in models:
+            try:
+                rom_file_checked(Path(m["path"]))
+            except BoardError as e:
+                problems.append(str(e).replace(". Nothing was sent", ""))
     runtime = None
     if board == "pi" and models:                        # D85: the Pi's runtime follows the model files' kind
         kinds = {SUFFIX_RUNTIME.get(Path(m["path"]).suffix) for m in models}
@@ -149,7 +171,8 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
     one_exec = camera and not per_stage
     # The session-hang probe's Q3 (lead 2, QE 12): an AE3 /flash card in one exec may end inside its last timing exec
     end_in_exec = on("end_in_exec")
-    if end_in_exec and (board != "ae3" or not one_exec or str(form.get("rom_models", "")).strip()):
+    flash_route = board == "ae3" and ae3_route == "flash"
+    if end_in_exec and (not flash_route or not one_exec or str(form.get("rom_models", "")).strip()):
         problems.append("only an AE3 card that times its /flash file in one exec can end inside its last exec")
     # The probe's Q0-Q2 (lead 2, QE 12): k short soft-resetting sessions before the windows (Q0) or after them (Q1),
     # and each window's exec freeing its model first (Q2); AE3, /flash, one exec only
@@ -157,7 +180,7 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
     probe = int(probe_raw) if probe_raw.isdigit() else None
     probe_when = str(form.get("probe_when", "") or "after").strip()
     free_first = on("free_first")
-    flash_card = board == "ae3" and one_exec and not str(form.get("rom_models", "")).strip()
+    flash_card = flash_route and one_exec and not str(form.get("rom_models", "")).strip()
     if probe_raw and (probe is None or not 1 <= probe <= 30):
         problems.append("short sessions are a whole number from 1 to 30")
     if (probe or free_first) and not flash_card:
@@ -178,7 +201,9 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
     if problems:
         raise CardError("; ".join(problems) + ".")
     return {"question": text["question"], "unit": unit_name, "board": board, "models": models,
-            "frames": (f"none: a restore-only card times nothing; ROMFS0 goes back to "
+            "frames": ("none: a restore-only card times nothing; the AE3's ROMFS0 goes back to the rig backup"
+                       if restore_only and board == "ae3"
+                       else f"none: a restore-only card times nothing; ROMFS0 goes back to "
                        f"{'the rig backup (the October state)' if restore_to == 'backup' else 'the stock v5.0.1 image'}"
                        if restore_only
                        else "none: the card power-cycles the rig (app/bench/power.py) and times nothing" if power_cycle
@@ -197,6 +222,7 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
             **({"probe_sessions": probe, "probe_when": probe_when} if probe else {}),
             **({"free_first": True} if free_first else {}),       # recorded either way on a camera card (D83f)
             **({"restore_to": restore_to} if restore_only else {}),
+            **({"ae3_route": ae3_route} if board == "ae3" and not power_cycle else {}),
             **({"power_cycle": True} if power_cycle else {}),
             **({"romfs_image": romfs_image} if romfs_image else {})}
 

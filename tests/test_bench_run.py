@@ -207,9 +207,9 @@ def test_a_restore_only_n6_card_restores_and_times_nothing(site, jc):
     assert [r["what"] for r in riglog.read(data)] == ["restore ROMFS0 from the backup (DFU alt 3)"]
 
 
-@pytest.mark.parametrize("over, why", [({"board": "pi", "restore_only": "on", "models": ""}, "only an N6 card"),
+@pytest.mark.parametrize("over, why", [({"board": "pi", "restore_only": "on", "models": ""}, "only an N6 or AE3 card"),
                                        ({"restore_only": "on"}, "lists no model files")])
-def test_restore_only_is_for_n6_cards_without_models(site, over, why):
+def test_restore_only_is_for_camera_cards_without_models(site, over, why):
     cfg, data = site
     with pytest.raises(card.CardError, match=why):
         new_card(data, cfg.bench, **over)
@@ -271,11 +271,11 @@ def test_a_card_whose_board_never_answered_is_not_reset(site, jc):
     assert "finish" not in json.loads((runs.run_dir(data, p["run_id"]) / "run.json").read_text())
 
 
-@pytest.mark.parametrize("over, why", [({"rom_models": "yolov8n_192.tflite", "board": "pi", "models": ""}, "only an N6 card"),
+@pytest.mark.parametrize("over, why", [({"rom_models": "yolov8n_192.tflite", "board": "pi", "models": ""}, "only an N6 or AE3 card"),
                                        ({"rom_models": "yolov8n_192.tflite"}, "not both"),
                                        ({"rom_models": "../x.tflite", "models": ""}, "a file name ending in .tflite"),
                                        ({"rom_models": "a.tflite\na.tflite", "models": ""}, "listed twice")])
-def test_rom_models_are_for_n6_cards_alone(site, over, why):
+def test_rom_models_are_for_camera_cards_alone(site, over, why):
     cfg, data = site
     with pytest.raises(card.CardError, match=why):
         new_card(data, cfg.bench, **over)

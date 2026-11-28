@@ -38,7 +38,10 @@
      <label>Board <select name="board">{% for k in kinds %}<option{% if f.board == k %} selected{% endif %}>{{ k }}</option>{% endfor %}</select></label></p>
   <p><label>Model files, one path per line (under the data folder; relative paths start there)<br>
      <textarea name="models" rows="3" cols="80">{{ f.models }}</textarea></label></p>
-  <p><label>Or, N6 only: models already in its /rom, one name per line (a vendor's, such as yolov8n_192.tflite): timed with no write at all<br>
+  <p><label>AE3 route <select name="ae3_route"><option value="flash"{% if f.ae3_route != "romfs0" %} selected{% endif %}>/flash: each file under the AE3's free heap (bite 5a)</option>
+     <option value="romfs0"{% if f.ae3_route == "romfs0" %} selected{% endif %}>ROMFS0: the backup's entries plus our /rom compiles (targets/ae3/rom/), DFU alt 6, needs [bench] ae3_dfu_serial</option></select></label>
+     <span class="hint">(AE3 cards only; models already in /rom and a restore-only card always go by ROMFS0)</span></p>
+  <p><label>Or, N6 or AE3: models already in its /rom, one name per line (a vendor's, such as yolov8n_192.tflite; on the AE3 the earlier work's stage1 files): timed with no write at all<br>
      <textarea name="rom_models" rows="2" cols="80">{{ f.rom_models }}</textarea></label></p>
   <p><label>Or, N6 only: a whole ROMFS0 image to write instead of building one (OpenMV's stock <code>romfs0.img</code>, under the data folder); the /rom models above are then timed in it, and the card ends with the backup restored (D82f)<br>
      <input name="romfs_image" size="80" value="{{ f.romfs_image }}"></label></p>
@@ -57,8 +60,8 @@
     the first that does not answer stops the card</label></p>
   <p><label><input type="checkbox" name="free_first"{% if f.free_first %} checked{% endif %}> Free the model first (the
     probe's Q2): each window's exec ends with del m; gc.collect() before its session closes</label></p>
-  <p><label><input type="checkbox" name="restore_only"{% if f.restore_only %} checked{% endif %}> Restore only (N6): put
-     ROMFS0 back, read it back, boot and list /rom; no models, nothing timed</label>
+  <p><label><input type="checkbox" name="restore_only"{% if f.restore_only %} checked{% endif %}> Restore only (N6 or AE3): put
+     ROMFS0 back, read it back, boot and list /rom; no models, nothing timed. The AE3's target is always the rig backup</label>
      <label>to <select name="restore_to"><option value="stock"{% if f.restore_to != "backup" %} selected{% endif %}>the stock v5.0.1 image (D82g)</option>
      <option value="backup"{% if f.restore_to == "backup" %} selected{% endif %}>the rig backup (the October state)</option></select></label></p>
   <p><label><input type="checkbox" name="power_cycle"{% if f.power_cycle %} checked{% endif %}> Power cycle the rig (Pi
@@ -71,7 +74,8 @@
   <p class="hint">Frames: one seeded synthetic image at each model's input size, sent as a file (D83); on the N6 and the
      AE3, made on the board from seed 0 and checked by its sha256 (D83a). Every N6 card ends with ROMFS0 put back from the
      backup. An AE3 card copies each model to /flash as <code>nb_&lt;name&gt;.tflite</code> (only under the AE3's free heap) and
-     ends with those files removed and a hard reset.</p>
+     ends with those files removed and a hard reset; on the ROMFS0 route it ends with the backup's ROMFS0 put back and
+     read back, then a hard reset.</p>
   <p><label>Metric<br><textarea name="metric" rows="2" cols="80">{{ f.metric }}</textarea></label></p>
   <p><label>Pass bar<br><textarea name="pass_bar" rows="2" cols="80" required>{{ f.pass_bar }}</textarea></label></p>
   <p><label>Stop rules, one per line (a card for a real unit keeps "RESTORE.md matches the rig log", D87)<br><textarea name="stop_rules" rows="5" cols="80">{{ f.stop_rules }}</textarea></label></p>

@@ -1,5 +1,5 @@
 """The `ae3` board (S7 bite 5a; D82, D83, D84): the AE3 on the bench Pi's USB, through the bench agent, by the /flash
-route. ROMFS0 (for files over the heap check) is bite 5b.
+route; ROMFS0 (for files over the heap check) is bite 5b.
 
 A load copies each model file to the agent's folder, then the agent copies it to the AE3's /flash as `nb_<name>.tflite`
 only when the file is under the AE3's free heap (`gc.mem_free()` before the copy: `ml.Model` copies a /flash file into
@@ -329,6 +329,13 @@ class AE3Board(PiBoard):
         self.image_on_board, self.flash_names, self.reached = False, {}, True
         self.restores.append(done)
         return done
+
+    def restore_backup(self) -> dict:
+        """An AE3 restore-only card (bite 5b-ii-b; QE 12's must-carry before the first ROMFS0 card): the backup's ROMFS0
+        written to alt 6, read back, booted, /rom listed, whatever the board holds now. Its own rig-log change."""
+        if self.route != "romfs0":
+            raise ValueError("an AE3 restore-only card goes by the ROMFS0 route")
+        return self._restore_romfs()
 
     def _restore_romfs(self) -> dict:
         """The backup's ROMFS0 written to alt 6, read back whole, booted, /rom equal to its 22 entries (a rig change)."""
