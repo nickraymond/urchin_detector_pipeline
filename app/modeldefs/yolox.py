@@ -36,11 +36,15 @@ def arch(size: str, input_px: int, classes: list[str]) -> dict:
     }
 
 
+INPUTS = {"nano": (192, 256, 320, 416), "tiny": (256, 320)}    # px; each a multiple of 32
+
+
 def candidates() -> list[dict]:
     """256 px is the size the earlier work compiled and measured; 320 px is one step up (the input
-    must be a multiple of 32)."""
+    must be a multiple of 32). Nano also at 192 and 416 px for S7 bite 9's tile-size sweep (D96: ms per tile at
+    each input size on every board)."""
     from app.modeldefs import BUILD2_CLASSES
-    return [arch(size, px, BUILD2_CLASSES) for size in SIZES for px in (256, 320)]
+    return [arch(size, px, BUILD2_CLASSES) for size in SIZES for px in INPUTS[size]]
 
 
 def check(a: dict) -> list[str]:
