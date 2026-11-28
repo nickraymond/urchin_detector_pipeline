@@ -636,6 +636,12 @@ against the fake board only; the rig test session runs each board's first card a
 - [ ] without a meter every run shows "not measured"; a meter listed for a unit adds `power.jsonl`, gross and net
       energy per inference and a power-over-time chart; "not validated" until a saved known-load check; fake meter
 
+**Bite 9 — Tile-size sweep** (D96; Nick, 2026-11-28: "We should be cutting to tiles, the urchin are too small to shrink the scene")
+- [ ] YOLOX Nano made by S6's fit job at 192, 256, 320 and 416 px input (5 classes, untrained is enough for speed), each
+      timed on every board that holds it (Pi, N6, AE3), same card method (3 × 300); a size that does not fit a board is
+      shown as "does not fit" with the reason, not left out
+- [ ] the page's table gains the input size as a row key: ms per tile and peak memory per board per size
+
 **Bite 8 — Measured numbers on the page, and the report**
 - [ ] columns in the order Pi, N6, AE3, as on S6's page (Nick, 2026-11-27); each cell shows the median ms and
       spread, memory, and energy (or "not measured") next to the compiler's
@@ -814,6 +820,15 @@ per bite, about 300 lines each. Bites 1–2 need only a trained model folder (a 
 **Demo (Nick):** train a second detector with a different size or recipe; the compare page shows old vs new on
 the same test frames, and which frames each one gets wrong.
 **Needs:** S8.
+
+**Bite 7 — Accuracy against urchin size in pixels** (D96)
+- [ ] the test split's frames resampled to simulated sensor widths (list in D96), then cut into tiles at native pixels
+      of that width at the recipe's input size; scored as in bite 2, with recall split by urchin size in pixels
+      (bins from the labels' own box sizes)
+- [ ] one combined view: per sensor width × tile size, tiles per frame, ms per frame per board (tiles × S7's ms per
+      tile) and recall by urchin pixel size; it says which pairs reach the S9 bars at which frame time
+- [ ] Nick: the field camera's field of view and the distance to the seabed, so a sensor width maps to mm per pixel
+      (open; until then results are given in pixels per urchin only)
 
 ### S10 — Segmenter and instance segmenter  `[ ]`
 **Goal:** the other two kinds go through the same train / evaluate / compare pages.
