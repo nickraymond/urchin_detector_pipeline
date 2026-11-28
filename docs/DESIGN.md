@@ -1060,6 +1060,24 @@ way back (`usbreset 37c5:96e3`, else a power cycle) in the message. The agent re
 /flash. One load is several mpremote calls in turn (listing, copy, check), never two at once; the card's stop rule "on
 the AE3: one operation per call, no retries" is read as that. Not yet: the ROMFS0 route (bite 5b).
 
+**As built, bite 5b-i** (D82's "Vela run again with the OSPI profile"; `app/fit/ae3.py`): a model in the AE3's ROMFS0
+is read in place from the OSPI flash, and OpenMV builds its own /rom models with `--system-config RTSS_HP_SRAM_OSPI
+--accelerator-config ethos-u55-256 --memory-mode Shared_Sram` (`ports/alif/alif.mk` :124-127, the HP core's
+VELA_ARGS, passed to `tools/mkromfs.py`, which adds `--optimise` from each entry: "Performance" in
+`boards/OPENMV_AE3/romfs_config.json`). The AE3 step's main compile stays as it was (`RTSS_HP_DTCM_MRAM`, the /flash
+file; the cell's result). When it converts, the same 8-bit file is compiled again with those arguments into
+`targets/ae3/rom/` and `fit.json` gains `rom` (file, bytes, sha256, Vela's estimate, the arguments and their source; or
+`converts: false` and the error, which changes nothing else). An older /rom file is removed before each compile, so a
+failed one never leaves a stale file to be written. **Known-good check** (2026-11-28): the earlier work's
+`~/nereus_ml/romfs_ae3_stage1/in/stage1_v2_256_int8.tflite` through this /rom compile equals, byte for byte
+(1,014,816 B), the `stage1_v2_256_int8.tflite` entry in the AE3's ROMFS0 backup (the file the earlier work timed at
+26.35 ms from /rom, STAGE1.md); the main compile of the same file does not. YOLOX Nano at 320 px: /flash file 1,005,440 B
+(unchanged byte for byte), /rom file 1,006,816 B, Vela estimates 43.24 and 43.98 ms. Facts for bite 5b-ii, read the
+same day: the AE3's ROMFS0 is DFU alt 6 (the board's own listing, rig backup `cameras/ae3/dfu_list.txt`), 24 MiB at
+0xa0800000 (`board_config.h` :140-141); OpenMV's AE3 models are aligned to 16 bytes, not the N6's 32
+(`romfs_config.json`), and with 16 the backup's 22 entries re-encode to the backup's image byte for byte (15,251,036 B);
+past the image the partition is not erased, so a read-back compares only the image's length.
+
 **Folders:**
 
 ```

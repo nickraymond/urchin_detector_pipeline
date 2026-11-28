@@ -17,6 +17,17 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-28 — Sprint S7 — Bite 5b-i: the AE3's /rom file (S7/S9 builder 5)
+**Branch:** sprint/7-ae3-romfs0
+**Done:** the AE3 compile step also makes the /rom file with OpenMV's /rom Vela config (RTSS_HP_SRAM_OSPI) in
+`targets/ae3/rom/`, recorded in `fit.json` as `rom`. Known-good: the earlier nano's 8-bit file reproduces the AE3's
+own /rom entry byte for byte. Facts for 5b-ii (alt 6, 16-byte alignment, the backup re-encodes) in DESIGN.
+**Broke/surprised us:** the AE3's ROMFS0 holds the earlier work's two stage1 models next to OpenMV's 20 files, and the
+partition past the image is not erased.
+**Next:** QE; 5b-ii, the ROMFS0 write route.
+
+---
+
 ## 2026-11-28 — Sprint S7 — The hang probe's "one exec" option (D83e) (S7 builder 4)
 **Branch:** sprint/7-one-exec-probe (from PR 148's head)
 **Done:** a camera card may time in one exec (D83e, Lead call): the agent joins the stages into one mpremote session,

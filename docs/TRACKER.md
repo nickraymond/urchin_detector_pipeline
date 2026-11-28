@@ -641,8 +641,13 @@ against the fake board only; the rig test session runs each board's first card a
 **Bite 5 — The AE3 route** (D82; under the one-day AE3 time box, S6's compile time counted)
 - [x] 5a: `/flash` route with a heap check and an on-board size and sha256 check; every AE3 card ends with our
       `nb_*.tflite` files removed and a hard reset *(S7 builder 4; DESIGN, As built, bite 5a; builder's calls for the lead)*
-- [ ] 5b: ROMFS0 route for larger files with our own build script on OpenMV's `mkromfs.py` (alt 6 on the AE3;
-      BOOT and RECOVERY never touched, RESTORE.md)
+- [x] 5b-i (split by the builder): the /rom file: the AE3 step also compiles with OpenMV's /rom config
+      (`RTSS_HP_SRAM_OSPI`, `alif.mk`) into `targets/ae3/rom/`; known-good: the earlier nano reproduces the AE3's own
+      /rom entry byte for byte *(S7 builder 5; DESIGN, As built, bite 5b-i)*
+- [ ] 5b-ii: ROMFS0 route for larger files with our own build script on OpenMV's `mkromfs.py` (alt 6 on the AE3;
+      BOOT and RECOVERY never touched, RESTORE.md): the backup's 22 entries + ours at 16-byte alignment, read back
+      capped at the image, booted by the TOC read with `-R`, `/rom` listed; every card ends with the backup's ROMFS0;
+      only /rom files (bite 5b-i) are written; files already in /rom (the earlier nano) timed with no write
 - [ ] first real card: YOLOX Nano against the earlier 26.4 ms (the lead writes it, QE pre-reviews it)
 - [~] the AE3's undo texts (`/flash` and ROMFS0) set from what the routes really do (QE PR 98 nit 4)
       *(/flash: 5a; ROMFS0: with 5b)*
