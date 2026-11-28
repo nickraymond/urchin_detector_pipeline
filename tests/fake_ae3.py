@@ -120,6 +120,17 @@ def mpremote(s, args):
         print(f"mpremote: rm: {rest[1]}: No such file or directory")
         return 1
     code = rest[1] if len(rest) > 1 else ""
+    if code.count("'stage': ") > 1:                    # one exec: every stage in one script (the hang probe)
+        ends = [code.index("\n", m.end()) + 1 if "\n" in code[m.end():] else len(code)
+                for m in re.finditer(r"'stage': \d+", code)]
+        start = 0
+        for end in ends:
+            part = code[start:end]
+            k = int(re.search(r"'stage': (\d+)", part).group(1))
+            if stage(s, k, part):
+                return 1
+            start = end
+        return 0
     if "'stage': " in code:
         return stage(s, int(re.search(r"'stage': (\d)", code).group(1)), code)
     if "os.statvfs('/flash')" in code:

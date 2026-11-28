@@ -168,3 +168,68 @@ def test_board_reset_stop_has_the_ae3_hint():
     from app.bench import worker
     assert "removed our file from /flash" in worker.hint(BOARD_RESET, {"board": "ae3"})
     assert "ROMFS0" in worker.hint(BOARD_RESET, {"board": "n6", "restores": [{}]})
+
+
+def one_exec_board(rig):
+    b = rig["board"]
+    return AE3Board(b.unit, rig["data"], b.transport, one_exec=True)
+
+
+def test_one_exec_times_every_stage_in_one_session(rig):
+    """The hang probe (Lead call, lead 2): the same stages, one mpremote exec, no `resume` reconnects."""
+    state = rig["state"]
+    b = one_exec_board(rig)
+    b.load(rig["model"])
+    before = len(calls(state))
+    t = b.time(NAME, 20)
+    b.restore()
+    b.close()
+    timing = [c for c in calls(state)[before:] if c[0] == "mpremote" and "exec" in c and "'stage': " in c[-1]]
+    assert len(timing) == 1 and "resume" not in timing[0] and timing[0][-1].count("'stage': ") == 6
+    assert t["one_exec"] is True and t["ms_mean"] == pytest.approx(26.4) and t["input_check"].startswith("sha256")
+
+
+def test_one_exec_calls_a_hang_after_one_stage_allowance_plus_the_windows(tmp_path):
+    """QE PR 151: not TOOL_S per stage (about 16 min a window at n = 300), so a hang is called within a card's stop rules."""
+    from app.bench.agent import bench_agent as ag
+    seen = {}
+
+    class Board:
+        def find(self):
+            return "/dev/x"
+
+        def one_exec(self, stages, limit_s, port):
+            seen["limit"], seen["stages"] = limit_s, len(stages)
+            return {"us_total": 300_000, "us_min": 900, "us_max": 1100, "mem_before_load": 1, "mem_after_load": 1,
+                    "mem_after": 1, "input_shape": [1, 320, 320, 3]}
+
+    a = ag.Agent(tmp_path / "agent", "fake", mpremote="/nonexistent/mpremote", dfu_util="/nonexistent/dfu-util")
+    a._time(Board(), "/flash/nb_x.tflite", {"n": 300, "one_exec": True})
+    assert seen["stages"] == 6 and seen["limit"] == ag.TOOL_S + 2.0 * 301
+
+
+def test_one_exec_names_the_last_stage_that_answered(rig):
+    state = rig["state"]
+    b = one_exec_board(rig)
+    b.load(rig["model"])
+    fault(state, reset_at_stage=5)
+    with pytest.raises(BoardError) as e:
+        b.time(NAME, 20)
+    b.close()
+    d = e.value.detail
+    assert d["one_exec"] is True and d["stage_failed"] == 5 and d["last_stage"] == 4
+    assert "one exec: stage 5 (one predict) did not answer; the last stage that answered: stage 4 (seeded image)" \
+        in str(e.value)
+
+
+def test_one_exec_is_a_camera_card_option(tmp_path):
+    from app.bench import card
+    from app.bench.worker import board_settings
+    bench = parse({"field_units": ["f"], "units": {"b": {"ssh_host": "b", "cameras": ["n6", "ae3"]}}})
+    (tmp_path / "m.tflite").write_bytes(b"x")
+    form = {"question": "q", "unit": "b", "board": "ae3", "models": "m.tflite", "one_exec": "on", "windows": "3",
+            "n": "20", "cost_minutes": "5", "pass_bar": "p", "written_by": "lead", "stop_rules": "r\n" + card.RESTORE_RULE}
+    c = card.build(tmp_path, bench, form)
+    assert c["one_exec"] is True and board_settings(c, bench.unit("b")) == {"one_exec": True}
+    with pytest.raises(card.CardError, match="one exec"):
+        card.build(tmp_path, bench, {**form, "board": "pi"})

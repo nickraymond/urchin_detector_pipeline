@@ -462,6 +462,47 @@ class N6:
                                     f"{out.strip()[-600:]}", **extra)
         raise Stop(SCRIPT_FAILED, f"{where}: the board's own words: {out.strip()[-800:]}", **extra)
 
+    def one_exec(self, stages, limit_s, port):
+        """Lead call (lead 2, 2026-11-28, the hang probe): every stage in ONE exec, as the earlier work's deploy_probe.py
+        ran (one session; no reconnect between stages). Each stage still prints its marker, so a failure is named by the
+        last marker that came; one that printed every marker and did not end says so (`printed`)."""
+        rc, out = self.run([self.mpremote, "connect", port, "exec", "\n".join(code for _, code in stages)], limit_s,
+                           tail=6000)
+        got, seen = {}, 0
+        for line in out.splitlines():
+            if not line.startswith(MARK):
+                continue
+            try:
+                found = json.loads(line[len(MARK):])
+            except ValueError:
+                continue
+            if isinstance(found, dict) and found.get("stage") == seen + 1:
+                seen += 1
+                got.update({key: v for key, v in found.items() if key != "stage"})
+        names = [name for name, _ in stages]
+        if rc == 0 and seen == len(stages):
+            return got
+        words = out.strip()[-600:]
+        if seen == len(stages):                     # every marker came, then the exec did not end
+            raise Stop(NO_ANSWER if rc is None else SCRIPT_FAILED,
+                       f"one exec: every stage printed its marker (the last: {seen}, {names[-1]}) but the exec did not "
+                       f"end{'' if rc is None else f' cleanly (exit {rc})'}: {words}", stage_failed=seen,
+                       stage_name=names[-1], last_stage=seen - 1, printed=True, one_exec=True)
+        k = seen + 1
+        where = (f"one exec: stage {k} ({names[k - 1]}) did not answer; the last stage that answered: "
+                 f"{f'stage {seen} ({names[seen - 1]})' if seen else 'none'}")
+        extra = {"stage_failed": k, "stage_name": names[k - 1], "last_stage": seen, "one_exec": True}
+        if rc is None:
+            raise Stop(NO_ANSWER, f"{where}: no end within {limit_s:g} s. {words}", **extra)
+        gone = not os.path.exists(port)
+        try:
+            in_dfu = self.in_dfu()
+        except Stop:
+            in_dfu = True
+        if gone or in_dfu:
+            raise Stop(BOARD_RESET, f"{where}: the {self.NAME} reset itself. Board output: {words}", **extra)
+        raise Stop(SCRIPT_FAILED, f"{where}: the board's own words: {words}", **extra)
+
     def dfu(self, *args):
         """A dfu-util command line for the pinned N6 only."""
         if not self.serial:
@@ -760,7 +801,10 @@ class Agent:
         fill = {"path": path, "n": n, "seed": SEED, "a": LCG_A, "c": LCG_C, "m": LCG_M}
         stages = STAGES[:1] + (CSI_STAGES if csi_first else []) + STAGES[1:]      # D83c (the N6 only)
         got, port = {}, board.find()                 # asked once, before stage 1 (which starts fresh anyway)
-        for k, (name, code) in enumerate(stages, 1):
+        if req.get("one_exec"):                      # the hang probe (Lead call): one session, no reconnects
+            got = board.one_exec([(name, code % {**fill, "k": k}) for k, (name, code) in enumerate(stages, 1)],
+                                 TOOL_S + 2.0 * (n + 1), port)   # one stage's allowance + the windows (QE PR 151)
+        for k, (name, code) in enumerate(stages if not req.get("one_exec") else [], 1):
             limit = TOOL_S + (2.0 * (n + 1) if k == len(stages) else 0)
             got.update(board.stage(k, name, code % {**fill, "k": k}, limit, resume=k > 1, port=port,
                                    names=[s[0] for s in stages]))
@@ -768,7 +812,7 @@ class Agent:
                 "ms_max": got["us_max"] / 1000, "mem_before_load": got["mem_before_load"],
                 "mem_after_load": got["mem_after_load"], "mem_after": got["mem_after"], "input_shape": got["input_shape"],
                 "input_sha256": got.get("input_sha256"), "input_bytes": got.get("input_bytes"),
-                "stages": [name for name, _ in stages]}
+                "stages": [name for name, _ in stages], "one_exec": bool(req.get("one_exec"))}
 
     def n6_reset(self, req):
         rc, out = self.n6.run([self.n6.mpremote, "connect", self.n6.find(), "soft-reset"], TOOL_S)
