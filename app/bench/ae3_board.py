@@ -89,6 +89,7 @@ class AE3Board(PiBoard):
         if end_in_exec and (route != "flash" or not one_exec):
             raise ValueError("the end in exec (the probe's Q3) is for an AE3 /flash card in one exec")
         self.end_in_exec = end_in_exec               # Q3: the last timing removes our files and resets, in its exec
+        self.ended_in_exec = False                   # True once that removal is shown by the end stage's listing
         self.backup_path, self.backup_sha256, self.partition = Path(backup), backup_sha256, partition
         self.rom_names: dict[str, str] = {}          # bite 5b: model name -> its file in /rom
         self.romfs_on_board = False                  # True from the moment a ROMFS0 write may have started
@@ -220,14 +221,31 @@ class AE3Board(PiBoard):
                                            one_exec=True, end_in_exec=True, remove=names)
                 check_input(t)
             except BoardError as e:
+                gone = e.detail.get("removed_in_exec") and not set(names) & set(e.detail.get("flash") or {})
+                if gone:                                 # QE PR 156 nit 2: removed, then the board did not come back
+                    self.flash_names, self.image_on_board, self.ended_in_exec = {}, False, True
+                    self.restores.append({"removed": names, "flash": e.detail.get("flash"), "in_exec": True})
+                    raise BoardError(e.stop, f"{e} Our files are gone (the end stage's listing); the way back is "
+                                             "RESTORE.md's power cycle, no removal card", e.detail) from None
                 self._restore_after(e)                   # the file may still be there: the removal as before
                 raise
-            left = sorted(set(names) & set((t.get("end") or {}).get("flash", {})))
+            listing = (t.get("end") or {}).get("flash", {})
+            left = sorted(set(names) & set(listing))
             if left:
                 raise BoardError(RESTORE_FAILED, f"the end in exec listed {', '.join(left)} still on the AE3's /flash")
-        self.flash_names, self.image_on_board, self.reached = {}, False, True
-        self.restores.append({"removed": t["end"]["removed"], "flash": t["end"]["flash"], "in_exec": True})
+        self.flash_names, self.image_on_board, self.reached, self.ended_in_exec = {}, False, True, True
+        self.restores.append({"removed": names, "flash": listing, "in_exec": True})   # removed: asked, none left
         return t
+
+    def end_listing(self) -> dict:
+        """QE PR 156: after an end in exec, the card's end step lists /flash in a new session on the freshly booted AE3
+        (Q3's check that it answers). A listing, not a change: no rig-log entry. Our files must not be in it."""
+        self.connect()
+        done = self.transport.request("remove", kind="ae3", flash_names=[])
+        left = sorted(n for n in done["flash"] if n.startswith("nb_"))
+        if left:
+            raise BoardError(RESTORE_FAILED, f"the end step's listing still shows {', '.join(left)} on the AE3's /flash")
+        return done["flash"]
 
     def time(self, name: str, n: int, last: bool = False) -> dict:
         self.connect()

@@ -686,7 +686,7 @@ for n in os.listdir('/flash'):
     s = os.stat('/flash/' + n)
     if not s[0] & 0x4000:
         r[n] = s[6]
-print('NB:' + json.dumps({'stage': %(k)d, 'removed': %(remove)r, 'flash': r}))
+print('NB:' + json.dumps({'stage': %(k)d, 'asked': %(remove)r, 'flash': r}))
 time.sleep_ms(200)
 machine.reset()
 """)
@@ -893,11 +893,13 @@ class Agent:
                 port = self.ae3.find()
                 break
             except Stop:
-                if time.monotonic() >= deadline:
-                    raise Stop(NO_ANSWER, f"the AE3 removed our files and reset inside the exec, but did not answer "
-                                          f"within {BACK_S:g} s after it. {self.ae3.lost_hint()}") from None
+                if time.monotonic() >= deadline:          # QE PR 156 nit 2: say what the marker showed
+                    raise Stop(NO_ANSWER, f"our files were removed inside the exec (its listing: "
+                                          f"{', '.join(sorted(got.get('flash', {}))) or 'nothing'}), but the AE3 did not "
+                                          f"come back within {BACK_S:g} s of its reset. {self.ae3.lost_hint()}",
+                               removed_in_exec=True, asked=got.get("asked", []), flash=got.get("flash", {})) from None
                 last = self.ae3.waiting(last)
-        return {"removed": got.get("removed", []), "flash": got.get("flash", {}), "back": os.path.basename(port)}
+        return {"asked": got.get("asked", []), "flash": got.get("flash", {}), "back": os.path.basename(port)}
 
     def n6_reset(self, req):
         rc, out = self.n6.run([self.n6.mpremote, "connect", self.n6.find(), "soft-reset"], TOOL_S)

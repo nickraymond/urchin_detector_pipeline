@@ -84,9 +84,11 @@ def stage(s, k, code):
             if f.is_file() and not s.faults.get("rm_keeps"):
                 f.unlink()
         files = s.d / "flash"
-        print("NB:" + json.dumps({"stage": k, "removed": json.loads(names.replace("'", '"')),
+        print("NB:" + json.dumps({"stage": k, "asked": json.loads(names.replace("'", '"')),
                                   "flash": {f.name: f.stat().st_size for f in files.iterdir()}}))
         s.put("resets", str(int(s.get("resets", "0")) + 1))
+        if s.take("gone_after_reset"):                 # the board does not come back after its reset
+            s.put("mode", "dead")
         print("Traceback (most recent call last):\nOSError: [Errno 5] Input/output error")   # the port drops
         return 1
     kind = ("model" if "ml.Model(" in code else "shape" if "m.input_shape" in code else "image" if "img.bytearray()" in code

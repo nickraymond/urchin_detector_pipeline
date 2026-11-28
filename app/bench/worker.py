@@ -128,6 +128,8 @@ def _end_restore(board, run: dict):
     try:
         if getattr(board, "image_on_board", False):
             board.restore()
+        if getattr(board, "ended_in_exec", False):        # Q3 (QE PR 156): a fresh session lists /flash first
+            run["end_listing"] = board.end_listing()
         run["finish"] = board.finish()
         return None
     except BoardError as e:
