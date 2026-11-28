@@ -24,7 +24,7 @@ def bench_run(data, run_id, board, name, ms, outcome="done", fake=False, end_ms=
     (d / "timing.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines))
 
 
-def test_ms_per_tile_takes_done_real_runs_one_exec_first_and_per_stage_only_as_the_fallback(tmp_path):
+def test_ms_per_tile_takes_done_real_plain_runs_and_lists_the_diagnostics_apart(tmp_path):
     a, b = tmp_path / "bench_app", tmp_path / "bench_app_2"
     bench_run(a, "r1", "ae3", "yolox-nano-conv-320-c5", 40.0, one_exec=True, end_ms=39.0)   # the end window: apart
     bench_run(b, "r2", "ae3", "yolox-nano-conv-320-c5", 41.0, one_exec=True)
@@ -36,12 +36,15 @@ def test_ms_per_tile_takes_done_real_runs_one_exec_first_and_per_stage_only_as_t
     bench_run(a, "r8", "pi", "yolox-nano-conv-320-c5", 60.0, runtime="litert", threads=1)
     bench_run(a, "r9", "pi", "yolox-nano-conv-320-c5", 20.0, runtime="onnxruntime", threads=4)
     bench_run(a, "r10", "ae3", "yolox-nano-conv-256-c5", 25.0, one_exec=True)                 # another size
+    bench_run(a, "r11", "ae3", "yolox-nano-conv-320-c5", 39.3, one_exec=True, free_first=True)  # D83i diagnostics
+    bench_run(a, "r12", "ae3", "yolox-nano-conv-320-c5", 40.5, one_exec=True, probe_sessions=20, probe_when="after")
     found = combined.bench_runs_in([a, b, tmp_path / "missing"])
-    assert sorted(r["run"] for r in found) == ["r1", "r10", "r2", "r3", "r6", "r7", "r8", "r9"]
+    assert sorted(r["run"] for r in found) == ["r1", "r10", "r11", "r12", "r2", "r3", "r6", "r7", "r8", "r9"]
     s = combined.ms_per_tile(found, "yolox-nano-conv-320")
     assert s["ae3"]["ms"] == pytest.approx(40.5) and sorted(s["ae3"]["runs"]) == ["r1", "r2"]
-    assert s["ae3"]["method"] == "one exec" and not s["ae3"]["fallback"] and s["ae3"]["others"] == ["per stage"]
-    assert s["n6"]["ms"] == 9.0 and s["n6"]["fallback"] is True and s["n6"]["method"] == "per stage"
+    assert s["ae3"]["method"] == "one exec" and s["ae3"]["others"] == []
+    assert s["ae3"]["diagnostics"] == ["free the model first", "per stage", "short sessions (the probe)"]
+    assert s["n6"]["ms"] is None and s["n6"]["diagnostics"] == ["per stage"] and s["n6"]["runs"] == []
     assert s["pi"]["ms"] == 33.0 and s["pi"]["method"] == "litert, 4 threads"
     assert s["pi"]["others"] == ["litert, 1 thread", "onnxruntime, 4 threads"]
     assert combined.ms_per_tile(found, "yolox-nano-conv-256")["ae3"]["ms"] == 25.0
@@ -83,7 +86,8 @@ def test_the_view_starts_a_sensor_eval_and_shows_ms_per_frame_from_the_bench(pag
     assert row["tiles_per_frame"] == pytest.approx(ev["tiles"] / ev["frames"])
     assert row["ms_per_frame"]["ae3"]["frame_ms"] == pytest.approx(10.0 * ev["tiles"] / ev["frames"])
     html = " ".join(client.get("/p/p/sizes").text.split())
-    assert "purple urchin" in html and "one exec, 1 run; also timed per stage" in html and "not timed" in html
+    assert "purple urchin" in html and "one exec, 1 run; diagnostics not counted: per stage" in html
+    assert "not timed" in html
     assert "the model's own time only" in html and "end step failed" in html
     assert "nothing here passes or fails" in html and "pass" not in html.split("Evaluate at a sensor width")[1]
     bad = client.post(f"/p/p/models/{mdir.name}/evaluate", data={"sensor_width": "96", "back_to": "sizes"},
@@ -92,3 +96,14 @@ def test_the_view_starts_a_sensor_eval_and_shows_ms_per_frame_from_the_bench(pag
     assert "not a whole number" in client.post(f"/p/p/models/{mdir.name}/evaluate",
                                                data={"sensor_width": "wide", "back_to": "sizes"},
                                                follow_redirects=True).text
+
+
+def test_a_run_says_whether_its_numbers_can_be_compared():
+    """D83i (Lead call, lead 2): only the plain timing script is compared; an end-in-exec card's windows are plain."""
+    from app.bench.run import diagnostic
+    ae3 = {"board": "ae3", "one_exec": True}
+    assert diagnostic(ae3) is None and diagnostic({**ae3, "end_in_exec": True, "end_window": True}) is None
+    assert diagnostic({"board": "pi", "threads": 4}) is None
+    assert diagnostic({**ae3, "free_first": True}) == "free the model first"
+    assert diagnostic({**ae3, "probe_sessions": 20, "probe_when": "before"}) == "short sessions (the probe)"
+    assert diagnostic({"board": "n6", "one_exec": False}) == diagnostic({"board": "ae3"}) == "per stage"

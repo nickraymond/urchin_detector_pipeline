@@ -91,12 +91,30 @@ def bench_kind() -> Kind:
     return Kind("bench", module="app.bench.worker", progress=progress, item="window")
 
 
+def diagnostic(card: dict) -> str | None:
+    """D83i (Lead call, lead 2): numbers that are compared come only from the plain timing script. A camera card's
+    windows are plain in one exec with no extra stage; a card with "free the model first" (a 7th stage in every
+    window), short sessions (the probe) or per-stage timing is a diagnostic: shown, never compared. An end-in-exec
+    card's windows are plain (its end stage is only in the end window, kept apart by D83h). The Pi has one script.
+    Returns why a run is a diagnostic, or None when its numbers can be compared."""
+    if card.get("board") not in ("n6", "ae3"):
+        return None
+    if not card.get("one_exec"):
+        return "per stage"
+    if card.get("free_first"):
+        return "free the model first"
+    if card.get("probe_sessions"):
+        return "short sessions (the probe)"
+    return None
+
+
 def summary(folder: Path) -> dict:
     """Per model: windows timed, median of the window means, spread (lowest and highest window mean), lowest
     free memory after load. A model with fewer than 3 windows has no median (D83: never from one window). The end
     window of an end-in-exec card (`end_window`, Lead call) is reported apart (`end_window_ms`), never in the median."""
     folder = Path(folder)
     run = json.loads((folder / "run.json").read_text()) if (folder / "run.json").is_file() else {}
+    card = json.loads((folder / "card.json").read_text()) if (folder / "card.json").is_file() else {}
     per: dict[str, list[dict]] = {}
     for w in windows_done(folder):
         per.setdefault(w["model"], []).append(w)
@@ -115,7 +133,7 @@ def summary(folder: Path) -> dict:
                         "mem_after_load": min((w["mem_after_load"] for w in ws if w.get("mem_after_load") is not None),
                                               default=None),
                         **({"end_window_ms": end[0]} if end else {})}
-    return {"run_id": folder.name, "run": run, "models": models}
+    return {"run_id": folder.name, "run": run, "models": models, "diagnostic": diagnostic(card) if card else None}
 
 
 def runs_for_card(data_dir, number: int) -> list[dict]:
