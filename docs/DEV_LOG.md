@@ -25,6 +25,17 @@ what broke, what's next.*
   Build 2 "Waiting for Nick" line now quote his answer.
 - Broke: nothing (docs only). Next: QE.
 
+## 2026-11-28 — Sprint S5 — Fix: accepting a frame ticks "fully checked" (D64a)
+**Branch:** sprint/5-accept-checks
+- Done: Nick, 2026-11-28 (lead's chat; "ho with suggestion" for this item, "Go with suggestion" for urchin vs
+  anemone): `Enter` (accept) also marks every urchin type and sea
+  star fully checked, unless the reviewer unticked that class on this frame (newest tick / untick step in the review
+  log). Hand ticks kept; undo takes the new ticks back. `state.auto_checked`; page hint updated. Recorded D49a (urchin
+  vs anemone: the spec's higher-score rule stays) and D64a; SPEC: both answered, the "fully checked" waiting item closed.
+- Self-test: scratch project, one frame: ticked then unticked red urchin, `Enter` → purple, black urchin and sea star
+  ticked, red not; `Z` → none ticked, not accepted.
+- Broke: nothing seen. Two older tests' expected `checked` lists now include the auto ticks.
+
 ## 2026-11-28 — Sprint S8 — The first long Urchinbot pre-training run, halfway (S7 builder 4, for S8)
 **Branch:** sprint/8-pretrain-job2-docs
 **Done:** job 2 on a scratch app (:8010) trained YOLOX-Nano on Urchinbot for 65 of 120 epochs (11.8 h of epoch time),
