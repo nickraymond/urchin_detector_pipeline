@@ -17,6 +17,16 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-28 — Sprint S7 — Bite 5b-ii-a: the AE3's ROMFS0 route, agent and board (S7/S9 builder 5)
+**Branch:** sprint/7-ae3-romfs0-route
+**Done:** the agent's DFU steps shared by the N6 and the AE3 (alt 6, TOC boot, alts 0 and 7 refused); `AE3Board`'s
+ROMFS0 route (backup entries + ours at 16, /rom files only, restore of the backup's ROMFS0, `use_rom`); the fake AE3's
+bootloader; 8 tests. Laptop check with the real backup and the 320 px /rom file.
+**Broke/surprised us:** nothing.
+**Next:** QE; 5b-ii-b (config, card, worker); the session-hang probe after QE 12's review.
+
+---
+
 ## 2026-11-28 — Sprint S7 — D82h (an N6 load on stock builds on the stock entries) and D83f (one exec by default) (S7/S9 builder 5)
 **Branch:** sprint/7-n6-stock-base
 **Done:** `N6Board.base`: a card that ends on stock (D82g, a real unit's default) builds our ROMFS0 image on the stock

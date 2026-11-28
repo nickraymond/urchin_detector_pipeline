@@ -34,9 +34,13 @@ class Entry:
         return hashlib.sha256(self.data).hexdigest()
 
 
-def default_align(name: str) -> int:
-    """mkromfs: a model entry in OpenMV's configs has alignment 32; the labels and other files get its default 4."""
-    return 32 if name.endswith(".tflite") else 4
+N6_MODEL_ALIGN, AE3_MODEL_ALIGN = 32, 16    # OpenMV's romfs_config.json per board: the N6's models 32, the AE3's 16
+
+
+def default_align(name: str, model_align: int = N6_MODEL_ALIGN) -> int:
+    """mkromfs: a model entry in OpenMV's configs has the board's model alignment (the N6 32, the AE3 16, S7 bite 5b);
+    the labels and other files get its default 4."""
+    return model_align if name.endswith(".tflite") else 4
 
 
 # --- writing (mkromfs's encoding) ----------------------------------------------------------------------------
@@ -103,8 +107,9 @@ def _record(b: bytes, i: int, has_kind: bool = True) -> tuple[int, int, int]:
     return kind, i, i + n
 
 
-def decode(b: bytes) -> tuple[list[Entry], int]:
-    """(entries, image length). The partition read back from a board is longer than its image: the rest is ignored."""
+def decode(b: bytes, model_align: int = N6_MODEL_ALIGN) -> tuple[list[Entry], int]:
+    """(entries, image length). The partition read back from a board is longer than its image: the rest is ignored.
+    `model_align`: the board's model alignment, kept on each entry so the image re-encodes (AE3: 16)."""
     kind, start, end = _record(b, 0)
     if kind != HEADER:
         raise RomfsError(f"not a ROMFS image (first record kind {kind:#x}, expected {HEADER:#x})")
@@ -121,7 +126,7 @@ def decode(b: bytes) -> tuple[list[Entry], int]:
         if dk != KIND_DATA:
             raise RomfsError(f"file record at byte {i} has no data record")
         name = b[ns:ne].decode("ascii")
-        entries.append(Entry(name, bytes(b[ds:de]), default_align(name)))
+        entries.append(Entry(name, bytes(b[ds:de]), default_align(name, model_align)))
         i = pe
     return entries, end
 

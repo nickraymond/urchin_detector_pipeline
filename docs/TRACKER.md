@@ -648,7 +648,14 @@ against the fake board only; the rig test session runs each board's first card a
 - [x] 5b-i (split by the builder): the /rom file: the AE3 step also compiles with OpenMV's /rom config
       (`RTSS_HP_SRAM_OSPI`, `alif.mk`) into `targets/ae3/rom/`; known-good: the earlier nano reproduces the AE3's own
       /rom entry byte for byte *(S7 builder 5; DESIGN, As built, bite 5b-i)*
-- [ ] 5b-ii: ROMFS0 route for larger files with our own build script on OpenMV's `mkromfs.py` (alt 6 on the AE3;
+- [x] 5b-ii-a (split by the builder): the route in the agent and `AE3Board` (alt 6 only, TOC boot, backup entries + ours
+      at 16, read-back to the image's length, /rom checked, the backup's ROMFS0 restored; /rom files only; `use_rom`),
+      on the fake AE3 *(S7 builder 5; DESIGN, As built, bite 5b-ii-a)*
+- [ ] 5b-ii-b: the wiring: `[bench] ae3_dfu_serial`, the card's AE3 route (/flash or ROMFS0) and AE3 `rom_models`,
+      `open_board`, the worker's end step; then the first ROMFS0 card (the lead writes it; QE pre-reviews). Must carry
+      (QE 12, PR 155): the end restore's `machine.bootloader()` is a new session after model work (17b's stall point),
+      so an AE3 restore-only card (the backup's ROMFS0 back, read back, booted) exists before the first ROMFS0 card
+- [ ] 5b-ii (the whole): ROMFS0 route for larger files with our own build script on OpenMV's `mkromfs.py` (alt 6 on the AE3;
       BOOT and RECOVERY never touched, RESTORE.md): the backup's 22 entries + ours at 16-byte alignment, read back
       capped at the image, booted by the TOC read with `-R`, `/rom` listed; every card ends with the backup's ROMFS0;
       only /rom files (bite 5b-i) are written; files already in /rom (the earlier nano) timed with no write

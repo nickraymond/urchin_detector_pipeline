@@ -365,6 +365,7 @@ class N6:
     Every dfu-util call names the N6's bootloader by its serial (-S), the one recorded with the backup, and refuses
     when more than one 37c5:9206 device is present (QE PR 123)."""
     NAME, PORT_NAME = "N6", None             # PORT_NAME None: N6_PORT_NAME (a module name the tests patch)
+    DFU_ID, ROMFS_ALT, BOOT_ALT, PREFIX = N6_DFU, ROMFS_ALT, BOOT_ALT, "n6"    # S7 bite 5b: the AE3 has its own
 
     def __init__(self, folder, mpremote, dfu_util, ports_glob, alive):
         self.folder, self.mpremote, self.dfu_util, self.ports_glob = folder, mpremote, dfu_util, ports_glob
@@ -383,7 +384,7 @@ class N6:
         """No board serial in agent.log or in an answer (QE PR 126 nit 1: the run folder must not carry the unit's
         serial either): ours reads <n6_dfu_serial>, any other only by its last 4 digits."""
         if self.serial:
-            text = text.replace(self.serial, "<n6_dfu_serial>")
+            text = text.replace(self.serial, f"<{self.PREFIX}_dfu_serial>")
         return mask_ports(re.sub(r'serial="([^"<]*)"', lambda m: f'serial="…{m.group(1)[-4:]}"', text))
 
     def run(self, argv, limit_s, tail=1500):
@@ -504,32 +505,39 @@ class N6:
         raise Stop(SCRIPT_FAILED, f"{where}: the board's own words: {words}", **extra)
 
     def dfu(self, *args):
-        """A dfu-util command line for the pinned N6 only."""
+        """A dfu-util command line for the pinned board only."""
         if not self.serial:
-            raise Stop(LOAD_FAILED, "no DFU serial was given for the N6: nothing is written to an unpinned device")
-        return [self.dfu_util, "-d", N6_DFU, "-S", self.serial, *args]
+            raise Stop(LOAD_FAILED, f"no DFU serial was given for the {self.NAME}: nothing is written to an unpinned "
+                                    "device")
+        return [self.dfu_util, "-d", self.DFU_ID, "-S", self.serial, *args]
 
     def in_dfu(self):
-        """True when exactly one 37c5:9206 bootloader is present, it is ours (its serial) and alt 3 is ROMFS0."""
-        rc, out = self.run([self.dfu_util, "-d", N6_DFU, "-l"], TOOL_S)
-        lines = [l for l in out.splitlines() if l.startswith("Found DFU") and N6_DFU in l.lower()]
+        """True when exactly one bootloader of this kind is present, it is ours (its serial) and its ROMFS alt is
+        named ROMFS0 (the N6: 37c5:9206, alt 3; the AE3: 37c5:96e3, alt 6)."""
+        return self.pinned_dfu()
+
+    def pinned_dfu(self):
+        DFU = self.DFU_ID
+        rc, out = self.run([self.dfu_util, "-d", DFU, "-l"], TOOL_S)
+        lines = [l for l in out.splitlines() if l.startswith("Found DFU") and DFU in l.lower()]
         if rc != 0 or not lines:
             return False
         field = lambda key, line: (re.search(key + r'="([^"]*)"', line) or re.search(r"(.*)", line)).group(1)
         devices = {field("path", l) for l in lines}             # one line per alt; one path per device
         serials = {field("serial", l) for l in lines}
         if len(devices) != 1 or len(serials) != 1:
-            raise Stop(LOAD_FAILED, f"{len(devices)} N6 bootloaders ({N6_DFU}) are on the USB: nothing is written "
-                                    "until only the bench N6 is in its bootloader. If ours was sent there, it stays in "
-                                    "it: a restore-only card boots it once the other device is gone")
+            raise Stop(LOAD_FAILED, f"{len(devices)} {self.NAME} bootloaders ({DFU}) are on the USB: nothing is written "
+                                    f"until only the bench {self.NAME} is in its bootloader. If ours was sent there, it "
+                                    "stays in it: a restore-only card boots it once the other device is gone")
         if serials != {self.serial}:
-            raise Stop(LOAD_FAILED, f"the N6 bootloader on the USB has a serial ending {sorted(serials)[0][-4:]}, not "
-                                    "[bench] n6_dfu_serial: another board; nothing is written. If ours was sent to its "
-                                    "bootloader, it stays there: a restore-only card boots it once the other is gone")
-        return any(f'alt={ROMFS_ALT}, name="ROMFS0"' in l for l in lines)
+            raise Stop(LOAD_FAILED, f"the {self.NAME} bootloader on the USB has a serial ending "
+                                    f"{sorted(serials)[0][-4:]}, not [bench] {self.PREFIX}_dfu_serial: another board; "
+                                    "nothing is written. If ours was sent to its bootloader, it stays there: a "
+                                    "restore-only card boots it once the other is gone")
+        return any(f'alt={self.ROMFS_ALT}, name="ROMFS0"' in l for l in lines)
 
     def enter_dfu(self):
-        """The N6's bootloader, with alt 3 named ROMFS0 (checked on the day, as RESTORE.md says)."""
+        """The board's bootloader, with its ROMFS alt named ROMFS0 (checked on the day, as RESTORE.md says)."""
         if self.in_dfu():
             return
         self.exec(self.find(), "import machine; machine.bootloader()", 15)   # an error as the port drops is normal
@@ -538,23 +546,24 @@ class N6:
             if self.in_dfu():
                 return
             last = self.waiting(last)
-        raise Stop(NO_ANSWER, f"the N6's bootloader ({N6_DFU}, alt {ROMFS_ALT} = ROMFS0) did not appear within "
-                              f"{BACK_S:g} s of machine.bootloader(). The N6 may be in its bootloader anyway: a "
-                              "restore-only card writes the backup and boots it")
+        raise Stop(NO_ANSWER, f"the {self.NAME}'s bootloader ({self.DFU_ID}, alt {self.ROMFS_ALT} = ROMFS0) did not "
+                              f"appear within {BACK_S:g} s of machine.bootloader(). The {self.NAME} may be in its "
+                              "bootloader anyway: a restore-only card writes the backup and boots it")
 
-    def write(self, path, alt=ROMFS_ALT):
-        if alt != ROMFS_ALT:                       # D82: alt 0 (and every other alt) is never written
-            raise Stop(LOAD_FAILED, f"refused: only alt {ROMFS_ALT} (ROMFS0) is ever written, not alt {alt}")
-        rc, out = self.run(self.dfu("-a", str(ROMFS_ALT), "-D", path), FLASH_S)
+    def write(self, path, alt=None):
+        alt = self.ROMFS_ALT if alt is None else alt
+        if alt != self.ROMFS_ALT:                  # D82: alt 0 (and every other alt) is never written
+            raise Stop(LOAD_FAILED, f"refused: only alt {self.ROMFS_ALT} (ROMFS0) is ever written, not alt {alt}")
+        rc, out = self.run(self.dfu("-a", str(self.ROMFS_ALT), "-D", path), FLASH_S)
         if rc != 0:
             raise Stop(LOAD_FAILED, f"dfu-util could not write ROMFS0 (exit {rc}): {out.strip()[-400:]}")
 
     def read_back(self, n):
         """sha256 of the first n bytes of ROMFS0 read back over DFU (verify by read-back, not by 'Download done')."""
-        check = os.path.join(self.folder, "models", "n6_readback.bin")
+        check = os.path.join(self.folder, "models", f"{self.PREFIX}_readback.bin")
         if os.path.exists(check):
             os.remove(check)                       # dfu-util does not write over a file
-        rc, out = self.run(self.dfu("-a", str(ROMFS_ALT), "-U", check), FLASH_S)
+        rc, out = self.run(self.dfu("-a", str(self.ROMFS_ALT), "-U", check), FLASH_S)
         try:
             if rc != 0 or not os.path.isfile(check):
                 raise Stop(READBACK, f"dfu-util could not read ROMFS0 back (exit {rc}): {out.strip()[-400:]}")
@@ -580,11 +589,12 @@ class N6:
                 last = self.waiting(last)
 
     def boot(self):
-        """Leave the bootloader (a read of alt 2 with -R; exit 251 is normal), then wait for the N6 to answer."""
-        junk = os.path.join(self.folder, "models", "n6_boot.bin")
+        """Leave the bootloader (a read with -R: the N6's alt 2, the AE3's TOC, alt 4; exit 251 is normal), then wait
+        for the board to answer."""
+        junk = os.path.join(self.folder, "models", f"{self.PREFIX}_boot.bin")
         if os.path.exists(junk):
             os.remove(junk)
-        self.run(self.dfu("-a", str(BOOT_ALT), "-U", junk, "-R"), FLASH_S)
+        self.run(self.dfu("-a", str(self.BOOT_ALT), "-U", junk, "-R"), FLASH_S)
         if os.path.exists(junk):
             os.remove(junk)
         deadline, last = time.monotonic() + BACK_S, time.monotonic()
@@ -593,7 +603,7 @@ class N6:
                 return self.find()
             except Stop:
                 last = self.waiting(last)
-        raise Stop(NO_ANSWER, f"the N6 did not answer within {BACK_S:g} s of leaving its bootloader")
+        raise Stop(NO_ANSWER, f"the {self.NAME} did not answer within {BACK_S:g} s of leaving its bootloader")
 
     def flash(self, path, length, want, rom):
         """Write `path` to ROMFS0, read it back (compare capped at `length`), boot, and check /rom against `rom`."""
@@ -616,7 +626,11 @@ class N6:
 
 # --- the AE3, the /flash route (S7 bite 5a, D82) ---
 AE3_PORT_NAME = "OpenMV_OpenMV_Camera"   # RESTORE.md: the AE3's /dev/serial/by-id name
-AE3_DFU = "37c5:96e3"          # its bootloader (RESTORE.md); this route never writes it: listing only, to tell a reset
+AE3_DFU = "37c5:96e3"          # its bootloader (RESTORE.md): BOOT(0) HP(1) HE(2) ROMFS1(3) TOC(4) RWFS(5) ROMFS0(6) RECOVERY(7)
+AE3_ROMFS_ALT = 6              # S7 bite 5b: the ONLY alt written on the AE3 (the board's own listing, rig backup dfu_list.txt)
+AE3_BOOT_ALT = 4               # a read of TOC with -R boots the app (RESTORE.md "AE3: restore a partition"; flash_ae3.py)
+AE3_ALTS = (AE3_ROMFS_ALT, AE3_BOOT_ALT)   # the only alts ever selected: never BOOT (0), never RECOVERY (7): RESTORE.md
+ROM_NAME = re.compile(r"^[A-Za-z0-9._-]{1,120}\.tflite$")   # a /rom name the AE3's timing may open
 FLASH_NAME = re.compile(r"^nb_[A-Za-z0-9._-]{1,120}\.tflite$")   # ours on /flash: nb_ first, nothing else is touched
 COPY_S = 300.0                 # one mpremote cp of a model file (a few MB over USB serial)
 FAT_BLOCK = 4096               # /flash's block size (statvfs, rig backup cameras/ae3/info_pass1.txt)
@@ -657,18 +671,30 @@ class AE3(N6):
     (so the N6 is never asked). On the /flash route nothing but our own nb_*.tflite files is written; its bootloader is
     only listed (to tell a board that reset itself), never written. No DFU serial is needed."""
     NAME, PORT_NAME = "AE3", AE3_PORT_NAME
+    DFU_ID, ROMFS_ALT, BOOT_ALT, PREFIX = AE3_DFU, AE3_ROMFS_ALT, AE3_BOOT_ALT, "ae3"
 
     def lost_hint(self):
         return ("It may be in its bootloader: `usbreset 37c5:96e3` boots it, else power-cycle it (RESTORE.md, "
                 "\"AE3: restore a partition\")")
 
     def in_dfu(self):
-        """True when an AE3 bootloader is on the USB (read-only listing; nothing is written on this route)."""
+        """True when an AE3 bootloader is on the USB. With the AE3's DFU serial (the ROMFS0 route, bite 5b) it is the
+        N6's pinned check (one bootloader, ours, alt 6 named ROMFS0); without it a read-only listing (the /flash
+        route writes nothing over DFU; the listing only tells a board that reset itself)."""
+        if self.serial:
+            return self.pinned_dfu()
         rc, out = self.run([self.dfu_util, "-d", AE3_DFU, "-l"], TOOL_S)
         return rc == 0 and any(l.startswith("Found DFU") and AE3_DFU in l.lower() for l in out.splitlines())
 
-    def flash(self, *a, **k):                       # the N6's ROMFS0 writer is never used on the AE3 in bite 5a
-        raise Stop(NOT_BUILT, "the AE3's ROMFS0 route is S7 bite 5b; this agent writes only /flash on the AE3")
+    def dfu(self, *args):
+        """dfu-util for the pinned AE3, only ever selecting alt 6 (ROMFS0) or alt 4 (TOC, a read that boots)."""
+        alts = [args[i + 1] for i, a in enumerate(args[:-1]) if a == "-a"]
+        if len(alts) != 1 or int(alts[0]) not in AE3_ALTS:
+            raise Stop(LOAD_FAILED, f"refused: on the AE3 only alts {AE3_ALTS} are selected (never BOOT, never "
+                                    f"RECOVERY), not {alts}")
+        if "-D" in args and int(alts[0]) != AE3_ROMFS_ALT:
+            raise Stop(LOAD_FAILED, f"refused: on the AE3 only alt {AE3_ROMFS_ALT} (ROMFS0) is ever written")
+        return super().dfu(*args)
 
     def listing(self):
         return self.script(FLASH_SCRIPT)
@@ -721,7 +747,8 @@ class Agent:
             if req.get("dfu_serial"):
                 self.n6.serial = str(req["dfu_serial"])
             return getattr(self, "n6_" + op)(req)
-        if kind == "ae3" and op in ("info", "load", "time", "reset", "remove", "hard_reset"):
+        if kind == "ae3" and op in ("info", "load", "time", "reset", "remove", "hard_reset", "restore"):
+            self.ae3.serial = str(req["dfu_serial"]) if req.get("dfu_serial") else None   # bite 5b: ROMFS0 only
             return getattr(self, "ae3_" + op)(req)
         fn = getattr(self, "op_" + str(op), None)
         if fn is None:
@@ -755,37 +782,43 @@ class Agent:
                 "model_area_bytes": PARTITION}
 
     def n6_load(self, req):
-        """Write our image (the backup's entries + ours, D82a) to ROMFS0 and check it. Both files are checked
+        """Write our image (the base's entries + ours, D82a, D82h) to ROMFS0 and check it. Both files are checked
         before anything is written; a Stop says whether the write had started ("written"), so the laptop knows
         whether the restore must run."""
+        return self._romfs_load(self.n6, req)
+
+    def _romfs_load(self, board, req):
         image = self._n6_file(req["image"], req["image_sha256"])
         self._n6_file(req["backup"], req["backup_sha256"])       # the way back is on the Pi before the first write
         if os.path.getsize(image) != int(req["image_len"]) or int(req["image_len"]) > PARTITION:
             raise Stop(LOAD_FAILED, f"the image is {os.path.getsize(image):,} bytes, the laptop said "
                                     f"{req['image_len']:,} (model area {PARTITION:,})", written=False)
         try:
-            self.n6.enter_dfu()
+            board.enter_dfu()
         except Stop as e:
             e.extra["written"] = False
             raise
         try:
-            have, listing = self.n6.flash(image, int(req["image_len"]), req["image_sha256"], req["rom"])
+            have, listing = board.flash(image, int(req["image_len"]), req["image_sha256"], req["rom"])
         except Stop as e:
             e.extra["written"] = True
             raise
-        return {"loaded": sorted(req.get("ours", [])), "route": f"ROMFS0, DFU alt {ROMFS_ALT}", "readback_sha256": have,
-                "rom": listing, "port": os.path.basename(self.n6.port or "")}
+        return {"loaded": sorted(req.get("ours", [])), "route": f"ROMFS0, DFU alt {board.ROMFS_ALT}",
+                "readback_sha256": have, "rom": listing, "port": os.path.basename(board.port or "")}
 
     def n6_restore(self, req):
         """The restore's image (the backup's partition, or D82g's stock image) into ROMFS0, read back (capped at its
         length), booted, /rom equal to its listing."""
+        return self._romfs_restore(self.n6, req)
+
+    def _romfs_restore(self, board, req):
         try:
             backup = self._n6_file(req["backup"], req["backup_sha256"])
             length = int(req.get("length", PARTITION))       # D82g: the stock image is shorter than the partition
             if os.path.getsize(backup) != length or length > PARTITION:
                 raise Stop(RESTORE_FAILED, f"the restore's image on the Pi is {os.path.getsize(backup):,} bytes, not "
                                            f"the {length:,} the laptop sent (model area {PARTITION:,})")
-            have, listing = self.n6.flash(backup, length, req["backup_sha256"], req["rom"])
+            have, listing = board.flash(backup, length, req["backup_sha256"], req["rom"])
         except Stop as e:
             raise Stop(RESTORE_FAILED, f"the restore of ROMFS0 did not finish: {e}") from None
         return {"restored": True, "readback_sha256": have, "rom": listing}
@@ -851,7 +884,10 @@ class Agent:
     def ae3_load(self, req):
         """D82's /flash route: the file (checked on the Pi) goes to /flash only when it is under the AE3's free heap
         (gc.mem_free() before the copy) and fits /flash's free space, under a name of ours that is not there yet;
-        then its size and sha256 are computed on the board. A Stop says whether anything was copied ("written")."""
+        then its size and sha256 are computed on the board. A Stop says whether anything was copied ("written").
+        Bite 5b: route "romfs0" writes a whole image to ROMFS0 instead (`_romfs_load`)."""
+        if req.get("route") == "romfs0":
+            return self._romfs_load(self.ae3, req)
         name, flash_name = req["file"], req["flash_name"]
         path = self._n6_file(name, req["sha256"])
         if not FLASH_NAME.match(flash_name):
@@ -885,9 +921,17 @@ class Agent:
                 "port": os.path.basename(self.ae3.port or "")}
 
     def ae3_time(self, req):
+        if req.get("rom_name") is not None:                     # bite 5b: a model in /rom (ours, or already there)
+            if not ROM_NAME.match(req["rom_name"]):
+                raise Stop(LOAD_FAILED, f"refused: {req['rom_name']!r} is not a /rom model name")
+            return self._time(self.ae3, "/rom/" + req["rom_name"], req)
         if not FLASH_NAME.match(req["flash_name"]):
             raise Stop(LOAD_FAILED, f"refused: {req['flash_name']!r} is not a name of ours")
         return self._time(self.ae3, "/flash/" + req["flash_name"], req)
+
+    def ae3_restore(self, req):
+        """Bite 5b: the AE3's ROMFS0 put back (the backup's partition), as the N6's restore."""
+        return self._romfs_restore(self.ae3, req)
 
     def ae3_remove(self, req):
         """Our files off /flash, each checked gone; the listing after is returned for the run record."""

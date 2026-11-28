@@ -11,21 +11,62 @@ The way back is built in, as the N6's (D82c): any stop rule after a copy may hav
 (cameras/ae3/flash_pass1). Then `finish()` hard-resets the AE3 so its own main.py runs again (as D82d). A removal that
 does not verify is the `restore_failed` stop rule.
 
-Builders and QE run this against the fake AE3 (tests/fake_ae3.py): a fake mpremote over a folder that stands for /flash.
+The ROMFS0 route (S7 bite 5b, D82), `route="romfs0"`, for files the heap cannot take (a /rom model is memory-mapped,
+not copied into the heap). As the N6's: one image built on the laptop, the AE3 backup's ROMFS0 entries (22, byte for
+byte and in their order, at the AE3's model alignment 16) then ours, written with `dfu-util -a 6 -D` (alt 6 only:
+never BOOT, never RECOVERY), read back (compared up to the image's length: the partition past it is not erased),
+booted by a read of TOC (alt 4) with -R, `/rom` listed and checked. Only /rom files are written: each model must be
+the AE3 step's /rom compile (bite 5b-i, `targets/ae3/rom/`, its sha256 in fit.json's `rom`). Any stop rule after the
+write may have started, and the card's end, put the backup's ROMFS0 back (the backup file's first 25,165,824 bytes),
+read back whole, booted, /rom equal to the backup's 22 entries: its own rig-log change. `use_rom` times models already
+in /rom (the earlier work's stage1 files) with no write. Every dfu-util call is pinned by the AE3's DFU serial.
+
+Builders and QE run this against the fake AE3 (tests/fake_ae3.py): a fake mpremote over a folder that stands for /flash,
+and (bite 5b) a fake bootloader over a small ROMFS0.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 from pathlib import Path
 
-from app.bench import riglog
+from app.bench import riglog, romfs
 from app.bench.board import LOAD_FAILED, NOT_LOADED, RESTORE_FAILED, BoardError, Model
-from app.bench.n6_board import check_input, rom_name
+from app.bench.n6_board import Backup, check_input, image_entries, rom_name
 from app.bench.pi_board import PiBoard
 from app.bench.transport import Transport
 from app.bench.units import Unit
 
 REMOVE_UNDO = "none needed: this removes our own nb_*.tflite files; /flash is then as in the rig backup"
+# S7 bite 5b: the AE3's model area. OMV_ROMFS_PART0_LENGTH for the HP core (boards/OPENMV_AE3/board_config.h :141).
+PARTITION = 0x01800000
+# The rig backup of 2026-11-27 (never in git): the AE3's ROMFS0 read twice on the Pi, identical
+# (cameras/SHA256SUMS_partitions.txt: 25,165,828 bytes, sha256 2f1af043…).
+BACKUP = Path("~/NereusData/urchin_detector_pipeline/rig_backup/2026-11-27/cameras/ae3/dfu/ae3_ROMFS0.bin").expanduser()
+BACKUP_SHA256 = "2f1af0437d71234b4210834b4d0914aad9b684e796b2d81c9d7a02b405ced57c"
+IMAGE_NAME, BACKUP_NAME = "ae3_romfs0_ours.img", "ae3_romfs0_backup.img"     # in the agent's models/ folder
+RESTORE_UNDO = "none needed: this writes the backup's own ROMFS0 back to the AE3 (the state before the bench work)"
+WRITE_UNDO = ("write the backup's ROMFS0 back to the AE3 (the job's own restore, or RESTORE.md \"AE3: restore a "
+              "partition\", alt ROMFS0), then delete ae3_*.img from the agent's models/")
+
+
+def rom_file_checked(path: Path) -> str:
+    """A model for the AE3's ROMFS0 must be the AE3 step's /rom compile (bite 5b-i): `targets/ae3/rom/<file>`, its sha256
+    the one fit.json's `rom` records. Returns the sha256, or LOAD_FAILED saying why (nothing is sent)."""
+    path = Path(path)
+    fit = path.parent.parent / "fit.json"
+    try:
+        rec = json.loads(fit.read_text()).get("rom") or {}
+    except (OSError, ValueError):
+        rec = {}
+    have = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+    if path.parent.name != "rom" or not rec.get("converts") or rec.get("sha256") != have:
+        raise BoardError(LOAD_FAILED, f"{path} is not the AE3 step's /rom compile (targets/ae3/rom/, its sha256 in "
+                                      "fit.json's rom): a /rom model is compiled with Vela's RTSS_HP_SRAM_OSPI config "
+                                      "(bite 5b-i). Run its AE3 cell again on What runs where. Nothing was sent")
+    return have
 
 
 def flash_name(name: str) -> str:
@@ -37,8 +78,16 @@ def flash_name(name: str) -> str:
 class AE3Board(PiBoard):
     kind = "ae3"
 
-    def __init__(self, unit: Unit, data_dir, transport: Transport, one_exec: bool = False):
+    def __init__(self, unit: Unit, data_dir, transport: Transport, one_exec: bool = False, route: str = "flash",
+                 dfu_serial: str = "", backup: Path = BACKUP, backup_sha256: str = BACKUP_SHA256,
+                 partition: int = PARTITION):
         super().__init__(unit, data_dir, transport, install=None)
+        if route not in ("flash", "romfs0"):
+            raise ValueError(f"the AE3's route is flash or romfs0, not {route!r}")
+        self.route, self.dfu_serial = route, dfu_serial
+        self.backup_path, self.backup_sha256, self.partition = Path(backup), backup_sha256, partition
+        self.rom_names: dict[str, str] = {}          # bite 5b: model name -> its file in /rom
+        self.romfs_on_board = False                  # True from the moment a ROMFS0 write may have started
         self.one_exec = one_exec                     # the hang probe (Lead call): every stage in one exec
         self.flash_names: dict[str, str] = {}        # model name -> its file on /flash
         self.image_on_board = False      # (the worker's name for it) True from a copy's start until removal verifies
@@ -59,6 +108,8 @@ class AE3Board(PiBoard):
         return {**info, "agent": self.hello}
 
     def _load(self, models: list[Model], files: dict) -> dict:
+        if self.route == "romfs0":
+            return self._load_romfs(models)
         names = {m.name: flash_name(m.name) for m in models}
         if len(set(names.values())) != len(names):
             raise BoardError(LOAD_FAILED, f"two models get the same /flash name ({names}): nothing was sent")
@@ -82,8 +133,88 @@ class AE3Board(PiBoard):
                 "heap_free": done[0].get("heap_free") if done else None,
                 "board_sha256": {d["flash_name"]: d["board_sha256"] for d in done}}
 
+    def _pinned(self, stop: str) -> None:
+        if not self.dfu_serial:
+            raise BoardError(stop, "no DFU serial for the bench AE3: set [bench] ae3_dfu_serial in config.local.toml "
+                                   "(the rig backup's cameras/ae3/dfu_list.txt). Nothing was sent or written")
+
+    def _backup(self) -> Backup:
+        return Backup(self.backup_path, self.backup_sha256, self.partition, board="AE3",
+                      model_align=romfs.AE3_MODEL_ALIGN)
+
+    def _load_romfs(self, models: list[Model]) -> dict:
+        """Our image (the backup's entries + ours, at 16) into ROMFS0 by the agent; a fault restores the backup."""
+        self._pinned(LOAD_FAILED)
+        for m in models:
+            rom_file_checked(Path(m.path))
+        backup = self._backup()
+        ours = [romfs.Entry(rom_name(m.name), Path(m.path).read_bytes(), romfs.AE3_MODEL_ALIGN) for m in models]
+        try:
+            image = romfs.with_ours(backup.entries, ours, self.partition)
+        except romfs.RomfsError as e:
+            raise BoardError(LOAD_FAILED, f"the AE3's ROMFS0 image cannot be built: {e}. Nothing was sent") from None
+        image_entries(image, self.partition, romfs.AE3_MODEL_ALIGN)       # decodes and re-encodes to itself
+        rom = {**backup.rom, **{e.name: len(e.data) for e in ours}}
+        local = self._stored(image)
+        self.connect()
+        self._backup_on_pi(backup)                   # the way back is on the Pi before the first write
+        self.transport.put(local, IMAGE_NAME)
+        sha = hashlib.sha256(image).hexdigest()
+        names = {m.name: rom_name(m.name) for m in models}
+        with riglog.change(self.data_dir, self.unit.name, self.kind,
+                           f"write our ROMFS0 image to the AE3 (DFU alt 6; {', '.join(sorted(names.values()))})",
+                           WRITE_UNDO, fake=self.unit.fake, sha256={IMAGE_NAME: sha}):
+            try:
+                done = self.transport.request("load", kind="ae3", route="romfs0", dfu_serial=self.dfu_serial,
+                                              image=IMAGE_NAME, image_sha256=sha, image_len=len(image),
+                                              backup=BACKUP_NAME, backup_sha256=backup.sha256, rom=rom,
+                                              ours=sorted(names.values()))
+            except BoardError as e:
+                if e.detail.get("written", True):        # unknown (the agent ended, a timeout): restore anyway
+                    self.romfs_on_board = self.image_on_board = True
+                    self._restore_after(e)
+                raise
+        self.rom_names, self.romfs_on_board, self.image_on_board, self.reached = names, True, True, True
+        return {**done, "route": "ROMFS0 (DFU alt 6)", "image_sha256": sha, "image_bytes": len(image),
+                "image_path": str(local), "rom_names": names}
+
+    def use_rom(self, names: list[str]) -> dict:
+        """Time models already in the AE3's /rom (the earlier work's stage1 files), with no write: not a rig change."""
+        info = self.info()
+        rom = info.get("rom") or {}
+        missing = [n for n in names if n not in rom]
+        if missing:
+            raise BoardError(NOT_LOADED, f"{', '.join(missing)} is not in the AE3's /rom (it lists {len(rom)}: "
+                                         f"{', '.join(sorted(rom)) or 'nothing'}); nothing was written")
+        self.rom_names = {n: n for n in names}
+        return {"loaded": sorted(names), "route": "already in /rom (no write)", "rom": rom}
+
+    def _backup_on_pi(self, backup: Backup) -> None:
+        if self.transport.request("file_sha256", name=BACKUP_NAME)["sha256"] != backup.sha256:
+            self.transport.put(self._stored(backup.partition), BACKUP_NAME)
+
+    def _stored(self, data: bytes) -> Path:
+        """One copy of each image in <data_dir>/bench/ae3_images/<sha256>.img (as D82e for the N6's)."""
+        d = Path(self.data_dir) / "bench" / "ae3_images"
+        d.mkdir(parents=True, exist_ok=True)
+        p = d / f"{hashlib.sha256(data).hexdigest()}.img"
+        if not p.is_file() or p.stat().st_size != len(data):
+            tmp = p.with_suffix(".tmp")
+            tmp.write_bytes(data)
+            os.replace(tmp, p)
+        return p
+
     def time(self, name: str, n: int) -> dict:
         self.connect()
+        if name in self.rom_names:                       # bite 5b: from /rom (ours in ROMFS0, or already there)
+            try:
+                t = self.transport.request("time", kind="ae3", rom_name=self.rom_names[name], n=n,
+                                           one_exec=self.one_exec)
+                check_input(t)
+                return t
+            except BoardError as e:
+                self._restore_after(e)
+                raise
         if name not in self.flash_names:
             raise BoardError(NOT_LOADED, f"{name} is not on the AE3's /flash: load it first")
         try:
@@ -110,12 +241,22 @@ class AE3Board(PiBoard):
             done = self.restore()
         except BoardError as r:
             e.stop = RESTORE_FAILED
-            e.args = (f"{e} — and then removing our files from the AE3's /flash did not verify: {r}",)
+            way = ("putting the backup's ROMFS0 back" if self.route == "romfs0"
+                   else "removing our files from the AE3's /flash")
+            e.args = (f"{e} — and then {way} did not verify: {r}",)
             return
-        e.args = (f"{e} — our files were then removed from the AE3's /flash ({', '.join(done['removed'])})",)
+        e.args = ((f"{e} — the AE3's ROMFS0 was then put back from the backup: read back identical "
+                   f"({done['readback_sha256'][:16]}…), /rom lists its {len(done['rom'])} entries")
+                  if self.route == "romfs0" else
+                  f"{e} — our files were then removed from the AE3's /flash ({', '.join(done['removed'])})",)
 
     def restore(self) -> dict:
-        """Our files off /flash, each checked gone (a rig change)."""
+        """Our files off /flash, each checked gone (a rig change); on the ROMFS0 route the backup's ROMFS0 back."""
+        if self.route == "romfs0":
+            if not self.romfs_on_board:              # nothing was written (e.g. models already in /rom): no rig change
+                self.rom_names, self.reached = {}, True
+                return {"restored": False, "note": "nothing was written to ROMFS0"}
+            return self._restore_romfs()
         names = sorted(set(self.flash_names.values()))
         with riglog.change(self.data_dir, self.unit.name, self.kind,
                            f"remove {', '.join(names) or 'nothing'} from the AE3's /flash", REMOVE_UNDO,
@@ -128,6 +269,30 @@ class AE3Board(PiBoard):
             except BoardError as r:
                 raise BoardError(RESTORE_FAILED, str(r)) from None
         self.image_on_board, self.flash_names, self.reached = False, {}, True
+        self.restores.append(done)
+        return done
+
+    def _restore_romfs(self) -> dict:
+        """The backup's ROMFS0 written to alt 6, read back whole, booted, /rom equal to its 22 entries (a rig change)."""
+        self._pinned(RESTORE_FAILED)
+        try:
+            backup = self._backup()
+        except BoardError as e:
+            raise BoardError(RESTORE_FAILED, str(e)) from None
+        with riglog.change(self.data_dir, self.unit.name, self.kind, "restore the AE3's ROMFS0 from the backup "
+                           "(DFU alt 6)", RESTORE_UNDO, fake=self.unit.fake, sha256={BACKUP_NAME: backup.sha256}):
+            try:
+                if self.transport.proc is None or self.transport.proc.poll() is not None:
+                    self.hello = None                    # never started, or ended (a fault): start it for the restore
+                    self.connect()
+                self._backup_on_pi(backup)
+                done = self.transport.request("restore", kind="ae3", dfu_serial=self.dfu_serial, backup=BACKUP_NAME,
+                                              backup_sha256=backup.sha256, rom=backup.rom, length=len(backup.partition))
+            except BoardError as r:
+                raise BoardError(RESTORE_FAILED, str(r)) from None
+        done = {**done, "target": "the backup", "target_sha256": backup.sha256}
+        self.romfs_on_board = self.image_on_board = False
+        self.rom_names, self.reached = {}, True
         self.restores.append(done)
         return done
 

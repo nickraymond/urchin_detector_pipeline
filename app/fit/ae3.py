@@ -46,6 +46,7 @@ def compile(tflite: Path, out: Path, job: dict) -> dict:
         if not path.is_file():
             raise ToolsMissing(f"{what} not found: {path}. Fix: set the tools up (DESIGN D52).")
     version = subprocess.run([str(vela), "--version"], capture_output=True, text=True).stdout.strip()
+    _clear_rom(out, tflite)                  # QE PR 153 nits 1-2: a failed compile never leaves an older /rom file
     done = subprocess.run([str(vela), *ARGS, "--output-dir", str(out), "--config", str(ini), str(tflite)],
                           capture_output=True, text=True)
     log = done.stdout + done.stderr
@@ -56,13 +57,19 @@ def compile(tflite: Path, out: Path, job: dict) -> dict:
     return result
 
 
+def _clear_rom(out: Path, tflite: Path) -> None:
+    """Remove an earlier /rom file and its summaries before any compile, so neither a failed main compile nor a failed
+    /rom compile leaves an older /rom file or estimate behind (QE PR 153 nits 1-2)."""
+    rom = out / ROM_DIR
+    for p in [rom / f"{tflite.stem}_vela.tflite", *rom.glob(f"{tflite.stem}_summary_*.csv")] if rom.is_dir() else []:
+        p.unlink()
+
+
 def _rom(vela: Path, ini: Path, tflite: Path, out: Path) -> dict:
     """The /rom file: the same 8-bit file compiled with ROM_ARGS into out/rom/ (bite 5b)."""
     rom = out / ROM_DIR
     rom.mkdir(exist_ok=True)
     made = rom / f"{tflite.stem}_vela.tflite"
-    if made.exists():
-        made.unlink()                          # a failed compile now never leaves an older file to be written
     done = subprocess.run([str(vela), *ROM_ARGS, "--output-dir", str(rom), "--config", str(ini), str(tflite)],
                           capture_output=True, text=True)
     log = done.stdout + done.stderr

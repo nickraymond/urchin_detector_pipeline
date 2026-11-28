@@ -69,3 +69,14 @@ def test_no_rom_compile_when_the_main_compile_fails(tmp_path):
     r = ae3.compile(src, out, job)
     assert r["converts"] is False and "rom" not in r
     assert Path(str(vela) + ".calls").read_text().split() == ["RTSS_HP_DTCM_MRAM"]
+
+
+def test_a_failed_main_compile_leaves_no_older_rom_file_or_summary(tmp_path):
+    """QE PR 153 nits 1-2."""
+    src, out, job, vela = setup(tmp_path)
+    ae3.compile(src, out, job)
+    assert (out / "rom" / "model_int8_vela.tflite").exists()
+    (vela.parent / "fail").write_text("RTSS_HP_DTCM_MRAM")
+    r = ae3.compile(src, out, job)
+    assert r["converts"] is False and "rom" not in r
+    assert not list((out / "rom").iterdir()) or [p.name for p in (out / "rom").iterdir()] == ["compile.log"]

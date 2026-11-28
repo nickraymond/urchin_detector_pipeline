@@ -6,6 +6,11 @@ over <state>/flash/, a folder that stands for the AE3's /flash. State files: `mo
 the fake N6). Faults: cp_fails (n copies fail after writing half the file), corrupt_copy (n copies flip a byte),
 rm_fails, rm_keeps (rm says done and leaves the file), reset_at_stage (the timing's stage k drops the board into its
 bootloader), flash_free (bytes). A port whose name holds Pyboard (the N6) answers only "NB:N6".
+
+Bite 5b (the ROMFS0 route): `romfs0.bin` stands for ROMFS0 (alt 6); /rom lists its entries (ROM when it is absent).
+`machine.bootloader()` puts the fake in its bootloader; dfu-util then lists all eight alts (BOOT ... RECOVERY) under
+the serial in `serial` (default FAKE0AE3SERIAL), writes and reads alt 6, and boots on a read of alt 4 (TOC) with -R
+(exit 251). A write to any other alt leaves `alt<n>_written`; selecting alt 0 or 7 at all leaves `alt<n>_selected`.
 """
 
 import hashlib
@@ -15,9 +20,20 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from app.bench import romfs  # noqa: E402
 from app.bench.agent.bench_agent import synthetic_bytes  # noqa: E402
 
 ROM = {"fomo_face_detection.tflite": 37680, "person_detect.tflite": 244256}
+SERIAL = "FAKE0AE3SERIAL"
+ALTS = ((7, "RECOVERY"), (6, "ROMFS0"), (5, "RWFS"), (4, "TOC"), (3, "ROMFS1"), (2, "HE"), (1, "HP"), (0, "BOOT"))
+
+
+def rom(s):
+    p = s.d / "romfs0.bin"
+    if not p.is_file():
+        return dict(ROM)
+    entries, _ = romfs.decode(p.read_bytes())
+    return {e.name: len(e.data) for e in entries}
 
 
 class State:
@@ -64,12 +80,19 @@ def stage(s, k, code):
                "predict": {}}
     if kind == "model":
         path = re.search(r"ml\.Model\('([^']+)'\)", code).group(1)
-        f = s.d / "flash" / path[len("/flash/"):] if path.startswith("/flash/") else None
-        if not f or not f.is_file():
-            print(f"Traceback (most recent call last):\nOSError: [Errno 2] ENOENT {path}")
-            return 1
-        s.put("model", path)
-        answers["model"] = {"mem_after_load": int(s.get("heap", "4000000")) - f.stat().st_size}
+        if path.startswith("/rom/"):                   # bite 5b: memory-mapped, no heap copy
+            if path[len("/rom/"):] not in rom(s):
+                print(f"Traceback (most recent call last):\nOSError: [Errno 2] ENOENT {path}")
+                return 1
+            s.put("model", path)
+            answers["model"] = {"mem_after_load": int(s.get("heap", "4000000")) - 1000}
+        else:
+            f = s.d / "flash" / path[len("/flash/"):] if path.startswith("/flash/") else None
+            if not f or not f.is_file():
+                print(f"Traceback (most recent call last):\nOSError: [Errno 2] ENOENT {path}")
+                return 1
+            s.put("model", path)
+            answers["model"] = {"mem_after_load": int(s.get("heap", "4000000")) - f.stat().st_size}
     if kind == "image":
         image = synthetic_bytes(8, 8, 3)
         answers["image"] = {"input_sha256": hashlib.sha256(image).hexdigest(), "input_bytes": len(image)}
@@ -120,6 +143,10 @@ def mpremote(s, args):
         print(f"mpremote: rm: {rest[1]}: No such file or directory")
         return 1
     code = rest[1] if len(rest) > 1 else ""
+    if "machine.bootloader()" in code:                 # bite 5b: into the bootloader (the port drops)
+        s.put("mode", "dfu")
+        print("Traceback (most recent call last):\nOSError: [Errno 5] Input/output error")
+        return 1
     if code.count("'stage': ") > 1:                    # one exec: every stage in one script (the hang probe)
         ends = [code.index("\n", m.end()) + 1 if "\n" in code[m.end():] else len(code)
                 for m in re.finditer(r"'stage': \d+", code)]
@@ -143,7 +170,7 @@ def mpremote(s, args):
         print("NB:" + json.dumps({"size": f.stat().st_size if f.is_file() else None,
                                   "sha256": hashlib.sha256(f.read_bytes()).hexdigest() if f.is_file() else None}))
     elif "os.listdir('/rom')" in code:
-        print("NB:" + json.dumps(ROM))
+        print("NB:" + json.dumps(rom(s)))
     elif "firmware" in code:
         print("NB:" + json.dumps({"board_type": "AE3", "firmware": "fake AE3 5.0.1", "machine": "fake AE3",
                                   "mem_free": int(s.get("heap", "4000000"))}))
@@ -156,13 +183,50 @@ def mpremote(s, args):
 
 
 def dfu_util(s, args):
-    if "-l" in args and s.get("mode", "app") == "dfu":
-        print('Found DFU: [37c5:96e3] ver=0200, devnum=11, cfg=1, intf=0, path="1-1.2", alt=6, name="ROMFS0", '
-              'serial="FAKE0AE3SERIAL"')
-        return 0
+    serial = s.get("serial", SERIAL)
+    if "-a" in args and int(args[args.index("-a") + 1]) in (0, 7):
+        s.put(f"alt{args[args.index('-a') + 1]}_selected", "1")      # never BOOT, never RECOVERY: the tests check
+    if "-D" in args:
+        s.put("dfu_written", "1")                      # the /flash route never writes over DFU: the tests check this
+    if s.get("mode", "app") != "dfu" or ("-S" in args and args[args.index("-S") + 1] != serial):
+        if "-l" in args:
+            return 0
+        print("dfu-util: No DFU capable USB device available")
+        return 74
     if "-l" in args:
+        print("".join(f'Found DFU: [37c5:96e3] ver=0200, devnum=11, cfg=1, intf=0, path="1-1.2", alt={a}, '
+                      f'name="{n}", serial="{serial}"\n' for a, n in ALTS))
         return 0
-    s.put("dfu_written", "1")                          # the /flash route never writes over DFU: the tests check this
+    alt = int(args[args.index("-a") + 1])
+    part = s.d / "romfs0.bin"
+    size = int(s.get("partition", "65536"))
+    if not part.is_file():
+        part.write_bytes(b"\xff" * size)
+    if "-D" in args:
+        if alt != 6:
+            s.put(f"alt{alt}_written", "1")
+            return 0
+        if s.take("write_fails"):
+            print("dfu-util: Error during download")
+            return 74
+        data = Path(args[args.index("-D") + 1]).read_bytes()
+        old = part.read_bytes()
+        new = bytearray(data + old[len(data):])        # past the image the partition keeps its old bytes
+        if s.take("corrupt_write"):
+            new[100] ^= 0xFF
+        part.write_bytes(bytes(new))
+        print("Download done.")
+        return 0
+    if "-U" in args:
+        out = Path(args[args.index("-U") + 1])
+        if out.exists():
+            print(f"dfu-util: Cannot open file {out} for writing")
+            return 74
+        out.write_bytes(part.read_bytes() + b"\x00" * 4 if alt == 6 else b"\x00" * 8192)
+        if "-R" in args:
+            s.put("mode", "app")
+            return 251                                 # RESTORE.md: exit 251 after -R is normal
+        return 0
     return 1
 
 
