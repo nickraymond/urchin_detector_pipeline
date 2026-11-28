@@ -222,14 +222,21 @@ def test_one_exec_names_the_last_stage_that_answered(rig):
         in str(e.value)
 
 
-def test_one_exec_is_a_camera_card_option(tmp_path):
+def test_one_exec_is_the_camera_cards_default_and_per_stage_an_option(tmp_path):
+    """D83f (Lead call, lead 2, after P1 and P2): an N6 or AE3 card times in one exec unless it asks for per stage."""
     from app.bench import card
     from app.bench.worker import board_settings
     bench = parse({"field_units": ["f"], "units": {"b": {"ssh_host": "b", "cameras": ["n6", "ae3"]}}})
     (tmp_path / "m.tflite").write_bytes(b"x")
-    form = {"question": "q", "unit": "b", "board": "ae3", "models": "m.tflite", "one_exec": "on", "windows": "3",
+    form = {"question": "q", "unit": "b", "board": "ae3", "models": "m.tflite", "windows": "3",
             "n": "20", "cost_minutes": "5", "pass_bar": "p", "written_by": "lead", "stop_rules": "r\n" + card.RESTORE_RULE}
-    c = card.build(tmp_path, bench, form)
-    assert c["one_exec"] is True and board_settings(c, bench.unit("b")) == {"one_exec": True}
-    with pytest.raises(card.CardError, match="one exec"):
-        card.build(tmp_path, bench, {**form, "board": "pi"})
+    for board in ("ae3", "n6"):
+        c = card.build(tmp_path, bench, {**form, "board": board})
+        assert c["one_exec"] is True and board_settings(c, bench.unit("b")).get("one_exec") is True
+        c = card.build(tmp_path, bench, {**form, "board": board, "per_stage": "on"})
+        assert c["one_exec"] is False and "one_exec" not in board_settings(c, bench.unit("b"))
+    assert "one_exec" not in card.build(tmp_path, bench, {**form, "board": "pi"})
+    with pytest.raises(card.CardError, match="per stage"):
+        card.build(tmp_path, bench, {**form, "board": "pi", "per_stage": "on"})
+    old = {k: v for k, v in card.build(tmp_path, bench, form).items() if k != "one_exec"}   # saved before D83f
+    assert board_settings(old, bench.unit("b")) == {}                                  # keeps its reviewed meaning
