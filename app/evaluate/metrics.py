@@ -107,6 +107,11 @@ def draws(files: list[str], groups: dict[str, str] | None = None, n: int = DRAWS
     return out
 
 
+def _factor(factor, frame: dict) -> float:
+    """The eval scale of one frame: one factor for the model (D90), or per frame for a simulated sensor (D96)."""
+    return float((factor.get(frame["file"]) if isinstance(factor, dict) else factor) or 1.0)
+
+
 def _stats(frames: list[dict], predictions: dict[str, list], c: int, factor: float | None, threshold: float) -> dict:
     """Per frame, for class c: everything a figure sums or averages (arrays over the frames)."""
     rows, scored = [], []
@@ -118,7 +123,7 @@ def _stats(frames: list[dict], predictions: dict[str, list], c: int, factor: flo
         scored.append(np.column_stack([p_all[:, 4], hit_all]).reshape(-1, 2))
         hit, found = match(p, t)
         n_t, e = len(t), len(p) - len(t)
-        small = np.minimum(t[:, 2], t[:, 3]) * (factor or 1.0) < SMALL_PX
+        small = np.minimum(t[:, 2], t[:, 3]) * _factor(factor, f) < SMALL_PX
         area = f["width"] * f["height"]
         largest = ((100 * (p[:, 2] * p[:, 3]).max() / area if len(p) else 0.0)
                    - 100 * (t[:, 2] * t[:, 3]).max() / area) if n_t else np.nan
@@ -176,7 +181,7 @@ def _collapsed(ci: dict, shares: dict) -> dict:
     return notes
 
 
-def figures(frames: list[dict], predictions: dict[str, list], class_ids: list[int], factor: float | None,
+def figures(frames: list[dict], predictions: dict[str, list], class_ids: list[int], factor,
             threshold: float, groups: dict[str, str] | None = None) -> dict:
     """frames: the test samples ({"file", "width", "height", "boxes": [[class id, x, y, w, h]]}); predictions:
     file -> [[class id, x, y, w, h, score]] (native pixels); groups: file -> site-and-date group, or None.
@@ -221,3 +226,46 @@ def figures(frames: list[dict], predictions: dict[str, list], class_ids: list[in
             "frames": len(frames),
             "intervals": {"level": 0.95, "wilson": list(WILSON),
                           **{k: v for k, v in boot.items() if k != "index"}}}
+
+
+SIZE_BINS = 4            # D96: recall by urchin size in pixels, in quartiles of the class's own true boxes
+SIZE_BINS_MIN = 8        # fewer true objects than this: one bin
+
+
+def recall_by_size(frames: list[dict], predictions: dict[str, list], class_ids: list[int], factor,
+                   threshold: float) -> dict:
+    """D96 (S9 bite 7): per class, recall at `threshold` split by the true box's shorter side in pixels at the
+    eval's scale (factor: one number, or file -> factor for a simulated sensor). The bins are the quartiles of
+    the class's own true boxes at that scale, so each bin holds about a quarter of its objects, the same objects
+    at every sensor width; matching is `match`, as for recall. Each bin: {"px": [low, high], "objects", "found",
+    "value", "interval"} with the Wilson interval on its objects (objects of one frame are not independent: the
+    interval is narrower than the truth, the note says so)."""
+    out = {}
+    for c in class_ids:
+        sides, found = [], []
+        for f in frames:
+            t = np.array([b[1:5] for b in f["boxes"] if b[0] == c], float).reshape(-1, 4)
+            p = np.array([b[1:6] for b in predictions.get(f["file"], []) if b[0] == c], float).reshape(-1, 5)
+            _, hit = match(p[p[:, 4] >= threshold], t)
+            sides += list(np.minimum(t[:, 2], t[:, 3]) * _factor(factor, f))
+            found += list(hit)
+        sides, found = np.array(sides, float), np.array(found, bool)
+        if not len(sides):
+            out[str(c)] = []
+            continue
+        n_bins = SIZE_BINS if len(sides) >= SIZE_BINS_MIN else 1
+        edges = np.quantile(sides, np.linspace(0, 1, n_bins + 1))
+        at = np.clip(np.searchsorted(edges, sides, side="right") - 1, 0, n_bins - 1)
+        bins = []
+        for k in range(n_bins):
+            inside = at == k
+            n, hit = int(inside.sum()), int(found[inside].sum())
+            if not n:
+                continue            # equal edges (many boxes of one size): that bin's objects sit in the next
+            bins.append({"px": [round(float(sides[inside].min()), 2), round(float(sides[inside].max()), 2)],
+                         "objects": n, "found": hit, "value": round(hit / n, 6), "interval": wilson(hit, n)})
+        out[str(c)] = bins
+    return {"classes": out, "threshold": threshold, "side": "shorter side of the true box, px at this scale",
+            "bins": f"quartiles of each class's own true boxes (one bin under {SIZE_BINS_MIN} objects)",
+            "interval_note": "Wilson on the bin's objects; objects of one frame succeed or fail together, so the "
+                             "true spread is wider"}
