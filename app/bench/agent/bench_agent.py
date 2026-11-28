@@ -344,6 +344,18 @@ def sha256_head(path, n):
     return h.hexdigest(), n - left
 
 
+BY_ID = re.compile(r"usb-[^\s\"'/]*?-if\d\d")      # a /dev/serial/by-id name: it holds the board's USB serial
+
+
+def mask_ports(text):
+    """QE 10 (PR 129 nit), QE 11 (card 10): no by-id port name in agent.log, an answer or run.json, as it carries the
+    board's serial. It reads <N6 port>, <AE3 port> or <by-id port>."""
+    def name(m):
+        n = m.group(0)
+        return "<N6 port>" if "Pyboard" in n else "<AE3 port>" if "OpenMV_Camera" in n else "<by-id port>"
+    return BY_ID.sub(name, text)
+
+
 N6_PORT_NAME = "Pyboard"       # RESTORE.md: the N6's /dev/serial/by-id name holds Pyboard, the AE3's OpenMV_OpenMV_Camera
 
 
@@ -372,7 +384,7 @@ class N6:
         serial either): ours reads <n6_dfu_serial>, any other only by its last 4 digits."""
         if self.serial:
             text = text.replace(self.serial, "<n6_dfu_serial>")
-        return re.sub(r'serial="([^"<]*)"', lambda m: f'serial="…{m.group(1)[-4:]}"', text)
+        return mask_ports(re.sub(r'serial="([^"<]*)"', lambda m: f'serial="…{m.group(1)[-4:]}"', text))
 
     def run(self, argv, limit_s, tail=1500):
         """One tool call; its command line, exit code and output go to stderr, which is the run's agent.log (QE 10:
@@ -433,6 +445,10 @@ class N6:
         last = f"stage {k - 1} ({names[k - 2]})" if k > 1 else "none"
         where = f"stage {k} ({name}) did not answer; the last stage that answered: {last}"
         extra = {"stage_failed": k, "stage_name": name, "last_stage": k - 1}
+        if found is not None and found.get("stage") == k:      # QE 11, card 10: it printed its marker, then hung
+            extra["printed"] = True
+            where = (f"stage {k} ({name}) printed its marker ({json.dumps(found)}) but its exec did not end"
+                     f"{'' if rc is None else f' cleanly (exit {rc})'}; the last stage that ended: {last}")
         if rc is None:
             raise Stop(NO_ANSWER, f"{where}: no end within {limit_s:g} s. {out.strip()[-400:]}", **extra)
         gone = not os.path.exists(port)
@@ -720,13 +736,15 @@ class Agent:
                 "rom": listing, "port": os.path.basename(self.n6.port or "")}
 
     def n6_restore(self, req):
-        """The backup's partition back into ROMFS0, read back whole, booted, /rom equal to the backup's listing."""
+        """The restore's image (the backup's partition, or D82g's stock image) into ROMFS0, read back (capped at its
+        length), booted, /rom equal to its listing."""
         try:
             backup = self._n6_file(req["backup"], req["backup_sha256"])
-            if os.path.getsize(backup) != PARTITION:
-                raise Stop(RESTORE_FAILED, f"the backup on the Pi is {os.path.getsize(backup):,} bytes, not the "
-                                           f"partition's {PARTITION:,}")
-            have, listing = self.n6.flash(backup, PARTITION, req["backup_sha256"], req["rom"])
+            length = int(req.get("length", PARTITION))       # D82g: the stock image is shorter than the partition
+            if os.path.getsize(backup) != length or length > PARTITION:
+                raise Stop(RESTORE_FAILED, f"the restore's image on the Pi is {os.path.getsize(backup):,} bytes, not "
+                                           f"the {length:,} the laptop sent (model area {PARTITION:,})")
+            have, listing = self.n6.flash(backup, length, req["backup_sha256"], req["rom"])
         except Stop as e:
             raise Stop(RESTORE_FAILED, f"the restore of ROMFS0 did not finish: {e}") from None
         return {"restored": True, "readback_sha256": have, "rom": listing}
@@ -976,6 +994,11 @@ def fake_step(argv, venv):
     return 0, "pretended: " + " ".join(argv[1:])
 
 
+def masked_json(agent, obj):
+    """An answer with no board serial and no by-id port name anywhere in it (its `port` fields included)."""
+    return json.loads(agent.n6.masked(json.dumps(obj)))
+
+
 def serve(agent, lines, write):
     """Answer each request line; a request that cannot be read is answered too, never silently dropped."""
     for line in lines:
@@ -991,7 +1014,7 @@ def serve(agent, lines, write):
             continue
         agent.alive = lambda done, rid=rid: write({"id": rid, "alive": True, "done": done})
         try:
-            write({"id": rid, "ok": True, **agent.handle(req)})
+            write(masked_json(agent, {"id": rid, "ok": True, **agent.handle(req)}))
         except Stop as e:
             write({**e.extra, "id": rid, "ok": False, "stop": e.stop, "error": agent.n6.masked(str(e))})
         except Exception as e:                         # a fault in the agent itself: reported, the agent keeps going
@@ -1013,7 +1036,8 @@ def main(argv):
     mpremote = os.path.expanduser("~/mpv/bin/mpremote")             # the Pi's mpremote (RESTORE.md)
     tools = {"mpremote": opt("--mpremote", mpremote if os.path.exists(mpremote) else "mpremote"),
              "dfu_util": opt("--dfu-util", "dfu-util"), "ports_glob": opt("--ports", N6_PORTS)}
-    global PARTITION, BACK_S, SETTLE_S
+    global PARTITION, BACK_S, SETTLE_S, TOOL_S
+    TOOL_S = float(opt("--tool-s", TOOL_S))                       # tests only: a hang found in seconds
     PARTITION = int(opt("--partition", PARTITION))                # tests only: a small fake model area
     BACK_S = float(opt("--back-s", BACK_S))
     SETTLE_S = float(opt("--settle-s", SETTLE_S))

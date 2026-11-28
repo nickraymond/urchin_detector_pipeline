@@ -17,6 +17,16 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-28 — Sprint S7 — Card 10's job faults; the N6 ends each card on stock ROMFS0 (D82g) (S7 builder 4)
+**Branch:** sprint/7-card10-faults (from PR 145's branch)
+**Done:** QE 11's three job faults from card 10: a stage that printed its marker and then hung is reported so
+(`printed` in run.json); by-id port names masked everywhere; a restore_failed hint for a board on USB with no raw REPL.
+D82g: the N6's restore target is OpenMV v5.0.1's own romfs0.img for a real unit; the October backup is its undo.
+**Broke/surprised us:** nothing; the old "from the backup" wording is kept, the target's name filling it in.
+**Next:** QE; the lead's question whether a load should build on the stock image's entries now (TRACKER).
+
+---
+
 ## 2026-11-28 — Sprint S7 — Bite 5a: the AE3's /flash route (D82) (S7 builder 4)
 **Branch:** sprint/7-ae3-route
 **Done:** the agent's AE3 (asked by `omv.board_type()` on its own port only) and `AE3Board`: a load copies the model to

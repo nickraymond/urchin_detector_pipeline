@@ -83,6 +83,10 @@ def hint(stop: str, run: dict) -> str:
     card 7: a no-write card's text said "the job put ROMFS0 back")."""
     if run.get("board") == "ae3" and stop in AE3_HINTS:
         return AE3_HINTS[stop]
+    if stop == RESTORE_FAILED and "raw repl" in str(run.get("error", "")).lower():     # QE 11, card 10
+        return ("the board is on USB but does not enter its raw REPL (it hung): nothing more can be asked of it. Run "
+                "nothing more on the rig; replug its USB or power-cycle the Pi's USB (a physical step: Nick), then a "
+                "restore-only card, reviewed by QE, before anything else")
     if stop == BOARD_RESET and not run.get("restores"):
         return ("the N6 reset itself during the timing (its port dropped or it showed its bootloader). Nothing had "
                 "been written to it, so nothing was restored; the end step booted it and reset it. The message names "
@@ -155,7 +159,7 @@ def main() -> None:
             run.update(outcome="done", ended=_now(), restores=list(board.restores))
             _write(folder / "run.json", run)
             _close(board)
-            jw.emit("done", message=f"ROMFS0 restored from the backup: read back identical "
+            jw.emit("done", message=f"ROMFS0 restored from {r.get('target', 'the backup')}: read back identical "
                                     f"({r['readback_sha256'][:16]}…), /rom lists {len(r['rom'])} entries")
             return
         if c.get("romfs_image"):                          # D82f: a whole given ROMFS0 image (OpenMV's stock one)
@@ -201,7 +205,8 @@ def main() -> None:
                                e.detail)          # QE 11, card 8: run.json keeps the first error's stage
         _close(board)
         if e.detail.get("stage_failed"):                  # the N6's stages: which one, and the last that answered
-            run["stage"] = {k: e.detail[k] for k in ("stage_failed", "stage_name", "last_stage") if k in e.detail}
+            run["stage"] = {k: e.detail[k] for k in ("stage_failed", "stage_name", "last_stage", "printed")
+                            if k in e.detail}             # printed: its marker came, then it hung (QE 11, card 10)
         run.update(outcome=f"stopped: {e.stop}", ended=_now(), error=str(e),
                    restores=getattr(locals().get("board"), "restores", []))     # the N6's built-in restore (bite 4b)
         _write(folder / "run.json", run)
@@ -216,7 +221,7 @@ def main() -> None:
         board = locals().get("board")
         failed = _end_restore(board, run)
         _close(board)
-        note = (f" The end of the card did not finish: {failed}. Next: {hint(failed.stop, run)}."
+        note = (f" The end of the card did not finish: {failed}. Next: {hint(failed.stop, {**run, "error": str(failed)})}."
                 if failed else " ROMFS0 was put back from the backup." if run.get("restores") else "")
         run.update(outcome=f"stopped: {failed.stop if failed else 'error'}", ended=_now(),
                    error=f"{type(e).__name__}: {e}.{note}")
@@ -232,7 +237,7 @@ def main() -> None:
         run.update(outcome=f"stopped: {failed.stop}", ended=_now(), error=str(failed))
         _write(folder / "run.json", run)
         raise RuntimeError(f"stop rule {failed.stop}: every window was timed, but the end of the card (restore, then "
-                           f"hard reset) did not finish: {failed}. Next: {hint(failed.stop, run)}.") from None
+                           f"hard reset) did not finish: {failed}. Next: {hint(failed.stop, {**run, "error": str(failed)})}.") from None
     run.update(outcome="done", ended=_now())
     _write(folder / "run.json", run)
     s = runs.summary(folder)["models"]

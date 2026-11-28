@@ -95,6 +95,11 @@ def mpremote(s, args):
             print("Traceback (most recent call last):\n  File \"<stdin>\", line 2, in <module>\n"
                   f"NameError: name '{'ml' if k == 2 else 'm'}' isn't defined")
             return 1
+        if s.faults.get("hang_after_marker") == k:          # card 10: the marker comes, then the exec never ends
+            print("NB:" + json.dumps({"stage": k, "mem_after_load": 25_577_776}), flush=True)
+            import time
+            time.sleep(30)
+            return 0
         if s.faults.get("reset_at_stage") == k and s.faults.get("self_recovers"):   # card 8
             a, b = s.faults["self_recovers"]
             s.put("mode", "dead")

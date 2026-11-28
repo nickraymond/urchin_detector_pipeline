@@ -233,7 +233,8 @@ def open_board(unit: Unit, kind: str, data_dir, bench=None, log_dir=None, thread
                               "config.local.toml (the rig backup's cameras/n6/dfu_list.txt); nothing is written to an "
                               "unpinned N6")
             return N6Board(unit, data_dir, SshTransport(unit, bench.field_units, log=log), work_dir=log_dir or data_dir,
-                           dfu_serial=bench.n6_dfu_serial, csi_first=csi_first)
+                           dfu_serial=bench.n6_dfu_serial, csi_first=csi_first,
+                           restore_to="stock")      # D82g (Lead call, lead 2): the N6 ends each card on stock v5.0.1
         from app.bench.pi_board import PiBoard
         return PiBoard(unit, data_dir, SshTransport(unit, bench.field_units, runtime=runtime, log=log), threads=threads,
                        install=runtime)                   # the runtime's own environment (D89; ONNX Runtime: bite 3)

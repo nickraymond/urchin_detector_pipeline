@@ -622,6 +622,14 @@ against the fake board only; the rig test session runs each board's first card a
       (vendor fomo, CSI first) on it; then our model. Stock firmware.bin only if card 8 still resets (needs a firmware
       route: alt 1, read-back, its undo the FIRMWARE backup, sha 9681e245…)
 
+- [x] QE 11's card 10 run check, job faults: a stage that printed its marker and then hung says so (`printed`);
+      no by-id port name in run.json, answers or agent.log; restore_failed's hint for "on USB, no raw REPL: replug"
+      *(S7 builder 4)*
+- [x] D82g (Lead call, lead 2): every N6 card ends on the stock v5.0.1 `romfs0.img`; the October backup stays the undo
+      *(S7 builder 4)*
+- [ ] lead: a load still builds our image on the backup's (October) entries (D82a); on stock, should it build on the
+      stock image's entries instead?
+
 **Bite 5 — The AE3 route** (D82; under the one-day AE3 time box, S6's compile time counted)
 - [x] 5a: `/flash` route with a heap check and an on-board size and sha256 check; every AE3 card ends with our
       `nb_*.tflite` files removed and a hard reset *(S7 builder 4; DESIGN, As built, bite 5a; builder's calls for the lead)*
