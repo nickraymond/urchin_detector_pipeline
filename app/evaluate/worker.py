@@ -77,7 +77,8 @@ def main() -> None:
     ids, version = list(job["class_ids"]), int(job["version"])
     frames = runs.test_frames(folder, version, ids)
     width = job.get("sensor_width")           # D96: a simulated sensor's eval keys as -w<width>
-    if f"v{version}-{runs.test_hash(frames, ids)}" + (f"-w{width}" if width else "") != job["key"]:
+    base = f"v{version}-{runs.test_hash(frames, ids)}" + (f"-w{width}" if width else "")
+    if job["key"] != base and not job["key"].startswith(base + "-b"):    # -b<sha>: a re-eval of newer weights
         raise RuntimeError(f"The test set of version {version} is no longer the one this job was made for "
                            "(the version was changed by hand). Start the evaluation again.")
     out = runs.eval_dir(folder, mid, job["key"])

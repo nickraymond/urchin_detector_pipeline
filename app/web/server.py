@@ -31,7 +31,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import config, db, project
 from app.train import job as train_job
-from app.web import datasets_pages, train_pages
+from app.web import datasets_pages, models_pages, train_pages
 from app.jobctl import JobControl, JobError
 from app.jobctl import limits as job_limits
 from app.jobctl import awake, schedule
@@ -242,7 +242,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
     @app.get("/p/{name}/live/{kind}", response_class=HTMLResponse)
     def live_panel(request: Request, name: str, kind: str, back: str = "", compact: str = ""):
         """The latest job of this kind in this project, as the pages show it."""
-        if kind not in ("sam", "extract", "export", "freeze", "train"):
+        if kind not in ("sam", "extract", "export", "freeze", "train", "evaluate"):
             return PlainTextResponse(f"No job kind {kind!r}.", status_code=404)
         return with_project(request, name, lambda cfg, info, conn: live_html(
             LIVE["panel"].render(j=job_view(jobctl(cfg).latest(kind, str(info["folder"]))),
@@ -1255,6 +1255,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
     # Build 2 pages live in their own modules (S8: Datasets).
     datasets_pages.register(app, templates, with_project, jobctl, job_view)
     train_pages.register(app, templates, with_project, jobctl, job_view, read_schedule)
+    models_pages.register(app, templates, with_project, jobctl, job_view)
     return app
 
 

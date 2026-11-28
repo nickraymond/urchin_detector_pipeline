@@ -802,12 +802,16 @@ per bite, about 300 lines each. Bites 1–2 need only a trained model folder (a 
 
 **Bite 3 — Per-frame view**
 - [ ] ground truth and predictions drawn, sorted by worst error, in the app's large viewer
-- [ ] (QE PR 121) an eval goes stale when `best.pt` changes (a paused run resumed after it was evaluated): the
+- [x] (QE PR 121) an eval goes stale when `best.pt` changes (a paused run resumed after it was evaluated): the
       model list compares `eval.json`'s `weights_sha256` with the file and says so
+      *(done with bite 4: `listing.stale_sets`; Evaluate on a stale test set adds an eval keyed `-b<sha>` beside the
+      old one, never over it)*
 
 **Bite 4 — Model list**
-- [ ] `/models`: every model with kind, type, size, dataset version, date, key scores, file size, status from the
+- [x] `/models`: every model with kind, type, size, dataset version, date, key scores, file size, status from the
       files (DESIGN §Planned for S9), notes in Nick's words, archive (hides, never removes)
+      *(`app/evaluate/listing.py`, `app/web/models_pages.py`, `models.html`; Evaluate starts bite 1's job from
+      the list; linked from the project and Train pages)*
 
 **Bite 5 — Compare** (D92, D93)
 - [ ] pick models and one test set: one table, one chart per metric, the same frames side by side; differences in
