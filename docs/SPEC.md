@@ -252,8 +252,8 @@ Answered (Nick, spec lead's chat 2026-11-26; Build 2, `docs/source/build2_spec.m
   openMV": no arm-none-eabi-gcc; N6 files are made with ST Edge AI Core 4.0.0, as they already are. Rig restore
   rehearsal: "No keep going with new features" (not scheduled; the per-card ROMFS0 restores stay, D82c). Repo licence:
   "I want to be able to use this for commercial use eventually, or a derivative and this tool will likely become
-  something I share with reefchrch. So Apache?": a question back, not yet a decision. REC: Apache-2.0 (asked again,
-  2026-11-28). Accepting a frame marks the urchin and sea star classes fully checked ("ho with suggestion"; Build 1's).
+  something I share with reefchrch. So Apache?", then, asked again: "Go With Apache is that aligns woth my use case"
+  (Build 1 lead's chat, 2026-11-28): the repo is Apache-2.0 (`LICENSE`). Accepting a frame marks the urchin and sea star classes fully checked ("ho with suggestion"; Build 1's).
   Stock firmware (Nick, lead 2's chat): "Yes flash the stock firmware if it helps, I think starting from stock is a
   good place to begin a benchmark" (D82f).
 - Q24. Outside data and starting weights: the urchin datasets from his earlier detector work, already
@@ -265,7 +265,7 @@ licence of each set of published starting weights; what else runs on the bench r
 meter Nick adds to the Pi 5 for power (optional; never blocks a bench run); what the
 `rfdetr[plus]` package sends out (S6 builder, before any frame goes through it).
 
-Waiting for Nick (Build 2): the 2026-11-27 list was answered on 2026-11-28 (Q35), except the repo licence: REC Apache-2.0 (his "So Apache?" was a question back).
+Waiting for Nick (Build 2): the 2026-11-27 list was answered on 2026-11-28 (Q35), the repo licence included: "Go With Apache is that aligns woth my use case" (Build 1 lead's chat, 2026-11-28); `LICENSE` is Apache-2.0.
 
 Team notes (Nick, lead's chat 2026-11-27): builders and the lead's replacement run on Opus 5.5; Fable is
 kept for planning and spec work, and for QE and the rig test session, which check the builders' work (his

@@ -17,6 +17,14 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-28 — Sprint S5 — Repo licence: Apache-2.0
+**Branch:** sprint/5-license
+- Done: Nick, Build 1 lead's chat 2026-11-28: "Go With Apache is that aligns woth my use case". `LICENSE` = the Apache
+  License 2.0 text as published at https://www.apache.org/licenses/LICENSE-2.0.txt (202 lines, sha256 cfc7749b…3d30),
+  unchanged; README "Licence" section (SAM 3 keeps Meta's SAM License, `THIRD_PARTY_LICENSES`); SPEC Q35 and the
+  Build 2 "Waiting for Nick" line now quote his answer.
+- Broke: nothing (docs only). Next: QE.
+
 ## 2026-11-28 — Sprint S8 — The first long Urchinbot pre-training run, halfway (S7 builder 4, for S8)
 **Branch:** sprint/8-pretrain-job2-docs
 **Done:** job 2 on a scratch app (:8010) trained YOLOX-Nano on Urchinbot for 65 of 120 epochs (11.8 h of epoch time),
