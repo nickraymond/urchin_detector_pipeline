@@ -17,6 +17,17 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-28 — Sprint S7 — The session-hang probe, Q0-Q2 (S7/S9 builder 5)
+**Branch:** sprint/7-ae3-session-probe (on PR 156's branch)
+**Done:** a card's `probe_sessions` k before (Q0) or after (Q1) the windows, each session's seconds, exit code and
+words in `sessions.jsonl`, the first stall stops the card; `free_first` (Q2) ends each window's exec with
+`del m; gc.collect()`. 6 tests.
+**Broke/surprised us:** the agent's own `find()` opened one more session than asked for; the sessions op now reuses
+the known port, since every extra session is another chance of the very stall being counted.
+**Next:** QE; the lead writes the Q3, Q0, Q1, Q2 cards; then 5b-ii-b.
+
+---
+
 ## 2026-11-28 — Sprint S7 — The session-hang probe, Q3 (S7/S9 builder 5)
 **Branch:** sprint/7-ae3-end-in-exec (on PR 155's branch)
 **Done:** a card's `end_in_exec` (AE3, /flash, one exec): the last timing frees the model, removes our file, lists

@@ -79,7 +79,7 @@ class AE3Board(PiBoard):
     kind = "ae3"
 
     def __init__(self, unit: Unit, data_dir, transport: Transport, one_exec: bool = False, route: str = "flash",
-                 end_in_exec: bool = False,
+                 end_in_exec: bool = False, free_first: bool = False,
                  dfu_serial: str = "", backup: Path = BACKUP, backup_sha256: str = BACKUP_SHA256,
                  partition: int = PARTITION):
         super().__init__(unit, data_dir, transport, install=None)
@@ -89,6 +89,9 @@ class AE3Board(PiBoard):
         if end_in_exec and (route != "flash" or not one_exec):
             raise ValueError("the end in exec (the probe's Q3) is for an AE3 /flash card in one exec")
         self.end_in_exec = end_in_exec               # Q3: the last timing removes our files and resets, in its exec
+        if free_first and (route != "flash" or not one_exec):
+            raise ValueError("freeing the model first (the probe's Q2) is for an AE3 /flash card in one exec")
+        self.free_first = free_first                 # Q2: each window's exec ends with del m; gc.collect()
         self.backup_path, self.backup_sha256, self.partition = Path(backup), backup_sha256, partition
         self.rom_names: dict[str, str] = {}          # bite 5b: model name -> its file in /rom
         self.romfs_on_board = False                  # True from the moment a ROMFS0 write may have started
@@ -208,6 +211,16 @@ class AE3Board(PiBoard):
             os.replace(tmp, p)
         return p
 
+    def sessions(self, k: int) -> list[dict]:
+        """Q0/Q1: k short soft-resetting sessions (omv.board_type()), each with its seconds and exit code; a stall is
+        NO_ANSWER with the rows so far in its detail (`sessions`). Not a rig change: nothing is written."""
+        self.connect()
+        try:
+            return self.transport.request("sessions", kind="ae3", k=int(k))["sessions"]
+        except BoardError as e:
+            self._restore_after(e)
+            raise
+
     def _time_and_end(self, name: str, n: int) -> dict:
         """Q3 (the session-hang probe): the card's last timing also removes our files and resets the AE3 inside its
         one exec (its own rig-log change); then the AE3 is asked again by a new session on a freshly booted board."""
@@ -246,7 +259,7 @@ class AE3Board(PiBoard):
             return self._time_and_end(name, n)
         try:
             t = self.transport.request("time", kind="ae3", flash_name=self.flash_names[name], n=n,
-                                       one_exec=self.one_exec)
+                                       one_exec=self.one_exec, **({"free_first": True} if self.free_first else {}))
             check_input(t)                               # D83a on every camera
             return t
         except BoardError as e:

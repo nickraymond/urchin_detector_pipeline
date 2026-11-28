@@ -661,7 +661,8 @@ against the fake board only; the rig test session runs each board's first card a
       only /rom files (bite 5b-i) are written; files already in /rom (the earlier nano) timed with no write
 - [~] the session-hang probe (lead 2 after card 17b; QE 12 reviewed the proposal): Q3 code, a card's `end_in_exec`
       (the last one-exec timing removes our file and resets inside its exec), agent.log start times *(S7 builder 5)*;
-      next: Q0-Q2 (short sessions × k), then the cards (the lead writes them, QE pre-reviews, cap 2 stalls)
+      Q0-Q2 code: `probe_sessions` k before/after the windows, `free_first`, `sessions.jsonl`; then the cards (the
+      lead writes them, QE pre-reviews, Q3 first, cap 2 stalls)
 - [ ] first real card: YOLOX Nano against the earlier 26.4 ms (the lead writes it, QE pre-reviews it)
 - [~] the AE3's undo texts (`/flash` and ROMFS0) set from what the routes really do (QE PR 98 nit 4)
       *(/flash: 5a; ROMFS0: with 5b)*

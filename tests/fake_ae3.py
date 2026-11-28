@@ -74,6 +74,11 @@ def stage(s, k, code):
         s.put("mode", "dfu")
         print("Traceback (most recent call last):\nOSError: [Errno 5] Input/output error")
         return 1
+    if "'freed': True" in code:                        # the probe's Q2: the model freed before the session closes
+        s.put("freed", str(int(s.get("freed", "0")) + 1))
+        s.put("session", str(k))
+        print("NB:" + json.dumps({"stage": k, "freed": True, "mem_free": int(s.get("heap", "4000000"))}))
+        return 0
     if "os.remove('/flash/'" in code:                 # the probe's Q3: remove, list, reset inside the exec
         if s.take("end_stall"):                        # the stall before the marker: the file stays
             print("Traceback (most recent call last):\nmpremote.transport.TransportError: timeout")
@@ -190,6 +195,11 @@ def mpremote(s, args):
         print("NB:" + json.dumps({"board_type": "AE3", "firmware": "fake AE3 5.0.1", "machine": "fake AE3",
                                   "mem_free": int(s.get("heap", "4000000"))}))
     elif "omv.board_type()" in code:
+        n = int(s.get("board_type_calls", "0")) + 1   # the probe's Q0/Q1: stall_at_call n makes the n-th one stall
+        s.put("board_type_calls", str(n))
+        if s.faults.get("stall_at_call") == n:
+            print("b''\nmpremote.transport.TransportError: could not enter raw repl")
+            return 1
         print("NB:AE3")
     else:
         print("fake AE3: unknown script")

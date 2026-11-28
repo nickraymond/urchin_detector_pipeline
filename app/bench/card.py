@@ -151,6 +151,22 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
     end_in_exec = on("end_in_exec")
     if end_in_exec and (board != "ae3" or not one_exec or str(form.get("rom_models", "")).strip()):
         problems.append("only an AE3 card that times its /flash file in one exec can end inside its last exec")
+    # The probe's Q0-Q2 (lead 2, QE 12): k short soft-resetting sessions before the windows (Q0) or after them (Q1),
+    # and each window's exec freeing its model first (Q2); AE3, /flash, one exec only
+    probe_raw = str(form.get("probe_sessions", "") or "").strip()
+    probe = int(probe_raw) if probe_raw.isdigit() else None
+    probe_when = str(form.get("probe_when", "") or "after").strip()
+    free_first = on("free_first")
+    flash_card = board == "ae3" and one_exec and not str(form.get("rom_models", "")).strip()
+    if probe_raw and (probe is None or not 1 <= probe <= 30):
+        problems.append("short sessions are a whole number from 1 to 30")
+    if (probe or free_first) and not flash_card:
+        problems.append("short sessions and freeing the model first are for an AE3 card that times its /flash file "
+                        "in one exec")
+    if probe and probe_when not in ("before", "after"):
+        problems.append(f"short sessions run before or after the windows, not {probe_when!r}")
+    if probe and probe_when == "after" and end_in_exec:
+        problems.append("short sessions after the windows cannot follow an end in the last exec (the board is reset)")
     rules = [" ".join(r.split()) for r in str(form.get("stop_rules", "")).splitlines() if r.strip()]
     if not rules:
         problems.append("a card needs at least one stop rule")
@@ -174,7 +190,9 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
             **({"rom_models": rom_models} if rom_models else {}),
             **({"csi_first": True} if csi_first else {}),
             **({"one_exec": one_exec} if camera else {}),
-            **({"end_in_exec": True} if end_in_exec else {}),       # recorded either way on a camera card (D83f)
+            **({"end_in_exec": True} if end_in_exec else {}),
+            **({"probe_sessions": probe, "probe_when": probe_when} if probe else {}),
+            **({"free_first": True} if free_first else {}),       # recorded either way on a camera card (D83f)
             **({"restore_to": restore_to} if restore_only else {}),
             **({"power_cycle": True} if power_cycle else {}),
             **({"romfs_image": romfs_image} if romfs_image else {})}
