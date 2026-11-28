@@ -44,8 +44,10 @@
      <input name="romfs_image" size="80" value="{{ f.romfs_image }}"></label></p>
   <p><label><input type="checkbox" name="csi_first"{% if f.csi_first %} checked{% endif %}> CSI first (N6): before
      ml.Model, set the camera up and take one snapshot, as the earlier work's deploy_probe.py did; the input stays the seeded image (D83c)</label></p>
-  <p><label><input type="checkbox" name="restore_only"{% if f.restore_only %} checked{% endif %}> Restore only (N6): put the
-     backup's ROMFS0 back, read it back, boot and list /rom; no models, nothing timed</label></p>
+  <p><label><input type="checkbox" name="restore_only"{% if f.restore_only %} checked{% endif %}> Restore only (N6): put
+     ROMFS0 back, read it back, boot and list /rom; no models, nothing timed</label>
+     <label>to <select name="restore_to"><option value="stock"{% if f.restore_to != "backup" %} selected{% endif %}>the stock v5.0.1 image (D82g)</option>
+     <option value="backup"{% if f.restore_to == "backup" %} selected{% endif %}>the rig backup (the October state)</option></select></label></p>
   <p><label><input type="checkbox" name="power_cycle"{% if f.power_cycle %} checked{% endif %}> Power cycle the rig (Pi
     board, no models): the UPS's wake time set to 2 minutes (not saved), the Pi shut down, then its boot, services and both
     cameras checked; both cameras lose power too. Logged in the rig log (Nick, 2026-11-28: a tool for future sessions)</label></p>

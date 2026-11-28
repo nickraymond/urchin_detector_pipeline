@@ -608,8 +608,9 @@ against the fake board only; the rig test session runs each board's first card a
       DEV_LOG's stage list *(S7 builder 4)*
 - [x] QE PR 132 nits: D85b in bite 3c's as-built text; the ORT input 0-255 (D55); the QDQ step stops after 600 s and
       leaves no half-made `model_qdq.onnx`; TRACKER names the file *(S7 builder 4; PR 132 merged before they landed)*
-- [ ] a suite-wide guard: any test that starts `ssh`, `scp`, `dfu-util` or `mpremote` from PATH fails (QE PR 123: one older
+- [x] a suite-wide guard: any test that starts `ssh`, `scp`, `dfu-util` or `mpremote` from PATH fails (QE PR 123: one older
       test reached `ssh -G h` once the N6 had a board)
+      *(tests/conftest.py: refusing shims first on PATH for the whole run, `usbreset` too; S7 builder 4, QE PR 145 nit 3)*
 - [x] the N6's undo text in the rig log set from what the route really does (QE PR 98 nit 4; bite 1's is a placeholder)
       *(4b: write the backup's ROMFS0 back (the job's own restore, or RESTORE.md), then delete n6_*.img from the agent's models/)*
 - [ ] N6: cards 6-8 reset at ml.Model on the Oct build; moving to stock firmware (bite 5 in the lead's brief, 4c here,
@@ -622,6 +623,13 @@ against the fake board only; the rig test session runs each board's first card a
       (vendor fomo, CSI first) on it; then our model. Stock firmware.bin only if card 8 still resets (needs a firmware
       route: alt 1, read-back, its undo the FIRMWARE backup, sha 9681e245…)
 
+- [x] QE 11's card 10 run check, job faults: a stage that printed its marker and then hung says so (`printed`);
+      no by-id port name in run.json, answers or agent.log; restore_failed's hint for "on USB, no raw REPL: replug"
+      *(S7 builder 4)*
+- [x] D82g (Lead call, lead 2): every N6 card ends on the stock v5.0.1 `romfs0.img`; the October backup stays the undo
+      *(S7 builder 4)*
+- [ ] lead: a load still builds our image on the backup's (October) entries (D82a); on stock, should it build on the
+      stock image's entries instead?
 - [x] the rig power cycle as a tool (Nick, 2026-11-28): a reviewed Pi card with "power cycle" sets the UPS's wake time
       to 2 minutes (not saved), shuts the Pi down, waits for a new boot and checks services and both cameras; logged;
       RESTORE.md's procedure *(S7 builder 4; app/bench/power.py)*

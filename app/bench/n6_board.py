@@ -35,7 +35,15 @@ BACKUP_SHA256 = "dbffa6d2ee0474c7229c6e65e0af0339dd9da5d756abda995805b5551f7268d
 # The bench N6's bootloader serial pins every dfu-util call. It is a unit's serial, so it lives only in
 # config.local.toml ([bench] n6_dfu_serial, from the backup's cameras/n6/dfu_list.txt), never in git (SPEC).
 IMAGE_NAME, BACKUP_NAME = "n6_romfs0_ours.img", "n6_romfs0_backup.img"     # in the agent's models/ folder
+STOCK_NAME = "n6_romfs0_stock.img"
 RESTORE_UNDO = "none needed: this writes the backup's own ROMFS0 back (the state before the bench work)"
+# D82g (Lead call, lead 2, 2026-11-28: Nick wants the N6 on stock): every N6 card ends with OpenMV v5.0.1's own
+# romfs0.img in ROMFS0 (firmware_v5.0.1.zip, OPENMV_N6/romfs0.img; 12,577,076 bytes, 17 entries), from the data folder.
+# The rig backup's ROMFS0 (the October state) stays the way back to before the bench work.
+STOCK = Path("bench/firmware/v5.0.1/romfs0.img")          # under the data folder
+STOCK_SHA256 = "16a4e3bc86dbd1f45faa199d65d59d4a12af7260ff66939e7e14871ecc6985f1"
+STOCK_UNDO = ("the rig backup's ROMFS0 (the October state, cameras/n6/dfu/n6_ROMFS0.bin) is the way back to before: "
+              "RESTORE.md \"N6: restore a partition\"")
 
 
 def rom_name(name: str) -> str:
@@ -96,16 +104,46 @@ class Backup:
         self.rom = {e.name: len(e.data) for e in self.entries}
 
 
+class Target:
+    """What an N6 card's restore writes (D82c, D82g): the bytes, their sha256, the /rom listing they give, and where
+    they go on the Pi. `stock`: OpenMV v5.0.1's romfs0.img from the data folder (the default for a real unit, D82g);
+    `backup`: the rig backup's partition (the October state)."""
+
+    def __init__(self, kind: str, data: bytes, rom: dict, name: str, label: str, undo: str):
+        self.kind, self.data, self.rom, self.name, self.label, self.undo = kind, data, rom, name, label, undo
+        self.sha256 = hashlib.sha256(data).hexdigest()
+
+    @classmethod
+    def stock(cls, path: Path, sha256: str, partition: int) -> "Target":
+        raw = Path(path).read_bytes() if Path(path).is_file() else b""
+        if not raw or hashlib.sha256(raw).hexdigest() != sha256:
+            raise BoardError(RESTORE_FAILED, f"the stock ROMFS0 image is not at {path} with sha256 {sha256[:16]}… "
+                                             "(D82g: extract OPENMV_N6/romfs0.img from firmware_v5.0.1.zip there): "
+                                             "nothing was sent")
+        entries = image_entries(raw, partition)
+        return cls("stock", raw, {e.name: len(e.data) for e in entries}, STOCK_NAME,
+                   "the stock v5.0.1 image", STOCK_UNDO)
+
+    @classmethod
+    def backup(cls, backup: "Backup") -> "Target":
+        return cls("backup", backup.partition, backup.rom, BACKUP_NAME, "the backup", RESTORE_UNDO)
+
+
 class N6Board(PiBoard):
     kind = "n6"
 
     def __init__(self, unit: Unit, data_dir, transport: Transport, work_dir=None, backup: Path = BACKUP,
                  backup_sha256: str = BACKUP_SHA256, partition: int = PARTITION, dfu_serial: str = "",
-                 csi_first: bool = False):
+                 csi_first: bool = False, restore_to: str = "backup", stock: Path | None = None,
+                 stock_sha256: str = STOCK_SHA256):
         super().__init__(unit, data_dir, transport, install=None)
         self.dfu_serial, self.csi_first = dfu_serial, csi_first         # D83c: the CSI snapshot before ml.Model
         self.work_dir = Path(work_dir or data_dir)
         self.backup_path, self.backup_sha256, self.partition = Path(backup), backup_sha256, partition
+        if restore_to not in ("backup", "stock"):
+            raise ValueError(f"restore_to is backup or stock, not {restore_to!r}")
+        self.restore_to, self.stock_sha256 = restore_to, stock_sha256        # D82g: open_board gives "stock"
+        self.stock_path = Path(stock) if stock else Path(data_dir) / STOCK
         self.rom_names: dict[str, str] = {}
         self.image_on_board = False      # True from the moment a write may have started until a restore verifies
         self.reached = False             # the N6 answered (info, load or restore): only then the card ends with a reset
@@ -138,7 +176,7 @@ class N6Board(PiBoard):
         except romfs.RomfsError as e:
             raise BoardError(LOAD_FAILED, f"our ROMFS0 image cannot be built: {e}. Nothing was sent") from None
         rom = {**backup.rom, **{e.name: len(e.data) for e in ours}}
-        return self._write_image(backup, image, rom, {m.name: rom_name(m.name) for m in models})
+        return self._write_image(image, rom, {m.name: rom_name(m.name) for m in models})
 
     def load_image(self, path, sha256: str, names: list[str]) -> dict:
         """D82f (Lead call, lead 2): write a whole given ROMFS0 image (OpenMV's own stock `romfs0.img`) instead of
@@ -157,23 +195,25 @@ class N6Board(PiBoard):
         if missing:
             raise BoardError(NOT_LOADED, f"{', '.join(missing)} is not in the image {p.name} (it holds "
                                          f"{', '.join(rom)}): nothing was sent")
-        backup = Backup(self.backup_path, self.backup_sha256, self.partition)
         with riglog.change(self.data_dir, self.unit.name, self.kind, f"write the ROMFS0 image {p.name}",
                            self._undo(), fake=self.unit.fake, sha256={p.name: sha256}):
-            return self._write_image(backup, raw, rom, {n: n for n in names})
+            return self._write_image(raw, rom, {n: n for n in names})
 
-    def _write_image(self, backup: "Backup", image: bytes, rom: dict, rom_names: dict) -> dict:
+    def _write_image(self, image: bytes, rom: dict, rom_names: dict) -> dict:
         """The image into ROMFS0 by the agent (alt 3, read-back, boot, /rom equal to `rom`); a fault restores."""
         local_image = self._stored(image)
+        try:
+            way_back = self.target()                          # D82g; checked before anything is sent
+        except BoardError as e:
+            raise BoardError(LOAD_FAILED, str(e)) from None
         self.connect()
-        self._backup_on_pi(backup)                             # the way back is on the Pi before the first write
+        self._target_on_pi(way_back)                          # the way back is on the Pi before the first write
         self.transport.put(local_image, IMAGE_NAME)
         self.rom_names = rom_names
-        self._backup = backup
         try:
             done = self.transport.request("load", kind="n6", dfu_serial=self.dfu_serial, image=IMAGE_NAME,
                                           image_sha256=hashlib.sha256(image).hexdigest(), image_len=len(image),
-                                          backup=BACKUP_NAME, backup_sha256=backup.sha256, rom=rom,
+                                          backup=way_back.name, backup_sha256=way_back.sha256, rom=rom,
                                           ours=sorted(self.rom_names))
         except BoardError as e:
             if e.detail.get("written", True):               # unknown (the agent ended, a timeout): restore anyway
@@ -226,8 +266,8 @@ class N6Board(PiBoard):
             e.stop = RESTORE_FAILED
             e.args = (f"{e} — and then the built-in restore of ROMFS0 did not verify: {r}",)
             return
-        e.args = (f"{e} — ROMFS0 was then put back from the backup: read back identical "
-                  f"({done['readback_sha256'][:16]}…), /rom lists the backup's {len(done['rom'])} entries",)
+        e.args = (f"{e} — ROMFS0 was then put back from {done.get('target', 'the backup')}: read back identical "
+                  f"({done['readback_sha256'][:16]}…), /rom lists its {len(done['rom'])} entries",)
 
     def finish(self) -> dict:
         """The card's last step, after the end-of-card restore (lead 2, after PR 123): a hard reset of the booted N6
@@ -238,11 +278,17 @@ class N6Board(PiBoard):
         self.finished = done
         return done
 
-    def _backup_on_pi(self, backup: Backup) -> None:
-        """The backup's partition into the agent's models/ unless the same bytes are there already."""
-        if self.transport.request("file_sha256", name=BACKUP_NAME)["sha256"] == backup.sha256:
+    def target(self) -> Target:
+        """What the restore writes (D82g), checked before anything is sent."""
+        if self.restore_to == "stock":
+            return Target.stock(self.stock_path, self.stock_sha256, self.partition)
+        return Target.backup(Backup(self.backup_path, self.backup_sha256, self.partition))
+
+    def _target_on_pi(self, t: Target) -> None:
+        """The restore's bytes into the agent's models/ unless the same bytes are there already."""
+        if self.transport.request("file_sha256", name=t.name)["sha256"] == t.sha256:
             return
-        self.transport.put(self._stored(backup.partition), BACKUP_NAME)
+        self.transport.put(self._stored(t.data), t.name)
 
     def _stored(self, data: bytes) -> Path:
         """One copy of each image in <data_dir>/bench/n6_images/<sha256>.img, written once and named by its sha256
@@ -257,20 +303,22 @@ class N6Board(PiBoard):
         return p
 
     def restore(self) -> dict:
-        """The backup's ROMFS0 back on the board, verified by read-back and the /rom listing (a rig change)."""
+        """ROMFS0 put back to the target (D82c; D82g: the stock image for a real unit), verified by read-back and the
+        /rom listing (a rig change)."""
         self._pinned(RESTORE_FAILED)
-        backup = getattr(self, "_backup", None) or Backup(self.backup_path, self.backup_sha256, self.partition)
-        with riglog.change(self.data_dir, self.unit.name, self.kind, "restore ROMFS0 from the backup (DFU alt 3)",
-                           RESTORE_UNDO, fake=self.unit.fake, sha256={BACKUP_NAME: backup.sha256}):
+        t = self.target()
+        with riglog.change(self.data_dir, self.unit.name, self.kind, f"restore ROMFS0 from {t.label} (DFU alt 3)",
+                           t.undo, fake=self.unit.fake, sha256={t.name: t.sha256}):
             try:
                 if self.transport.proc is None or self.transport.proc.poll() is not None:
                     self.hello = None                        # never started, or ended (a fault): start it for the restore
                     self.connect()
-                self._backup_on_pi(backup)               # a restore-only card starts here (QE PR 123)
-                done = self.transport.request("restore", kind="n6", dfu_serial=self.dfu_serial, backup=BACKUP_NAME,
-                                              backup_sha256=backup.sha256, rom=backup.rom)
+                self._target_on_pi(t)                    # a restore-only card starts here (QE PR 123)
+                done = self.transport.request("restore", kind="n6", dfu_serial=self.dfu_serial, backup=t.name,
+                                              backup_sha256=t.sha256, rom=t.rom, length=len(t.data))
             except BoardError as r:
                 raise BoardError(RESTORE_FAILED, str(r)) from None
+        done = {**done, "target": t.label, "target_sha256": t.sha256}
         self.image_on_board, self.rom_names, self.reached = False, {}, True
         self.restores.append(done)
         return done

@@ -50,13 +50,13 @@ def rig(tmp_path):
     model_file.parent.mkdir(parents=True)
     model_file.write_bytes(b"NBIN" + bytes(3000))
     extra = ("--mpremote", tool(tmp_path, state, "mpremote"), "--dfu-util", tool(tmp_path, state, "dfu-util"),
-             "--ports", str(ports / "*"), "--partition", str(P), "--back-s", "2", "--settle-s", "1")
+             "--ports", str(ports / "*"), "--partition", str(P), "--back-s", "2", "--settle-s", "1", "--tool-s", "10")
     unit = parse({}).unit("fake")
     board = N6Board(unit, data, LocalTransport(tmp_path / "agent", extra=extra, timeout_s=30), work_dir=tmp_path / "run",
                     backup=backup, backup_sha256=hashlib.sha256(backup.read_bytes()).hexdigest(), partition=P,
                     dfu_serial="FAKE0N6SERIAL")
     return {"board": board, "state": state, "data": data, "partition": partition,
-            "model": Model("yolox-nano-conv-256-c5", model_file), "tmp": tmp_path}
+            "model": Model("yolox-nano-conv-256-c5", model_file), "tmp": tmp_path, "extra": extra, "backup": backup}
 
 
 def calls(state):
@@ -581,3 +581,120 @@ def test_a_given_image_that_fails_a_check_sends_nothing(rig, change, why):
         b.load_image(img, sha, ["fomo_face_detection.tflite" if change == "name" else "a.tflite"])
     b.close()
     assert calls(state) == [] and riglog.read(rig["data"]) == []
+
+
+
+# --- QE 11's card 10 run check (job faults) and D82g (the restore target is the stock image) ---
+STOCK_ENTRIES = [romfs.Entry("fomo_face_detection.tflite", bytes(range(200)) * 5, 32), romfs.Entry("README.txt", b"stock\n", 4)]
+
+
+def stock_board(rig, stock_bytes=None, sha=None):
+    from app.bench.n6_board import STOCK
+    raw = romfs.encode(STOCK_ENTRIES) if stock_bytes is None else stock_bytes
+    path = rig["data"] / STOCK
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(raw)
+    b = rig["board"]
+    return N6Board(b.unit, rig["data"], LocalTransport(rig["tmp"] / "agent", extra=rig["extra"], timeout_s=30),
+                   work_dir=rig["tmp"] / "run", backup=rig["backup"], backup_sha256=b.backup_sha256, partition=P,
+                   dfu_serial="FAKE0N6SERIAL", restore_to="stock",
+                   stock_sha256=sha or hashlib.sha256(raw).hexdigest()), raw
+
+
+def test_d82g_the_end_restore_writes_the_stock_image_and_logs_the_october_way_back(rig):
+    b, raw = stock_board(rig)
+    state = rig["state"]
+    b.load(rig["model"])
+    done = b.restore()
+    b.close()
+    assert done["target"] == "the stock v5.0.1 image" and done["rom"] == {"fomo_face_detection.tflite": 1000,
+                                                                          "README.txt": 6}
+    assert (state / "romfs0.bin").read_bytes()[:len(raw)] == raw and only_alt3_written(state)
+    row = riglog.read(rig["data"])[0]                     # newest first
+    assert row["what"] == "restore ROMFS0 from the stock v5.0.1 image (DFU alt 3)" and "October state" in row["undo"]
+    restore = [c for c in calls(state) if c[0] == "dfu-util" and "-D" in c][-1]
+    assert restore[-1].endswith("n6_romfs0_stock.img")
+
+
+def test_d82g_a_missing_or_changed_stock_image_sends_nothing(rig):
+    b, raw = stock_board(rig, sha="0" * 64)
+    with pytest.raises(BoardError) as e:
+        b.load(rig["model"])
+    assert e.value.stop == LOAD_FAILED and "stock ROMFS0 image is not at" in str(e.value)
+    with pytest.raises(BoardError) as e:
+        b.restore()
+    b.close()
+    assert e.value.stop == RESTORE_FAILED and not calls(rig["state"])
+
+
+def test_open_board_gives_a_real_n6_the_stock_restore_target(tmp_path):
+    bench = parse({"field_units": ["field-pi"], "n6_dfu_serial": "ABCDEF0123456789",
+                   "units": {"benchpi": {"ssh_host": "benchpi", "cameras": ["n6"]}}})
+    board = open_board(bench.unit("benchpi"), "n6", tmp_path, bench=bench)
+    assert board.restore_to == "stock" and board.stock_path == tmp_path / "bench" / "firmware" / "v5.0.1" / "romfs0.img"
+
+
+def test_a_stage_that_printed_its_marker_and_then_hung_says_so(rig):
+    b, state = rig["board"], rig["state"]
+    b.load(rig["model"])
+    fault(state, hang_after_marker=2)
+    with pytest.raises(BoardError) as e:
+        b.time("yolox-nano-conv-256-c5", 10)
+    b.close()
+    d = e.value.detail
+    assert e.value.stop == "no_answer" and d["printed"] is True and d["stage_failed"] == 2 and d["last_stage"] == 1
+    assert "stage 2 (ml.Model) printed its marker" in str(e.value) and "mem_after_load" in str(e.value)
+    assert "put back from the backup" in str(e.value)
+
+
+def test_no_by_id_port_name_in_answers_errors_or_agent_log(rig):
+    b, state = rig["board"], rig["state"]
+    info = b.info()
+    assert info["port"] == "<N6 port>"
+    b.close()
+    log = (rig["tmp"] / "run" / "agent.log")
+    text = log.read_text() if log.exists() else ""
+    assert "Pyboard_Virtual" not in text and "OpenMV_OpenMV_Camera" not in text
+    assert bench_agent.mask_ports("on /dev/serial/by-id/usb-OpenMV_OpenMV_Camera_X1-if00 and usb-Foo_Bar_9-if01") == \
+        "on /dev/serial/by-id/<AE3 port> and <by-id port>"
+
+
+def test_restore_failed_without_a_raw_repl_says_replug():
+    from app.bench import worker
+    words = worker.hint(RESTORE_FAILED, {"board": "n6", "error": "mpremote: could not enter raw repl"})
+    assert "replug" in words and "restore-only card" in words
+    assert "raw REPL" not in worker.hint(RESTORE_FAILED, {"board": "n6", "error": "read back differs"})
+
+
+def test_qe_pr_148_a_restore_only_card_can_put_the_october_backup_back_full_length(rig, tmp_path):
+    """SPEC hard constraint 9 ("restores the rig to the backup"): the backup stays a tested route after D82g."""
+    from app.bench import card
+    from app.bench.worker import board_settings
+    bench = parse({"field_units": ["field-pi"], "n6_dfu_serial": "ABCDEF0123456789",
+                   "units": {"benchpi": {"ssh_host": "benchpi", "cameras": ["n6"]}}})
+    form = {"question": "q", "unit": "benchpi", "board": "n6", "restore_only": "on", "restore_to": "backup",
+            "windows": "3", "n": "1", "cost_minutes": "5", "pass_bar": "p", "written_by": "lead",
+            "stop_rules": "a rule\n" + card.RESTORE_RULE}
+    c = card.build(tmp_path, bench, form)
+    assert c["restore_to"] == "backup" and "the rig backup (the October state)" in c["frames"]
+    settings = board_settings(c, bench.unit("benchpi"))
+    assert settings == {"restore_to": "backup"}
+    board = open_board(bench.unit("benchpi"), "n6", tmp_path, bench=bench, **settings)
+    assert board.restore_to == "backup"
+    assert card.build(tmp_path, bench, {**form, "restore_to": ""})["restore_to"] == "stock"           # D82g's default
+    with pytest.raises(card.CardError, match="only a restore-only card can name the backup"):
+        card.build(tmp_path, bench, {**form, "restore_only": "", "models": "x"})
+    with pytest.raises(card.CardError, match="stock or backup"):
+        card.build(tmp_path, bench, {**form, "restore_to": "october"})
+    # the backup target writes the backup's whole partition (P bytes) and reads it back identical
+    b, state = rig["board"], rig["state"]
+    assert b.restore_to == "backup"
+    other = romfs.encode(STOCK_ENTRIES)                                  # something else in ROMFS0 before
+    (state / "romfs0.bin").write_bytes(other + b"\xff" * (P - len(other)))
+    done = b.restore()
+    b.close()
+    written = [c for c in calls(state) if c[0] == "dfu-util" and "-D" in c][-1][-1]
+    assert Path(written).name == "n6_romfs0_backup.img" and os.path.getsize(written) == P
+    assert (state / "romfs0.bin").read_bytes() == rig["partition"] and done["target"] == "the backup"
+    assert done["readback_sha256"] == hashlib.sha256(rig["partition"]).hexdigest()
+    assert [r["state"] for r in riglog.read(rig["data"]) if r["what"] == "restore ROMFS0 from the backup (DFU alt 3)"] == ["done"]

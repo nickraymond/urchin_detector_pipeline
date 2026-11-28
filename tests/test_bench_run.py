@@ -299,8 +299,9 @@ def test_csi_first_is_an_n6_option_and_reaches_a_real_n6_only():
     from app.bench.worker import board_settings
     real = units.parse({"field_units": [], "n6_dfu_serial": "ABCDEF0123456789",
                         "units": {"b": {"ssh_host": "b", "cameras": ["n6"]}}}).unit("b")
-    assert board_settings({"board": "n6", "csi_first": True}, real) == {"csi_first": True}
-    assert board_settings({"board": "n6"}, real) == {} and board_settings({"board": "n6", "csi_first": True},
+    # D82g: a real N6 always gets its restore target too (stock unless a restore-only card names the backup)
+    assert board_settings({"board": "n6", "csi_first": True}, real) == {"csi_first": True, "restore_to": "stock"}
+    assert board_settings({"board": "n6"}, real) == {"restore_to": "stock"} and board_settings({"board": "n6", "csi_first": True},
                                                                           units.Bench().unit("fake")) == {}
 
 
