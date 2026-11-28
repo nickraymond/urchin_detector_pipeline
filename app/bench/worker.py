@@ -118,6 +118,30 @@ def _end_restore(board, run: dict):
         run["restores"] = list(getattr(board, "restores", []))
 
 
+def _power_cycle(job, cfg, unit, folder, run) -> None:
+    """A power-cycle card: the cycle, its result in run.json; a stop rule ends the job with what to do next."""
+    from app.bench import power
+    fake = unit.fake
+    ssh = power.FakeRig(**job.get("fake_rig", {})) if fake else power.Ssh(unit, cfg.bench.field_units)
+    try:
+        result = power.power_cycle(ssh, cfg.data_dir, unit, folder, emit=lambda m: jw.emit("progress", message=m),
+                                   **({"sleep": lambda s: None, "every_s": 1.0} if fake else {}))
+    except BoardError as e:
+        run.update(outcome=f"stopped: {e.stop}", ended=_now(), error=str(e))
+        _write(folder / "run.json", run)
+        raise RuntimeError(f"stop rule {e.stop}: {e}.") from None
+    except Refused as e:
+        run.update(outcome="stopped: refused", ended=_now(), error=str(e))
+        _write(folder / "run.json", run)
+        raise RuntimeError(f"refused: {e} Nothing was done on the rig.") from None
+    run.update(outcome="done" if not result["problems"] else "done with problems", ended=_now(), power=result)
+    _write(folder / "run.json", run)
+    jw.emit("done", message=f"the rig was back {result['back_s'] // 60} min {result['back_s'] % 60} s after the "
+                            f"shutdown; services {'all active' if all(v == 'active' for v in result['services'].values()) else result['services']}; "
+                            f"cameras {result['cameras']['ae3']} AE3, {result['cameras']['n6']} N6"
+                            + (f". Check: {'; '.join(result['problems'])}" if result["problems"] else ""))
+
+
 def main() -> None:
     job = jw.load_job()
     ctl = jw.listen()
@@ -143,6 +167,8 @@ def main() -> None:
         "card": c["number"], "card_sha256": c["sha256"], "unit": unit.name, "board": c["board"],
         "fake": unit.fake, "models": c["models"], "windows": c["windows"], "n": c["n"], "started": _now()}
     run["job_id"] = job.get("job_id")             # the page reads the job's state (a Cancel ends the worker at once)
+    if c.get("power_cycle"):                          # the rig's power cycle (app/bench/power.py): no board is opened
+        return _power_cycle(job, cfg, unit, folder, run)
     try:
         board = open_board(unit, c["board"], data_dir, bench=cfg.bench, log_dir=folder,
                            **board_settings(c, unit), **job.get("fake", {}))

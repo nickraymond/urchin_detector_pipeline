@@ -17,6 +17,16 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-28 — Sprint S7 — The rig power cycle as a tool (S7 builder 4)
+**Branch:** sprint/7-rig-power-cycle
+**Done:** `app/bench/power.py` and a "power cycle" Pi card: the UPS checks, wake_time 2 (not saved), shutdown, the
+wait for a new boot, the checks after (services, one AE3 and one N6 by kind), every file in the run folder, two rig-log
+changes; FakeRig for the fake unit and the tests. RESTORE.md gained the procedure (outside git).
+**Broke/surprised us:** nothing.
+**Next:** QE; the rig session runs the first power-cycle card when one is needed.
+
+---
+
 ## 2026-11-28 — Sprint S7 — Bite 9: YOLOX Nano at 192 and 416 px as fit candidates (S7 builder 4)
 **Branch:** sprint/7-yolox-input-sizes
 **Done:** the "What runs where" page offers YOLOX Nano at 192, 256, 320 and 416 px (Tiny keeps 256 and 320), for the

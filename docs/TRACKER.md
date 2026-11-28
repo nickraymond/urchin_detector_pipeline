@@ -622,6 +622,10 @@ against the fake board only; the rig test session runs each board's first card a
       (vendor fomo, CSI first) on it; then our model. Stock firmware.bin only if card 8 still resets (needs a firmware
       route: alt 1, read-back, its undo the FIRMWARE backup, sha 9681e245…)
 
+- [x] the rig power cycle as a tool (Nick, 2026-11-28): a reviewed Pi card with "power cycle" sets the UPS's wake time
+      to 2 minutes (not saved), shuts the Pi down, waits for a new boot and checks services and both cameras; logged;
+      RESTORE.md's procedure *(S7 builder 4; app/bench/power.py)*
+
 **Bite 5 — The AE3 route** (D82; under the one-day AE3 time box, S6's compile time counted)
 - [x] 5a: `/flash` route with a heap check and an on-board size and sha256 check; every AE3 card ends with our
       `nb_*.tflite` files removed and a hard reset *(S7 builder 4; DESIGN, As built, bite 5a; builder's calls for the lead)*
