@@ -155,3 +155,14 @@ def test_the_agent_selects_only_alts_6_and_4_on_the_ae3(tmp_path):
 
 def test_rom_file_checked_wants_the_rom_folder_and_fit_jsons_sha256(rig):
     assert rom_file_checked(rig["model"].path) == hashlib.sha256(rig["model"].path.read_bytes()).hexdigest()
+
+
+def test_an_older_fit_json_without_rom_says_run_again_and_never_uses_the_flash_file(rig):
+    """QE PR 153 nit 3: a fit.json from before bite 5b-i has no `rom`; nothing is sent and the page's fix is named."""
+    fit = rig["model"].path.parent.parent / "fit.json"
+    fit.write_text(json.dumps({"converts": True, "file": "model_int8_vela.tflite"}))
+    b = rig["board"]()
+    with pytest.raises(BoardError) as e:
+        b.load(rig["model"])
+    b.close()
+    assert e.value.stop == LOAD_FAILED and "Run its AE3 cell again" in str(e.value) and not calls(rig["state"])

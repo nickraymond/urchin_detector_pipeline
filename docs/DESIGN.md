@@ -1108,7 +1108,7 @@ backup's 22 entries (its own rig-log change); it runs on any stop rule after a w
 end, and is a no-op when nothing was written. `use_rom(names)` times models already in /rom (e.g. the earlier work's
 `stage1_v2_256_int8.tflite`, the 26.35 ms file) with no write. Laptop check: the backup's 22 entries + YOLOX Nano 320's
 /rom file = 16,257,904 B of 25,165,824, 23 entries, the 22 unchanged. Not yet (5b-ii-b): `[bench] ae3_dfu_serial`, the
-card's route and AE3 `rom_models`, `open_board` and the worker's end step.
+card's route and AE3 `rom_models`, `open_board` and the worker's end step. QE PR 153 nits: the /rom file and its summaries are removed before the main compile too, so a failed main compile leaves no older /rom file or estimate; a fit.json without `rom` (made before 5b-i) is refused with "Run its AE3 cell again", never the /flash file.
 
 **Folders:**
 
