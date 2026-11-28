@@ -82,7 +82,15 @@ def test_the_card_offers_the_end_in_exec_on_an_ae3_one_exec_card_only(tmp_path):
     for bad in ({"board": "n6"}, {"per_stage": "on"}, {"board": "pi"}):
         with pytest.raises(card.CardError, match="end inside its last exec"):
             card.build(tmp_path, bench, {**form, **bad})
-    assert "end_in_exec" not in card.build(tmp_path, bench, {**form, "end_in_exec": ""})
+    # lead 2's call: in the last exec is the default; "off" asks for a new session; the end window is one more
+    d = card.build(tmp_path, bench, {**form, "end_in_exec": ""})
+    assert (d["end_in_exec"], d["end_window"], d["windows"]) == (True, True, 3)
+    assert card.build(tmp_path, bench, {**form, "end_in_exec": "off"})["end_in_exec"] is False
+    for other in ({"board": "n6"}, {"per_stage": "on"}, {"free_first": "on"},
+                  {"probe_sessions": "20", "probe_when": "after"}):
+        assert not card.build(tmp_path, bench, {**form, "end_in_exec": "", **other}).get("end_in_exec")
+    with pytest.raises(card.CardError, match="on .in the last exec. or off"):
+        card.build(tmp_path, bench, {**form, "end_in_exec": "maybe"})
 
 
 def test_through_the_bench_job_the_end_step_lists_flash_then_resets(rig, tmp_path, monkeypatch):
@@ -121,7 +129,11 @@ def test_through_the_bench_job_the_end_step_lists_flash_then_resets(rig, tmp_pat
     assert [r["in_exec"] for r in run["restores"]] == [True] and flash(rig["state"]) == ["main.py"]
     rows = [r["what"] for r in riglog.read(data)]
     assert not any("nothing" in w for w in rows) and sum("inside the last timing exec" in w for w in rows) == 1
-    assert len(runs.windows_done(runs.run_dir(data, job["run_id"]))) == 3 and events[-1][0] == "done"
+    ws = runs.windows_done(runs.run_dir(data, job["run_id"]))      # the card's 3 + the end window (lead 2's call)
+    assert [w["window"] for w in ws] == [1, 2, 3, 4] and [bool(w.get("end_window")) for w in ws] == [False] * 3 + [True]
+    assert ws[-1].get("end") and not any(w.get("end") for w in ws[:3])          # the end ran in the 4th's exec only
+    s = runs.summary(runs.run_dir(data, job["run_id"]))["models"]
+    assert all(v["windows"] == 3 and v["end_window_ms"] is not None for v in s.values()) and events[-1][0] == "done"
 
 
 def test_a_board_that_does_not_come_back_after_the_in_exec_removal_says_so(rig, monkeypatch):
@@ -136,3 +148,19 @@ def test_a_board_that_does_not_come_back_after_the_in_exec_removal_says_so(rig, 
     b.close()
     assert "Our files are gone" in str(e.value) and "power cycle" in str(e.value) and b.ended_in_exec
     assert not [c for c in calls(state) if c[0] == "mpremote" and c[3:4] == ["rm"]]
+
+
+def test_the_end_window_is_timed_apart_and_never_in_the_median(tmp_path):
+    """Lead call (lead 2; QE 12: the end window ran 0.44 ms faster): a card of 3 windows that ends in exec times 4,
+    the 4th marked `end_window`; the summary's median and spread are of the 3, the 4th shown apart."""
+    import json
+
+    from app.bench import run as runs
+    lines = [{"window": w, "model": "m", "ms_mean": ms, "n": 20} for w, ms in ((1, 25.0), (2, 25.2), (3, 25.1))]
+    lines.append({"window": 4, "model": "m", "ms_mean": 24.6, "n": 20, "end_window": True})
+    (tmp_path / "timing.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines))
+    m = runs.summary(tmp_path)["models"]["m"]
+    assert (m["windows"], m["median_ms"], m["low_ms"], m["high_ms"], m["end_window_ms"]) == (3, 25.1, 25.0, 25.2, 24.6)
+    (tmp_path / "timing.jsonl").write_text(json.dumps(lines[-1]) + "\n")
+    only = runs.summary(tmp_path)["models"]["m"]
+    assert (only["windows"], only["median_ms"], only["end_window_ms"]) == (0, None, 24.6)

@@ -93,20 +93,28 @@ def bench_kind() -> Kind:
 
 def summary(folder: Path) -> dict:
     """Per model: windows timed, median of the window means, spread (lowest and highest window mean), lowest
-    free memory after load. A model with fewer than 3 windows has no median (D83: never from one window)."""
+    free memory after load. A model with fewer than 3 windows has no median (D83: never from one window). The end
+    window of an end-in-exec card (`end_window`, Lead call) is reported apart (`end_window_ms`), never in the median."""
     folder = Path(folder)
     run = json.loads((folder / "run.json").read_text()) if (folder / "run.json").is_file() else {}
     per: dict[str, list[dict]] = {}
     for w in windows_done(folder):
         per.setdefault(w["model"], []).append(w)
     models = {}
-    for name, ws in per.items():
+    for name, all_ws in per.items():
+        ws = [w for w in all_ws if not w.get("end_window")]
+        end = [w["ms_mean"] for w in all_ws if w.get("end_window")]
+        if not ws:                                       # only the end window so far: nothing for the median yet
+            models[name] = {"windows": 0, "median_ms": None, "low_ms": None, "high_ms": None, "mem_after_load": None,
+                            "end_window_ms": end[0] if end else None}
+            continue
         means = [w["ms_mean"] for w in ws]
         models[name] = {"windows": len(ws), "median_ms": statistics.median(means) if len(ws) >= cards.MIN_WINDOWS else None,
                         "low_ms": min(means), "high_ms": max(means),
                         # None where the board gives no figure (the laptop's agent has no /proc): QE PR 105 nit 4
                         "mem_after_load": min((w["mem_after_load"] for w in ws if w.get("mem_after_load") is not None),
-                                              default=None)}
+                                              default=None),
+                        **({"end_window_ms": end[0]} if end else {})}
     return {"run_id": folder.name, "run": run, "models": models}
 
 
