@@ -139,10 +139,14 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
     csi_first = str(form.get("csi_first", "")).strip().lower() in ("on", "1", "true", "yes")
     if csi_first and (board != "n6" or restore_only):
         problems.append("only an N6 card that times something can take the CSI snapshot first")
-    # Lead call (lead 2, 2026-11-28, the hang probe): a camera card may time in ONE exec, as the earlier work did
-    one_exec = str(form.get("one_exec", "")).strip().lower() in ("on", "1", "true", "yes")
-    if one_exec and (board not in ("n6", "ae3") or restore_only):
-        problems.append("only an N6 or AE3 card that times something can time in one exec")
+    # D83e (lead 2, the hang probe), then D83f (lead 2, after P1 and P2 ran clean): an N6 or AE3 card times in ONE
+    # exec by default, as the earlier work did; "per stage" (one mpremote session per stage) stays for diagnosis
+    on = lambda key: str(form.get(key, "")).strip().lower() in ("on", "1", "true", "yes")
+    per_stage = on("per_stage")
+    camera = board in ("n6", "ae3") and not restore_only and not power_cycle
+    if per_stage and not camera:
+        problems.append("only an N6 or AE3 card that times something can time per stage")
+    one_exec = camera and not per_stage
     rules = [" ".join(r.split()) for r in str(form.get("stop_rules", "")).splitlines() if r.strip()]
     if not rules:
         problems.append("a card needs at least one stop rule")
@@ -165,7 +169,7 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
             **({"restore_only": True} if restore_only else {}),
             **({"rom_models": rom_models} if rom_models else {}),
             **({"csi_first": True} if csi_first else {}),
-            **({"one_exec": True} if one_exec else {}),
+            **({"one_exec": one_exec} if camera else {}),       # recorded either way on a camera card (D83f)
             **({"restore_to": restore_to} if restore_only else {}),
             **({"power_cycle": True} if power_cycle else {}),
             **({"romfs_image": romfs_image} if romfs_image else {})}

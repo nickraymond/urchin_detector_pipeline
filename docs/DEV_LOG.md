@@ -17,11 +17,12 @@ what broke, what's next.*
 
 ---
 
-## 2026-11-28 — Sprint S7 — D82h: on stock, an N6 load builds on the stock image's entries (S7/S9 builder 5)
+## 2026-11-28 — Sprint S7 — D82h (an N6 load on stock builds on the stock entries) and D83f (one exec by default) (S7/S9 builder 5)
 **Branch:** sprint/7-n6-stock-base
 **Done:** `N6Board.base`: a card that ends on stock (D82g, a real unit's default) builds our ROMFS0 image on the stock
 image's entries plus ours; one that ends on the backup on the backup's. Three tests on the fake N6. Laptop check with
-the real stock image and the N6 YOLOX Nano 256 file: 18 entries, 13.8 MB of 24 MiB, re-encodes to itself.
+the real stock image and the N6 YOLOX Nano 256 file: 18 entries, 13.8 MB of 24 MiB, re-encodes to itself. D83f: an
+N6 or AE3 card times in one exec unless its new "per stage" box is ticked; cards saved before keep per stage.
 **Broke/surprised us:** nothing.
 **Next:** QE; then 5b-ii (the AE3's ROMFS0 route).
 
