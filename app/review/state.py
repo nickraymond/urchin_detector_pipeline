@@ -192,9 +192,29 @@ def delete(conn, folder: Path, frame: str, mask_ids: list[int]) -> None:
     conn.commit()
 
 
+AUTO_CHECKED = ("sea star",)     # with every urchin type: ticked "fully checked" on accept (D64a)
+
+
+def auto_checked(conn, frame: str, class_list: list[dict]) -> list[int]:
+    """The classes accepting this frame marks fully checked (Nick, 2026-11-28, D64a): every
+    urchin type (a class in a sam_group) and sea star, except one the reviewer unticked on this
+    frame (their newest "checked" / "not checked" step for it, from the undo log, is "not")."""
+    want = [c for c in class_list if c.get("sam_group") or c["name"] in AUTO_CHECKED]
+    steps = [r[0] for r in conn.execute("SELECT action FROM label_review_log WHERE frame = ? "
+                                        "ORDER BY id DESC", (frame,))]
+    out = []
+    for c in want:
+        last = next((a for a in steps if a in (f"{c['name']} checked",
+                                                f"{c['name']} not checked")), None)
+        if last != f"{c['name']} not checked":
+            out.append(c["id"])
+    return out
+
+
 def accept(conn, folder: Path, frame: str, class_list: list[dict]) -> None:
     """`Enter`: accept the frame for export (D41); refused while an urchin is untagged (D18).
-    Every mask shown on it becomes reviewed, so a re-run keeps it."""
+    Every mask shown on it becomes reviewed, so a re-run keeps it. The urchin types and sea
+    star become fully checked unless the reviewer unticked one (D64a); undo takes it all back."""
     fin = final(folder, conn, frame, class_list)
     if fin["untagged"]:
         n = len(fin["untagged"])
@@ -205,7 +225,8 @@ def accept(conn, folder: Path, frame: str, class_list: list[dict]) -> None:
     _log(conn, frame, "accept", ids, with_frame=True)
     for mid in ids:
         _put_mask(conn, frame, mid)
-    _put_frame(conn, frame, accepted=1)
+    checked = set(frame_state(conn, frame)["checked"]) | set(auto_checked(conn, frame, class_list))
+    _put_frame(conn, frame, accepted=1, checked=json.dumps(sorted(checked)))
     conn.commit()
 
 

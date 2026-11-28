@@ -20,7 +20,7 @@
 <p>No labeled frames yet: run SAM on the <a href="/p/{{ info.name }}/labeling">Labeling page</a> first.</p>
 {% else %}
 <p class="hint">Open a frame to review it in the large viewer. Click a mask to select it (white outline); pick its
-  class in the box, <b>X</b> deletes it, <b>Enter</b> accepts the frame, <b>Z</b> undoes the last step on this
+  class in the box, <b>X</b> deletes it, <b>Enter</b> accepts the frame (and ticks "fully checked" for the urchin types and sea star unless you unticked one), <b>Z</b> undoes the last step on this
   frame, <b>`</b> hides the panel, <b>Tab</b> jumps to the next untagged urchin and zooms on it, the urchin
   type keys (<b>P</b> purple, <b>R</b> red, <b>B</b> black: the first letter of each type) tag the selected urchin and
   move on, "Tag all remaining" tags the rest at once, <b>F</b> full screen, &larr; &rarr; the other frames. A frame with an untagged urchin (grey) cannot be
@@ -85,7 +85,7 @@
       <label><input type="radio" name="rv-split" value="yes"> yes</label>
       <label><input type="radio" name="rv-split" value="no"> no</label>
       <label><input type="radio" name="rv-split" value=""> not marked</label></div>
-    <div class="rv-row" title="Tick each class you looked for on this whole frame. Training skips a class on frames not checked for it.">
+    <div class="rv-row" title="Tick each class you looked for on this whole frame. Training skips a class on frames not checked for it. Enter (accept) also ticks the urchin types and sea star, unless you unticked one.">
       Fully checked for: <span id="rv-checked"></span></div>
     <div class="rv-row rv-status" id="rv-status"></div>
     <div class="rv-row rv-msg" id="rv-msg" role="status"></div>

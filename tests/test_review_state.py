@@ -121,6 +121,28 @@ def test_accept_is_refused_with_an_untagged_urchin_and_marks_masks_reviewed(proj
     assert state.reviewed_ids(folder, F) == {1, 2, 3, 4, 5}      # objects and areas
 
 
+def test_accept_ticks_urchin_types_and_sea_star_unless_unticked(proj):
+    """D64a (Nick, 2026-11-28): accepting marks purple, red, black urchin and sea star fully
+    checked, except one the reviewer unticked on this frame; undo takes the ticks back too."""
+    folder, conn = proj
+    state.set_class(conn, folder, F, [1, 2], 1, CLASSES)
+    state.set_checked(conn, F, 9, True, CLASSES)                 # kelp, ticked by hand: kept
+    state.accept(conn, folder, F, CLASSES)
+    assert state.frame_state(conn, F)["checked"] == [1, 2, 3, 9, 10]
+    state.undo(conn, F)
+    assert state.frame_state(conn, F)["checked"] == [9] and not state.frame_state(conn, F)["accepted"]
+    state.set_checked(conn, F, 2, True, CLASSES)
+    state.set_checked(conn, F, 2, False, CLASSES)                # red urchin unticked: stays off
+    state.set_checked(conn, F, 3, False, CLASSES)
+    state.set_checked(conn, F, 3, True, CLASSES)                 # sea star ticked again: on
+    state.accept(conn, folder, F, CLASSES)
+    assert state.frame_state(conn, F)["checked"] == [1, 3, 9, 10]
+    state.reopen(conn, F)
+    state.set_checked(conn, F, 2, True, CLASSES)                 # ticked back later: on
+    state.accept(conn, folder, F, CLASSES)
+    assert state.frame_state(conn, F)["checked"] == [1, 2, 3, 9, 10]
+
+
 def test_a_deleted_mask_stays_hidden_after_a_re_run(proj):
     """D31 extended: the re-run's fresh copy of a mask the reviewer deleted is not shown."""
     folder, conn = proj
@@ -169,7 +191,9 @@ def test_split_check_fully_checked_and_undo_of_every_action(proj):
     state.set_checked(conn, F, 1, True, CLASSES)
     state.set_checked(conn, F, 3, True, CLASSES)
     state.reopen(conn, F)
-    assert state.frame_state(conn, F) == {"accepted": False, "split_ok": False, "checked": [1, 3]}
+    # accept also ticked the urchin types and sea star (D64a)
+    assert state.frame_state(conn, F) == {"accepted": False, "split_ok": False,
+                                          "checked": [1, 2, 3, 10]}
     assert state.undo(conn, "other.jpg") is None                 # per frame
     steps = [state.undo(conn, F) for _ in range(7)]
     assert [s.split(" on ")[0] for s in steps] == [
