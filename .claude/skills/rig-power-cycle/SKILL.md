@@ -19,6 +19,7 @@ Read on the Pi; re-read before you trust them:
 
 - The UPS is a LiFePO4wered/Pi+. Its CLI is `/usr/local/bin/lifepo4wered-cli`, and its source is `~/LiFePO4wered-Pi` (commit 25e8161).
 - `AUTO_BOOT = 2` is `AUTO_BOOT_VBAT_SMART` (`lifepo4wered-data.h`). After a software shutdown the Pi stays off. Only the wake timer, or a press of the UPS button, brings it back.
+- That the wake timer boots the Pi under `AUTO_BOOT = 2` with input power present is Nick's word, not in the docs; card 12 (2026-11-28) is its first test.
 - `WAKE_TIME` is in minutes (README: "set wake_time 60" is an hour).
 - Whether the timer counts from the write or from power-off is not known. 2 minutes covers both cases. Never use less than 2.
 - The cameras take their power from the Pi's USB, so the cycle cuts them too.
@@ -51,7 +52,7 @@ One ssh command each (`ssh_host` from `config.local.toml` `[bench.units.<unit>]`
 
 ## If it does not come back
 
-If the Pi is not back after 10 minutes, stop. Only the UPS's button brings it back. Tell the lead in one line, so the lead can tell Nick. Long jobs on the laptop, such as SAM, are not affected.
+If ssh is not back after 10 minutes, first check whether it stops at the Tailscale browser check. If it does, the Pi is up: the lead asks Nick to pass that check, and to press the button only if the Pi is still not up after that. Otherwise, stop. Only the UPS's button brings it back. Tell the lead in one line, so the lead can tell Nick. Long jobs on the laptop, such as SAM, are not affected.
 
 ## After
 
