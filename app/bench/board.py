@@ -206,7 +206,7 @@ class FakeBoard(Board):
 
 
 def open_board(unit: Unit, kind: str, data_dir, bench=None, log_dir=None, threads: int = 1, runtime: str = "litert",
-               csi_first: bool = False, restore_to: str = "stock",
+               csi_first: bool = False, restore_to: str = "stock", one_exec: bool = False,
                **fake) -> Board:
     """The board to run on. The fake unit gets a FakeBoard. A real unit's Pi gets a PiBoard over ssh (S7 bite 3b),
     built only from a unit `bench.unit()` returns again here; so are its cameras (the N6, bite 4b; the AE3, bite 5a)."""
@@ -225,7 +225,7 @@ def open_board(unit: Unit, kind: str, data_dir, bench=None, log_dir=None, thread
         log = Path(log_dir or data_dir) / "agent.log"
         if kind == "ae3":                 # S7 bite 5a: the /flash route; no DFU serial (nothing is written over DFU)
             from app.bench.ae3_board import AE3Board
-            return AE3Board(unit, data_dir, SshTransport(unit, bench.field_units, log=log))
+            return AE3Board(unit, data_dir, SshTransport(unit, bench.field_units, log=log), one_exec=one_exec)
         if kind == "n6":                  # S7 bite 4b: the agent runs with the system python3 (no runtime needed)
             from app.bench.n6_board import N6Board
             if not bench.n6_dfu_serial:
@@ -234,7 +234,8 @@ def open_board(unit: Unit, kind: str, data_dir, bench=None, log_dir=None, thread
                               "unpinned N6")
             return N6Board(unit, data_dir, SshTransport(unit, bench.field_units, log=log), work_dir=log_dir or data_dir,
                            dfu_serial=bench.n6_dfu_serial, csi_first=csi_first,
-                           restore_to=restore_to)   # D82g: stock by default; a restore-only card may name the backup
+                           restore_to=restore_to,   # D82g: stock by default; a restore-only card may name the backup
+                           one_exec=one_exec)
         from app.bench.pi_board import PiBoard
         return PiBoard(unit, data_dir, SshTransport(unit, bench.field_units, runtime=runtime, log=log), threads=threads,
                        install=runtime)                   # the runtime's own environment (D89; ONNX Runtime: bite 3)

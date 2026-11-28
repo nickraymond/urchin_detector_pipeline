@@ -139,6 +139,10 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
     csi_first = str(form.get("csi_first", "")).strip().lower() in ("on", "1", "true", "yes")
     if csi_first and (board != "n6" or restore_only):
         problems.append("only an N6 card that times something can take the CSI snapshot first")
+    # Lead call (lead 2, 2026-11-28, the hang probe): a camera card may time in ONE exec, as the earlier work did
+    one_exec = str(form.get("one_exec", "")).strip().lower() in ("on", "1", "true", "yes")
+    if one_exec and (board not in ("n6", "ae3") or restore_only):
+        problems.append("only an N6 or AE3 card that times something can time in one exec")
     rules = [" ".join(r.split()) for r in str(form.get("stop_rules", "")).splitlines() if r.strip()]
     if not rules:
         problems.append("a card needs at least one stop rule")
@@ -161,6 +165,7 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
             **({"restore_only": True} if restore_only else {}),
             **({"rom_models": rom_models} if rom_models else {}),
             **({"csi_first": True} if csi_first else {}),
+            **({"one_exec": True} if one_exec else {}),
             **({"restore_to": restore_to} if restore_only else {}),
             **({"power_cycle": True} if power_cycle else {}),
             **({"romfs_image": romfs_image} if romfs_image else {})}

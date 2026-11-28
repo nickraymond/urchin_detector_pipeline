@@ -698,3 +698,22 @@ def test_qe_pr_148_a_restore_only_card_can_put_the_october_backup_back_full_leng
     assert (state / "romfs0.bin").read_bytes() == rig["partition"] and done["target"] == "the backup"
     assert done["readback_sha256"] == hashlib.sha256(rig["partition"]).hexdigest()
     assert [r["state"] for r in riglog.read(rig["data"]) if r["what"] == "restore ROMFS0 from the backup (DFU alt 3)"] == ["done"]
+
+
+def test_d83e_one_exec_on_the_n6_too(rig):
+    """Card 14 (lead 2): the N6 hung after ml.Model as the AE3 did; the one-exec probe must run on the N6."""
+    b, state = rig["board"], rig["state"]
+    one = N6Board(b.unit, rig["data"], b.transport, work_dir=rig["tmp"] / "run", backup=rig["backup"],
+                  backup_sha256=b.backup_sha256, partition=P, dfu_serial="FAKE0N6SERIAL", one_exec=True)
+    one.load(rig["model"])
+    before = len(calls(state))
+    t = one.time("yolox-nano-conv-256-c5", 20)
+    timing = [c for c in calls(state)[before:] if c[0] == "mpremote" and "'stage': " in c[-1]]
+    assert len(timing) == 1 and "resume" not in timing[0] and t["one_exec"] is True
+    assert t["ms_mean"] == pytest.approx(10.6) and t["input_check"].startswith("sha256")
+    fault(state, reset_at_stage=2)
+    with pytest.raises(BoardError) as e:
+        one.time("yolox-nano-conv-256-c5", 20)
+    one.close()
+    assert e.value.detail["one_exec"] is True and e.value.detail["stage_failed"] == 2
+    assert "one exec: stage 2 (ml.Model) did not answer" in str(e.value) and "put back from the backup" in str(e.value)

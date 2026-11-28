@@ -135,9 +135,10 @@ class N6Board(PiBoard):
     def __init__(self, unit: Unit, data_dir, transport: Transport, work_dir=None, backup: Path = BACKUP,
                  backup_sha256: str = BACKUP_SHA256, partition: int = PARTITION, dfu_serial: str = "",
                  csi_first: bool = False, restore_to: str = "backup", stock: Path | None = None,
-                 stock_sha256: str = STOCK_SHA256):
+                 stock_sha256: str = STOCK_SHA256, one_exec: bool = False):
         super().__init__(unit, data_dir, transport, install=None)
         self.dfu_serial, self.csi_first = dfu_serial, csi_first         # D83c: the CSI snapshot before ml.Model
+        self.one_exec = one_exec                     # the hang probe (Lead call): every stage in one exec
         self.work_dir = Path(work_dir or data_dir)
         self.backup_path, self.backup_sha256, self.partition = Path(backup), backup_sha256, partition
         if restore_to not in ("backup", "stock"):
@@ -241,7 +242,8 @@ class N6Board(PiBoard):
         if name not in self.rom_names:
             raise BoardError(NOT_LOADED, f"{name} is not in the N6's model area: load it first")
         try:
-            t = self.transport.request("time", kind="n6", rom_name=self.rom_names[name], n=n, csi_first=self.csi_first)
+            t = self.transport.request("time", kind="n6", rom_name=self.rom_names[name], n=n, csi_first=self.csi_first,
+                                       one_exec=self.one_exec)
             check_input(t)
             return t
         except BoardError as e:

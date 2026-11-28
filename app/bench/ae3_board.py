@@ -37,8 +37,9 @@ def flash_name(name: str) -> str:
 class AE3Board(PiBoard):
     kind = "ae3"
 
-    def __init__(self, unit: Unit, data_dir, transport: Transport):
+    def __init__(self, unit: Unit, data_dir, transport: Transport, one_exec: bool = False):
         super().__init__(unit, data_dir, transport, install=None)
+        self.one_exec = one_exec                     # the hang probe (Lead call): every stage in one exec
         self.flash_names: dict[str, str] = {}        # model name -> its file on /flash
         self.image_on_board = False      # (the worker's name for it) True from a copy's start until removal verifies
         self.reached = False             # the AE3 answered: only then the card ends with a reset
@@ -86,7 +87,8 @@ class AE3Board(PiBoard):
         if name not in self.flash_names:
             raise BoardError(NOT_LOADED, f"{name} is not on the AE3's /flash: load it first")
         try:
-            t = self.transport.request("time", kind="ae3", flash_name=self.flash_names[name], n=n)
+            t = self.transport.request("time", kind="ae3", flash_name=self.flash_names[name], n=n,
+                                       one_exec=self.one_exec)
             check_input(t)                               # D83a on every camera
             return t
         except BoardError as e:
