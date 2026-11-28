@@ -641,6 +641,9 @@ against the fake board only; the rig test session runs each board's first card a
       timed on every board that holds it (Pi, N6, AE3), same card method (3 × 300); a size that does not fit a board is
       shown as "does not fit" with the reason, not left out
 - [ ] the page's table gains the input size as a row key: ms per tile and peak memory per board per size
+- [ ] YOLOX Nano + P2 (D97): a model type `yolox` variant with a stride-4 neck path and a 4th head (S6 bite: model
+      definition, fit job, convert for Pi / N6 / AE3), then timed in the same sweep beside stride-8 YOLOX Nano; output
+      cells, peak memory, compile placement (N6 hardware / software steps, AE3 one `ethos-u` block or not) measured
 
 **Bite 8 — Measured numbers on the page, and the report**
 - [ ] columns in the order Pi, N6, AE3, as on S6's page (Nick, 2026-11-27); each cell shows the median ms and
@@ -835,6 +838,9 @@ the same test frames, and which frames each one gets wrong.
       tile) and recall by urchin pixel size; it says which pairs reach the S9 bars at which frame time
 - [ ] Nick: the field camera's field of view and the distance to the seabed, so a sensor width maps to mm per pixel
       (open; until then results are given in pixels per urchin only)
+- [ ] only if this bite's urchin-size test shows the stride-8 models missing small urchins (D97, the gate in the
+      proposal Nick said yes to): YOLOX Nano + P2 trained with the same recipe and data as stride-8 YOLOX Nano, and
+      both scored on the same test frames; needs real fully-checked frames (S8)
 
 ### S10 — Segmenter and instance segmenter  `[ ]`
 **Goal:** the other two kinds go through the same train / evaluate / compare pages.
