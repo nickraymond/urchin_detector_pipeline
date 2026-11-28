@@ -204,10 +204,26 @@ class FakeBoard(Board):
         self.restores.append(done)
         return done
 
+    def restore_backup(self) -> dict:
+        """The fake AE3's restore-only card (bite 5b-ii-b): "the backup's ROMFS0 back", logged as the real one."""
+        if self.kind != "ae3":
+            raise ValueError("restore_backup is the AE3's restore-only card")
+        with riglog.change(self.data_dir, self.unit.name, self.kind, "restore the AE3's ROMFS0 from the backup "
+                           "(DFU alt 6)", "none needed: this writes the backup's own ROMFS0 back", fake=True):
+            try:
+                self._maybe_fail("restore")
+            except BoardError as e:
+                raise BoardError(RESTORE_FAILED, str(e)) from None
+        done = {"restored": True, "readback_sha256": "f" * 64, "rom": {"fake.tflite": 1}, "fake": True,
+                "target": "the backup"}
+        self.image_on_board, self.loaded = False, {}
+        self.restores.append(done)
+        return done
+
 
 def open_board(unit: Unit, kind: str, data_dir, bench=None, log_dir=None, threads: int = 1, runtime: str = "litert",
                csi_first: bool = False, restore_to: str = "stock", one_exec: bool = False, end_in_exec: bool = False,
-               free_first: bool = False,
+               free_first: bool = False, ae3_route: str = "flash",
                **fake) -> Board:
     """The board to run on. The fake unit gets a FakeBoard. A real unit's Pi gets a PiBoard over ssh (S7 bite 3b),
     built only from a unit `bench.unit()` returns again here; so are its cameras (the N6, bite 4b; the AE3, bite 5a)."""
@@ -224,9 +240,14 @@ def open_board(unit: Unit, kind: str, data_dir, bench=None, log_dir=None, thread
             raise Refused(f"[bench] lists no {kind} on unit {unit.name}")
         from app.bench.transport import SshTransport
         log = Path(log_dir or data_dir) / "agent.log"
-        if kind == "ae3":                 # S7 bite 5a: the /flash route; no DFU serial (nothing is written over DFU)
+        if kind == "ae3":                 # S7 bite 5a: the /flash route; bite 5b-ii-b: ROMFS0, pinned by its DFU serial
             from app.bench.ae3_board import AE3Board
+            if ae3_route == "romfs0" and not bench.ae3_dfu_serial:
+                raise Refused("the AE3's ROMFS0 route needs the bench AE3's DFU serial: set [bench] ae3_dfu_serial in "
+                              "config.local.toml (the rig backup's cameras/ae3/dfu_list.txt); nothing is written to an "
+                              "unpinned AE3")
             return AE3Board(unit, data_dir, SshTransport(unit, bench.field_units, log=log), one_exec=one_exec,
+                            route=ae3_route, dfu_serial=bench.ae3_dfu_serial if ae3_route == "romfs0" else "",
                             end_in_exec=end_in_exec, free_first=free_first)
         if kind == "n6":                  # S7 bite 4b: the agent runs with the system python3 (no runtime needed)
             from app.bench.n6_board import N6Board

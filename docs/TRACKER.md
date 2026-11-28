@@ -651,11 +651,14 @@ against the fake board only; the rig test session runs each board's first card a
 - [x] 5b-ii-a (split by the builder): the route in the agent and `AE3Board` (alt 6 only, TOC boot, backup entries + ours
       at 16, read-back to the image's length, /rom checked, the backup's ROMFS0 restored; /rom files only; `use_rom`),
       on the fake AE3 *(S7 builder 5; DESIGN, As built, bite 5b-ii-a)*
-- [ ] 5b-ii-b: the wiring: `[bench] ae3_dfu_serial`, the card's AE3 route (/flash or ROMFS0) and AE3 `rom_models`,
-      `open_board`, the worker's end step; then the first ROMFS0 card (the lead writes it; QE pre-reviews). Must carry
+- [x] 5b-ii-b: the wiring: `[bench] ae3_dfu_serial`, the card's AE3 route (/flash or ROMFS0) and AE3 `rom_models`,
+      `open_board`, the worker's end step. Must carry
       (QE 12, PR 155): the end restore's `machine.bootloader()` is a new session after model work (17b's stall point),
       so an AE3 restore-only card (the backup's ROMFS0 back, read back, booted) exists before the first ROMFS0 card
-- [ ] 5b-ii (the whole): ROMFS0 route for larger files with our own build script on OpenMV's `mkromfs.py` (alt 6 on the AE3;
+      *(S7 builder 6; the AE3 restore-only card kind is built; DESIGN, As built, bite 5b-ii-b)*
+- [ ] the rig session sets `[bench] ae3_dfu_serial` in the bench app's config.local.toml (never in git); then the lead's
+      AE3 restore-only card; then the first ROMFS0 card (the lead writes them; QE pre-reviews)
+- [x] 5b-ii (the whole): ROMFS0 route for larger files with our own build script on OpenMV's `mkromfs.py` (alt 6 on the AE3;
       BOOT and RECOVERY never touched, RESTORE.md): the backup's 22 entries + ours at 16-byte alignment, read back
       capped at the image, booted by the TOC read with `-R`, `/rom` listed; every card ends with the backup's ROMFS0;
       only /rom files (bite 5b-i) are written; files already in /rom (the earlier nano) timed with no write
@@ -664,8 +667,8 @@ against the fake board only; the rig test session runs each board's first card a
       Q0-Q2 code: `probe_sessions` k before/after the windows, `free_first`, `sessions.jsonl`; then the cards (the
       lead writes them, QE pre-reviews, Q3 first, cap 2 stalls)
 - [ ] first real card: YOLOX Nano against the earlier 26.4 ms (the lead writes it, QE pre-reviews it)
-- [~] the AE3's undo texts (`/flash` and ROMFS0) set from what the routes really do (QE PR 98 nit 4)
-      *(/flash: 5a; ROMFS0: with 5b)*
+- [x] the AE3's undo texts (`/flash` and ROMFS0) set from what the routes really do (QE PR 98 nit 4)
+      *(/flash: 5a; ROMFS0: 5b-ii-a, `ae3_board.WRITE_UNDO` and `RESTORE_UNDO`)*
 
 **Bite 6 — Several models on one camera, board half** (DESIGN §Planned for S7)
 - [ ] the pairs and the three from S6's "stored together": loaded together (peak memory) or, if not, load, run and

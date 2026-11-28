@@ -17,6 +17,18 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-28 — Sprint S7 — Bite 5b-ii-b: AE3 cards on the ROMFS0 route (S7/S9 builder 6)
+**Branch:** sprint/7-ae3-romfs0-cards (on PR 157's head)
+**Done:** `[bench] ae3_dfu_serial`; an AE3 card's route (/flash or ROMFS0) on the form, the card and run.json; AE3
+`rom_models`; an AE3 restore-only card (the backup's ROMFS0 back, read back, booted: QE 12's must-carry); `open_board`
+passes the route and the serial (an unpinned AE3 on ROMFS0 is refused); stop hints on that route. Self-test on a
+scratch app (:8031, fake unit): a ROMFS0 card and a restore-only card saved, reviewed and run (done); a plain file on
+ROMFS0 and an N6 with a route refused with their reasons.
+**Broke/surprised us:** a made-up 24-hex serial in a test tripped the repo's serial guard; it is built at run time now.
+**Next:** QE; the rig session sets `ae3_dfu_serial` in the bench app's config; the lead's AE3 restore-only card.
+
+---
+
 ## 2026-11-28 — Sprint S7 — The session-hang probe, Q0-Q2 (S7/S9 builder 5)
 **Branch:** sprint/7-ae3-session-probe (on PR 156's branch)
 **Done:** a card's `probe_sessions` k before (Q0) or after (Q1) the windows, each session's seconds, exit code and

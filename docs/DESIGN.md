@@ -1107,8 +1107,27 @@ bytes); after the boot `/rom` must list the backup's entries and ours. Timing op
 backup's 22 entries (its own rig-log change); it runs on any stop rule after a write may have started and at the card's
 end, and is a no-op when nothing was written. `use_rom(names)` times models already in /rom (e.g. the earlier work's
 `stage1_v2_256_int8.tflite`, the 26.35 ms file) with no write. Laptop check: the backup's 22 entries + YOLOX Nano 320's
-/rom file = 16,257,904 B of 25,165,824, 23 entries, the 22 unchanged. Not yet (5b-ii-b): `[bench] ae3_dfu_serial`, the
+/rom file = 16,257,904 B of 25,165,824, 23 entries, the 22 unchanged. 5b-ii-b (below): `[bench] ae3_dfu_serial`, the
 card's route and AE3 `rom_models`, `open_board` and the worker's end step. QE PR 153 nits: the /rom file and its summaries are removed before the main compile too, so a failed main compile leaves no older /rom file or estimate; a fit.json without `rom` (made before 5b-i) is refused with "Run its AE3 cell again", never the /flash file.
+
+**As built, bite 5b-ii-b** (the AE3's ROMFS0 cards; `app/bench/card.py`, `worker.py`, `board.py`, `units.py`, the card
+pages; `tests/test_bench_ae3_romfs_cards.py`): `[bench] ae3_dfu_serial` (hex, from the rig backup's
+`cameras/ae3/dfu_list.txt`, config.local.toml only) is read like `n6_dfu_serial`; a bad one is a page problem and the
+ROMFS0 route writes nothing. An AE3 card has a route, `ae3_route` = `flash` (the default, bite 5a) or `romfs0`, recorded
+on the card and in run.json; the form shows it as a choice. Builder's calls, within D82: (1) an AE3 card of models
+already in /rom (`rom_models`, now N6 or AE3), and an AE3 restore-only card, always go by `romfs0`; (2) on `romfs0` the
+card refuses, at save, any model file that is not the AE3 step's /rom compile (`rom_file_checked`, the check the load
+also makes); (3) the probe's options (end in exec, short sessions, free first) stay /flash-only; (4) an AE3
+restore-only card's target is always the rig backup's ROMFS0 (there is no stock AE3 image in this work), `restore_to:
+backup` on the card; asking for stock is refused. `open_board` passes the route and, on `romfs0`, the serial; an
+unpinned AE3 on `romfs0` is refused before anything is sent. The worker's restore-only path calls
+`AE3Board.restore_backup()` (the backup's ROMFS0 written, read back, booted, /rom listed, whatever the board holds: its
+own rig-log change); every other `romfs0` card ends through the same `_end_restore` as before, whose `restore()` on
+this route puts the backup's ROMFS0 back, then the hard reset. The stop hints on this route name the backup's ROMFS0
+and the AE3 restore-only card, not /flash (`AE3_ROMFS_HINTS`). QE 12's must-carry: the AE3 restore-only card kind
+exists in this bite, so the lead's first AE3 ROMFS0 card can follow one (its end restore's `machine.bootloader()` is a
+new session after model work, 17b's stall point). The fake unit's AE3 has no ROMFS0 model: on the fake board a
+`romfs0` card times and ends as a /flash one, and its restore-only card logs "restore the AE3's ROMFS0 from the backup".
 
 **As built, the session-hang probe's code** (lead 2's ask after card 17b; proposal and QE 12's review in the lead's
 notes: `S7_builder5_session_hang_probe_proposal.md` v2, `QE12_session_hang_probe_review.md`). What a new mpremote 1.29.0
