@@ -17,6 +17,17 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-28 — Sprint S8 — The first long Urchinbot pre-training run, halfway (S7 builder 4, for S8)
+**Branch:** sprint/8-pretrain-job2-docs
+**Done:** job 2 on a scratch app (:8010) trained YOLOX-Nano on Urchinbot for 65 of 120 epochs (11.8 h of epoch time),
+val recall 0.371 → 0.643, precision 0.239 → 0.386, and was paused at 9:41 AM for the ReefCheck SAM job. Results in
+DESIGN §Bench results; TRACKER has its status, a box for the pace, and QE 10's four PR 125 nits.
+**Broke/surprised us:** the shrunk copies did not change the pace (about 2.7 s per step against 3 s before). The
+pause timer's plain POST got a 403 (the app's origin check), so the pause went through the browser.
+**Next:** resume job 2 when job 111 has ended; record the finished run.
+
+---
+
 ## 2026-11-28 — Sprint S7 — The N6 on stock OpenMV ROMFS0: whole-image cards (D82f, bite 4c) (S7 builder 4)
 **Branch:** sprint/7-n6-stock-romfs
 **Done:** an N6 card may name a whole ROMFS0 image (OpenMV v5.0.1's `romfs0.img`), checked on save and before the

@@ -1109,6 +1109,32 @@ writes the image, lists /rom, and restores. run.json records `image` (sha256, re
 
 ## Bench / test results
 
+**S8, 2026-11-28 — the first long pre-training run on Urchinbot (paused at epoch 65 of 120; not finished).**
+YOLOX-Nano, plain first layer, 256 px tiles, one class "urchin", from scratch, seed 0, "standard + blur + haze",
+batch 32, on the Apple GPU (the D65 check passed: worst gradient difference 0.19 %). Data: a copy of `s8_squares`
+v2 in a scratch data folder (app on :8010, not Nick's app), whose outside data is Urchinbot (CC-BY-4.0): train
+7,913 photos / 35,548 boxes, validation 976 / 4,350 (the test split's 983 photos unused). Jobs page limits: 5
+threads, low priority, memory guard 2 GB. Run record: `recipe.json` and `train.jsonl` in the model's folder.
+
+| Epoch | Loss | Val recall | Val precision |
+|---|---|---|---|
+| 1 | 13.32 | | |
+| 5 | 6.71 | 0.371 | 0.239 |
+| 15 | 5.85 | 0.511 | 0.273 |
+| 30 | 5.38 | 0.557 | 0.320 |
+| 50 | 5.05 | 0.615 | 0.373 |
+| 65 | 4.88 | 0.643 | 0.386 |
+
+Validation is on 35,701 tiles holding 4,350 boxes, every 5 epochs, at the trainer's own threshold. Recall and
+precision still rise and the loss still falls, slowly (5.05 → 4.88 over the last 15 epochs).
+Time: 65 epochs in 11.8 h of epoch time; epochs 1-2 took 470-491 s, epochs 3-65 took 495-744 s (median 660 s; epochs 5-9, just after a pause and resume, took 495-599 s).
+With 7,913 photos at 32 a step (248 steps) that is about 2.7 s per step, close to the 3 s per step measured before
+the shrunk copies existed (TRACKER bite 4b), although the copies were made (9,644 files, 5.2 GB by `du` in the
+scratch cache). So reading the copies is not what sets the pace now; what does is not measured. The remaining 55
+epochs would take about 10 h at this pace. The run was paused at 9:41 AM on 2026-11-28 to give the GPU to the
+ReefCheck SAM job on Nick's app (job 111); it resumes when that job has ended. One run, n = 1: no claim about the
+recipe beyond "it learns".
+
 **S9 bite 1, 2026-11-27 — the evaluate job on a trained model. SYNTHETIC data only** (S8 builder 2's m4, YOLOX-Nano
 256, 400 epochs on `s8_squares` v1, a copy). Through `JobControl` as the app runs it, on the Apple GPU: 6 test frames,
 eval factor 0.7586 worked out from version 1's training split (the same as the trainer's), overlap 61, not capped;
