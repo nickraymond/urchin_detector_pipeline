@@ -46,6 +46,9 @@ def test_evaluate_from_the_list_then_a_changed_best_pt_makes_the_eval_stale(page
     r = client.post("/p/p/models/m1-fake-a-32-c1/evaluate", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/p/p/models#m1-fake-a-32-c1"
     assert wait_for(lambda: listing.row(folder, mdir.name)["status"] == "evaluated", 60)
+    # QE 11 (PR 145): eval.json comes before the job ends; a second press while it still runs is refused as
+    # "waiting or running", so wait for the job itself to be done
+    assert wait_for(lambda: 'data-state="done"' in client.get("/p/p/live/evaluate").text, 60)
     html = client.get("/p/p/models").text
     assert "purple urchin: recall" in html and "precision" in html and "Stale" not in html
     again = client.post("/p/p/models/m1-fake-a-32-c1/evaluate", follow_redirects=True).text
@@ -57,6 +60,7 @@ def test_evaluate_from_the_list_then_a_changed_best_pt_makes_the_eval_stale(page
     assert "Stale: v1-" in client.get("/p/p/models").text
     client.post("/p/p/models/m1-fake-a-32-c1/evaluate")                  # the newer weights get their own eval
     assert wait_for(lambda: len(listing.row(folder, mdir.name)["evals"]) == 2, 60)
+    assert wait_for(lambda: 'data-state="done"' in client.get("/p/p/live/evaluate").text, 60)
     row = listing.row(folder, mdir.name)
     sha = versions.sha256_file(mdir / "checkpoints" / "best.pt")
     assert {e["key"] for e in row["evals"]} == {old_key, f"{old_key}-b{sha[:8]}"} and row["stale"] == []

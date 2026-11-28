@@ -1023,7 +1023,9 @@ last stage that ended). No by-id port name (it holds the board's USB serial) is 
 reads `<N6 port>`, `<AE3 port>` or `<by-id port>` (`mask_ports`; QE 10's PR 129 nit). A `restore_failed` whose words say
 the board did not enter its raw REPL gets its own hint: on USB but hung, replug (Nick), then a restore-only card. D82g:
 `N6Board.target()` is the stock image for a real unit (`restore_to="stock"` from `open_board`) or the backup (tests); the
-agent's restore takes the image's length, so a target shorter than the partition is written and read back capped.
+agent's restore takes the image's length, so a target shorter than the partition is written and read back capped. The
+tests' guard (`tests/conftest.py`): refusing shims for ssh, scp, mpremote, dfu-util and usbreset go first on PATH for
+the whole run, child processes included, and a test that reaches one fails.
 
 **As built, bite 5a** (D82, the AE3's /flash route; `app/bench/ae3_board.py`, the agent's `AE3`, `tests/fake_ae3.py`):
 the agent finds the AE3 by asking `omv.board_type()` ("AE3"; the earlier work's `pi/field/discover.py` :20, verified

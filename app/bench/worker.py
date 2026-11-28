@@ -94,6 +94,15 @@ def hint(stop: str, run: dict) -> str:
     return HINTS.get(stop, "see the job log")
 
 
+def _put_back(run: dict) -> str:
+    """What the end of the card put back, per board (QE PR 145 nit 1): the N6's ROMFS0 target, the AE3's /flash files."""
+    if not run.get("restores"):
+        return ""
+    if run.get("board") == "ae3":
+        return " Our files were removed from the AE3's /flash."
+    return f" ROMFS0 was put back from {run['restores'][-1].get('target', 'the backup')}."
+
+
 def _close(board) -> None:
     """End the agent's process on the Pi (a PiBoard); the fake board has nothing to close."""
     close = getattr(board, "close", None)
@@ -222,7 +231,7 @@ def main() -> None:
         failed = _end_restore(board, run)
         _close(board)
         note = (f" The end of the card did not finish: {failed}. Next: {hint(failed.stop, {**run, "error": str(failed)})}."
-                if failed else " ROMFS0 was put back from the backup." if run.get("restores") else "")
+                if failed else _put_back(run))
         run.update(outcome=f"stopped: {failed.stop if failed else 'error'}", ended=_now(),
                    error=f"{type(e).__name__}: {e}.{note}")
         try:

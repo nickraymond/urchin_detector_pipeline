@@ -608,8 +608,9 @@ against the fake board only; the rig test session runs each board's first card a
       DEV_LOG's stage list *(S7 builder 4)*
 - [x] QE PR 132 nits: D85b in bite 3c's as-built text; the ORT input 0-255 (D55); the QDQ step stops after 600 s and
       leaves no half-made `model_qdq.onnx`; TRACKER names the file *(S7 builder 4; PR 132 merged before they landed)*
-- [ ] a suite-wide guard: any test that starts `ssh`, `scp`, `dfu-util` or `mpremote` from PATH fails (QE PR 123: one older
+- [x] a suite-wide guard: any test that starts `ssh`, `scp`, `dfu-util` or `mpremote` from PATH fails (QE PR 123: one older
       test reached `ssh -G h` once the N6 had a board)
+      *(tests/conftest.py: refusing shims first on PATH for the whole run, `usbreset` too; S7 builder 4, QE PR 145 nit 3)*
 - [x] the N6's undo text in the rig log set from what the route really does (QE PR 98 nit 4; bite 1's is a placeholder)
       *(4b: write the backup's ROMFS0 back (the job's own restore, or RESTORE.md), then delete n6_*.img from the agent's models/)*
 - [ ] N6: cards 6-8 reset at ml.Model on the Oct build; moving to stock firmware (bite 5 in the lead's brief, 4c here,
