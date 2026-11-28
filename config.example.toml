@@ -30,6 +30,13 @@ data_dir = "/Volumes/Nick_R_SSD/NereusData/urchin_detector_pipeline"
 # field_units = ["<field unit name>"]
 # n6_dfu_serial = "<the bench N6's DFU serial, from the rig backup's cameras/n6/dfu_list.txt>"
 #                                   # without it the N6 route writes nothing (every dfu-util call is pinned to it)
+# ae3_dfu_serial = "<the bench AE3's DFU serial, from the rig backup's cameras/ae3/dfu_list.txt>"
+#                                   # without it the AE3's ROMFS0 route writes nothing (S7 bite 5b-ii-b)
 # [bench.units.<bench unit name>]
 # ssh_host = "<alias from ~/.ssh/config>"
 # cameras = ["n6", "ae3"]
+
+# Build 2 only, optional (S9 bite 7b; DESIGN D99): the data folders whose bench runs give the combined view its
+# ms per tile (read only). Leave it out and the view reads the app's own data folder.
+# [evaluate]
+# bench_data_dirs = ["~/NereusData/urchin_detector_pipeline/bench_app"]

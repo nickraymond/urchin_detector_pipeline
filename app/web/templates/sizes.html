@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Sensor and tile size · {{ info.name }}{% endblock %}
+{% block content %}
+{% from "_job.html" import job_panel %}
+<p><a href="/p/{{ info.name }}">&larr; Project {{ info.name }}</a> · <a href="/p/{{ info.name }}/models">Models</a></p>
+<h1>Sensor width and tile size</h1>
+<p class="hint">Each row is one trained model (its tile size) scored at one simulated sensor width (D96): the test
+  frames are downsampled to that width and cut into tiles at its native pixels. A downsampled frame stands in for a
+  smaller sensor; optics, noise and compression are not simulated. Sizes are in pixels per urchin: mapping them to mm
+  needs the field camera's field of view and seabed distance (asked of Nick). The share within ±20 % has no target yet,
+  so nothing here passes or fails (D99).</p>
+<p class="hint">ms per frame = tiles per frame × ms per tile, where ms per tile is the median of the bench runs of that
+  model type and input size on the board (untrained, any class count). Only runs that ended "done" on a real unit count;
+  one-exec runs come first, and per-stage runs are used only when a board has no other (marked "per stage"). On the Pi,
+  LiteRT before ONNX Runtime, then the most threads. Bench runs read from: {% for d in bench_dirs %}<code>{{ d }}</code>{% if not loop.last %}, {% endif %}{% endfor %}
+  ({{ data.bench_runs }} finished run{{ "s" if data.bench_runs != 1 }}; set <code>[evaluate] bench_data_dirs</code> in the settings file to read others).</p>
+{% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
+<div data-live="/p/{{ info.name }}/live/evaluate?back={{ ('/p/' ~ info.name ~ '/sizes') | urlencode }}" data-reload-on="done error cancelled">{{ job_panel(job, "/p/" ~ info.name ~ "/sizes") }}</div>
+
+{% if not by_class %}<p>No sensor-width eval yet. Start one below.</p>{% endif %}
+{% for c, rows in by_class.items() %}
+<h2>{{ data.classes.get(c, "class " ~ c) }}</h2>
+<table class="stages"><thead><tr><th>Model</th><th>Tile</th><th>Sensor width</th><th>Tiles per frame</th>
+  <th>Within ±20 % (95 % interval)</th>{% for b in data.boards %}<th>ms per frame, {{ b | upper if b != "pi" else "Pi" }}</th>{% endfor %}
+  <th>Recall by urchin size (shorter side, px)</th></tr></thead><tbody>
+{% for r in rows %}{% set f = r.within_20[c] %}<tr>
+  <td><a href="/p/{{ info.name }}/models/{{ r.model }}/eval/{{ r.key }}">{{ r.model }}</a></td>
+  <td>{{ r.tile }} px</td><td>{{ r.width }} px</td>
+  <td>{% if r.tiles_per_frame is not none %}{{ r.tiles_per_frame | round(1) }}{% else %}—{% endif %}</td>
+  <td>{{ (f.value * 100) | round(1) }} %{% if f.interval %} ({{ (f.interval[0] * 100) | round(1) }} – {{ (f.interval[1] * 100) | round(1) }} %){% endif %}
+    <span class="hint">{{ f.frames }} frames</span></td>
+  {% for b in data.boards %}<td>{% set s = r.ms_per_frame.get(b) %}{% if s %}{{ s.frame_ms | round(1) }}
+    <span class="hint">({{ s.ms | round(2) }} ms × {{ r.tiles_per_frame | round(1) }}; {{ s.method }}{% if s.fallback %}: the fallback{% endif %},
+    {{ s.runs | length }} run{{ "s" if s.runs | length != 1 }}{% if s.others %}; also timed {{ s.others | join(", ") }}{% endif %})</span>
+    {% else %}<span class="hint">not timed</span>{% endif %}</td>{% endfor %}
+  <td>{% for bin in r.by_size.get(c, []) %}<div>{{ bin.px[0] }}–{{ bin.px[1] }}: {{ bin.found }} of {{ bin.objects }}{% if bin.interval %}
+    <span class="hint">({{ (bin.interval[0] * 100) | round(0) }}–{{ (bin.interval[1] * 100) | round(0) }} %)</span>{% endif %}</div>{% else %}—{% endfor %}</td>
+</tr>{% endfor %}</tbody></table>
+{% endfor %}
+<p class="hint">Rows are sorted by the share within ±20 %, best first; ties by the fastest frame on any board. Recall
+  bins are the quartiles of the class's own true boxes at that width (S9 bite 7a); their intervals are Wilson on the
+  bin's objects, which is narrower than the truth (objects of one frame succeed or fail together).</p>
+
+<h2>Evaluate at a sensor width</h2>
+{% set todo = data.todo | dictsort %}
+{% if not todo %}<p class="hint">No model to evaluate.</p>{% endif %}
+{% for mid, t in todo %}<form method="post" action="/p/{{ info.name }}/models/{{ mid }}/evaluate">
+  <input type="hidden" name="back_to" value="sizes">
+  {{ mid }}: {% if t.missing %}<select name="sensor_width">{% for w in t.missing %}<option>{{ w }}</option>{% endfor %}</select>
+  <button>Evaluate</button>{% elif t.can %}<span class="hint">every width its test set can show is evaluated ({{ t.can | join(", ") }} px)</span>
+  {% else %}<span class="hint">no simulated width fits: its test frames are narrower than {{ widths_min }} px, or it cannot be evaluated (see Models)</span>{% endif %}</form>
+{% endfor %}
+{% endblock %}
