@@ -16,7 +16,7 @@ import json
 import os
 from pathlib import Path
 
-from app.datasets import loaders
+from app.datasets import loaders, versions
 from app.jobctl import JobError, Kind
 from app.train import models, tiles
 
@@ -135,9 +135,17 @@ def params(folder: Path, model_id: str, predictor: str | None = None, sensor_wid
                                  "rule": "each frame resampled to the sensor width (never enlarged), native pixels"},
                   "source": f"D96: simulated {int(sensor_width)} px sensor (a downsampled frame; optics, noise and "
                             "compression are not simulated)"}
-    if (eval_dir(folder, model_id, key) / "eval.json").is_file():
-        raise JobError(f"Model {model_id} is already evaluated on this test set ({key}); evals are never "
-                       "overwritten.")
+    done = eval_dir(folder, model_id, key) / "eval.json"
+    if done.is_file():
+        # S9 bite 4: an eval of other weights (a run resumed after it was evaluated) is stale; the new weights get
+        # their own eval beside it, keyed by best.pt's sha256 (first 8 hex). The old one is never overwritten.
+        sha = versions.sha256_file(mdir / "checkpoints" / "best.pt")
+        if json.loads(done.read_text()).get("weights_sha256") != sha:
+            key += f"-b{sha[:8]}"
+            done = eval_dir(folder, model_id, key) / "eval.json"
+    if done.is_file():
+        raise JobError(f"Model {model_id} is already evaluated on this test set ({key}) with today's best.pt; "
+                       "evals are never overwritten.")
     return {"folder": str(folder), "model_id": model_id, "version": version, "class_ids": ids, "key": key,
             "frames": len(frames), "predictor": predictor or PREDICTORS[train["trainer"]],
             **(sensor or scale_for(folder, train))}

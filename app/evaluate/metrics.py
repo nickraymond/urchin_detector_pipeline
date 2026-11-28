@@ -236,8 +236,9 @@ def recall_by_size(frames: list[dict], predictions: dict[str, list], class_ids: 
                    threshold: float) -> dict:
     """D96 (S9 bite 7): per class, recall at `threshold` split by the true box's shorter side in pixels at the
     eval's scale (factor: one number, or file -> factor for a simulated sensor). The bins are the quartiles of
-    the class's own true boxes at that scale, so each bin holds about a quarter of its objects, the same objects
-    at every sensor width; matching is `match`, as for recall. Each bin: {"px": [low, high], "objects", "found",
+    the class's own true boxes at that scale, so each bin holds about a quarter of its objects (the same objects at
+    every sensor width when the test frames share one source width; with mixed widths a frame narrower than the
+    sensor keeps its pixels, so its boxes can change bin); matching is `match`, as for recall. Each bin: {"px": [low, high], "objects", "found",
     "value", "interval"} with the Wilson interval on its objects (objects of one frame are not independent: the
     interval is narrower than the truth, the note says so)."""
     out = {}
