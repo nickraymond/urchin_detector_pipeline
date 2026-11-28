@@ -17,9 +17,18 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-28 — Sprint S5 — Repo licence: Apache-2.0
+**Branch:** sprint/5-license
+- Done: Nick, Build 1 lead's chat 2026-11-28: "Go With Apache is that aligns woth my use case". `LICENSE` = the Apache
+  License 2.0 text as published at https://www.apache.org/licenses/LICENSE-2.0.txt (202 lines, sha256 cfc7749b…3d30),
+  unchanged; README "Licence" section (SAM 3 keeps Meta's SAM License, `THIRD_PARTY_LICENSES`); SPEC Q35 and the
+  Build 2 "Waiting for Nick" line now quote his answer.
+- Broke: nothing (docs only). Next: QE.
+
 ## 2026-11-28 — Sprint S5 — Fix: accepting a frame ticks "fully checked" (D64a)
 **Branch:** sprint/5-accept-checks
-- Done: Nick, 2026-11-28 ("Go with suggestion", lead's chat): `Enter` (accept) also marks every urchin type and sea
+- Done: Nick, 2026-11-28 (lead's chat; "ho with suggestion" for this item, "Go with suggestion" for urchin vs
+  anemone): `Enter` (accept) also marks every urchin type and sea
   star fully checked, unless the reviewer unticked that class on this frame (newest tick / untick step in the review
   log). Hand ticks kept; undo takes the new ticks back. `state.auto_checked`; page hint updated. Recorded D49a (urchin
   vs anemone: the spec's higher-score rule stays) and D64a; SPEC: both answered, the "fully checked" waiting item closed.

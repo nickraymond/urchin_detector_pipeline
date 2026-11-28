@@ -61,5 +61,10 @@ Fixes are not imported back in Build 1 (D42).
 - `docs/TRACKER.md` — rules + sprint ladder (start here)
 - `docs/DESIGN.md`, `docs/DEV_LOG.md`, `docs/PROMPTS.md` — decisions, session log, kickoff prompts
 
-Videos, frames, datasets and model weights never go in git (`.gitignore`). Licences: `THIRD_PARTY_LICENSES`.
+Videos, frames, datasets and model weights never go in git (`.gitignore`).
 Process: created from `template_LLM_project` (agent discipline in `docs/TRACKER.md`; skills in `.claude/skills/`).
+
+## Licence
+
+This repo is licensed under the Apache License 2.0 (`LICENSE`). The code and models it uses keep their own
+licences: `THIRD_PARTY_LICENSES` (SAM 3 is under Meta's SAM License, not Apache-2.0).
