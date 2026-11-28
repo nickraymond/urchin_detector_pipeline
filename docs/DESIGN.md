@@ -1127,7 +1127,7 @@ threads, low priority, memory guard 2 GB. Run record: `recipe.json` and `train.j
 
 Validation is on 35,701 tiles holding 4,350 boxes, every 5 epochs, at the trainer's own threshold. Recall and
 precision still rise and the loss still falls, slowly (5.05 → 4.88 over the last 15 epochs).
-Time: 65 epochs in 11.8 h of epoch time; epochs 1-2 took 470-491 s, epochs 3-65 took 660-744 s (median 661 s).
+Time: 65 epochs in 11.8 h of epoch time; epochs 1-2 took 470-491 s, epochs 3-65 took 495-744 s (median 660 s; epochs 5-9, just after a pause and resume, took 495-599 s).
 With 7,913 photos at 32 a step (248 steps) that is about 2.7 s per step, close to the 3 s per step measured before
 the shrunk copies existed (TRACKER bite 4b), although the copies were made (9,644 files, 5.2 GB by `du` in the
 scratch cache). So reading the copies is not what sets the pace now; what does is not measured. The remaining 55
