@@ -831,7 +831,9 @@ per bite, about 300 lines each. Bites 1–2 need only a trained model folder (a 
       bootstrap shows Wilson on the objects, D92a)*
 
 **Bite 3 — Per-frame view**
-- [ ] ground truth and predictions drawn, sorted by worst error, in the app's large viewer
+- [x] ground truth and predictions drawn, sorted by worst error, in the app's large viewer
+      *(`app/evaluate/frames.py`, `/p/<name>/models/<id>/eval/<key>`, linked from the model list; builder's reading of
+      "worst error" in DESIGN, As built, bite 3; S9 builder 5)*
 - [x] (QE PR 121) an eval goes stale when `best.pt` changes (a paused run resumed after it was evaluated): the
       model list compares `eval.json`'s `weights_sha256` with the file and says so
       *(done with bite 4: `listing.stale_sets`; Evaluate on a stale test set adds an eval keyed `-b<sha>` beside the

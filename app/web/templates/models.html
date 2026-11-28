@@ -25,6 +25,7 @@
     {% for c, s in e.scores.items() %}<div>{{ m.class_names.get(c, "class " ~ c) }}: {% for k in key_scores %}{{ k }} {{ "—" if s[k] is none else s[k] | round(3) }}{% if not loop.last %}, {% endif %}{% endfor %}</div>{% endfor %}
     <div class="hint">{{ e.key }}, {{ e.frames }} test frames{% if m.evals | length > 1 %}; {{ m.evals | length }} evals in all{% endif %}</div>
     {% elif m.evals %}<div class="hint">{{ m.evals | length }} sensor-width eval{{ "s" if m.evals | length != 1 }}</div>{% else %}—{% endif %}
+    {% if m.evals %}<div class="eval-links">Test frames, worst first: {% for e in m.evals %}<a href="/p/{{ info.name }}/models/{{ m.id }}/eval/{{ e.key }}">{{ e.key }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
     {% if m.stale %}<p class="problem stale">Stale: {{ m.stale | join(", ") }} scored other weights than today's <code>best.pt</code> (the run went on after it was evaluated). Evaluate again: the new eval is kept beside it.</p>{% endif %}</td>
   <td>{% if m.bytes %}{{ (m.bytes / 1e6) | round(1) }} MB{% else %}—{% endif %}</td>
   <td>{{ m.status }}{% if m.status == "training" %} ({{ m.done }} / {{ m.epochs }} epochs){% endif %}</td>
