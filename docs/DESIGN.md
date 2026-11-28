@@ -1016,6 +1016,19 @@ is on the Pi first, alt 3 is written and read back, the board is booted, and `/r
 It is its own rig-log change ("write the ROMFS0 image <name>"). The agent is unchanged. With no /rom models, the card
 writes the image, lists /rom, and restores. run.json records `image` (sha256, read-back sha256, /rom).
 
+**As built, the rig power cycle** (`app/bench/power.py`; Nick, 2026-11-28, in lead 2's chat: "Use that as a tool for
+future sessions so others can power cycle the rig when needed"; the rig-power-cycle skill's steps and card 12's run):
+a Pi card with "power cycle" ticked (no models, no /rom models, no image, no restore) runs, instead of a board, the
+cycle over ssh to the listed bench unit (the field-unit check first): `lifepo4wered-cli get` must read AUTO_BOOT 2,
+VIN above VIN_THRESHOLD, VBAT above VBAT_BOOT and PI_RUNNING 1, else nothing is done (`power_refused`); then
+`set wake_time 2` read back as 2 (never `cfg_write`) and `sudo shutdown -h now`, each its own rig-log change; then ssh
+once a minute for up to 10 minutes until `uptime -s` names a newer boot (else `no_answer`, with the Tailscale check
+and the button as what next); then wake_time 0, pi_running 1, the daemon and the three services active, and one AE3
+and one N6 on /dev/serial/by-id, counted by kind (the names hold serials: saved in the run folder, never shown); the
+kernel log of the boot saved. The cameras are asked nothing. Like any card it needs a review by someone other than its
+writer, and the app runs one job at a time, so it never runs beside a bench job on the same app. On the fake unit it
+runs against `FakeRig`.
+
 **As built, bite 5a** (D82, the AE3's /flash route; `app/bench/ae3_board.py`, the agent's `AE3`, `tests/fake_ae3.py`):
 the agent finds the AE3 by asking `omv.board_type()` ("AE3"; the earlier work's `pi/field/discover.py` :20, verified
 live there) on ports whose name holds `OpenMV_OpenMV_Camera` only, so the N6 is never asked; no DFU serial is needed,
