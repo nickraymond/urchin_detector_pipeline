@@ -136,7 +136,7 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
     return {"question": text["question"], "unit": unit_name, "board": board, "models": models,
             "frames": ("none: a restore-only card times nothing" if restore_only
                        else "none: the card writes the image, lists /rom and restores" if given and not rom_models
-                       else FRAMES_N6 if board == "n6"
+                       else FRAMES_N6 if board == "n6" else FRAMES_N6.replace("N6", "AE3") if board == "ae3"
                        else "one seeded synthetic image at each model's input size, sent as a file (D83)"),
             "windows": windows, "n": n, "metric": text["metric"] or DEFAULT_METRIC, "pass_bar": text["pass_bar"],
             "stop_rules": rules, "cost_minutes": cost, "written_by": text["written_by"], "written_at": _now(),

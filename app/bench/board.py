@@ -11,7 +11,7 @@ A board is one of three kinds: `pi` (the bench Pi itself), `n6`, `ae3`. Its five
     reset()                     back to a known state (a soft reset; no rig change)
 
 A failure is a BoardError whose `stop` names the test card's stop rule (D84). The real kinds come with
-bites 3 (pi, `pi_board.py`), 4 (n6, `n6_board.py`) and 5 (ae3); `open_board` refuses the AE3 until then.
+bites 3 (pi, `pi_board.py`), 4 (n6, `n6_board.py`) and 5 (ae3, `ae3_board.py`: /flash in 5a, ROMFS0 in 5b).
 """
 
 from __future__ import annotations
@@ -84,7 +84,8 @@ class Board:
         return {"pi": "delete the model files from the agent's folder on the Pi",
                 "n6": "write the backup's ROMFS0 partition back (DFU alt 3: the job's own restore, or RESTORE.md "
                       "\"N6: restore a partition\"), then delete n6_*.img from ~/urchin_bench/models on the Pi",
-                "ae3": "delete the file from /flash, or write the backup's ROMFS0 partition back"}[self.kind]
+                "ae3": "remove our nb_*.tflite files from the AE3's /flash (the job's own end step, or `mpremote rm "
+                       ":/flash/<name>` on the Pi); nothing else on /flash is written (the ROMFS0 route is bite 5b)"}[self.kind]
 
     def _load(self, models: list[Model], files: dict) -> dict:
         raise NotImplementedError
@@ -137,7 +138,7 @@ class FakeBoard(Board):
     def _load(self, models, files) -> dict:
         self._maybe_fail("load")
         self.loaded = dict(files)
-        self.image_on_board = self.kind == "n6"
+        self.image_on_board = self.kind in ("n6", "ae3")       # the AE3: our files on /flash (bite 5a)
         return {"loaded": sorted(files), "route": "fake", "mem_free": self.mem_free - self.model_bytes * len(files)}
 
     def time(self, name: str, n: int) -> dict:
@@ -159,9 +160,9 @@ class FakeBoard(Board):
         self.loaded = {}
 
     def finish(self) -> dict:
-        """The fake N6's end-of-card hard reset (fail={"finish": ...} to make it fail)."""
-        if self.kind != "n6":
-            raise ValueError("only the N6 ends a card with a hard reset")
+        """The fake camera's end-of-card hard reset (fail={"finish": ...} to make it fail)."""
+        if self.kind not in ("n6", "ae3"):
+            raise ValueError("only a camera ends a card with a hard reset")
         self._maybe_fail("finish")
         return {"hard_reset": True, "fake": True}
 
@@ -185,17 +186,21 @@ class FakeBoard(Board):
                 "fake": True}
 
     def restore(self) -> dict:
-        """The fake N6's "ROMFS0 back from the backup" (fail={"restore": ...} to make it fail), logged as the real one."""
-        if self.kind != "n6":
-            raise ValueError("only the N6 has a model area to restore")
-        with riglog.change(self.data_dir, self.unit.name, self.kind, "restore ROMFS0 from the backup (DFU alt 3)",
-                           "none needed: this writes the backup's own ROMFS0 back", fake=True):
+        """The fake N6's "ROMFS0 back from the backup", or the fake AE3's "our files off /flash" (fail={"restore": ...}
+        to make it fail), logged as the real ones."""
+        if self.kind not in ("n6", "ae3"):
+            raise ValueError("only a camera has something to put back")
+        what, undo = (("restore ROMFS0 from the backup (DFU alt 3)", "none needed: this writes the backup's own ROMFS0 back")
+                      if self.kind == "n6" else ("remove our files from the AE3's /flash",
+                                                 "none needed: this removes our own nb_*.tflite files"))
+        with riglog.change(self.data_dir, self.unit.name, self.kind, what, undo, fake=True):
             try:
                 self._maybe_fail("restore")
             except BoardError as e:                    # as N6Board.restore: any failure is restore_failed
                 raise BoardError(RESTORE_FAILED, str(e)) from None
+        done = ({"restored": True, "readback_sha256": "f" * 64, "rom": {"fake.tflite": 1}, "fake": True}
+                if self.kind == "n6" else {"removed": sorted(self.loaded), "flash": {}, "fake": True})
         self.image_on_board, self.loaded = False, {}
-        done = {"restored": True, "readback_sha256": "f" * 64, "rom": {"fake.tflite": 1}, "fake": True}
         self.restores.append(done)
         return done
 
@@ -204,20 +209,23 @@ def open_board(unit: Unit, kind: str, data_dir, bench=None, log_dir=None, thread
                csi_first: bool = False,
                **fake) -> Board:
     """The board to run on. The fake unit gets a FakeBoard. A real unit's Pi gets a PiBoard over ssh (S7 bite 3b),
-    built only from a unit `bench.unit()` returns again here; its cameras are refused until bites 4-5."""
+    built only from a unit `bench.unit()` returns again here; so are its cameras (the N6, bite 4b; the AE3, bite 5a)."""
     if kind not in KINDS:
         raise ValueError(f"unknown board kind {kind!r}; kinds are {', '.join(KINDS)}")
     if unit.fake:
         return FakeBoard(unit, kind, data_dir, **fake)
     if fake:
         raise Refused("fake settings are for the fake unit only")
-    if kind in ("pi", "n6"):
+    if kind in ("pi", "n6", "ae3"):
         if bench is None or bench.unit(unit.name) != unit:
             raise Refused(f"{unit.name} was not given by [bench]; a real unit is only used as [bench] lists it")
         if kind not in unit.kinds:
             raise Refused(f"[bench] lists no {kind} on unit {unit.name}")
         from app.bench.transport import SshTransport
         log = Path(log_dir or data_dir) / "agent.log"
+        if kind == "ae3":                 # S7 bite 5a: the /flash route; no DFU serial (nothing is written over DFU)
+            from app.bench.ae3_board import AE3Board
+            return AE3Board(unit, data_dir, SshTransport(unit, bench.field_units, log=log))
         if kind == "n6":                  # S7 bite 4b: the agent runs with the system python3 (no runtime needed)
             from app.bench.n6_board import N6Board
             if not bench.n6_dfu_serial:
@@ -229,4 +237,3 @@ def open_board(unit: Unit, kind: str, data_dir, bench=None, log_dir=None, thread
         from app.bench.pi_board import PiBoard
         return PiBoard(unit, data_dir, SshTransport(unit, bench.field_units, runtime=runtime, log=log), threads=threads,
                        install=runtime)                   # the runtime's own environment (D89; ONNX Runtime: bite 3)
-    raise Refused(f"the {kind} route on real units is not built yet (S7 bite 5); use the fake board")

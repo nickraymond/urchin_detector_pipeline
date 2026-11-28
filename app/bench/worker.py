@@ -67,9 +67,22 @@ def board_settings(c: dict, unit) -> dict:
     return {"csi_first": True} if c["board"] == "n6" and c.get("csi_first") else {}
 
 
+AE3_HINTS = {   # S7 bite 5a: the AE3's way back is removing our /flash files, not a ROMFS0 write
+    BOARD_RESET: "the AE3 reset itself during the timing (its port dropped or it showed its bootloader); the job removed "
+                 "our file from /flash. The message names the last stage that answered: report it",
+    RESTORE_FAILED: "our nb_*.tflite file is NOT known to be gone from the AE3's /flash: run nothing more on the rig; "
+                    "remove it by hand (`mpremote rm :/flash/<name>` on the Pi) and check /flash's listing against the "
+                    "backup (cameras/ae3/info_pass1.txt) before the next card",
+    READBACK: "the file on the AE3's /flash is not the one sent (size or sha256 computed on the board): the job removed "
+              "it; report it before the next card",
+}
+
+
 def hint(stop: str, run: dict) -> str:
     """What to do next (HINTS); a board reset says whether ROMFS0 was put back or nothing had been written (lead 2,
     card 7: a no-write card's text said "the job put ROMFS0 back")."""
+    if run.get("board") == "ae3" and stop in AE3_HINTS:
+        return AE3_HINTS[stop]
     if stop == BOARD_RESET and not run.get("restores"):
         return ("the N6 reset itself during the timing (its port dropped or it showed its bootloader). Nothing had "
                 "been written to it, so nothing was restored; the end step booted it and reset it. The message names "
@@ -88,7 +101,7 @@ def _end_restore(board, run: dict):
     """Lead call (lead 2, PR 123): every N6 card ends with ROMFS0 put back from the backup and read back, pass or
     fail, then a hard reset of the booted board so its own main.py runs again (lead 2, after PR 123): the board is
     left as found. Returns the BoardError of either step, or None."""
-    if board is None or getattr(board, "kind", "") != "n6":
+    if board is None or getattr(board, "kind", "") not in ("n6", "ae3"):     # the AE3: our /flash files (bite 5a)
         return None
     if not getattr(board, "reached", True) and not getattr(board, "image_on_board", False):
         return None                       # the board never answered: nothing to restore or reset (QE PR 126 nit 2)
@@ -203,7 +216,7 @@ def main() -> None:
         board = locals().get("board")
         failed = _end_restore(board, run)
         _close(board)
-        note = (f" The end of the card did not finish: {failed}. Next: {HINTS.get(failed.stop, 'see the job log')}."
+        note = (f" The end of the card did not finish: {failed}. Next: {hint(failed.stop, run)}."
                 if failed else " ROMFS0 was put back from the backup." if run.get("restores") else "")
         run.update(outcome=f"stopped: {failed.stop if failed else 'error'}", ended=_now(),
                    error=f"{type(e).__name__}: {e}.{note}")
@@ -219,7 +232,7 @@ def main() -> None:
         run.update(outcome=f"stopped: {failed.stop}", ended=_now(), error=str(failed))
         _write(folder / "run.json", run)
         raise RuntimeError(f"stop rule {failed.stop}: every window was timed, but the end of the card (restore, then "
-                           f"hard reset) did not finish: {failed}. Next: {HINTS.get(failed.stop, 'see the job log')}.") from None
+                           f"hard reset) did not finish: {failed}. Next: {hint(failed.stop, run)}.") from None
     run.update(outcome="done", ended=_now())
     _write(folder / "run.json", run)
     s = runs.summary(folder)["models"]

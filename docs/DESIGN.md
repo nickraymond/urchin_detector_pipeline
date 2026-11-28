@@ -1016,6 +1016,24 @@ is on the Pi first, alt 3 is written and read back, the board is booted, and `/r
 It is its own rig-log change ("write the ROMFS0 image <name>"). The agent is unchanged. With no /rom models, the card
 writes the image, lists /rom, and restores. run.json records `image` (sha256, read-back sha256, /rom).
 
+**As built, bite 5a** (D82, the AE3's /flash route; `app/bench/ae3_board.py`, the agent's `AE3`, `tests/fake_ae3.py`):
+the agent finds the AE3 by asking `omv.board_type()` ("AE3"; the earlier work's `pi/field/discover.py` :20, verified
+live there) on ports whose name holds `OpenMV_OpenMV_Camera` only, so the N6 is never asked; no DFU serial is needed,
+as nothing is written over DFU (its bootloader `37c5:96e3` is only listed, to tell a board that reset itself). A load
+copies each model file to the agent's folder, then to `/flash/nb_<model name>.tflite` with `mpremote cp`, only when: the
+name is not on /flash already (refused, nothing copied or removed); the file is under the AE3's free heap
+(`gc.mem_free()` after `gc.collect()`, before the copy: D82's heap check; else "needs the ROMFS0 route", bite 5b); and
+its size rounded up to /flash's 4,096-byte blocks fits /flash's free space (statvfs). Then the file's size and sha256
+are computed on the AE3 and must equal the file's (else `readback_differs`), before `ml.Model` opens it. Timing is the
+N6's STAGES on `/flash/<name>` (D83, D83a; no CSI stage). **Builder's calls for the lead** (as D82c and D82d for the N6):
+every AE3 card ends with our `nb_` files removed (`mpremote rm`) and checked gone, its own rig-log change, then a hard
+reset (`mpremote reset`) so the AE3's own main.py runs again; any stop rule after a copy may have started runs the
+removal first. A removal that does not verify, or an AE3 left in its bootloader, is `restore_failed`, with RESTORE.md's
+way back (`usbreset 37c5:96e3`, else a power cycle) in the message. The agent refuses any /flash name that is not
+`nb_*.tflite`, for a copy, a timing or a removal. The undo text in the rig log: remove our `nb_*.tflite` files from
+/flash. One load is several mpremote calls in turn (listing, copy, check), never two at once; the card's stop rule "on
+the AE3: one operation per call, no retries" is read as that. Not yet: the ROMFS0 route (bite 5b).
+
 **Folders:**
 
 ```
