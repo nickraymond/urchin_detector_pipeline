@@ -246,6 +246,12 @@ Answered (Nick, spec lead's chat 2026-11-26; Build 2, `docs/source/build2_spec.m
 - Q24. Outside data and starting weights: the urchin datasets from his earlier detector work, already
   on the laptop with their licences recorded. Only sources whose recorded verdict allows commercial use.
 
+Answered (Nick, lead's chat 2026-11-28, "Go with suggestion"):
+- Urchin vs anemone (D49): keep the spec's rule, the higher score wins where masks overlap; an urchin lost to an
+  anemone mask is fixed in review (D49a).
+- "Fully checked": accepting a frame on the Review page marks the urchin types and sea star fully checked unless
+  the reviewer unticked one (D64a).
+
 Open for Build 2 (flag, don't guess; `docs/source/build2_spec.md` §Open questions): the Pi's runtime
 and whether the bench Pi is 64-bit; a segmenter architecture that places fully on the N6's NPU; the
 licence of each set of published starting weights; what else runs on the bench rig; which
@@ -256,9 +262,6 @@ Waiting for Nick (Build 2 lead, 2026-11-27; each with a recommendation; none blo
 - RF100 underwater-objects as outside training data: its record says CC BY 4.0, but its images share the
   DUO set's origin, which Nick ruled out. REC: keep it out. Until he answers it is listed but cannot be
   switched on (DESIGN D63).
-- "Fully checked" is not ticked on any frame of the S5 test project, so a class is skipped everywhere
-  (DESIGN D64; D66, in a PR under review on 2026-11-27, uses such frames for their labeled boxes only). REC: accepting a frame on the Review page marks the urchin and sea star classes fully
-  checked unless he unticks one; the Build 1 lead would build it.
 - His Roboflow plan: whether it covers the PML sizes, and what usage reporting it asks for (PML 1.0
   section 4). Until then: no trained PML weights, no frame through that package (DESIGN D59).
 - A LICENSE file for this public repo (it has none). REC: decide before others are pointed at the repo.

@@ -357,6 +357,9 @@ Design: DESIGN §Planned for S5; Lead calls D40–D46 (they answer SPEC Q9 and Q
 - [x] a project made before D39 has no black urchin, so no B key: the Review page offers "Add black urchin" (appended,
       new id); nothing else changes
 
+**Fix — Accept ticks "fully checked"** (D64a; Nick, 2026-11-28)
+- [x] `Enter` (accept) also marks the urchin types and sea star fully checked, unless the reviewer unticked one
+
 **Bite 7 — SAM quality: tile seams on areas, anemone prompts** (D45, D48, D49; PR 49; needs the GPU: run SAM only when no
 other SAM run is going)
 - [x] area masks (rock, kelp) end in straight lines where tiles meet (Nick, 2026-11-25, S4 test frames): compare
