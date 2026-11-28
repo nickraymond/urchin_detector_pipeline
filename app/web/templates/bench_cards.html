@@ -50,6 +50,13 @@
   <p><label><input type="checkbox" name="end_in_exec"{% if f.end_in_exec %} checked{% endif %}> End in the last exec (AE3,
     /flash, one exec; the session-hang probe's Q3): the last timing also removes our file, lists /flash and resets the
     AE3 inside the same exec, so no new session opens after model work</label></p>
+  <p><label>Short sessions (AE3, /flash, one exec; the probe's Q0/Q1) <input name="probe_sessions" size="3"
+    value="{{ f.probe_sessions or "" }}"> new soft-resetting sessions (1-30), each asking only the board type, run
+    <select name="probe_when"><option value="after"{% if f.probe_when != "before" %} selected{% endif %}>after the windows (Q1)</option>
+    <option value="before"{% if f.probe_when == "before" %} selected{% endif %}>before any model work (Q0)</option></select>;
+    the first that does not answer stops the card</label></p>
+  <p><label><input type="checkbox" name="free_first"{% if f.free_first %} checked{% endif %}> Free the model first (the
+    probe's Q2): each window's exec ends with del m; gc.collect() before its session closes</label></p>
   <p><label><input type="checkbox" name="restore_only"{% if f.restore_only %} checked{% endif %}> Restore only (N6): put
      ROMFS0 back, read it back, boot and list /rom; no models, nothing timed</label>
      <label>to <select name="restore_to"><option value="stock"{% if f.restore_to != "backup" %} selected{% endif %}>the stock v5.0.1 image (D82g)</option>

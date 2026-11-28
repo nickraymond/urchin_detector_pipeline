@@ -691,6 +691,15 @@ time.sleep_ms(200)
 machine.reset()
 """)
 
+# Q2: the window's exec frees the model before the session closes (one variable: teardown of a live model in the soft
+# reset that the next session sends).
+FREE_STAGE = ("free the model", """
+del m
+gc.collect()
+print('NB:' + json.dumps({'stage': %(k)d, 'freed': True, 'mem_free': gc.mem_free()}))
+""")
+SESSION_MAX = 30          # Q0/Q1: short sessions per call; the card's cap
+
 
 class AE3(N6):
     """The AE3 on the Pi's USB (S7 bite 5a): found by asking it, only on ports whose name holds OpenMV_OpenMV_Camera
@@ -773,7 +782,7 @@ class Agent:
             if req.get("dfu_serial"):
                 self.n6.serial = str(req["dfu_serial"])
             return getattr(self, "n6_" + op)(req)
-        if kind == "ae3" and op in ("info", "load", "time", "reset", "remove", "hard_reset", "restore"):
+        if kind == "ae3" and op in ("info", "load", "time", "reset", "remove", "hard_reset", "restore", "sessions"):
             self.ae3.serial = str(req["dfu_serial"]) if req.get("dfu_serial") else None   # bite 5b: ROMFS0 only
             return getattr(self, "ae3_" + op)(req)
         fn = getattr(self, "op_" + str(op), None)
@@ -868,6 +877,10 @@ class Agent:
                                         "only our nb_*.tflite files")
             fill["remove"] = remove
             stages = stages + [END_STAGE]
+        elif req.get("free_first"):                  # Q2: only on the AE3, in one exec
+            if board is not self.ae3 or not req.get("one_exec"):
+                raise Stop(LOAD_FAILED, "refused: freeing the model first is an AE3 timing in one exec")
+            stages = stages + [FREE_STAGE]
         got, port = {}, board.find()                 # asked once, before stage 1 (which starts fresh anyway)
         if req.get("one_exec"):                      # the hang probe (Lead call): one session, no reconnects
             got = board.one_exec([(name, code % {**fill, "k": k}) for k, (name, code) in enumerate(stages, 1)],
@@ -995,6 +1008,28 @@ class Agent:
         for name in req["flash_names"]:
             left = self.ae3.remove(name)
         return {"removed": sorted(req["flash_names"]), "flash": left}
+
+    def ae3_sessions(self, req):
+        """Q0/Q1 (the session-hang probe): k short sessions, each a new soft-resetting `mpremote exec` asking
+        omv.board_type(), with its duration, exit code and (on a failure) mpremote's own words; the first that does
+        not answer stops the list (the card's stop rule: one stall is enough to count)."""
+        k = int(req["k"])
+        if not 1 <= k <= SESSION_MAX:
+            raise Stop(LOAD_FAILED, f"refused: 1 to {SESSION_MAX} short sessions, not {k}")
+        known = self.ae3.port and os.path.exists(self.ae3.port)
+        port, done = (self.ae3.port if known else self.ae3.find()), []    # no extra session when the port is known
+        for i in range(1, k + 1):
+            t0 = time.monotonic()
+            rc, out = self.ae3.exec(port, "import omv; print('NB:' + omv.board_type())", 20)
+            row = {"i": i, "seconds": round(time.monotonic() - t0, 2), "rc": rc,
+                   "ok": rc == 0 and (MARK + "AE3") in out}
+            if not row["ok"]:
+                row["words"] = self.ae3.masked(out.strip()[-600:])
+            done.append(row)
+            if not row["ok"]:
+                raise Stop(NO_ANSWER, f"short session {i} of {k} did not answer (exit {rc}, {row['seconds']} s): "
+                                      f"{row.get('words', '')[-300:]}", sessions=done)
+        return {"sessions": done}
 
     def ae3_reset(self, req):
         rc, out = self.ae3.run([self.ae3.mpremote, "connect", self.ae3.find(), "soft-reset"], TOOL_S)

@@ -56,6 +56,20 @@ def _write(path, body: dict) -> None:
     os.replace(tmp, path)
 
 
+def _sessions(board, c: dict, folder: Path, when: str) -> None:
+    """The session-hang probe's short sessions, one line each in sessions.jsonl, also when one stalls."""
+    rows: list = []
+    try:
+        rows = board.sessions(c["probe_sessions"])
+    except BoardError as e:
+        rows = e.detail.get("sessions", [])
+        raise
+    finally:
+        with open(folder / "sessions.jsonl", "a", encoding="utf-8") as f:
+            for r in rows:
+                f.write(json.dumps({"when": when, **r}) + "\n")
+
+
 def board_settings(c: dict, unit) -> dict:
     """What the card fixes on the board itself: a real Pi runs the card's thread count (D83, D88) under the
     runtime its model files name (.tflite: LiteRT, .onnx: ONNX Runtime; D85); a real N6 takes the CSI snapshot
@@ -66,7 +80,8 @@ def board_settings(c: dict, unit) -> dict:
         return {"threads": c.get("threads", 1), "runtime": c.get("runtime", "litert")}
     if c["board"] == "ae3":
         return {**({"one_exec": True} if c.get("one_exec") else {}),
-                **({"end_in_exec": True} if c.get("end_in_exec") else {})}      # the probe's Q3
+                **({"end_in_exec": True} if c.get("end_in_exec") else {}),      # the probe's Q3
+                **({"free_first": True} if c.get("free_first") else {})}        # the probe's Q2
     if c["board"] != "n6":
         return {}
     # D82g: every N6 card ends on stock; a restore-only card may name the backup instead (QE PR 148)
@@ -221,6 +236,8 @@ def main() -> None:
         _write(folder / "run.json", run)
         done = {(w.get("window"), w.get("model")) for w in runs.windows_done(folder)}
         total, i = c["windows"] * len(timed), len(done)
+        if c.get("probe_sessions") and c.get("probe_when") == "before" and not done:
+            _sessions(board, c, folder, "before")      # Q0: after the copy, before any model work
         for window in range(1, c["windows"] + 1):
             if ctl.pause_requested():                     # Pause after a window (D84)
                 failed = _end_restore(board, run)         # an N6 is left as found; Resume loads again
@@ -242,6 +259,8 @@ def main() -> None:
                 i += 1
                 jw.emit("item", i=i, n=total, name=f"window {window}, {m['name']}",
                         seconds=round(t["ms_mean"] * t["n"] / 1000, 3))
+        if c.get("probe_sessions") and c.get("probe_when") == "after":
+            _sessions(board, c, folder, "after")       # Q1/Q2: after the windows, before the end step
     except BoardError as e:
         board = locals().get("board")
         if e.stop != RESTORE_FAILED:                      # a failed restore is not tried twice
