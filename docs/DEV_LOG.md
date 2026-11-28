@@ -17,6 +17,18 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-28 — Sprint S9 — Bite 3: the per-frame view of an eval (S7/S9 builder 5)
+**Branch:** sprint/9-per-frame-view
+**Done:** `app/evaluate/frames.py` and `/p/<name>/models/<id>/eval/<key>`: every test frame worst first (summed count
+error; or missed + false; or by name), per class true / predicted / found, the large viewer with true and predicted
+boxes drawn (found / missed, matched / false); linked from the model list. Self-test on a scratch copy of the S9 bite 7
+data (`scratch_s9_bite3`, :8030): plain and sensor-width evals render; the view's counts give `metrics.json`'s recall
+and precision exactly for all three evals.
+**Broke/surprised us:** nothing.
+**Next:** QE; PR 151 has main merged and QE 11's one-exec timeout nit folded in, back to QE.
+
+---
+
 ## 2026-11-28 — Sprint S7 — The hang probe's "one exec" option (D83e) (S7 builder 4)
 **Branch:** sprint/7-one-exec-probe (from PR 148's head)
 **Done:** a camera card may time in one exec (D83e, Lead call): the agent joins the stages into one mpremote session,

@@ -1,15 +1,17 @@
 """The model list (S9 bite 4): /p/<name>/models. Every trained model with kind, type, size, dataset version, date,
 key scores, file size and status from its files (app/evaluate/listing.py); a stale eval is called out (QE PR 121);
 notes in Nick's words; archive hides a model (never removes it); Evaluate starts the `evaluate` job (D90).
+Bite 3: /p/<name>/models/<id>/eval/<key> shows one eval's test frames, worst first, in the large viewer.
 `register` gets the helpers of create_app it needs."""
 
 from __future__ import annotations
 
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from fastapi import Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 
+from app.evaluate import frames as eval_frames
 from app.evaluate import listing
 from app.evaluate import run as eval_runs
 from app.jobctl import JobError
@@ -81,4 +83,34 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                 return RedirectResponse(page_url(name, error=str(e)), status_code=303)
             jc.submit("evaluate", p, project=str(folder))
             return RedirectResponse(page_url(name) + f"#{model_id}", status_code=303)
+        return with_project(request, name, work)
+
+    @app.get("/p/{name}/models/{model_id}/eval/{key}", response_class=HTMLResponse)
+    def eval_frames_page(request: Request, name: str, model_id: str, key: str, sort: str = "count"):
+        """S9 bite 3: every test frame of one eval with its true and predicted boxes, worst first."""
+        def work(cfg, info, conn):
+            try:
+                data = eval_frames.load(info["folder"], model_id, key)
+            except (models.ModelError, eval_frames.FramesError) as e:
+                return RedirectResponse(page_url(name, error=str(e)), status_code=303)
+            sort_by = sort if sort in eval_frames.SORTS else "count"
+            rows = eval_frames.rows(data, sort_by)
+            base = f"/p/{name}/models/{model_id}/eval/{key}/frame/"
+            viewer = [{"file": r["file"], "src": base + quote(r["file"]),
+                       "caption": f"{r['file']} · count error {r['count_error']} · missed {r['missed']} · "
+                                  f"false {r['false']}"} for r in rows]
+            return templates.TemplateResponse(request, "eval_frames.html", {
+                "cfg": cfg, "info": info, "model_id": model_id, "key": key, "ev": data["eval"], "rows": rows,
+                "sort": sort_by, "sorts": {k: v[0] for k, v in eval_frames.SORTS.items()}, "viewer": viewer,
+                "colours": {k: "#%02x%02x%02x" % v for k, v in eval_frames.COLOURS.items()}})
+        return with_project(request, name, work)
+
+    @app.get("/p/{name}/models/{model_id}/eval/{key}/frame/{file}")
+    def eval_frame_image(request: Request, name: str, model_id: str, key: str, file: str):
+        def work(cfg, info, conn):
+            try:
+                data = eval_frames.load(info["folder"], model_id, key)
+                return Response(eval_frames.overlay(data, file), media_type="image/jpeg")
+            except (models.ModelError, eval_frames.FramesError, OSError) as e:
+                return PlainTextResponse(str(e), status_code=404)
         return with_project(request, name, work)

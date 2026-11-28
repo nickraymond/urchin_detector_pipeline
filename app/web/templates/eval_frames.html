@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}{{ key }} · {{ model_id }} · {{ info.name }}{% endblock %}
+{% block content %}
+<p><a href="/p/{{ info.name }}/models#{{ model_id }}">&larr; Models</a> · <a href="/p/{{ info.name }}">Project {{ info.name }}</a></p>
+<h1>{{ model_id }}: test frames of {{ key }}</h1>
+<p class="hint">Every test frame of this eval ({{ ev.frames }} frames of version {{ ev.version }}{% if ev.sensor_width %},
+  simulated {{ ev.sensor_width }} px sensor{% endif %}), at score {{ ev.threshold }} and IoU 0.5, as the figures count
+  them (D91). Click a frame to open it large; &larr; &rarr; move through the frames in this order.</p>
+<p class="legend">
+  <span class="count"><span class="swatch" style="background: {{ colours.found }}; outline: 1px solid #888"></span> true, found</span>
+  <span class="count"><span class="swatch" style="background: {{ colours.missed }}"></span> true, missed</span>
+  <span class="count"><span class="swatch" style="background: {{ colours.hit }}"></span> predicted, found a true box</span>
+  <span class="count"><span class="swatch" style="background: {{ colours.false }}"></span> predicted, false</span>
+</p>
+<form method="get" class="inline">
+  <label>Order <select name="sort" onchange="this.form.submit()">{% for k, label in sorts.items() %}
+    <option value="{{ k }}"{% if k == sort %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+  <noscript><button>Show</button></noscript>
+</form>
+<p class="hint">Count error is the sum over the classes of |predicted &minus; true|; missed and false count boxes.</p>
+<table class="stages" id="frame-grid"><thead><tr><th>#</th><th>Frame</th><th>Count error</th><th>Missed</th>
+  <th>False</th><th>Per class: true / predicted (found)</th></tr></thead><tbody>
+{% for r in rows %}<tr>
+  <td>{{ loop.index }}</td>
+  <td><a href="{{ viewer[loop.index0].src }}" data-i="{{ loop.index0 }}">{{ r.file }}</a></td>
+  <td>{{ r.count_error }}</td><td>{{ r.missed }}</td><td>{{ r.false }}</td>
+  <td>{% for c in r.classes %}<div>{{ c.name }}: {{ c.true }} / {{ c.pred }} ({{ c.found }})</div>{% else %}nothing true or predicted{% endfor %}</td>
+</tr>{% endfor %}</tbody></table>
+
+<div class="viewer" id="viewer" hidden>
+  <button class="v-close" data-v="close" title="Close (Esc)">&times; Close</button>
+  <button class="v-prev" data-v="prev" title="Previous frame (&larr;)">&lsaquo;</button>
+  <img alt="">
+  <button class="v-next" data-v="next" title="Next frame (&rarr;)">&rsaquo;</button>
+  <p class="v-caption"></p>
+</div>
+<script type="application/json" id="frame-list">{{ {"base": "", "frames": viewer} | tojson }}</script>
+<script src="{{ static('viewer.js') }}"></script>
+{% endblock %}

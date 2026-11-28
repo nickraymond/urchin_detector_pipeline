@@ -774,6 +774,19 @@ D92a: a zero-width bootstrap interval is replaced by Wilson on the objects (reca
 predictions (precision), with `interval_note` on the figure; AP50 and the means keep it, with the note
 "bootstrap gave no spread" (`metrics._collapsed`).
 
+**As built, bite 3** (`app/evaluate/frames.py`, `app/web/models_pages.py`, `eval_frames.html`): the model list links
+every finished eval ("Test frames, worst first") to `/p/<name>/models/<id>/eval/<key>`: one row per test frame with,
+per class, true / predicted / found at the eval's threshold (`metrics.match`, IoU 0.5, so the counts add up to
+`metrics.json`'s precision and recall), plus missed true boxes and false predictions. Clicking a frame opens S2's large
+viewer (`static/viewer.js`, reused as the Labeling page uses it, with an overlay `src` per frame); the arrow keys move
+in the page's order. The overlay is drawn on the version's exported image (upright, D27), up to 3,200 px wide: true
+boxes white when found, red when missed; predictions yellow when they found a true box, cyan when false; predictions
+under the threshold are not drawn. **Builder's reading of "sorted by worst error"** (TRACKER bite 3): the default order
+is the summed |predicted - true| over the classes (D91's count error, the bake-off figure), ties by missed + false
+boxes; the page also offers "most missed + false boxes first" and "by file name". The page reads the eval's files and
+the version's test split and writes nothing; a key that `run.params` could not have made is refused before any path is
+built, and an eval whose test split was changed by hand since says so instead of drawing boxes on other frames.
+
 **As built, bite 7a** (D96; `app/evaluate/run.py`, `worker.py`, `metrics.py`): `params(..., sensor_width=W)` makes
 an evaluate job at a simulated sensor width. The widths a test set can show are `SENSOR_WIDTHS` (1280, 1920, 2560,
 3840) up to its widest frame, plus that frame's own width when it is wider than 3840 (`sensor_widths`); a wider W is
