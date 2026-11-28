@@ -206,7 +206,7 @@ class FakeBoard(Board):
 
 
 def open_board(unit: Unit, kind: str, data_dir, bench=None, log_dir=None, threads: int = 1, runtime: str = "litert",
-               csi_first: bool = False,
+               csi_first: bool = False, restore_to: str = "stock",
                **fake) -> Board:
     """The board to run on. The fake unit gets a FakeBoard. A real unit's Pi gets a PiBoard over ssh (S7 bite 3b),
     built only from a unit `bench.unit()` returns again here; so are its cameras (the N6, bite 4b; the AE3, bite 5a)."""
@@ -234,7 +234,7 @@ def open_board(unit: Unit, kind: str, data_dir, bench=None, log_dir=None, thread
                               "unpinned N6")
             return N6Board(unit, data_dir, SshTransport(unit, bench.field_units, log=log), work_dir=log_dir or data_dir,
                            dfu_serial=bench.n6_dfu_serial, csi_first=csi_first,
-                           restore_to="stock")      # D82g (Lead call, lead 2): the N6 ends each card on stock v5.0.1
+                           restore_to=restore_to)   # D82g: stock by default; a restore-only card may name the backup
         from app.bench.pi_board import PiBoard
         return PiBoard(unit, data_dir, SshTransport(unit, bench.field_units, runtime=runtime, log=log), threads=threads,
                        install=runtime)                   # the runtime's own environment (D89; ONNX Runtime: bite 3)

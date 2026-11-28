@@ -664,3 +664,37 @@ def test_restore_failed_without_a_raw_repl_says_replug():
     words = worker.hint(RESTORE_FAILED, {"board": "n6", "error": "mpremote: could not enter raw repl"})
     assert "replug" in words and "restore-only card" in words
     assert "raw REPL" not in worker.hint(RESTORE_FAILED, {"board": "n6", "error": "read back differs"})
+
+
+def test_qe_pr_148_a_restore_only_card_can_put_the_october_backup_back_full_length(rig, tmp_path):
+    """SPEC hard constraint 9 ("restores the rig to the backup"): the backup stays a tested route after D82g."""
+    from app.bench import card
+    from app.bench.worker import board_settings
+    bench = parse({"field_units": ["field-pi"], "n6_dfu_serial": "ABCDEF0123456789",
+                   "units": {"benchpi": {"ssh_host": "benchpi", "cameras": ["n6"]}}})
+    form = {"question": "q", "unit": "benchpi", "board": "n6", "restore_only": "on", "restore_to": "backup",
+            "windows": "3", "n": "1", "cost_minutes": "5", "pass_bar": "p", "written_by": "lead",
+            "stop_rules": "a rule\n" + card.RESTORE_RULE}
+    c = card.build(tmp_path, bench, form)
+    assert c["restore_to"] == "backup" and "the rig backup (the October state)" in c["frames"]
+    settings = board_settings(c, bench.unit("benchpi"))
+    assert settings == {"restore_to": "backup"}
+    board = open_board(bench.unit("benchpi"), "n6", tmp_path, bench=bench, **settings)
+    assert board.restore_to == "backup"
+    assert card.build(tmp_path, bench, {**form, "restore_to": ""})["restore_to"] == "stock"           # D82g's default
+    with pytest.raises(card.CardError, match="only a restore-only card can name the backup"):
+        card.build(tmp_path, bench, {**form, "restore_only": "", "models": "x"})
+    with pytest.raises(card.CardError, match="stock or backup"):
+        card.build(tmp_path, bench, {**form, "restore_to": "october"})
+    # the backup target writes the backup's whole partition (P bytes) and reads it back identical
+    b, state = rig["board"], rig["state"]
+    assert b.restore_to == "backup"
+    other = romfs.encode(STOCK_ENTRIES)                                  # something else in ROMFS0 before
+    (state / "romfs0.bin").write_bytes(other + b"\xff" * (P - len(other)))
+    done = b.restore()
+    b.close()
+    written = [c for c in calls(state) if c[0] == "dfu-util" and "-D" in c][-1][-1]
+    assert Path(written).name == "n6_romfs0_backup.img" and os.path.getsize(written) == P
+    assert (state / "romfs0.bin").read_bytes() == rig["partition"] and done["target"] == "the backup"
+    assert done["readback_sha256"] == hashlib.sha256(rig["partition"]).hexdigest()
+    assert [r["state"] for r in riglog.read(rig["data"]) if r["what"] == "restore ROMFS0 from the backup (DFU alt 3)"] == ["done"]

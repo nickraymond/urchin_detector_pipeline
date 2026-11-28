@@ -21,7 +21,7 @@ what broke, what's next.*
 **Branch:** sprint/7-card10-faults (from PR 145's branch)
 **Done:** QE 11's three job faults from card 10: a stage that printed its marker and then hung is reported so
 (`printed` in run.json); by-id port names masked everywhere; a restore_failed hint for a board on USB with no raw REPL.
-D82g: the N6's restore target is OpenMV v5.0.1's own romfs0.img for a real unit; the October backup is its undo. QE PR
+D82g: the N6's restore target is OpenMV v5.0.1's own romfs0.img for a real unit; the October backup is its undo. A restore-only card may name the October backup as its target (QE PR 148: SPEC 9), tested full length. QE PR
 145's nits: the end note per board (the AE3's /flash files, not ROMFS0); the by-id port (masked here); the suite-wide
 guard: shims for ssh, scp, mpremote, dfu-util and usbreset go first on PATH, and a test that reaches one fails. QE 11's
 race in the model list's stale test: it waits for the job to be done before pressing Evaluate again.

@@ -90,6 +90,14 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
         problems.append("only an N6 card can be restore-only (it puts the backup's ROMFS0 back)")
     if restore_only and str(form.get("models", "")).strip():
         problems.append("a restore-only card lists no model files")
+    # QE PR 148 (SPEC hard constraint 9: "restores the rig to the backup"): a restore-only card names its target, the
+    # stock v5.0.1 image (D82g, the default) or the rig backup's ROMFS0 (the October state)
+    restore_to = str(form.get("restore_to", "") or "stock").strip()
+    if restore_to not in ("stock", "backup"):
+        problems.append(f"the restore target is stock or backup, not {restore_to!r}")
+    if restore_to == "backup" and not restore_only:
+        problems.append("only a restore-only card can name the backup as its target (every other N6 card ends on "
+                        "stock, D82g)")
     # Lead call (lead 2, after card 6): an N6 card may time models already in /rom (a vendor's), with no write at all
     rom_models = [l.strip() for l in str(form.get("rom_models", "")).splitlines() if l.strip()]
     if rom_models and board != "n6":
@@ -134,7 +142,9 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
     if problems:
         raise CardError("; ".join(problems) + ".")
     return {"question": text["question"], "unit": unit_name, "board": board, "models": models,
-            "frames": ("none: a restore-only card times nothing" if restore_only
+            "frames": (f"none: a restore-only card times nothing; ROMFS0 goes back to "
+                       f"{'the rig backup (the October state)' if restore_to == 'backup' else 'the stock v5.0.1 image'}"
+                       if restore_only
                        else "none: the card writes the image, lists /rom and restores" if given and not rom_models
                        else FRAMES_N6 if board == "n6" else FRAMES_N6.replace("N6", "AE3") if board == "ae3"
                        else "one seeded synthetic image at each model's input size, sent as a file (D83)"),
@@ -145,6 +155,7 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
             **({"restore_only": True} if restore_only else {}),
             **({"rom_models": rom_models} if rom_models else {}),
             **({"csi_first": True} if csi_first else {}),
+            **({"restore_to": restore_to} if restore_only else {}),
             **({"romfs_image": romfs_image} if romfs_image else {})}
 
 
