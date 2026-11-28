@@ -17,6 +17,17 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-28 — Sprint S7 — D83g, D83h: the end in the last exec by default; the end window apart (S7/S9 builder 6)
+**Branch:** sprint/7-ae3-end-default (on PR 158's head)
+**Done:** lead 2's two calls after Q3: an AE3 /flash one-exec card ends in its last exec unless it asks for a new
+session (End: default / on / off; Q1 and Q2 cards default to a new session); such a card times one window more, the
+end window, kept out of the median and spread and shown apart on the card page. Self-test on :8031 (fake unit): a
+default AE3 card shows the end row, runs 3 + 1 windows, and lists "end window (apart, not in the median)".
+**Broke/surprised us:** with D83's 3 windows, leaving the last out would have left no median: hence one more window.
+**Next:** QE; then S9 bite 7b.
+
+---
+
 ## 2026-11-28 — Sprint S7 — Bite 5b-ii-b: AE3 cards on the ROMFS0 route (S7/S9 builder 6)
 **Branch:** sprint/7-ae3-romfs0-cards (on PR 157's head)
 **Done:** `[bench] ae3_dfu_serial`; an AE3 card's route (/flash or ROMFS0) on the form, the card and run.json; AE3
