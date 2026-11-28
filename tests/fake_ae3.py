@@ -74,6 +74,23 @@ def stage(s, k, code):
         s.put("mode", "dfu")
         print("Traceback (most recent call last):\nOSError: [Errno 5] Input/output error")
         return 1
+    if "os.remove('/flash/'" in code:                 # the probe's Q3: remove, list, reset inside the exec
+        if s.take("end_stall"):                        # the stall before the marker: the file stays
+            print("Traceback (most recent call last):\nmpremote.transport.TransportError: timeout")
+            return 1
+        names = re.search(r"for n in (\[[^\]]*\]):", code).group(1)
+        for n in json.loads(names.replace("'", '"')):
+            f = s.d / "flash" / n
+            if f.is_file() and not s.faults.get("rm_keeps"):
+                f.unlink()
+        files = s.d / "flash"
+        print("NB:" + json.dumps({"stage": k, "asked": json.loads(names.replace("'", '"')),
+                                  "flash": {f.name: f.stat().st_size for f in files.iterdir()}}))
+        s.put("resets", str(int(s.get("resets", "0")) + 1))
+        if s.take("gone_after_reset"):                 # the board does not come back after its reset
+            s.put("mode", "dead")
+        print("Traceback (most recent call last):\nOSError: [Errno 5] Input/output error")   # the port drops
+        return 1
     kind = ("model" if "ml.Model(" in code else "shape" if "m.input_shape" in code else "image" if "img.bytearray()" in code
             else "windows" if "ticks_us" in code else "predict" if "m.predict" in code else "import")
     answers = {"import": {"mem_before_load": int(s.get("heap", "4000000"))}, "shape": {"input_shape": [1, 8, 8, 3]},

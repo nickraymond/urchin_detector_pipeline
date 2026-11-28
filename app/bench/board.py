@@ -206,7 +206,7 @@ class FakeBoard(Board):
 
 
 def open_board(unit: Unit, kind: str, data_dir, bench=None, log_dir=None, threads: int = 1, runtime: str = "litert",
-               csi_first: bool = False, restore_to: str = "stock", one_exec: bool = False,
+               csi_first: bool = False, restore_to: str = "stock", one_exec: bool = False, end_in_exec: bool = False,
                **fake) -> Board:
     """The board to run on. The fake unit gets a FakeBoard. A real unit's Pi gets a PiBoard over ssh (S7 bite 3b),
     built only from a unit `bench.unit()` returns again here; so are its cameras (the N6, bite 4b; the AE3, bite 5a)."""
@@ -225,7 +225,8 @@ def open_board(unit: Unit, kind: str, data_dir, bench=None, log_dir=None, thread
         log = Path(log_dir or data_dir) / "agent.log"
         if kind == "ae3":                 # S7 bite 5a: the /flash route; no DFU serial (nothing is written over DFU)
             from app.bench.ae3_board import AE3Board
-            return AE3Board(unit, data_dir, SshTransport(unit, bench.field_units, log=log), one_exec=one_exec)
+            return AE3Board(unit, data_dir, SshTransport(unit, bench.field_units, log=log), one_exec=one_exec,
+                            end_in_exec=end_in_exec)
         if kind == "n6":                  # S7 bite 4b: the agent runs with the system python3 (no runtime needed)
             from app.bench.n6_board import N6Board
             if not bench.n6_dfu_serial:

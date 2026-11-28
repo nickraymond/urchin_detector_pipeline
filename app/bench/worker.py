@@ -65,7 +65,8 @@ def board_settings(c: dict, unit) -> dict:
     if c["board"] == "pi":
         return {"threads": c.get("threads", 1), "runtime": c.get("runtime", "litert")}
     if c["board"] == "ae3":
-        return {"one_exec": True} if c.get("one_exec") else {}
+        return {**({"one_exec": True} if c.get("one_exec") else {}),
+                **({"end_in_exec": True} if c.get("end_in_exec") else {})}      # the probe's Q3
     if c["board"] != "n6":
         return {}
     # D82g: every N6 card ends on stock; a restore-only card may name the backup instead (QE PR 148)
@@ -127,6 +128,8 @@ def _end_restore(board, run: dict):
     try:
         if getattr(board, "image_on_board", False):
             board.restore()
+        if getattr(board, "ended_in_exec", False):        # Q3 (QE PR 156): a fresh session lists /flash first
+            run["end_listing"] = board.end_listing()
         run["finish"] = board.finish()
         return None
     except BoardError as e:
@@ -231,7 +234,9 @@ def main() -> None:
             for m in timed:
                 if (window, m["name"]) in done:
                     continue
-                t = board.time(m["name"], c["n"])
+                last = window == c["windows"] and m is timed[-1]
+                t = (board.time(m["name"], c["n"], last=True) if last and getattr(board, "end_in_exec", False)
+                     else board.time(m["name"], c["n"]))       # Q3: the AE3's last timing also ends the card
                 with open(folder / "timing.jsonl", "a", encoding="utf-8") as f:
                     f.write(json.dumps({"window": window, "model": m["name"], "at": _now(), **t}) + "\n")
                 i += 1

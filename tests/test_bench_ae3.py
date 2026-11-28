@@ -198,7 +198,7 @@ def test_one_exec_calls_a_hang_after_one_stage_allowance_plus_the_windows(tmp_pa
         def find(self):
             return "/dev/x"
 
-        def one_exec(self, stages, limit_s, port):
+        def one_exec(self, stages, limit_s, port, reset_end=False):
             seen["limit"], seen["stages"] = limit_s, len(stages)
             return {"us_total": 300_000, "us_min": 900, "us_max": 1100, "mem_before_load": 1, "mem_after_load": 1,
                     "mem_after": 1, "input_shape": [1, 320, 320, 3]}
