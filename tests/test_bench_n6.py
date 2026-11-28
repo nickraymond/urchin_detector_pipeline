@@ -178,7 +178,7 @@ def test_rom_names_and_the_real_unit_wiring(tmp_path):
     board = open_board(bench.unit("benchpi"), "n6", tmp_path, bench=bench, log_dir=tmp_path / "run")
     assert isinstance(board, N6Board) and board.transport.unit.name == "benchpi"       # built; nothing connected
     assert board.dfu_serial == "ABCDEF0123456789"
-    with pytest.raises(Refused, match="not built yet"):
+    with pytest.raises(Refused, match="lists no ae3"):             # [bench] lists only the N6 on this unit
         open_board(bench.unit("benchpi"), "ae3", tmp_path, bench=bench)
     pi_only = parse({"field_units": ["field-pi"], "units": {"benchpi": {"ssh_host": "benchpi", "cameras": []}}})
     with pytest.raises(Refused, match="lists no n6"):

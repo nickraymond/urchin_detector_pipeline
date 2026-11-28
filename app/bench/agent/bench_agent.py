@@ -16,8 +16,9 @@ Board.time returns (n, warmups, ms_mean, ms_min, ms_max, mem_before_load, mem_af
 MemAvailable) plus vm_hwm.
 The N6 (bite 4b, kind "n6"): found by asking it; load writes our ROMFS0 image with dfu-util alt 3 (no other alt is
 ever written), reads it back, boots and lists /rom; restore does the same with the backup's partition; time runs
-STAGES (one exec each) through mpremote. mpremote and dfu-util are the Pi's own (RESTORE.md); tests pass fake ones. The AE3 is
-bite 5: asked for it, the agent says so.
+STAGES (one exec each) through mpremote. mpremote and dfu-util are the Pi's own (RESTORE.md); tests pass fake ones.
+The AE3 (bite 5a, kind "ae3"): load copies one file of ours (nb_*.tflite) to /flash after the heap and space checks and
+checks its size and sha256 on the board; time runs the same STAGES on it; remove takes it off again.
 """
 
 import glob
@@ -351,6 +352,7 @@ class N6:
     are ever asked: the AE3's port is never touched on this route (QE PR 123: one operation at a time on the AE3).
     Every dfu-util call names the N6's bootloader by its serial (-S), the one recorded with the backup, and refuses
     when more than one 37c5:9206 device is present (QE PR 123)."""
+    NAME, PORT_NAME = "N6", None             # PORT_NAME None: N6_PORT_NAME (a module name the tests patch)
 
     def __init__(self, folder, mpremote, dfu_util, ports_glob, alive):
         self.folder, self.mpremote, self.dfu_util, self.ports_glob = folder, mpremote, dfu_util, ports_glob
@@ -386,29 +388,32 @@ class N6:
 
     def asks_n6(self, port):
         code, out = self.exec(port, "import omv; print('NB:' + omv.board_type())", 15)
-        return code == 0 and (MARK + "N6") in out
+        return code == 0 and (MARK + self.NAME) in out
 
     def find(self):
-        if self.port:                              # once found, only the N6's own port is asked (never the AE3's)
+        if self.port:                              # once found, only the board's own port is asked (never the other's)
             if os.path.exists(self.port) and self.asks_n6(self.port):
                 return self.port
-            raise Stop(NO_ANSWER, f"the N6 does not answer on {os.path.basename(self.port)}")
-        ports = sorted(p for p in glob.glob(self.ports_glob) if N6_PORT_NAME in os.path.basename(p))
+            raise Stop(NO_ANSWER, f"the {self.NAME} does not answer on {os.path.basename(self.port)}")
+        port_name = self.PORT_NAME or N6_PORT_NAME
+        ports = sorted(p for p in glob.glob(self.ports_glob) if port_name in os.path.basename(p))
         for p in ports:
             if self.asks_n6(p):
                 self.port = p
                 return p
-        raise Stop(NO_ANSWER, f"no N6 answered on the Pi's USB (asked {len(ports)} {N6_PORT_NAME} port(s): "
-                              f"{', '.join(os.path.basename(p) for p in ports) or 'none'}). It may be in its bootloader: "
-                              "a restore-only card writes the backup and boots it")
+        raise Stop(NO_ANSWER, f"no {self.NAME} answered on the Pi's USB (asked {len(ports)} {port_name} port(s): "
+                              f"{', '.join(os.path.basename(p) for p in ports) or 'none'}). {self.lost_hint()}")
+
+    def lost_hint(self):
+        return "It may be in its bootloader: a restore-only card writes the backup and boots it"
 
     def script(self, code, limit_s=TOOL_S):
         rc, out = self.exec(self.find(), code, limit_s)
         found = board_json(out)
         if rc is None:
-            raise Stop(NO_ANSWER, f"the N6 did not finish its script in {limit_s:g} s: {out.strip()[-400:]}")
+            raise Stop(NO_ANSWER, f"the {self.NAME} did not finish its script in {limit_s:g} s: {out.strip()[-400:]}")
         if rc != 0 or found is None:
-            raise Stop(LOAD_FAILED, f"the N6's script failed (exit {rc}): {out.strip()[-600:]}")
+            raise Stop(LOAD_FAILED, f"the {self.NAME}'s script failed (exit {rc}): {out.strip()[-600:]}")
         return found
 
     def rom(self):
@@ -436,7 +441,7 @@ class N6:
         except Stop:
             in_dfu = True                            # a bootloader is there, whoever's: the board is not running
         if gone or in_dfu:
-            raise Stop(BOARD_RESET, f"{where}: the N6 reset itself ({'its port dropped' if gone else 'it'}"
+            raise Stop(BOARD_RESET, f"{where}: the {self.NAME} reset itself ({'its port dropped' if gone else 'it'}"
                                     f"{' and it is in its bootloader' if in_dfu else ''}). Board output: "
                                     f"{out.strip()[-600:]}", **extra)
         raise Stop(SCRIPT_FAILED, f"{where}: the board's own words: {out.strip()[-800:]}", **extra)
@@ -552,6 +557,86 @@ class N6:
         return have, listing
 
 
+# --- the AE3, the /flash route (S7 bite 5a, D82) ---
+AE3_PORT_NAME = "OpenMV_OpenMV_Camera"   # RESTORE.md: the AE3's /dev/serial/by-id name
+AE3_DFU = "37c5:96e3"          # its bootloader (RESTORE.md); this route never writes it: listing only, to tell a reset
+FLASH_NAME = re.compile(r"^nb_[A-Za-z0-9._-]{1,120}\.tflite$")   # ours on /flash: nb_ first, nothing else is touched
+COPY_S = 300.0                 # one mpremote cp of a model file (a few MB over USB serial)
+FAT_BLOCK = 4096               # /flash's block size (statvfs, rig backup cameras/ae3/info_pass1.txt)
+FLASH_SCRIPT = """
+import os, gc, json
+gc.collect()
+st = os.statvfs('/flash')
+r = {'heap_free': gc.mem_free(), 'flash_free': st[0] * st[3], 'flash': {}}
+for n in os.listdir('/flash'):
+    s = os.stat('/flash/' + n)
+    if not s[0] & 0x4000:
+        r['flash'][n] = s[6]
+print('NB:' + json.dumps(r))
+"""
+# D82: the file's size and sha256 computed ON the AE3 before ml.Model opens it (a truncated file hangs the AE3)
+FILE_SCRIPT = """
+import os, json, hashlib, binascii
+try:
+    size = os.stat(%(path)r)[6]
+except OSError:
+    size = None
+sha = None
+if size is not None:
+    h = hashlib.sha256()
+    with open(%(path)r, 'rb') as f:
+        while True:
+            b = f.read(4096)
+            if not b:
+                break
+            h.update(b)
+    sha = binascii.hexlify(h.digest()).decode()
+print('NB:' + json.dumps({'size': size, 'sha256': sha}))
+"""
+
+
+class AE3(N6):
+    """The AE3 on the Pi's USB (S7 bite 5a): found by asking it, only on ports whose name holds OpenMV_OpenMV_Camera
+    (so the N6 is never asked). On the /flash route nothing but our own nb_*.tflite files is written; its bootloader is
+    only listed (to tell a board that reset itself), never written. No DFU serial is needed."""
+    NAME, PORT_NAME = "AE3", AE3_PORT_NAME
+
+    def lost_hint(self):
+        return ("It may be in its bootloader: `usbreset 37c5:96e3` boots it, else power-cycle it (RESTORE.md, "
+                "\"AE3: restore a partition\")")
+
+    def in_dfu(self):
+        """True when an AE3 bootloader is on the USB (read-only listing; nothing is written on this route)."""
+        rc, out = self.run([self.dfu_util, "-d", AE3_DFU, "-l"], TOOL_S)
+        return rc == 0 and any(l.startswith("Found DFU") and AE3_DFU in l.lower() for l in out.splitlines())
+
+    def flash(self, *a, **k):                       # the N6's ROMFS0 writer is never used on the AE3 in bite 5a
+        raise Stop(NOT_BUILT, "the AE3's ROMFS0 route is S7 bite 5b; this agent writes only /flash on the AE3")
+
+    def listing(self):
+        return self.script(FLASH_SCRIPT)
+
+    def file(self, name):
+        return self.script(FILE_SCRIPT % {"path": "/flash/" + name})
+
+    def remove(self, name):
+        """Our file off /flash (mpremote rm), then checked gone. A file that is not there is already removed."""
+        if not FLASH_NAME.match(name):
+            raise Stop(LOAD_FAILED, f"refused: {name!r} is not one of ours (nb_*.tflite); nothing is removed")
+        try:
+            there = self.listing()["flash"]
+        except Stop as e:                          # e.g. it reset into its bootloader: say how it comes back
+            raise Stop(RESTORE_FAILED, f"/flash/{name} could not be removed: {e}. {self.lost_hint()}") from None
+        if name in there:
+            rc, out = self.run([self.mpremote, "connect", self.find(), "rm", ":/flash/" + name], TOOL_S)
+            if rc != 0:
+                raise Stop(RESTORE_FAILED, f"mpremote could not remove /flash/{name} (exit {rc}): {out.strip()[-300:]}")
+        left = self.listing()["flash"]
+        if name in left:
+            raise Stop(RESTORE_FAILED, f"/flash/{name} is still on the AE3 after mpremote rm")
+        return left
+
+
 def check_memory(what):
     """The D89 floor: refuse `what` when free memory is known and under 50 MB (unknown on the laptop: no check)."""
     free = proc_kib("/proc/meminfo", "MemAvailable")
@@ -570,6 +655,7 @@ class Agent:
         self.mem_before_load = self.mem_after_load = None
         self.alive = lambda done: None
         self.n6 = N6(self.folder, mpremote, dfu_util, ports_glob, lambda done: self.alive(done))
+        self.ae3 = AE3(self.folder, mpremote, dfu_util, ports_glob, lambda done: self.alive(done))
 
     def handle(self, req):
         op = req.get("op")
@@ -578,11 +664,13 @@ class Agent:
             if req.get("dfu_serial"):
                 self.n6.serial = str(req["dfu_serial"])
             return getattr(self, "n6_" + op)(req)
+        if kind == "ae3" and op in ("info", "load", "time", "reset", "remove", "hard_reset"):
+            return getattr(self, "ae3_" + op)(req)
         fn = getattr(self, "op_" + str(op), None)
         if fn is None:
             raise Stop(LOAD_FAILED, f"unknown op {op!r}")
         if op in ("info", "load", "time", "reset") and kind != "pi":
-            raise Stop(NOT_BUILT, f"the {kind} route is not built yet (S7 bite 5); this agent runs the Pi and the N6")
+            raise Stop(NOT_BUILT, f"no {kind} route in this agent; it runs the Pi, the N6 and the AE3")
         return fn(req)
 
     # --- the N6 (S7 bite 4b) ---
@@ -645,16 +733,19 @@ class Agent:
 
     def n6_time(self, req):
         """One window in STAGES; a failure says which stage was the last to answer (and its stop rule)."""
+        return self._time(self.n6, "/rom/" + req["rom_name"], req, csi_first=req.get("csi_first"))
+
+    def _time(self, board, path, req, csi_first=False):
         n = int(req["n"])
         if n < 1:
             raise Stop(LOAD_FAILED, "a window needs at least one inference")
-        fill = {"path": "/rom/" + req["rom_name"], "n": n, "seed": SEED, "a": LCG_A, "c": LCG_C, "m": LCG_M}
-        stages = STAGES[:1] + (CSI_STAGES if req.get("csi_first") else []) + STAGES[1:]      # D83c
-        got, port = {}, self.n6.find()               # asked once, before stage 1 (which starts fresh anyway)
+        fill = {"path": path, "n": n, "seed": SEED, "a": LCG_A, "c": LCG_C, "m": LCG_M}
+        stages = STAGES[:1] + (CSI_STAGES if csi_first else []) + STAGES[1:]      # D83c (the N6 only)
+        got, port = {}, board.find()                 # asked once, before stage 1 (which starts fresh anyway)
         for k, (name, code) in enumerate(stages, 1):
             limit = TOOL_S + (2.0 * (n + 1) if k == len(stages) else 0)
-            got.update(self.n6.stage(k, name, code % {**fill, "k": k}, limit, resume=k > 1, port=port,
-                                     names=[s[0] for s in stages]))
+            got.update(board.stage(k, name, code % {**fill, "k": k}, limit, resume=k > 1, port=port,
+                                   names=[s[0] for s in stages]))
         return {"n": n, "warmups": WARMUPS, "ms_mean": got["us_total"] / n / 1000, "ms_min": got["us_min"] / 1000,
                 "ms_max": got["us_max"] / 1000, "mem_before_load": got["mem_before_load"],
                 "mem_after_load": got["mem_after_load"], "mem_after": got["mem_after"], "input_shape": got["input_shape"],
@@ -683,6 +774,82 @@ class Agent:
         if rc != 0:
             raise Stop(NO_ANSWER, f"the N6 did not take a hard reset (exit {rc}): {out.strip()[-300:]}")
         return {"hard_reset": True, "port": os.path.basename(self.n6.port or "")}
+
+    # --- the AE3, the /flash route (S7 bite 5a, D82) ---
+    def ae3_info(self, req):
+        if self.ae3.in_dfu():
+            return {"kind": "ae3", "state": "bootloader", "board_type": "AE3", "firmware": None, "mem_free": None,
+                    "rom": None, "flash": None}
+        found = self.ae3.script(INFO_SCRIPT)
+        listing = self.ae3.listing()
+        return {"kind": "ae3", **found, "port": os.path.basename(self.ae3.port or ""), "rom": self.ae3.rom(),
+                "flash": listing["flash"], "flash_free": listing["flash_free"], "heap_free": listing["heap_free"],
+                "model_area_bytes": 0}
+
+    def ae3_load(self, req):
+        """D82's /flash route: the file (checked on the Pi) goes to /flash only when it is under the AE3's free heap
+        (gc.mem_free() before the copy) and fits /flash's free space, under a name of ours that is not there yet;
+        then its size and sha256 are computed on the board. A Stop says whether anything was copied ("written")."""
+        name, flash_name = req["file"], req["flash_name"]
+        path = self._n6_file(name, req["sha256"])
+        if not FLASH_NAME.match(flash_name):
+            raise Stop(LOAD_FAILED, f"refused: {flash_name!r} is not a name of ours (nb_*.tflite)", written=False)
+        size = os.path.getsize(path)
+        before = self.ae3.listing()
+        if flash_name in before["flash"]:
+            raise Stop(LOAD_FAILED, f"/flash/{flash_name} is already on the AE3 (an earlier card's end step did not "
+                                    "run?): nothing was copied; remove it (mpremote rm) and run again", written=False)
+        if size >= before["heap_free"]:
+            raise Stop(LOAD_FAILED, f"{name} is {size:,} bytes, not under the AE3's free heap of "
+                                    f"{before['heap_free']:,} (gc.mem_free()): ml.Model copies a /flash file into "
+                                    "the heap, so it needs the ROMFS0 route (S7 bite 5b). Nothing was copied",
+                       written=False, heap_free=before["heap_free"])
+        need = -(-size // FAT_BLOCK) * FAT_BLOCK
+        if need > before["flash_free"]:
+            raise Stop(LOAD_FAILED, f"{name} needs {need:,} bytes of /flash, {before['flash_free']:,} are free: "
+                                    "nothing was copied", written=False)
+        rc, out = self.ae3.run([self.ae3.mpremote, "connect", self.ae3.find(), "cp", path, ":/flash/" + flash_name],
+                               COPY_S)
+        if rc != 0:
+            raise Stop(LOAD_FAILED, f"mpremote cp to /flash/{flash_name} failed (exit {rc}): {out.strip()[-400:]}",
+                       written=True)               # a part of it may be there: the laptop removes it
+        got = self.ae3.file(flash_name)
+        if got.get("size") != size or got.get("sha256") != req["sha256"]:
+            raise Stop(READBACK, f"/flash/{flash_name} on the AE3 is {got.get('size')} bytes with sha256 "
+                                 f"{str(got.get('sha256'))[:16]}…, the file is {size:,} bytes, {req['sha256'][:16]}…",
+                       written=True)
+        return {"loaded": [name], "route": "/flash", "flash_name": flash_name, "bytes": size,
+                "board_sha256": got["sha256"], "heap_free": before["heap_free"], "flash_free": before["flash_free"],
+                "port": os.path.basename(self.ae3.port or "")}
+
+    def ae3_time(self, req):
+        if not FLASH_NAME.match(req["flash_name"]):
+            raise Stop(LOAD_FAILED, f"refused: {req['flash_name']!r} is not a name of ours")
+        return self._time(self.ae3, "/flash/" + req["flash_name"], req)
+
+    def ae3_remove(self, req):
+        """Our files off /flash, each checked gone; the listing after is returned for the run record."""
+        left = {}
+        for name in req["flash_names"]:
+            left = self.ae3.remove(name)
+        return {"removed": sorted(req["flash_names"]), "flash": left}
+
+    def ae3_reset(self, req):
+        rc, out = self.ae3.run([self.ae3.mpremote, "connect", self.ae3.find(), "soft-reset"], TOOL_S)
+        if rc != 0:
+            raise Stop(NO_ANSWER, f"the AE3 did not take a soft reset (exit {rc}): {out.strip()[-300:]}")
+        return {"reset": True}
+
+    def ae3_hard_reset(self, req):
+        """The card's last step, as the N6's (D82d): `mpremote reset`, so the AE3's own main.py runs again. A board in
+        its bootloader is not booted here (that is RESTORE.md's usbreset): it is a stop."""
+        self.ae3.settle()
+        if self.ae3.in_dfu():
+            raise Stop(NO_ANSWER, "the AE3 is in its bootloader: `usbreset 37c5:96e3` boots it (RESTORE.md)")
+        rc, out = self.ae3.run([self.ae3.mpremote, "connect", self.ae3.find(), "reset"], TOOL_S)
+        if rc != 0:
+            raise Stop(NO_ANSWER, f"the AE3 did not take a hard reset (exit {rc}): {out.strip()[-300:]}")
+        return {"hard_reset": True, "port": os.path.basename(self.ae3.port or "")}
 
     def op_hello(self, req):
         return {"agent": VERSION, "python": platform.python_version(), "machine": platform.machine(),

@@ -103,10 +103,13 @@ def test_empty_field_units_is_allowed_when_written(tmp_path):
     assert list(cfg.bench.units) == ["x"]
 
 
-def test_real_unit_has_no_board_yet(tmp_path):
+def test_real_unit_boards_come_only_through_bench(tmp_path):
     cfg = config.load(write_cfg(tmp_path, BENCH)[0])
-    with pytest.raises(units.Refused, match="not built yet"):
-        open_board(cfg.bench.unit("bench-a"), "ae3", tmp_path, bench=cfg.bench)
+    from app.bench.ae3_board import AE3Board
+    board = open_board(cfg.bench.unit("bench-a"), "ae3", tmp_path, bench=cfg.bench)      # S7 bite 5a
+    assert isinstance(board, AE3Board) and board.transport.proc is None                    # built; nothing started
+    with pytest.raises(units.Refused, match="not given by"):
+        open_board(cfg.bench.unit("bench-a"), "ae3", tmp_path)
     with pytest.raises(units.Refused, match="not given by"):        # the N6 and the Pi: only through [bench]
         open_board(cfg.bench.unit("bench-a"), "n6", tmp_path)
     with pytest.raises(ValueError):

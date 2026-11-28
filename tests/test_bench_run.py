@@ -90,11 +90,14 @@ def test_run_is_refused_without_a_review_or_on_a_changed_card(site):
 
 def test_real_unit_card_ends_as_refused_and_fake_settings_are_fake_only(site, jc):
     cfg, data = site
-    n = new_card(data, cfg.bench, unit="bench-a", board="ae3")   # the AE3: refused before any link (the N6 has a route)
+    n = new_card(data, cfg.bench, unit="bench-a", board="ae3")
     with pytest.raises(JobError, match="fake unit only"):
         runs.params(cfg, n, fake={"ms": {}})
+    # S7 bite 5a: the AE3 has a route now, so [bench] stops listing it after the card was made: refused before any
+    # link (nothing reaches ssh)
+    cfg.path.write_text(cfg.path.read_text().replace('cameras = ["n6", "ae3"]', 'cameras = ["n6"]'))
     job = wait(jc, jc.submit("bench", runs.params(cfg, n)), "done", "error")
-    assert job["state"] == "error" and "not built yet" in job["message"]
+    assert job["state"] == "error" and "lists no ae3" in job["message"]
     outcomes = [json.loads(f.read_text())["outcome"] for f in (data / "bench").glob("*/run.json")]
     assert outcomes == ["stopped: refused"]                      # QE PR 112 nit 2: recorded, not only a job error
 
@@ -413,3 +416,19 @@ def test_a_csi_first_card_says_its_free_memory_lacks_the_frame_buffer(tmp_path):
             app.state.close_jobs()
     assert ">done</a>" in shown["on"] and "frame buffer is taken too: CSI first" in shown["on"]
     assert ">done</a>" in shown[""] and "frame buffer is taken too" not in shown[""]
+
+
+def test_an_ae3_card_runs_and_ends_with_our_files_removed_and_a_hard_reset(site, jc):
+    """S7 bite 5a, on the fake unit: an AE3 card ends as an N6 card does (D82c, D82d), by removing our /flash files."""
+    cfg, data = site
+    n = new_card(data, cfg.bench, board="ae3")
+    assert "made on the AE3 from seed 0" in card.load(data, n)["frames"]
+    p = runs.params(cfg, n, fake={"ms": {"yolox_nano": 26.4, "yolox_tiny": 58.4}})
+    job = wait(jc, jc.submit("bench", p), "done", "error")
+    assert job["state"] == "done", job
+    run = json.loads((runs.run_dir(data, p["run_id"]) / "run.json").read_text())
+    assert run["restores"][0]["removed"] == ["yolox_nano", "yolox_tiny"] and run["finish"]["hard_reset"] is True
+    assert [r["what"] for r in riglog.read(data)] == ["remove our files from the AE3's /flash", "load yolox_nano, yolox_tiny"]
+    p = runs.params(cfg, n, fake={"fail": {"restore": "no_answer"}})
+    job = wait(jc, jc.submit("bench", p), "done", "error")
+    assert job["state"] == "error" and "stop rule restore_failed" in job["message"] and "mpremote rm" in job["message"]

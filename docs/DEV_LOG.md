@@ -17,6 +17,19 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-28 — Sprint S7 — Bite 5a: the AE3's /flash route (D82) (S7 builder 4)
+**Branch:** sprint/7-ae3-route
+**Done:** the agent's AE3 (asked by `omv.board_type()` on its own port only) and `AE3Board`: a load copies the model to
+`/flash/nb_<name>.tflite` after the heap check, the space check and a refusal of any name already there, then checks
+its size and sha256 on the board; timing is the N6's stages on /flash; the card ends with our file removed and a hard
+reset; `open_board` gives a real unit's AE3 its board. Fake AE3 (`tests/fake_ae3.py`) and the tests.
+**Broke/surprised us:** five tests said "AE3 not built yet"; one of them, once the AE3 had a route, reached `ssh` on
+the laptop ("Could not resolve hostname h"). It now drops the AE3 from [bench] before the run, so nothing reaches
+ssh. The suite-wide guard against ssh, scp, dfu-util and mpremote from PATH is still an open TRACKER box.
+**Next:** QE; then 5b (the AE3's ROMFS0 route) and the lead's first AE3 card (YOLOX Nano vs 26.4 ms).
+
+---
+
 ## 2026-11-28 — Sprint S9 — Bite 7a: the evaluate job at simulated sensor widths, recall by urchin size (D96) (S7 builder 4, for S9)
 **Branch:** sprint/9-sim-sensor-widths
 **Done:** an evaluate job may name a sensor width (1280, 1920, 2560, 3840, or the source's own width when wider). The

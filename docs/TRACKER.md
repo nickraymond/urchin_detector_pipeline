@@ -623,9 +623,13 @@ against the fake board only; the rig test session runs each board's first card a
       route: alt 1, read-back, its undo the FIRMWARE backup, sha 9681e245…)
 
 **Bite 5 — The AE3 route** (D82; under the one-day AE3 time box, S6's compile time counted)
-- [ ] `/flash` route with a heap check and an on-board size and sha256 check; ROMFS0 route for larger files with
-      our own build script on OpenMV's `mkromfs.py`; first real card: YOLOX Nano against the earlier 26.4 ms
-- [ ] the AE3's undo texts (`/flash` and ROMFS0) set from what the routes really do (QE PR 98 nit 4)
+- [x] 5a: `/flash` route with a heap check and an on-board size and sha256 check; every AE3 card ends with our
+      `nb_*.tflite` files removed and a hard reset *(S7 builder 4; DESIGN, As built, bite 5a; builder's calls for the lead)*
+- [ ] 5b: ROMFS0 route for larger files with our own build script on OpenMV's `mkromfs.py` (alt 6 on the AE3;
+      BOOT and RECOVERY never touched, RESTORE.md)
+- [ ] first real card: YOLOX Nano against the earlier 26.4 ms (the lead writes it, QE pre-reviews it)
+- [~] the AE3's undo texts (`/flash` and ROMFS0) set from what the routes really do (QE PR 98 nit 4)
+      *(/flash: 5a; ROMFS0: with 5b)*
 
 **Bite 6 — Several models on one camera, board half** (DESIGN §Planned for S7)
 - [ ] the pairs and the three from S6's "stored together": loaded together (peak memory) or, if not, load, run and
