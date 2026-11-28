@@ -58,6 +58,7 @@ def _write(path, body: dict) -> None:
 
 def _sessions(board, c: dict, folder: Path, when: str) -> None:
     """The session-hang probe's short sessions, one line each in sessions.jsonl, also when one stalls."""
+    rows: list = []
     try:
         rows = board.sessions(c["probe_sessions"])
     except BoardError as e:
@@ -65,7 +66,7 @@ def _sessions(board, c: dict, folder: Path, when: str) -> None:
         raise
     finally:
         with open(folder / "sessions.jsonl", "a", encoding="utf-8") as f:
-            for r in locals().get("rows") or []:
+            for r in rows:
                 f.write(json.dumps({"when": when, **r}) + "\n")
 
 

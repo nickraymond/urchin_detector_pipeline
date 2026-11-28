@@ -167,6 +167,9 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
         problems.append(f"short sessions run before or after the windows, not {probe_when!r}")
     if probe and probe_when == "after" and end_in_exec:
         problems.append("short sessions after the windows cannot follow an end in the last exec (the board is reset)")
+    if free_first and end_in_exec:
+        problems.append("freeing the model first cannot go with an end in the last exec (its end stage already frees "
+                        "the model, so the last window would not)")
     rules = [" ".join(r.split()) for r in str(form.get("stop_rules", "")).splitlines() if r.strip()]
     if not rules:
         problems.append("a card needs at least one stop rule")

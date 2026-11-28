@@ -107,6 +107,7 @@ def test_the_card_takes_the_probes_options_on_an_ae3_one_exec_flash_card_only(tm
     assert board_settings(c, bench.unit("b")) == {"one_exec": True, "free_first": True}
     for bad, words in (({"board": "n6"}, "AE3 card"), ({"per_stage": "on"}, "AE3 card"),
                        ({"probe_sessions": "31"}, "1 to 30"), ({"probe_when": "later"}, "before or after"),
-                       ({"probe_when": "after", "end_in_exec": "on"}, "cannot follow")):
+                       ({"probe_when": "after", "end_in_exec": "on"}, "cannot follow"),
+                       ({"end_in_exec": "on"}, "cannot go with an end")):
         with pytest.raises(card.CardError, match=words):
             card.build(tmp_path, bench, {**form, **bad})
