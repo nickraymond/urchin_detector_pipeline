@@ -44,9 +44,9 @@
      <input name="romfs_image" size="80" value="{{ f.romfs_image }}"></label></p>
   <p><label><input type="checkbox" name="csi_first"{% if f.csi_first %} checked{% endif %}> CSI first (N6): before
      ml.Model, set the camera up and take one snapshot, as the earlier work's deploy_probe.py did; the input stays the seeded image (D83c)</label></p>
-  <p><label><input type="checkbox" name="one_exec"{% if f.one_exec %} checked{% endif %}> One exec (N6 or AE3): every
-    timing stage in one mpremote session, as the earlier work's deploy_probe.py ran, instead of one session per stage (the
-    hang probe, Lead call)</label></p>
+  <p><label><input type="checkbox" name="per_stage"{% if f.per_stage %} checked{% endif %}> Per stage (N6 or AE3, for
+    diagnosis): one mpremote session per timing stage, so a hang is pinned to its stage. Without it the card times in
+    one exec, every stage in one session as the earlier work's deploy_probe.py ran (the default, D83f)</label></p>
   <p><label><input type="checkbox" name="restore_only"{% if f.restore_only %} checked{% endif %}> Restore only (N6): put
      ROMFS0 back, read it back, boot and list /rom; no models, nothing timed</label>
      <label>to <select name="restore_to"><option value="stock"{% if f.restore_to != "backup" %} selected{% endif %}>the stock v5.0.1 image (D82g)</option>

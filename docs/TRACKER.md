@@ -628,8 +628,12 @@ against the fake board only; the rig test session runs each board's first card a
       *(S7 builder 4)*
 - [x] D82g (Lead call, lead 2): every N6 card ends on the stock v5.0.1 `romfs0.img`; the October backup stays the undo
       *(S7 builder 4)*
-- [ ] lead: a load still builds our image on the backup's (October) entries (D82a); on stock, should it build on the
-      stock image's entries instead?
+- [x] lead: a load still builds our image on the backup's (October) entries (D82a); on stock, should it build on the
+      stock image's entries instead? *Yes (D82h, Lead call, lead 2, after P2): a card that ends on stock builds on the
+      stock image's 17 entries; one that ends on the backup on the backup's (S7 builder 5)*
+- [x] D83f (Lead call, lead 2): one exec is the default for N6 and AE3 cards (fewer new sessions; every one-exec window
+      so far completed), "per stage" stays as an option for diagnosis; a card saved before keeps per stage. A new
+      session after model work can still hang (card 17b's end step): cause not known, under diagnosis *(S7 builder 5)*
 - [x] the rig power cycle as a tool (Nick, 2026-11-28): a reviewed Pi card with "power cycle" sets the UPS's wake time
       to 2 minutes (not saved), shuts the Pi down, waits for a new boot and checks services and both cameras; logged;
       RESTORE.md's procedure *(S7 builder 4; app/bench/power.py)*
