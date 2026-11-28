@@ -834,8 +834,9 @@ the same test frames, and which frames each one gets wrong.
       tile) and recall by urchin pixel size; it says which pairs reach the S9 bars at which frame time
 - [ ] Nick: the field camera's field of view and the distance to the seabed, so a sensor width maps to mm per pixel
       (open; until then results are given in pixels per urchin only)
-- [ ] YOLOX Nano + P2 trained with the same recipe and data as stride-8 YOLOX Nano, and both scored in this bite's
-      urchin-size test on the same test frames (D97); needs real fully-checked frames (S8)
+- [ ] only if this bite's urchin-size test shows the stride-8 models missing small urchins (D97, the gate in the
+      proposal Nick said yes to): YOLOX Nano + P2 trained with the same recipe and data as stride-8 YOLOX Nano, and
+      both scored on the same test frames; needs real fully-checked frames (S8)
 
 ### S10 — Segmenter and instance segmenter  `[ ]`
 **Goal:** the other two kinds go through the same train / evaluate / compare pages.
