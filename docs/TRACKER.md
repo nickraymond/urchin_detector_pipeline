@@ -631,6 +631,10 @@ against the fake board only; the rig test session runs each board's first card a
 - [ ] lead: a load still builds our image on the backup's (October) entries (D82a); on stock, should it build on the
       stock image's entries instead?
 
+- [x] the hang probe's "one exec" option (D83e, Lead call): a camera card may time every stage in one mpremote session
+      *(S7 builder 4)*
+- [ ] card P1 (lead writes, QE pre-reviews): the AE3 at 320 px in one exec; reading per D83e
+
 **Bite 5 — The AE3 route** (D82; under the one-day AE3 time box, S6's compile time counted)
 - [x] 5a: `/flash` route with a heap check and an on-board size and sha256 check; every AE3 card ends with our
       `nb_*.tflite` files removed and a hard reset *(S7 builder 4; DESIGN, As built, bite 5a; builder's calls for the lead)*

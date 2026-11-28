@@ -17,6 +17,15 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-28 — Sprint S7 — The hang probe's "one exec" option (D83e) (S7 builder 4)
+**Branch:** sprint/7-one-exec-probe (from PR 148's head)
+**Done:** a camera card may time in one exec (D83e, Lead call): the agent joins the stages into one mpremote session,
+reads every marker, and names the last one that came on a failure. Card option, card page row, fake AE3 support, tests.
+**Broke/surprised us:** nothing.
+**Next:** QE; the lead's card P1 (AE3, 320 px, one exec).
+
+---
+
 ## 2026-11-28 — Sprint S7 — Card 10's job faults; the N6 ends each card on stock ROMFS0 (D82g) (S7 builder 4)
 **Branch:** sprint/7-card10-faults (from PR 145's branch)
 **Done:** QE 11's three job faults from card 10: a stage that printed its marker and then hung is reported so

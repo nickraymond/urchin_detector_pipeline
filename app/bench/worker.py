@@ -64,10 +64,13 @@ def board_settings(c: dict, unit) -> dict:
         return {}
     if c["board"] == "pi":
         return {"threads": c.get("threads", 1), "runtime": c.get("runtime", "litert")}
+    if c["board"] == "ae3":
+        return {"one_exec": True} if c.get("one_exec") else {}
     if c["board"] != "n6":
         return {}
     # D82g: every N6 card ends on stock; a restore-only card may name the backup instead (QE PR 148)
-    return {"restore_to": c.get("restore_to", "stock"), **({"csi_first": True} if c.get("csi_first") else {})}
+    return {"restore_to": c.get("restore_to", "stock"), **({"csi_first": True} if c.get("csi_first") else {}),
+            **({"one_exec": True} if c.get("one_exec") else {})}
 
 
 AE3_HINTS = {   # S7 bite 5a: the AE3's way back is removing our /flash files, not a ROMFS0 write

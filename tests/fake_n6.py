@@ -67,6 +67,17 @@ Path(port).touch()
 
 def mpremote(s, args):
     port = args[1]
+    code = args[-1] if args[-2:-1] == ["exec"] else ""
+    if code.count("'stage': ") > 1:                    # one exec (D83e): every stage in one script, run in turn
+        ends = [code.index("\n", m.end()) + 1 if "\n" in code[m.end():] else len(code)
+                for m in re.finditer(r"'stage': \d+", code)]
+        start = 0
+        for k, end in enumerate(ends, 1):
+            head = args[:-2] if k == 1 else [*args[:2], "resume"]   # no soft reset between the stages
+            if mpremote(s, [*head, "exec", code[start:end]]):
+                return 1
+            start = end
+        return 0
     resume = args[2:3] == ["resume"]
     rest = args[3:] if resume else args[2:]                         # `resume`: no soft reset (the timing's stages 2-6)
     verb = rest[0]
