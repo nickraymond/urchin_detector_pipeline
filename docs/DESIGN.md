@@ -1118,9 +1118,14 @@ Q3 (first, the lead's order): a card option `end_in_exec` (AE3, /flash, one exec
 last timing's one-exec script gains a stage "end in exec" (`bench_agent.END_STAGE`): `del m`, `gc.collect()`, our
 `nb_*.tflite` files removed, /flash listed with the marker, `machine.reset()`. The agent takes the exec's error as the
 expected end only when every marker came (`one_exec(..., reset_end=True)`), then finds the AE3 again from scratch.
-`AE3Board` logs it as its own rig-log change and checks the listing; the card's end step then opens fresh sessions on a
-freshly booted board (`remove` with no names lists /flash; the hard reset). A stall before the marker runs the
-removal as before. The worker passes `last=True` to the card's last timing on such a board. Every agent.log line now
+`AE3Board` logs it as its own rig-log change and checks the listing (the stage prints the names it was `asked` to
+remove; what was removed is read from the listing). The card's end step then opens fresh sessions on the freshly
+booted board: `end_listing()` lists /flash (a listing, no rig-log entry; recorded in run.json as `end_listing`; our
+files must not be in it), then the hard reset (QE PR 156: the end step's `restore()` runs only while a file is on the
+board, so the listing has its own call). A stall before the marker runs the removal as before; a board that does not
+come back after the marker is NO_ANSWER saying our files are gone and the way back is a power cycle, with no removal
+tried (QE PR 156 nit 2). The last window's timing has 7 stage names (the 6 of D83, then "end in exec"); a Q3 card's
+pass bar reads "6, and the last window 7" (QE PR 156 nit 3). The worker passes `last=True` to the card's last timing on such a board. Every agent.log line now
 carries the call's duration and start time (`exit 0 (1.32 s; started 13:46:25)`): the end time alone misled the first
 reading of 17b. Q0-Q2 (the next PR): a card's `probe_sessions` k (1-30) with `probe_when` before (Q0: after the copy, before any model work) or after (Q1: after the windows, before the end step) runs k new soft-resetting sessions asking only `omv.board_type()` (agent op `sessions`; the known port is reused, so no extra session), each with its seconds, exit code and, on a failure, mpremote's own words in `sessions.jsonl`; the first stall stops the card (NO_ANSWER, the rows kept). `free_first` (Q2) ends each window's one-exec script with `del m; gc.collect()` (stage "free the model"). All three are for an AE3 card timing its /flash file in one exec; "after" cannot follow an end in the last exec. QE 12's reading: at about 8 % per session, 20 sessions show a large change, not a small one. QE 12's reading of Q3: it shows the way out works
 mechanically, not that the stall is avoided (3 of 3 passes by luck about a third of the time).
