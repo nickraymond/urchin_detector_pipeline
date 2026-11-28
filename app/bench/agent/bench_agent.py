@@ -803,7 +803,7 @@ class Agent:
         got, port = {}, board.find()                 # asked once, before stage 1 (which starts fresh anyway)
         if req.get("one_exec"):                      # the hang probe (Lead call): one session, no reconnects
             got = board.one_exec([(name, code % {**fill, "k": k}) for k, (name, code) in enumerate(stages, 1)],
-                                 TOOL_S * len(stages) + 2.0 * (n + 1), port)
+                                 TOOL_S + 2.0 * (n + 1), port)   # one stage's allowance + the windows (QE PR 151)
         for k, (name, code) in enumerate(stages if not req.get("one_exec") else [], 1):
             limit = TOOL_S + (2.0 * (n + 1) if k == len(stages) else 0)
             got.update(board.stage(k, name, code % {**fill, "k": k}, limit, resume=k > 1, port=port,

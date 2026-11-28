@@ -189,6 +189,25 @@ def test_one_exec_times_every_stage_in_one_session(rig):
     assert t["one_exec"] is True and t["ms_mean"] == pytest.approx(26.4) and t["input_check"].startswith("sha256")
 
 
+def test_one_exec_calls_a_hang_after_one_stage_allowance_plus_the_windows(tmp_path):
+    """QE PR 151: not TOOL_S per stage (about 16 min a window at n = 300), so a hang is called within a card's stop rules."""
+    from app.bench.agent import bench_agent as ag
+    seen = {}
+
+    class Board:
+        def find(self):
+            return "/dev/x"
+
+        def one_exec(self, stages, limit_s, port):
+            seen["limit"], seen["stages"] = limit_s, len(stages)
+            return {"us_total": 300_000, "us_min": 900, "us_max": 1100, "mem_before_load": 1, "mem_after_load": 1,
+                    "mem_after": 1, "input_shape": [1, 320, 320, 3]}
+
+    a = ag.Agent(tmp_path / "agent", "fake", mpremote="/nonexistent/mpremote", dfu_util="/nonexistent/dfu-util")
+    a._time(Board(), "/flash/nb_x.tflite", {"n": 300, "one_exec": True})
+    assert seen["stages"] == 6 and seen["limit"] == ag.TOOL_S + 2.0 * 301
+
+
 def test_one_exec_names_the_last_stage_that_answered(rig):
     state = rig["state"]
     b = one_exec_board(rig)
