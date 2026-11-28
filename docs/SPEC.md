@@ -243,6 +243,19 @@ Answered (Nick, spec lead's chat 2026-11-26; Build 2, `docs/source/build2_spec.m
 - Q34 (2026-11-27). Keep trying instance segmenters: the project's own permissively licensed ones on the N6 are
   worth having. `yoloxproto` and RTMDet-Ins-tiny are camera candidates; S7 times them, S10 trains one for the N6
   if either runs there (build2 spec answer 16).
+- Q35 (2026-11-28, Build 1 lead's chat, Nick's words read there by Build 2 lead 2). Answers to "Waiting for Nick":
+  RF100 underwater-objects: "Keep out for now" (stays listed, cannot be switched on; D63). Roboflow: "No I'm free
+  tier": PML 1.0 itself counts a free plan as a platform plan (its section 2), but whether the free plan's terms allow
+  these models, and how usage is reported with the network refused (its section 4), is not verified, so D59's gate
+  stays shut (DESIGN D95). opencv-python-headless LGPL parts: "Yes for now" (recorded in `THIRD_PARTY_LICENSES`).
+  ST Edge AI Core 4.1 compiler: "should stick to stock firmware needs and why not roll back to 4.0 so we align with
+  openMV": no arm-none-eabi-gcc; N6 files are made with ST Edge AI Core 4.0.0, as they already are. Rig restore
+  rehearsal: "No keep going with new features" (not scheduled; the per-card ROMFS0 restores stay, D82c). Repo licence:
+  "I want to be able to use this for commercial use eventually, or a derivative and this tool will likely become
+  something I share with reefchrch. So Apache?": a question back, not yet a decision. REC: Apache-2.0 (asked again,
+  2026-11-28). Accepting a frame marks the urchin and sea star classes fully checked ("ho with suggestion"; Build 1's).
+  Stock firmware (Nick, lead 2's chat): "Yes flash the stock firmware if it helps, I think starting from stock is a
+  good place to begin a benchmark" (D82f).
 - Q24. Outside data and starting weights: the urchin datasets from his earlier detector work, already
   on the laptop with their licences recorded. Only sources whose recorded verdict allows commercial use.
 
@@ -258,19 +271,7 @@ licence of each set of published starting weights; what else runs on the bench r
 meter Nick adds to the Pi 5 for power (optional; never blocks a bench run); what the
 `rfdetr[plus]` package sends out (S6 builder, before any frame goes through it).
 
-Waiting for Nick (Build 2 lead, 2026-11-27; each with a recommendation; none blocks the build):
-- RF100 underwater-objects as outside training data: its record says CC BY 4.0, but its images share the
-  DUO set's origin, which Nick ruled out. REC: keep it out. Until he answers it is listed but cannot be
-  switched on (DESIGN D63).
-- His Roboflow plan: whether it covers the PML sizes, and what usage reporting it asks for (PML 1.0
-  section 4). Until then: no trained PML weights, no frame through that package (DESIGN D59).
-- A LICENSE file for this public repo (it has none). REC: decide before others are pointed at the repo.
-- opencv-python-headless (pulled in by YOLOX's training imports) bundles LGPL parts; laptop training only, never on a
-  camera. REC: accept and record it in `THIRD_PARTY_LICENSES` (Build 2 lead 2, 2026-11-27, from the first lead's handoff).
-- A macOS arm-none-eabi-gcc so ST Edge AI Core 4.1 can make a loadable N6 file. REC: not now; OpenMV's firmware is
-  built against 4.0 (DESIGN D52, D71).
-- A rehearsal of the rig restore (the backup passed QE, but its restore steps were never run; the Pi part needs a
-  Linux machine to write the card). REC: rehearse at the end of S7's bench work, when the rig is restored anyway.
+Waiting for Nick (Build 2): the 2026-11-27 list was answered on 2026-11-28 (Q35), except the repo licence: REC Apache-2.0 (his "So Apache?" was a question back).
 
 Team notes (Nick, lead's chat 2026-11-27): builders and the lead's replacement run on Opus 5.5; Fable is
 kept for planning and spec work, and for QE and the rig test session, which check the builders' work (his
