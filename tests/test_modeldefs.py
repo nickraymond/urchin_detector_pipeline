@@ -51,6 +51,10 @@ def test_detector_candidates_are_complete_recipes():
         assert len(a["code"]["commit"]) == 40 or a["code"]["commit"].startswith("pip:")
         assert modeldefs.export_settings(a)["env"] in ("convert-venv", "rfdetr-tflite-venv", "rfdetr-plus-tflite-venv", "mmdet-venv")
     assert {"rfdetr-nano-384-c5", "rfdetr-nano-256-c5"} <= set(keys)
+    # S7 bite 9 (D96): YOLOX Nano at four input sizes for the tile-size sweep; Tiny keeps its two
+    assert [k for k in keys if k.startswith("yolox-nano-conv-")] == [
+        f"yolox-nano-conv-{px}-c5" for px in (192, 256, 320, 416)]
+    assert [k for k in keys if k.startswith("yolox-tiny-conv-")] == ["yolox-tiny-conv-256-c5", "yolox-tiny-conv-320-c5"]
     keys = [modeldefs.arch_key(a) for a in modeldefs.candidates("instance")]
     assert keys == ["rfdetr-seg-nano-312-c5", "yoloxproto-nano-conv-256-c5", "yoloxproto-tiny-conv-256-c5",
                     "rtmdetins-tiny-256-c5"]
@@ -263,7 +267,7 @@ def test_third_party_loads_one_package_and_leaves_sys_path_alone(tmp_path, monke
 
 
 @pytest.mark.skipif(not _yolox_here(), reason="YOLOX's code or its imports are not in this environment")
-@pytest.mark.parametrize("size, px", [("nano", 256), ("tiny", 320)])
+@pytest.mark.parametrize("size, px", [("nano", 192), ("nano", 256), ("nano", 416), ("tiny", 320)])
 def test_yolox_builds_untrained_with_raw_maps(size, px):
     import torch
     a = yolox.arch(size, px, modeldefs.BUILD2_CLASSES)

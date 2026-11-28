@@ -653,6 +653,8 @@ against the fake board only; the rig test session runs each board's first card a
 - [ ] YOLOX Nano made by S6's fit job at 192, 256, 320 and 416 px input (5 classes, untrained is enough for speed), each
       timed on every board that holds it (Pi, N6, AE3), same card method (3 × 300); a size that does not fit a board is
       shown as "does not fit" with the reason, not left out
+      *(the four sizes are fit candidates now: `app/modeldefs/yolox.py` `INPUTS`, Nano 192/256/320/416, Tiny 256/320;
+      S7 builder 4. Open: the fits on :8020, then the cards)*
 - [ ] the page's table gains the input size as a row key: ms per tile and peak memory per board per size
 - [ ] YOLOX Nano + P2 (D97): a model type `yolox` variant with a stride-4 neck path and a 4th head (S6 bite: model
       definition, fit job, convert for Pi / N6 / AE3), then timed in the same sweep beside stride-8 YOLOX Nano; output

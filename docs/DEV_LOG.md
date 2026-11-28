@@ -30,6 +30,16 @@ race in the model list's stale test: it waits for the job to be done before pres
 
 ---
 
+## 2026-11-28 — Sprint S7 — Bite 9: YOLOX Nano at 192 and 416 px as fit candidates (S7 builder 4)
+**Branch:** sprint/7-yolox-input-sizes
+**Done:** the "What runs where" page offers YOLOX Nano at 192, 256, 320 and 416 px (Tiny keeps 256 and 320), for the
+tile-size sweep (D96). Both new sizes build untrained in the conversion environment with the expected maps (192 px:
+24/12/6 cells; 416 px: 52/26/13).
+**Broke/surprised us:** :8015 was another session's app; the self-test moved to :8016.
+**Next:** QE; then the rig session runs the four fits on :8020.
+
+---
+
 ## 2026-11-28 — Sprint S7 — Bite 5a: the AE3's /flash route (D82) (S7 builder 4)
 **Branch:** sprint/7-ae3-route
 **Done:** the agent's AE3 (asked by `omv.board_type()` on its own port only) and `AE3Board`: a load copies the model to
