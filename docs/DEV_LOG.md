@@ -17,6 +17,21 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-28 — Sprint S9 — Bite 4: the model list, with the stale-eval check (S7 builder 4, for S9)
+**Branch:** sprint/9-model-list
+**Done:** `/p/<name>/models`: every model with kind, type, size, data, date, latest scores, file size and status from
+its files (trained → evaluated → converted → bench tested); a stale eval is called out and Evaluate adds a new
+eval beside it (`-b<sha>`); notes; archive hides, never removes; Evaluate starts bite 1's job. QE PR 141's two
+wording nits are fixed (bins across mixed source widths; D96 cites :99-101).
+**Self-test:** scratch app :8013 on a copy of the demo's `s8_squares` (CPU limits; SAM held the GPU on :8000): three
+models listed; Evaluate on m2 → done on CPU, scores shown; a note saved; m3 archived ("1 archived model hidden");
+a changed `best.pt` → "Stale"; Evaluate again → a second eval `-b9a44e1f4` beside the old one, note gone.
+**Broke/surprised us:** the first stale note said "Evaluate again", but Evaluate refused ("already evaluated"):
+fixed with the `-b<sha>` key before the PR.
+**Next:** bite 3, the per-frame view.
+
+---
+
 ## 2026-11-28 — Sprint S9 — Bite 7a: the evaluate job at simulated sensor widths, recall by urchin size (D96) (S7 builder 4, for S9)
 **Branch:** sprint/9-sim-sensor-widths
 **Done:** an evaluate job may name a sensor width (1280, 1920, 2560, 3840, or the source's own width when wider). The

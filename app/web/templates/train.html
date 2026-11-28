@@ -2,7 +2,7 @@
 {% block title %}Train · {{ info.name }}{% endblock %}
 {% block content %}
 {% from "_job.html" import job_panel %}
-<p><a href="/p/{{ info.name }}">&larr; Project {{ info.name }}</a> · <a href="/p/{{ info.name }}/datasets">Datasets</a></p>
+<p><a href="/p/{{ info.name }}">&larr; Project {{ info.name }}</a> · <a href="/p/{{ info.name }}/datasets">Datasets</a> · <a href="/p/{{ info.name }}/models">Models</a></p>
 <h1>Train</h1>
 <p class="hint">A model is trained on a frozen dataset version, as a job: it can be paused and resumed from its
   last checkpoint, scheduled, and it follows the limits on the <a href="/jobs">Jobs page</a>. One job runs at a
