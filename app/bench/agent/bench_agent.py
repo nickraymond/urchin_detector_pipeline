@@ -390,9 +390,12 @@ class N6:
     def run(self, argv, limit_s, tail=1500):
         """One tool call; its command line, exit code and output go to stderr, which is the run's agent.log (QE 10:
         dfu-util's own words must be kept)."""
+        started, t0 = time.strftime("%H:%M:%S"), time.monotonic()
         rc, out = run_steps(argv, None, self.alive, self.folder, limit_s, tail)
         shown = [a if len(a) < 200 else a[:60] + f"… ({len(a)} chars)" for a in argv]     # scripts are long
-        sys.stderr.write(self.masked(f"[{time.strftime('%H:%M:%S')}] $ {' '.join(shown)}\nexit {rc}\n{out.rstrip()}\n"))
+        took = time.monotonic() - t0               # the probe (builder 5): the end time alone misled a reading
+        sys.stderr.write(self.masked(f"[{time.strftime('%H:%M:%S')}] $ {' '.join(shown)}\nexit {rc} ({took:.2f} s; "
+                                     f"started {started})\n{out.rstrip()}\n"))
         sys.stderr.flush()
         return rc, out
 
@@ -463,7 +466,7 @@ class N6:
                                     f"{out.strip()[-600:]}", **extra)
         raise Stop(SCRIPT_FAILED, f"{where}: the board's own words: {out.strip()[-800:]}", **extra)
 
-    def one_exec(self, stages, limit_s, port):
+    def one_exec(self, stages, limit_s, port, reset_end=False):
         """Lead call (lead 2, 2026-11-28, the hang probe): every stage in ONE exec, as the earlier work's deploy_probe.py
         ran (one session; no reconnect between stages). Each stage still prints its marker, so a failure is named by the
         last marker that came; one that printed every marker and did not end says so (`printed`)."""
@@ -481,8 +484,8 @@ class N6:
                 seen += 1
                 got.update({key: v for key, v in found.items() if key != "stage"})
         names = [name for name, _ in stages]
-        if rc == 0 and seen == len(stages):
-            return got
+        if seen == len(stages) and (rc == 0 or reset_end):
+            return got                  # reset_end (Q3): the last stage resets the board, so the exec ends with an error
         words = out.strip()[-600:]
         if seen == len(stages):                     # every marker came, then the exec did not end
             raise Stop(NO_ANSWER if rc is None else SCRIPT_FAILED,
@@ -665,6 +668,29 @@ if size is not None:
 print('NB:' + json.dumps({'size': size, 'sha256': sha}))
 """
 
+# The session-hang probe, Q3 (lead 2 and QE 12, 2026-11-28): the card's last one-exec timing also frees the model,
+# removes our nb_ files from /flash, prints the listing with its marker, then hard-resets the board, so no new mpremote
+# session ever opens on an AE3 that has run ml.Model since its last boot. The port then drops: the exec's error is the
+# expected end only after this marker. A stall before it leaves the file: the removal card is the way back, as before.
+END_STAGE = ("end in exec", """
+del m
+gc.collect()
+import os, machine
+for n in %(remove)r:
+    try:
+        os.remove('/flash/' + n)
+    except OSError:
+        pass
+r = {}
+for n in os.listdir('/flash'):
+    s = os.stat('/flash/' + n)
+    if not s[0] & 0x4000:
+        r[n] = s[6]
+print('NB:' + json.dumps({'stage': %(k)d, 'removed': %(remove)r, 'flash': r}))
+time.sleep_ms(200)
+machine.reset()
+""")
+
 
 class AE3(N6):
     """The AE3 on the Pi's USB (S7 bite 5a): found by asking it, only on ports whose name holds OpenMV_OpenMV_Camera
@@ -833,10 +859,19 @@ class Agent:
             raise Stop(LOAD_FAILED, "a window needs at least one inference")
         fill = {"path": path, "n": n, "seed": SEED, "a": LCG_A, "c": LCG_C, "m": LCG_M}
         stages = STAGES[:1] + (CSI_STAGES if csi_first else []) + STAGES[1:]      # D83c (the N6 only)
+        end = req.get("end_in_exec")
+        if end:                                      # Q3: only an AE3 /flash timing in one exec, only our own files
+            remove = list(req.get("remove") or [])
+            if board is not self.ae3 or not req.get("one_exec") or not path.startswith("/flash/") or not remove \
+                    or not all(FLASH_NAME.match(r) for r in remove):
+                raise Stop(LOAD_FAILED, "refused: the end in exec is an AE3 /flash timing in one exec that removes "
+                                        "only our nb_*.tflite files")
+            fill["remove"] = remove
+            stages = stages + [END_STAGE]
         got, port = {}, board.find()                 # asked once, before stage 1 (which starts fresh anyway)
         if req.get("one_exec"):                      # the hang probe (Lead call): one session, no reconnects
             got = board.one_exec([(name, code % {**fill, "k": k}) for k, (name, code) in enumerate(stages, 1)],
-                                 TOOL_S + 2.0 * (n + 1), port)   # one stage's allowance + the windows (QE PR 151)
+                                 TOOL_S + 2.0 * (n + 1), port, reset_end=bool(end))   # one stage + the windows
         for k, (name, code) in enumerate(stages if not req.get("one_exec") else [], 1):
             limit = TOOL_S + (2.0 * (n + 1) if k == len(stages) else 0)
             got.update(board.stage(k, name, code % {**fill, "k": k}, limit, resume=k > 1, port=port,
@@ -845,7 +880,24 @@ class Agent:
                 "ms_max": got["us_max"] / 1000, "mem_before_load": got["mem_before_load"],
                 "mem_after_load": got["mem_after_load"], "mem_after": got["mem_after"], "input_shape": got["input_shape"],
                 "input_sha256": got.get("input_sha256"), "input_bytes": got.get("input_bytes"),
-                "stages": [name for name, _ in stages], "one_exec": bool(req.get("one_exec"))}
+                "stages": [name for name, _ in stages], "one_exec": bool(req.get("one_exec")),
+                **({"end": self._end_after_reset(got)} if end else {})}
+
+    def _end_after_reset(self, got):
+        """Q3: what the end stage printed (our files removed, /flash listed), then the AE3 back on its port after the
+        reset, asked by a new session on a board that has just booted."""
+        self.ae3.port = None                         # the reset drops it; find it again from scratch
+        deadline, last = time.monotonic() + BACK_S, time.monotonic()
+        while True:
+            try:
+                port = self.ae3.find()
+                break
+            except Stop:
+                if time.monotonic() >= deadline:
+                    raise Stop(NO_ANSWER, f"the AE3 removed our files and reset inside the exec, but did not answer "
+                                          f"within {BACK_S:g} s after it. {self.ae3.lost_hint()}") from None
+                last = self.ae3.waiting(last)
+        return {"removed": got.get("removed", []), "flash": got.get("flash", {}), "back": os.path.basename(port)}
 
     def n6_reset(self, req):
         rc, out = self.n6.run([self.n6.mpremote, "connect", self.n6.find(), "soft-reset"], TOOL_S)
@@ -935,6 +987,8 @@ class Agent:
 
     def ae3_remove(self, req):
         """Our files off /flash, each checked gone; the listing after is returned for the run record."""
+        if not req["flash_names"]:                  # Q3: removed inside the exec; a fresh session lists /flash
+            return {"removed": [], "flash": self.ae3.listing()["flash"]}
         left = {}
         for name in req["flash_names"]:
             left = self.ae3.remove(name)

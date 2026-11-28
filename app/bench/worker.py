@@ -231,7 +231,9 @@ def main() -> None:
             for m in timed:
                 if (window, m["name"]) in done:
                     continue
-                t = board.time(m["name"], c["n"])
+                last = window == c["windows"] and m is timed[-1]
+                t = (board.time(m["name"], c["n"], last=True) if last and getattr(board, "end_in_exec", False)
+                     else board.time(m["name"], c["n"]))       # Q3: the AE3's last timing also ends the card
                 with open(folder / "timing.jsonl", "a", encoding="utf-8") as f:
                     f.write(json.dumps({"window": window, "model": m["name"], "at": _now(), **t}) + "\n")
                 i += 1

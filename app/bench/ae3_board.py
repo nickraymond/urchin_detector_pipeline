@@ -79,12 +79,16 @@ class AE3Board(PiBoard):
     kind = "ae3"
 
     def __init__(self, unit: Unit, data_dir, transport: Transport, one_exec: bool = False, route: str = "flash",
+                 end_in_exec: bool = False,
                  dfu_serial: str = "", backup: Path = BACKUP, backup_sha256: str = BACKUP_SHA256,
                  partition: int = PARTITION):
         super().__init__(unit, data_dir, transport, install=None)
         if route not in ("flash", "romfs0"):
             raise ValueError(f"the AE3's route is flash or romfs0, not {route!r}")
         self.route, self.dfu_serial = route, dfu_serial
+        if end_in_exec and (route != "flash" or not one_exec):
+            raise ValueError("the end in exec (the probe's Q3) is for an AE3 /flash card in one exec")
+        self.end_in_exec = end_in_exec               # Q3: the last timing removes our files and resets, in its exec
         self.backup_path, self.backup_sha256, self.partition = Path(backup), backup_sha256, partition
         self.rom_names: dict[str, str] = {}          # bite 5b: model name -> its file in /rom
         self.romfs_on_board = False                  # True from the moment a ROMFS0 write may have started
@@ -204,7 +208,28 @@ class AE3Board(PiBoard):
             os.replace(tmp, p)
         return p
 
-    def time(self, name: str, n: int) -> dict:
+    def _time_and_end(self, name: str, n: int) -> dict:
+        """Q3 (the session-hang probe): the card's last timing also removes our files and resets the AE3 inside its
+        one exec (its own rig-log change); then the AE3 is asked again by a new session on a freshly booted board."""
+        names = sorted(set(self.flash_names.values()))
+        with riglog.change(self.data_dir, self.unit.name, self.kind,
+                           f"remove {', '.join(names)} from the AE3's /flash inside the last timing exec, then "
+                           "machine.reset()", REMOVE_UNDO, fake=self.unit.fake):
+            try:
+                t = self.transport.request("time", kind="ae3", flash_name=self.flash_names[name], n=n,
+                                           one_exec=True, end_in_exec=True, remove=names)
+                check_input(t)
+            except BoardError as e:
+                self._restore_after(e)                   # the file may still be there: the removal as before
+                raise
+            left = sorted(set(names) & set((t.get("end") or {}).get("flash", {})))
+            if left:
+                raise BoardError(RESTORE_FAILED, f"the end in exec listed {', '.join(left)} still on the AE3's /flash")
+        self.flash_names, self.image_on_board, self.reached = {}, False, True
+        self.restores.append({"removed": t["end"]["removed"], "flash": t["end"]["flash"], "in_exec": True})
+        return t
+
+    def time(self, name: str, n: int, last: bool = False) -> dict:
         self.connect()
         if name in self.rom_names:                       # bite 5b: from /rom (ours in ROMFS0, or already there)
             try:
@@ -217,6 +242,8 @@ class AE3Board(PiBoard):
                 raise
         if name not in self.flash_names:
             raise BoardError(NOT_LOADED, f"{name} is not on the AE3's /flash: load it first")
+        if last and self.end_in_exec:
+            return self._time_and_end(name, n)
         try:
             t = self.transport.request("time", kind="ae3", flash_name=self.flash_names[name], n=n,
                                        one_exec=self.one_exec)
