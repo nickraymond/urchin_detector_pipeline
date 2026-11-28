@@ -630,6 +630,9 @@ against the fake board only; the rig test session runs each board's first card a
       *(S7 builder 4)*
 - [ ] lead: a load still builds our image on the backup's (October) entries (D82a); on stock, should it build on the
       stock image's entries instead?
+- [x] the rig power cycle as a tool (Nick, 2026-11-28): a reviewed Pi card with "power cycle" sets the UPS's wake time
+      to 2 minutes (not saved), shuts the Pi down, waits for a new boot and checks services and both cameras; logged;
+      RESTORE.md's procedure *(S7 builder 4; app/bench/power.py)*
 
 - [x] the hang probe's "one exec" option (D83e, Lead call): a camera card may time every stage in one mpremote session
       *(S7 builder 4)*

@@ -51,6 +51,9 @@
      ROMFS0 back, read it back, boot and list /rom; no models, nothing timed</label>
      <label>to <select name="restore_to"><option value="stock"{% if f.restore_to != "backup" %} selected{% endif %}>the stock v5.0.1 image (D82g)</option>
      <option value="backup"{% if f.restore_to == "backup" %} selected{% endif %}>the rig backup (the October state)</option></select></label></p>
+  <p><label><input type="checkbox" name="power_cycle"{% if f.power_cycle %} checked{% endif %}> Power cycle the rig (Pi
+    board, no models): the UPS's wake time set to 2 minutes (not saved), the Pi shut down, then its boot, services and both
+    cameras checked; both cameras lose power too. Logged in the rig log (Nick, 2026-11-28: a tool for future sessions)</label></p>
   <p><label>Windows (at least {{ min_windows }}) <input name="windows" type="number" min="{{ min_windows }}" value="{{ f.windows }}"></label>
      <label>N per window <input name="n" type="number" min="1" value="{{ f.n }}"></label>
      <label>Threads (Pi board only) <input name="threads" type="number" min="1" max="4" value="{{ f.threads }}"></label>

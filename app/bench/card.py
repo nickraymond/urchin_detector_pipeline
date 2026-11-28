@@ -120,7 +120,12 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
         else:
             romfs_image = _romfs_image(data_dir, form["romfs_image"], rom_models, problems)
     given = bool(str(form.get("romfs_image", "")).strip())
-    models = [] if restore_only or rom_models or given else _models(data_dir, form.get("models", ""), problems)
+    # Nick, 2026-11-28 (lead 2's chat): the rig's power cycle as a tool (app/bench/power.py), on a reviewed Pi card
+    power_cycle = str(form.get("power_cycle", "")).strip().lower() in ("on", "1", "true", "yes")
+    if power_cycle and (board != "pi" or restore_only or rom_models or given or str(form.get("models", "")).strip()):
+        problems.append("a power-cycle card is a Pi card with no models, no /rom models, no image and no restore")
+    models = [] if restore_only or rom_models or given or power_cycle else _models(data_dir, form.get("models", ""),
+                                                                                   problems)
     runtime = None
     if board == "pi" and models:                        # D85: the Pi's runtime follows the model files' kind
         kinds = {SUFFIX_RUNTIME.get(Path(m["path"]).suffix) for m in models}
@@ -149,6 +154,7 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
             "frames": (f"none: a restore-only card times nothing; ROMFS0 goes back to "
                        f"{'the rig backup (the October state)' if restore_to == 'backup' else 'the stock v5.0.1 image'}"
                        if restore_only
+                       else "none: the card power-cycles the rig (app/bench/power.py) and times nothing" if power_cycle
                        else "none: the card writes the image, lists /rom and restores" if given and not rom_models
                        else FRAMES_N6 if board == "n6" else FRAMES_N6.replace("N6", "AE3") if board == "ae3"
                        else "one seeded synthetic image at each model's input size, sent as a file (D83)"),
@@ -161,6 +167,7 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
             **({"csi_first": True} if csi_first else {}),
             **({"one_exec": True} if one_exec else {}),
             **({"restore_to": restore_to} if restore_only else {}),
+            **({"power_cycle": True} if power_cycle else {}),
             **({"romfs_image": romfs_image} if romfs_image else {})}
 
 
