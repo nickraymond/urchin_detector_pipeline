@@ -45,6 +45,7 @@ One ssh command each (`ssh_host` from `config.local.toml` `[bench.units.<unit>]`
 4. When ssh answers, check:
    - `uptime` shows a fresh boot;
    - `wake_time` reads 0;
+   - `lifepo4wered-cli get pi_running` reads 1 and `systemctl is-active lifepo4wered-daemon` is active;
    - the services `field-power-log`, `video-review` and `workbench` are active;
    - `ls /dev/serial/by-id` shows both cameras.
    Save `journalctl -k -b` on the laptop.
