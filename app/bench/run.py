@@ -120,8 +120,10 @@ def summary(folder: Path) -> dict:
         per.setdefault(w["model"], []).append(w)
     models = {}
     for name, all_ws in per.items():
-        ws = [w for w in all_ws if not w.get("end_window")]
-        end = [w["ms_mean"] for w in all_ws if w.get("end_window")]
+        # D83h: a window that carried the end stage is apart, also on a card run before D83h (its line has `end`)
+        apart = lambda w: bool(w.get("end_window") or w.get("end"))       # noqa: E731
+        ws = [w for w in all_ws if not apart(w)]
+        end = [w["ms_mean"] for w in all_ws if apart(w)]
         if not ws:                                       # only the end window so far: nothing for the median yet
             models[name] = {"windows": 0, "median_ms": None, "low_ms": None, "high_ms": None, "mem_after_load": None,
                             "end_window_ms": end[0] if end else None}
