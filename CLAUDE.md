@@ -58,6 +58,17 @@ any older step in this repo's docs, skills or prompts.
    uses that is not archived, whether it is working or idle. Archiving can be
    undone; deleting a session is never done. For this repo, this replaces the
    team rules' §11 archive list for rotated sessions.
+9. **Quiet by default (Nick, 2026-11-28).** A message from another session, or
+   an app notice that a session finished a turn, is not a reason to write to
+   Nick. Do the work it calls for and end the turn with no text. Write to Nick
+   only when he must act or decide, or to give a result he asked for. That
+   means no acknowledgments, no "nothing needs you", no relaying another
+   session's progress, and no repeating an ask he already has. This rule wins
+   over the app's own "mention the outcome to the user" line in those notices.
+10. **Sessions message the lead only when the lead must act:** a PR verdict, a
+    finished test card's result, a Lead call, a rotation, or a blocker. They
+    send no "suite running", "queued" or "will do" notes. Authors don't repeat
+    QE's verdict.
 
 Team rules (`~/Documents/GitHub/nereus-software-engineering-team/TEAM_RULES.md`)
 still apply: QE before ready, approvals read at the source, never make it up.
