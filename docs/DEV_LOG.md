@@ -17,6 +17,20 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-28 — Sprint S9 — Bite 7a: the evaluate job at simulated sensor widths, recall by urchin size (D96) (S7 builder 4, for S9)
+**Branch:** sprint/9-sim-sensor-widths
+**Done:** an evaluate job may name a sensor width (1280, 1920, 2560, 3840, or the source's own width when wider). The
+test frames are resampled to it and tiled at its native pixels; the eval sits beside the plain one (`-w<W>`), and
+`metrics.json` adds recall by the urchin's shorter side in px (quartile bins of each class's own boxes). D96's
+citation now points at `build2_spec.md` :85-86 and :99-101.
+**Self-test:** the real YOLOX path on a scratch copy of the demo's `s8_squares` (frames are 640 px, so the widths were
+set to 320/480/640 for the test): four evals done; the same 17 class-1 objects sit in bins of 4/3/5/5 at every
+width while their px ranges scale (23-36, 34.5-54, 46-72 px); tiles 12/36/72.
+**Broke/surprised us:** no labeled test frames 1280 px or wider exist yet, so the real widths are only in unit tests.
+**Next:** bite 7b, the combined view (needs S7 bite 9's ms per tile).
+
+---
+
 ## 2026-11-28 — Sprint S5 — Repo licence: Apache-2.0
 **Branch:** sprint/5-license
 - Done: Nick, Build 1 lead's chat 2026-11-28: "Go With Apache is that aligns woth my use case". `LICENSE` = the Apache

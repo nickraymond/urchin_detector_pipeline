@@ -24,6 +24,7 @@ PREDICTORS = {"yolox": "app.evaluate.yolox:Predictor"}      # recipe train.train
 THRESHOLD = 0.3          # D91: the figures' score threshold (the trainer's validation one); never tuned on test
 SCORE_FLOOR = 0.01       # predictions are kept down to this score, for mAP50 over all scores (D91)
 NMS_IOU = 0.45           # the trainer's (app/train/yolox.py)
+SENSOR_WIDTHS = (1280, 1920, 2560, 3840)   # D96: simulated sensor widths in px (and the source's, if wider)
 
 
 def eval_dir(folder: Path, model_id: str, key: str) -> Path:
@@ -67,8 +68,34 @@ def scale_for(folder: Path, train: dict) -> dict:
             "source": f"worked out from version {train['dataset']['version']}'s training split (the recipe predates it)"}
 
 
-def params(folder: Path, model_id: str, predictor: str | None = None) -> dict:
-    """What the page submits for one model. Refused (JobError) with the reason when it cannot be evaluated."""
+def sensor_widths(frames: list[dict]) -> list[int]:
+    """D96: the simulated widths that a test set can show: SENSOR_WIDTHS up to its widest frame, then
+    that frame's own width when it is wider than all of them. A width above the source would be upsampling,
+    which is not a smaller sensor."""
+    widest = max((int(f["width"]) for f in frames), default=0)
+    return [w for w in SENSOR_WIDTHS if w <= widest] + ([widest] if widest > max(SENSOR_WIDTHS) else [])
+
+
+def sensor_factor(sample: dict, width: int) -> float:
+    """D96: a frame resampled to `width` px across (never enlarged): the model then sees it at native pixels."""
+    return min(1.0, width / float(sample["width"]))
+
+
+def sensor_overlap(folder: Path, train: dict, width: int) -> tuple[int, bool]:
+    """The tiles' overlap at a simulated width (D90's rule at D96's scale): the training split's largest box,
+    each box at its own frame's factor for this width, plus the edge margin; at most half a canvas."""
+    ids, canvas = list(train["class_ids"]), int(train["tile"])
+    full, boxes_only = loaders.run_frames(
+        loaders.detector_samples(folder, int(train["dataset"]["version"]), "train", ids)["samples"], ids)
+    scaled = [{"boxes": [[*b[:3], b[3] * sensor_factor(s, width), b[4] * sensor_factor(s, width)]
+                         for b in s["boxes"]]} for s in full + boxes_only]
+    return tiles.overlap(scaled, 1.0, canvas), tiles.wanted_overlap(scaled, 1.0) > tiles.overlap(scaled, 1.0, canvas)
+
+
+def params(folder: Path, model_id: str, predictor: str | None = None, sensor_width: int | None = None) -> dict:
+    """What the page submits for one model. Refused (JobError) with the reason when it cannot be evaluated.
+    With `sensor_width` (D96, S9 bite 7) the test frames are resampled to that width and tiled at its native
+    pixels, in place of the model's eval factor; the eval's key ends in -w<width>, beside the plain one."""
     folder, mdir = Path(folder), models.root(folder) / model_id
     try:
         recipe = models.read_recipe(mdir)
@@ -94,11 +121,26 @@ def params(folder: Path, model_id: str, predictor: str | None = None) -> dict:
         raise JobError(f"Version {version}'s test split has no frame with every class of model {model_id} fully "
                        "checked: there is nothing to score (the Datasets page shows what is skipped).")
     key = f"v{version}-{test_hash(frames, ids)}"
+    sensor = {}
+    if sensor_width is not None:
+        widths = sensor_widths(frames)
+        if int(sensor_width) not in widths:
+            raise JobError(f"Sensor width {sensor_width} px is not one this test set can show: its widest frame is "
+                           f"{max(int(f['width']) for f in frames)} px, and widths above it would be upsampling. "
+                           f"Widths it can show: {', '.join(map(str, widths)) or 'none'}.")
+        key += f"-w{int(sensor_width)}"
+        ov, capped = sensor_overlap(folder, train, int(sensor_width))
+        sensor = {"sensor_width": int(sensor_width), "eval_overlap": ov, "eval_overlap_capped": capped,
+                  "eval_scale": {"factor": None, "sensor_width": int(sensor_width),
+                                 "rule": "each frame resampled to the sensor width (never enlarged), native pixels"},
+                  "source": f"D96: simulated {int(sensor_width)} px sensor (a downsampled frame; optics, noise and "
+                            "compression are not simulated)"}
     if (eval_dir(folder, model_id, key) / "eval.json").is_file():
         raise JobError(f"Model {model_id} is already evaluated on this test set ({key}); evals are never "
                        "overwritten.")
     return {"folder": str(folder), "model_id": model_id, "version": version, "class_ids": ids, "key": key,
-            "frames": len(frames), "predictor": predictor or PREDICTORS[train["trainer"]], **scale_for(folder, train)}
+            "frames": len(frames), "predictor": predictor or PREDICTORS[train["trainer"]],
+            **(sensor or scale_for(folder, train))}
 
 
 def _lines(folder: Path) -> list[tuple[str, dict]]:

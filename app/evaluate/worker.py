@@ -76,7 +76,8 @@ def main() -> None:
     recipe = models.read_recipe(mdir)
     ids, version = list(job["class_ids"]), int(job["version"])
     frames = runs.test_frames(folder, version, ids)
-    if f"v{version}-{runs.test_hash(frames, ids)}" != job["key"]:
+    width = job.get("sensor_width")           # D96: a simulated sensor's eval keys as -w<width>
+    if f"v{version}-{runs.test_hash(frames, ids)}" + (f"-w{width}" if width else "") != job["key"]:
         raise RuntimeError(f"The test set of version {version} is no longer the one this job was made for "
                            "(the version was changed by hand). Start the evaluation again.")
     out = runs.eval_dir(folder, mid, job["key"])
@@ -105,7 +106,8 @@ def main() -> None:
             jw.emit("paused")
             return
         t = time.perf_counter()
-        boxes, k = frame(s, factor, canvas, int(job["eval_overlap"]), predictor)
+        f = runs.sensor_factor(s, job["sensor_width"]) if job.get("sensor_width") else factor
+        boxes, k = frame(s, f, canvas, int(job["eval_overlap"]), predictor)
         used += k
         line = {"file": s["file"], "boxes": [[ids[b[0]], *b[1:]] for b in boxes], "tiles": k,
                 "seconds": round(time.perf_counter() - t, 3)}
@@ -113,7 +115,10 @@ def main() -> None:
             f.write(json.dumps(line) + "\n")
         jw.emit("item", i=i, n=n, name=s["file"], seconds=line["seconds"])
     preds = runs.read_predictions(out, [f["file"] for f in frames])    # every test frame once, or no eval.json
-    figs = metrics.figures(frames, preds, ids, factor, runs.THRESHOLD, runs.test_groups(folder, version))  # D91, D92
+    scale = {f["file"]: runs.sensor_factor(f, width) for f in frames} if width else factor
+    figs = metrics.figures(frames, preds, ids, scale, runs.THRESHOLD, runs.test_groups(folder, version))  # D91, D92
+    if width:                                  # D96: recall by urchin size in pixels at this width
+        figs["by_size"] = metrics.recall_by_size(frames, preds, ids, scale, runs.THRESHOLD)
     tmp = out / ".metrics.json.tmp"
     tmp.write_text(json.dumps(figs, indent=1, sort_keys=True))
     os.replace(tmp, out / "metrics.json")
@@ -123,6 +128,10 @@ def main() -> None:
             "eval_overlap_capped": job["eval_overlap_capped"], "canvas": canvas, "threshold": runs.THRESHOLD,
             "score_floor": runs.SCORE_FLOOR, "nms_iou": runs.NMS_IOU, "predictor": job["predictor"],
             "device": getattr(predictor, "device", ""), "code": code_version(), "started": started, "ended": _now()}
+    if width:
+        body["sensor_width"] = width
+        body["frames_at_native"] = sum(1 for f in frames if f["width"] <= width)   # narrower than the sensor
+        body["tiles"] = sum(line.get("tiles", 0) for _, line in runs._lines(out))
     tmp = out / ".eval.json.tmp"
     tmp.write_text(json.dumps(body, indent=1, sort_keys=True))
     os.replace(tmp, out / "eval.json")

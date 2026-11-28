@@ -822,9 +822,11 @@ the same test frames, and which frames each one gets wrong.
 **Needs:** S8.
 
 **Bite 7 — Accuracy against urchin size in pixels** (D96)
-- [ ] the test split's frames resampled to simulated sensor widths (list in D96), then cut into tiles at native pixels
+- [x] the test split's frames resampled to simulated sensor widths (list in D96), then cut into tiles at native pixels
       of that width at the recipe's input size; scored as in bite 2, with recall split by urchin size in pixels
       (bins from the labels' own box sizes)
+      *(bite 7a: `params(..., sensor_width=W)`, eval key `-w<W>`, `metrics.json` `by_size` in quartile bins of
+      each class's boxes; DESIGN §Planned for S9 "As built, bite 7a". No page: 7b's view starts the jobs)*
 - [ ] one combined view: per sensor width × tile size, tiles per frame, ms per frame per board (tiles × S7's ms per
       tile) and recall by urchin pixel size; it says which pairs reach the S9 bars at which frame time
 - [ ] Nick: the field camera's field of view and the distance to the seabed, so a sensor width maps to mm per pixel
