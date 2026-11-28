@@ -631,8 +631,9 @@ against the fake board only; the rig test session runs each board's first card a
 - [x] lead: a load still builds our image on the backup's (October) entries (D82a); on stock, should it build on the
       stock image's entries instead? *Yes (D82h, Lead call, lead 2, after P2): a card that ends on stock builds on the
       stock image's 17 entries; one that ends on the backup on the backup's (S7 builder 5)*
-- [x] D83f (Lead call, lead 2, after P1 and P2): one exec is the default for N6 and AE3 cards; "per stage" stays as an
-      option for diagnosis; a card saved before keeps per stage *(S7 builder 5)*
+- [x] D83f (Lead call, lead 2): one exec is the default for N6 and AE3 cards (fewer new sessions; every one-exec window
+      so far completed), "per stage" stays as an option for diagnosis; a card saved before keeps per stage. A new
+      session after model work can still hang (card 17b's end step): cause not known, under diagnosis *(S7 builder 5)*
 - [x] the rig power cycle as a tool (Nick, 2026-11-28): a reviewed Pi card with "power cycle" sets the UPS's wake time
       to 2 minutes (not saved), shuts the Pi down, waits for a new boot and checks services and both cameras; logged;
       RESTORE.md's procedure *(S7 builder 4; app/bench/power.py)*
@@ -644,8 +645,13 @@ against the fake board only; the rig test session runs each board's first card a
 **Bite 5 — The AE3 route** (D82; under the one-day AE3 time box, S6's compile time counted)
 - [x] 5a: `/flash` route with a heap check and an on-board size and sha256 check; every AE3 card ends with our
       `nb_*.tflite` files removed and a hard reset *(S7 builder 4; DESIGN, As built, bite 5a; builder's calls for the lead)*
-- [ ] 5b: ROMFS0 route for larger files with our own build script on OpenMV's `mkromfs.py` (alt 6 on the AE3;
-      BOOT and RECOVERY never touched, RESTORE.md)
+- [x] 5b-i (split by the builder): the /rom file: the AE3 step also compiles with OpenMV's /rom config
+      (`RTSS_HP_SRAM_OSPI`, `alif.mk`) into `targets/ae3/rom/`; known-good: the earlier nano reproduces the AE3's own
+      /rom entry byte for byte *(S7 builder 5; DESIGN, As built, bite 5b-i)*
+- [ ] 5b-ii: ROMFS0 route for larger files with our own build script on OpenMV's `mkromfs.py` (alt 6 on the AE3;
+      BOOT and RECOVERY never touched, RESTORE.md): the backup's 22 entries + ours at 16-byte alignment, read back
+      capped at the image, booted by the TOC read with `-R`, `/rom` listed; every card ends with the backup's ROMFS0;
+      only /rom files (bite 5b-i) are written; files already in /rom (the earlier nano) timed with no write
 - [ ] first real card: YOLOX Nano against the earlier 26.4 ms (the lead writes it, QE pre-reviews it)
 - [~] the AE3's undo texts (`/flash` and ROMFS0) set from what the routes really do (QE PR 98 nit 4)
       *(/flash: 5a; ROMFS0: with 5b)*
