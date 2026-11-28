@@ -65,7 +65,8 @@ def board_settings(c: dict, unit) -> dict:
     if c["board"] == "pi":
         return {"threads": c.get("threads", 1), "runtime": c.get("runtime", "litert")}
     if c["board"] == "ae3":
-        return {"one_exec": True} if c.get("one_exec") else {}
+        return {**({"one_exec": True} if c.get("one_exec") else {}),
+                **({"end_in_exec": True} if c.get("end_in_exec") else {})}      # the probe's Q3
     if c["board"] != "n6":
         return {}
     # D82g: every N6 card ends on stock; a restore-only card may name the backup instead (QE PR 148)

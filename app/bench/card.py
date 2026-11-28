@@ -147,6 +147,10 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
     if per_stage and not camera:
         problems.append("only an N6 or AE3 card that times something can time per stage")
     one_exec = camera and not per_stage
+    # The session-hang probe's Q3 (lead 2, QE 12): an AE3 /flash card in one exec may end inside its last timing exec
+    end_in_exec = on("end_in_exec")
+    if end_in_exec and (board != "ae3" or not one_exec or str(form.get("rom_models", "")).strip()):
+        problems.append("only an AE3 card that times its /flash file in one exec can end inside its last exec")
     rules = [" ".join(r.split()) for r in str(form.get("stop_rules", "")).splitlines() if r.strip()]
     if not rules:
         problems.append("a card needs at least one stop rule")
@@ -169,7 +173,8 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
             **({"restore_only": True} if restore_only else {}),
             **({"rom_models": rom_models} if rom_models else {}),
             **({"csi_first": True} if csi_first else {}),
-            **({"one_exec": one_exec} if camera else {}),       # recorded either way on a camera card (D83f)
+            **({"one_exec": one_exec} if camera else {}),
+            **({"end_in_exec": True} if end_in_exec else {}),       # recorded either way on a camera card (D83f)
             **({"restore_to": restore_to} if restore_only else {}),
             **({"power_cycle": True} if power_cycle else {}),
             **({"romfs_image": romfs_image} if romfs_image else {})}

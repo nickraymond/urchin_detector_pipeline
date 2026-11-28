@@ -17,6 +17,17 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-28 — Sprint S7 — The session-hang probe, Q3 (S7/S9 builder 5)
+**Branch:** sprint/7-ae3-end-in-exec (on PR 155's branch)
+**Done:** a card's `end_in_exec` (AE3, /flash, one exec): the last timing frees the model, removes our file, lists
+/flash and resets inside its exec; the agent accepts the reset only after the marker; agent.log has each call's start
+and duration. 5 tests on the fake AE3.
+**Broke/surprised us:** 17b's agent.log timestamps are end times; read as start times they showed a "10 s soft reset"
+that is not there.
+**Next:** QE; Q0-Q2 (short sessions × k).
+
+---
+
 ## 2026-11-28 — Sprint S7 — Bite 5b-ii-a: the AE3's ROMFS0 route, agent and board (S7/S9 builder 5)
 **Branch:** sprint/7-ae3-romfs0-route
 **Done:** the agent's DFU steps shared by the N6 and the AE3 (alt 6, TOC boot, alts 0 and 7 refused); `AE3Board`'s

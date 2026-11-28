@@ -47,6 +47,9 @@
   <p><label><input type="checkbox" name="per_stage"{% if f.per_stage %} checked{% endif %}> Per stage (N6 or AE3, for
     diagnosis): one mpremote session per timing stage, so a hang is pinned to its stage. Without it the card times in
     one exec, every stage in one session as the earlier work's deploy_probe.py ran (the default, D83f)</label></p>
+  <p><label><input type="checkbox" name="end_in_exec"{% if f.end_in_exec %} checked{% endif %}> End in the last exec (AE3,
+    /flash, one exec; the session-hang probe's Q3): the last timing also removes our file, lists /flash and resets the
+    AE3 inside the same exec, so no new session opens after model work</label></p>
   <p><label><input type="checkbox" name="restore_only"{% if f.restore_only %} checked{% endif %}> Restore only (N6): put
      ROMFS0 back, read it back, boot and list /rom; no models, nothing timed</label>
      <label>to <select name="restore_to"><option value="stock"{% if f.restore_to != "backup" %} selected{% endif %}>the stock v5.0.1 image (D82g)</option>

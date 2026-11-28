@@ -67,3 +67,19 @@ def test_agent_log_has_each_calls_start_time_and_duration(rig):
     text = log.read_text() if log.exists() else ""
     import re
     assert re.search(r"exit 0 \(\d+\.\d\d s; started \d\d:\d\d:\d\d\)", text), text[:400]
+
+
+def test_the_card_offers_the_end_in_exec_on_an_ae3_one_exec_card_only(tmp_path):
+    from app.bench import card
+    from app.bench.units import parse
+    from app.bench.worker import board_settings
+    bench = parse({"field_units": ["f"], "units": {"b": {"ssh_host": "b", "cameras": ["n6", "ae3"]}}})
+    (tmp_path / "m.tflite").write_bytes(b"x")
+    form = {"question": "q", "unit": "b", "board": "ae3", "models": "m.tflite", "windows": "3", "end_in_exec": "on",
+            "n": "20", "cost_minutes": "5", "pass_bar": "p", "written_by": "lead", "stop_rules": "r\n" + card.RESTORE_RULE}
+    c = card.build(tmp_path, bench, form)
+    assert c["end_in_exec"] is True and board_settings(c, bench.unit("b")) == {"one_exec": True, "end_in_exec": True}
+    for bad in ({"board": "n6"}, {"per_stage": "on"}, {"board": "pi"}):
+        with pytest.raises(card.CardError, match="end inside its last exec"):
+            card.build(tmp_path, bench, {**form, **bad})
+    assert "end_in_exec" not in card.build(tmp_path, bench, {**form, "end_in_exec": ""})
