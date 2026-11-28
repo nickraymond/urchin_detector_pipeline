@@ -17,6 +17,16 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-28 — Sprint S7 — Bite 5b-ii-a: the AE3's ROMFS0 route, agent and board (S7/S9 builder 5)
+**Branch:** sprint/7-ae3-romfs0-route
+**Done:** the agent's DFU steps shared by the N6 and the AE3 (alt 6, TOC boot, alts 0 and 7 refused); `AE3Board`'s
+ROMFS0 route (backup entries + ours at 16, /rom files only, restore of the backup's ROMFS0, `use_rom`); the fake AE3's
+bootloader; 8 tests. Laptop check with the real backup and the 320 px /rom file.
+**Broke/surprised us:** nothing.
+**Next:** QE; 5b-ii-b (config, card, worker); the session-hang probe after QE 12's review.
+
+---
+
 ## 2026-11-28 — Sprint S7 — Bite 5b-i: the AE3's /rom file (S7/S9 builder 5)
 **Branch:** sprint/7-ae3-romfs0
 **Done:** the AE3 compile step also makes the /rom file with OpenMV's /rom Vela config (RTSS_HP_SRAM_OSPI) in

@@ -1091,6 +1091,25 @@ same day: the AE3's ROMFS0 is DFU alt 6 (the board's own listing, rig backup `ca
 (`romfs_config.json`), and with 16 the backup's 22 entries re-encode to the backup's image byte for byte (15,251,036 B);
 past the image the partition is not erased, so a read-back compares only the image's length.
 
+**As built, bite 5b-ii-a** (D82's AE3 ROMFS0 route; `app/bench/ae3_board.py`, the agent's `AE3`, `tests/fake_ae3.py`): the
+N6's DFU steps in the agent are now one route with the board's own numbers as class attributes (bootloader id, ROMFS
+alt, boot alt, file prefix): the N6 37c5:9206, alt 3, boot by a read of alt 2; the AE3 37c5:96e3, alt 6, boot by a read
+of TOC (alt 4) with -R (RESTORE.md "AE3: restore a partition"). On the AE3 the agent's `dfu()` refuses any alt but 6 and
+4 and any write but alt 6, so BOOT (0) and RECOVERY (7) are never selected; every call is pinned by the AE3's DFU serial
+(the /flash route still needs none). `AE3Board(route="romfs0")` builds the image on the laptop: the backup's ROMFS0
+entries (22, from the rig backup's `ae3_ROMFS0.bin`, 25,165,828 B, sha256 2f1af043…, checked; re-encoded at 16 before
+anything is built) then ours at 16 (`romfs.AE3_MODEL_ALIGN`; `romfs.decode` and `n6_board.Backup` take the board's
+alignment). Only /rom files are written: a model must sit in `targets/ae3/rom/` with fit.json's `rom.sha256` equal to
+its own (bite 5b-i), else nothing is sent. The write is its own rig-log change ("write our ROMFS0 image to the AE3 (DFU
+alt 6; …)"; undo: the backup's ROMFS0 back). Read-back compares the image's length (the partition past it keeps old
+bytes); after the boot `/rom` must list the backup's entries and ours. Timing opens `/rom/<name>` in place.
+`restore()` writes the backup's first 25,165,824 bytes back, reads all of them back, boots and checks `/rom` against the
+backup's 22 entries (its own rig-log change); it runs on any stop rule after a write may have started and at the card's
+end, and is a no-op when nothing was written. `use_rom(names)` times models already in /rom (e.g. the earlier work's
+`stage1_v2_256_int8.tflite`, the 26.35 ms file) with no write. Laptop check: the backup's 22 entries + YOLOX Nano 320's
+/rom file = 16,257,904 B of 25,165,824, 23 entries, the 22 unchanged. Not yet (5b-ii-b): `[bench] ae3_dfu_serial`, the
+card's route and AE3 `rom_models`, `open_board` and the worker's end step.
+
 **Folders:**
 
 ```

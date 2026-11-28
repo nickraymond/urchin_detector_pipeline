@@ -53,14 +53,14 @@ def rom_name(name: str) -> str:
     return base if base.endswith(".tflite") else base + ".tflite"
 
 
-def image_entries(raw: bytes, partition: int = PARTITION) -> list:
+def image_entries(raw: bytes, partition: int = PARTITION, model_align: int = romfs.N6_MODEL_ALIGN) -> list:
     """A whole ROMFS0 image's entries, or LOAD_FAILED: it must fit the model area and re-encode to itself (D82f,
     as D82a's known-good check for the backup)."""
     if len(raw) > partition:
         raise BoardError(LOAD_FAILED, f"the image is {len(raw):,} bytes, more than the model area's {partition:,}: "
                                       "nothing was sent")
     try:
-        entries, length = romfs.decode(raw)
+        entries, length = romfs.decode(raw, model_align)
     except romfs.RomfsError as e:
         raise BoardError(LOAD_FAILED, f"the image is not a ROMFS image ({e}): nothing was sent") from None
     if not entries or romfs.encode(entries) != raw[:length]:
@@ -85,18 +85,20 @@ def check_input(t: dict) -> None:
 
 
 class Backup:
-    """The backup's partition, checked before anything is built or sent."""
+    """The backup's partition, checked before anything is built or sent (the N6's; the AE3's with `board` "AE3" and
+    its model alignment 16, S7 bite 5b)."""
 
-    def __init__(self, path: Path, sha256: str, partition: int):
+    def __init__(self, path: Path, sha256: str, partition: int, board: str = "N6",
+                 model_align: int = romfs.N6_MODEL_ALIGN):
         raw = Path(path).read_bytes() if Path(path).is_file() else b""
         if not raw:
-            raise BoardError(LOAD_FAILED, f"the N6's ROMFS0 backup is not at {path}: nothing was sent to the rig")
+            raise BoardError(LOAD_FAILED, f"the {board}'s ROMFS0 backup is not at {path}: nothing was sent to the rig")
         if len(raw) != partition + DFU_PAD or hashlib.sha256(raw).hexdigest() != sha256:
-            raise BoardError(LOAD_FAILED, f"the N6's ROMFS0 backup at {path} is {len(raw):,} bytes with sha256 "
+            raise BoardError(LOAD_FAILED, f"the {board}'s ROMFS0 backup at {path} is {len(raw):,} bytes with sha256 "
                                           f"{hashlib.sha256(raw).hexdigest()[:16]}…, not the recorded "
                                           f"{partition + DFU_PAD:,} bytes and {sha256[:16]}…: nothing was sent")
         self.partition = raw[:partition]
-        self.entries, self.length = romfs.decode(self.partition)
+        self.entries, self.length = romfs.decode(self.partition, model_align)
         if romfs.encode(self.entries) != self.partition[:self.length]:     # QE PR 119 nit 1, before anything is built
             raise BoardError(LOAD_FAILED, "re-encoding the backup's ROMFS0 entries does not give the backup's image "
                                           "back byte for byte (D82a's known-good check): nothing was sent")
