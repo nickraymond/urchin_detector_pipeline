@@ -616,6 +616,46 @@ def test_d82g_the_end_restore_writes_the_stock_image_and_logs_the_october_way_ba
     assert restore[-1].endswith("n6_romfs0_stock.img")
 
 
+def test_on_stock_a_load_builds_on_the_stock_entries_and_ends_restored_to_stock(rig):
+    """Lead call (lead 2, after P2): on stock, our image is the stock image's entries, byte for byte and in order, then
+    ours; /rom lists exactly those; the card's restore puts the stock image back."""
+    b, raw = stock_board(rig)
+    state = rig["state"]
+    done = b.load(rig["model"])
+    written = (state / "romfs0.bin").read_bytes()
+    entries, _ = romfs.decode(written)
+    assert [e.name for e in entries] == ["fomo_face_detection.tflite", "README.txt", "yolox-nano-conv-256-c5.tflite"]
+    assert entries[:2] == STOCK_ENTRIES and entries[2].data == rig["model"].path.read_bytes()
+    assert set(done["rom"]) == {"fomo_face_detection.tflite", "README.txt", "yolox-nano-conv-256-c5.tflite"}
+    t = b.time(rig["model"].name, 20)
+    assert t["ms_mean"] > 0
+    b.restore()
+    b.close()
+    assert (state / "romfs0.bin").read_bytes()[:len(raw)] == raw and only_alt3_written(state)
+
+
+def test_a_backup_card_still_builds_on_the_backups_entries(rig):
+    b = rig["board"]
+    assert b.restore_to == "backup"
+    b.load(rig["model"])
+    entries, _ = romfs.decode((rig["state"] / "romfs0.bin").read_bytes())
+    backup_entries, _ = romfs.decode(rig["backup"].read_bytes())
+    assert entries[:-1] == backup_entries and entries[-1].name == "yolox-nano-conv-256-c5.tflite"
+    b.restore()
+    b.close()
+
+
+def test_on_stock_a_name_the_stock_image_has_is_refused(rig):
+    b, _ = stock_board(rig)
+    from app.bench.board import Model
+    clash = rig["tmp"] / "fomo.tflite"
+    clash.write_bytes(b"x" * 64)
+    with pytest.raises(BoardError) as e:
+        b.load(Model("fomo_face_detection", clash))
+    b.close()
+    assert e.value.stop == LOAD_FAILED and "on the stock v5.0.1 image" in str(e.value) and not calls(rig["state"])
+
+
 def test_d82g_a_missing_or_changed_stock_image_sends_nothing(rig):
     b, raw = stock_board(rig, sha="0" * 64)
     with pytest.raises(BoardError) as e:

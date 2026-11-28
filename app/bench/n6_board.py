@@ -1,8 +1,9 @@
 """The `n6` board (S7 bite 4b; D82, D82a, D83, D84): the N6 on the bench Pi's USB, through the bench agent.
 
 The N6 loads models only from its model area, ROMFS0 (24 MiB), and an image replaces the whole partition. So a load
-builds one image on the laptop: the board's own entries from the rig backup, byte for byte and in their order, then
-ours (D82a, `romfs.with_ours`). The agent writes it with `dfu-util -a 3 -D` (alt 3 only; alt 0 is never written),
+builds one image on the laptop: the entries of the image the card ends with, byte for byte and in their order, then
+ours (D82a, `romfs.with_ours`): OpenMV v5.0.1's stock image for a card that ends on stock (D82g, a real unit's
+default; Lead call, lead 2, after P2), the rig backup's for one that ends on the backup. The agent writes it with `dfu-util -a 3 -D` (alt 3 only; alt 0 is never written),
 reads it back (compare capped at the image's length), boots the board and checks the `/rom` listing.
 
 The way back is built in: any stop rule from a load that had started writing, from a timing window or from a reset
@@ -168,15 +169,29 @@ class N6Board(PiBoard):
             raise BoardError(stop, "no DFU serial for the bench N6: set [bench] n6_dfu_serial in config.local.toml "
                                    "(the rig backup's cameras/n6/dfu_list.txt). Nothing was sent or written")
 
+    def base(self) -> tuple[list, dict, str]:
+        """The entries our image is built on: those of the image the card ends with (Lead call, lead 2, 2026-11-28,
+        after P2: on stock, a load is the stock image's entries plus ours, and ends restored to stock; D82a's base
+        stays the backup's entries for a card that ends on the backup). Checked before anything is sent."""
+        if self.restore_to == "stock":
+            try:
+                t = Target.stock(self.stock_path, self.stock_sha256, self.partition)
+            except BoardError as e:
+                raise BoardError(LOAD_FAILED, str(e)) from None
+            return image_entries(t.data, self.partition), t.rom, t.label
+        backup = Backup(self.backup_path, self.backup_sha256, self.partition)
+        return backup.entries, backup.rom, "the backup"
+
     def _load(self, models: list[Model], files: dict) -> dict:
         self._pinned(LOAD_FAILED)
-        backup = Backup(self.backup_path, self.backup_sha256, self.partition)
+        entries, base_rom, label = self.base()
         ours = [romfs.Entry(rom_name(m.name), Path(m.path).read_bytes(), 32) for m in models]
         try:
-            image = romfs.with_ours(backup.entries, ours, self.partition)
+            image = romfs.with_ours(entries, ours, self.partition)
         except romfs.RomfsError as e:
-            raise BoardError(LOAD_FAILED, f"our ROMFS0 image cannot be built: {e}. Nothing was sent") from None
-        rom = {**backup.rom, **{e.name: len(e.data) for e in ours}}
+            raise BoardError(LOAD_FAILED, f"our ROMFS0 image cannot be built on {label}: {e}. Nothing was "
+                                          "sent") from None
+        rom = {**base_rom, **{e.name: len(e.data) for e in ours}}
         return self._write_image(image, rom, {m.name: rom_name(m.name) for m in models})
 
     def load_image(self, path, sha256: str, names: list[str]) -> dict:
