@@ -84,6 +84,7 @@ def test_the_view_starts_a_sensor_eval_and_shows_ms_per_frame_from_the_bench(pag
     assert row["ms_per_frame"]["ae3"]["frame_ms"] == pytest.approx(10.0 * ev["tiles"] / ev["frames"])
     html = " ".join(client.get("/p/p/sizes").text.split())
     assert "purple urchin" in html and "one exec, 1 run; also timed per stage" in html and "not timed" in html
+    assert "the model's own time only" in html and "end step failed" in html
     assert "nothing here passes or fails" in html and "pass" not in html.split("Evaluate at a sensor width")[1]
     bad = client.post(f"/p/p/models/{mdir.name}/evaluate", data={"sensor_width": "96", "back_to": "sizes"},
                       follow_redirects=True).text

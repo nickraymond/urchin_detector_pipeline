@@ -10,7 +10,9 @@
   needs the field camera's field of view and seabed distance (asked of Nick). The share within ±20 % has no target yet,
   so nothing here passes or fails (D99).</p>
 <p class="hint">ms per frame = tiles per frame × ms per tile, where ms per tile is the median of the bench runs of that
-  model type and input size on the board (untrained, any class count). Only runs that ended "done" on a real unit count;
+  model type and input size on the board (untrained, any class count). It is the model's own time only: cutting tiles,
+  resampling the frame and image-to-tensor work are not in it. Only runs that ended "done" on a real unit count, so a run
+  whose windows all finished but whose end step failed (such as card 17b) is left out;
   one-exec runs come first, and per-stage runs are used only when a board has no other (marked "per stage"). On the Pi,
   LiteRT before ONNX Runtime, then the most threads. Bench runs read from: {% for d in bench_dirs %}<code>{{ d }}</code>{% if not loop.last %}, {% endif %}{% endfor %}
   ({{ data.bench_runs }} finished run{{ "s" if data.bench_runs != 1 }}; set <code>[evaluate] bench_data_dirs</code> in the settings file to read others).</p>
