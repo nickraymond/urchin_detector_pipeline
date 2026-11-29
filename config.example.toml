@@ -35,6 +35,10 @@ data_dir = "/Volumes/Nick_R_SSD/NereusData/urchin_detector_pipeline"
 # [bench.units.<bench unit name>]
 # ssh_host = "<alias from ~/.ssh/config>"
 # cameras = ["n6", "ae3"]
+# [bench.units.<bench unit name>.n6_base]   # optional (D82i): this unit's own N6 ROMFS0 base; without it, the rig's
+# path = "<the unit's N6 alt 3 read-back (25,165,828 bytes), outside git>"
+# sha256 = "<that file's sha256, as recorded with it>"
+# firmware = "<the N6 firmware it goes with, e.g. v5.0.0>"
 # Optional (S7 bite 7; DESIGN D86): a power meter on a unit. Without one every run says "not measured".
 # Only built kinds are taken (today: "fake", for the fake unit); a board with no channel listed is not measured.
 # [bench.meters.<bench unit name>]

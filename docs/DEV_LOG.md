@@ -17,6 +17,18 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-29 — Sprint S7 — Per-unit N6 base (D82i), before card 37 (builder 8)
+**Branch:** sprint/7-n6-base
+**Done:** `[bench.units.<unit>.n6_base]` (the unit's N6 alt 3 read-back path, sha256, firmware). A unit with one builds
+our ROMFS0 image on its entries and ends every N6 card on exactly it; stock v5.0.1 is refused there. The card records
+the base and Run refuses a changed one. Units without it (nereus002) are unchanged. Tested on the fake N6.
+**Broke/surprised us:** a timing card on a base unit was at first refused by the old rule "only a restore-only card
+can name the backup"; the rule now applies only to the rig's base.
+**Next:** card 37 (lead 6) once Part B's read-back passes QE; QE 13's v2 nit (check the board's alt 3 against the base
+before any write) is not in this bite.
+
+---
+
 ## 2026-11-29 — Sprint S7 — Bite 7: the power add-on on a fake meter (builder 8)
 **Branch:** sprint/7-power (7a, PR 176), sprint/7-power-b (7b, on 7a's head)
 **Done:**
