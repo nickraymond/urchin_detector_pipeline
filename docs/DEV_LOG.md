@@ -24,7 +24,7 @@ what broke, what's next.*
 one pass per still (scores per prompt, top-32 patch features, 32 × 768 float16); job kind `screen` (pause, resume,
 cancel, schedule); index under `<project>/screen/`; a "Suggest clips" box on Pick clips (classes, Screen, its job, time
 against footage). OWLv2 runs in the app's environment (D104: `transformers==5.24.1` fits torch 2.10.0; the full forward
-gave the PoC's scores to 4 decimals on 6 stills). 11 tests with a stand-in model; browser self-test on a scratch app
+gave the PoC's scores to 4 decimals on 6 stills). 10 tests with a stand-in model; browser self-test on a scratch app
 with the stand-in on 2 Reef Check videos (read only): run, Pause, Resume, done; no still screened twice.
 **Broke/surprised us:** D101 said 512 floats per patch; OWLv2 base's `image_embeds` are 768 (fixed in DESIGN). Pick
 clips never loaded `live.js`, so a job box there did not update. SAM job 111 holds free memory near its 2 GB guard, so
