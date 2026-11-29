@@ -23,12 +23,19 @@ class Config:
     tools_dir: Path = DEFAULT_TOOLS_DIR
     fit: dict = field(default_factory=dict)   # the [fit] table as written (app/fit/convert.py reads it)
     bench: bench_units.Bench = field(default_factory=bench_units.Bench)   # S7: [bench] units (D81)
+    # S9 bite 7b (D99): data folders whose bench runs give ms per tile (read only); empty = the app's own data folder
+    bench_data_dirs: list[Path] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)   # the app cannot work until these are fixed
     warnings: list[str] = field(default_factory=list)   # the app works; some folders are missing
 
     @property
     def ok(self) -> bool:
         return not self.problems
+
+    @property
+    def bench_dirs(self) -> list[Path]:
+        """Where the combined view reads bench runs (D99 (1)): the setting, else the app's own data folder."""
+        return self.bench_data_dirs or ([self.data_dir] if self.data_dir else [])
 
 
 def load(path: Path = DEFAULT_PATH) -> Config:
@@ -71,6 +78,15 @@ def load(path: Path = DEFAULT_PATH) -> Config:
         cfg.fit = raw["fit"]
     cfg.bench = bench_units.parse(raw.get("bench"))
     cfg.warnings.extend(cfg.bench.problems)
+    ev = raw.get("evaluate", {})
+    dirs = ev.get("bench_data_dirs", []) if isinstance(ev, dict) else None
+    if not isinstance(dirs, list) or not all(isinstance(d, str) and d.strip() for d in dirs):
+        cfg.warnings.append(f"[evaluate] bench_data_dirs in {path.name} must be a list of folder paths; the combined "
+                            "view reads the app's own data folder only.")
+    else:
+        cfg.bench_data_dirs = [Path(d).expanduser() for d in dirs]
+        cfg.warnings.extend(f"[evaluate] bench_data_dirs: {d} is not a folder; its bench runs are not read."
+                            for d in cfg.bench_data_dirs if not d.is_dir())
 
     roots = raw.get("video_roots", [])
     if isinstance(roots, str):

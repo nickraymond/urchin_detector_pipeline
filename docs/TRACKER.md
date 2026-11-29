@@ -883,8 +883,11 @@ the same test frames, and which frames each one gets wrong.
       (bins from the labels' own box sizes)
       *(bite 7a: `params(..., sensor_width=W)`, eval key `-w<W>`, `metrics.json` `by_size` in quartile bins of
       each class's boxes; DESIGN §Planned for S9 "As built, bite 7a". No page: 7b's view starts the jobs)*
-- [ ] one combined view: per sensor width × tile size, tiles per frame, ms per frame per board (tiles × S7's ms per
+- [x] one combined view: per sensor width × tile size, tiles per frame, ms per frame per board (tiles × S7's ms per
       tile) and recall by urchin pixel size; it says which pairs reach the S9 bars at which frame time
+      *(bite 7b, S7/S9 builder 6: `/p/<name>/sizes`, `app/evaluate/combined.py`; D99: bench runs from
+      `[evaluate] bench_data_dirs`, one exec first; no target for the ±20 % bar yet, so the pairs are sorted, not judged)*
+- [ ] Nick (the lead's next batch): the target share for the ±20 % bar (REC: none until real-frame results exist, D99)
 - [ ] Nick: the field camera's field of view and the distance to the seabed, so a sensor width maps to mm per pixel
       (open; until then results are given in pixels per urchin only)
 - [ ] only if this bite's urchin-size test shows the stride-8 models missing small urchins (D97, the gate in the

@@ -17,6 +17,21 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-28 — Sprint S9 — Bite 7b: the combined view, sensor width × tile size (S7/S9 builder 6)
+**Branch:** sprint/9-combined-view (on PR 159's head)
+**Done:** `/p/<name>/sizes` (`app/evaluate/combined.py`): per class, each sensor-width eval with its tile, tiles per
+frame, share within ±20 % and its interval, ms per frame on the Pi, N6 and AE3 (tiles × the bench's ms per tile), and
+recall by urchin size; sorted, with no pass or fail; Evaluate at the widths not done yet. D99 (Lead calls): bench runs
+from `[evaluate] bench_data_dirs`, done real runs only, one exec first, per stage as a labeled fallback; on the Pi
+LiteRT first, then the most threads. Self-test (:8032, a copy of the bite 3 scratch data, the two bench folders
+read only): 11 finished bench runs found; the 256 px model's rows show the AE3's 25.58 ms × tiles, and "not timed" for
+the Pi and N6 (no 256 px run there).
+**Broke/surprised us:** the scratch test frames are 640 px, so no real simulated width fits them; the widths are
+exercised in the unit tests with small stand-ins, as in bite 7a.
+**Next:** QE.
+
+---
+
 ## 2026-11-28 — Sprint S7 — D83g, D83h: the end in the last exec by default; the end window apart (S7/S9 builder 6)
 **Branch:** sprint/7-ae3-end-default (on PR 158's head)
 **Done:** lead 2's two calls after Q3: an AE3 /flash one-exec card ends in its last exec unless it asks for a new
