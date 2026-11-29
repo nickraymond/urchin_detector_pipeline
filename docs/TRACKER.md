@@ -751,15 +751,17 @@ against the fake board only; the rig test session runs each board's first card a
       shown as "does not fit" with the reason, not left out
       *(the four sizes are fit candidates now: `app/modeldefs/yolox.py` `INPUTS`, Nano 192/256/320/416, Tiny 256/320;
       S7 builder 4. Open: the fits on :8020, then the cards)*
-- [ ] the page's table gains the input size as a row key: ms per tile and peak memory per board per size
+- [x] the page's table gains the input size as a row key: ms per tile and peak memory per board per size
+      *(S7 builder 6, with bite 8a: "Measured on the boards, by input size")*
 - [ ] YOLOX Nano + P2 (D97): a model type `yolox` variant with a stride-4 neck path and a 4th head (S6 bite: model
       definition, fit job, convert for Pi / N6 / AE3), then timed in the same sweep beside stride-8 YOLOX Nano; output
       cells, peak memory, compile placement (N6 hardware / software steps, AE3 one `ethos-u` block or not) measured
 
-**Bite 8 — Measured numbers on the page, and the report**
-- [ ] columns in the order Pi, N6, AE3, as on S6's page (Nick, 2026-11-27); each cell shows the median ms and
+**Bite 8 — Measured numbers on the page, and the report** (split by the builder: 8a the cells, 8b the report)
+- [x] 8a: columns in the order Pi, N6, AE3, as on S6's page (Nick, 2026-11-27); each cell shows the median ms and
       spread, memory, and energy (or "not measured") next to the compiler's
-      estimate, linked to its card and run; one-page "what runs where" report: which kinds run on which camera
+      estimate, linked to its card and run *(S7 builder 6; DESIGN, As built, bite 8a)*
+- [ ] 8b: one-page "what runs where" report: which kinds run on which camera
       and why not, and the several-models headline per camera
 
 **Lead calls for the S7 test build's note:** D80–D89 (with D82a, D82b, D82c, D82d, D83a, D85a; D85b: ONNX Runtime's

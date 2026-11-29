@@ -1161,6 +1161,28 @@ carries the call's duration and start time (`exit 0 (1.32 s; started 13:46:25)`)
 reading of 17b. Q0-Q2 (the next PR): a card's `probe_sessions` k (1-30) with `probe_when` before (Q0: after the copy, before any model work) or after (Q1: after the windows, before the end step) runs k new soft-resetting sessions asking only `omv.board_type()` (agent op `sessions`; the known port is reused, so no extra session), each with its seconds, exit code and, on a failure, mpremote's own words in `sessions.jsonl`; the first stall stops the card (NO_ANSWER, the rows kept). `free_first` (Q2) ends each window's one-exec script with `del m; gc.collect()` (stage "free the model"), so each window's `stages` holds 7 names, not 6 (a Q2 card's bar counts 7); it is refused together with an end in the last exec, whose end stage already frees the model. All three are for an AE3 card timing its /flash file in one exec; "after" cannot follow an end in the last exec. QE 12's reading: at about 8 % per session, 20 sessions show a large change, not a small one. QE 12's reading of Q3: it shows the way out works
 mechanically, not that the stall is avoided (3 of 3 passes by luck about a third of the time).
 
+**As built, bite 8a** (measured numbers on "What runs where", with bite 9's input size as a row key;
+`app/fit/measured.py`, `fit.html`; `tests/test_fit_measured.py`): the page reads the bench runs of `[evaluate]
+bench_data_dirs` (D99 (1), default the app's own data folder) with S9 bite 7b's rule, reused from
+`app/evaluate/combined.py`: real units, outcome "done", a model's median only from 3 windows with an end window apart
+(D83, D83h), only the plain timing script (D83i; a diagnostic run is listed by its reason, never in a figure), a bench
+model matched to a candidate by its arch key without the class count (D99 (a)). Per candidate and board, runs are
+grouped by method and never mixed; the first in combined's ranking is the board's figure (the same value the combined
+view uses; a test holds them equal), and the others follow as "also" (the AE3's ROMFS0 beside /flash, another Pi
+runtime or thread count). Each figure: the median of the runs' medians, the spread (lowest to highest window mean of
+those runs), memory, the compiler's estimate, "energy not measured" (no meter, D86; bite 7), and its card and run.
+The main table's cell lists each measured candidate under the compiler's headline, which stays the compiler's; a new
+section "Measured on the boards, by input size" has one row per model type and input for every model type with a
+timed size, so a size a board does not hold says "does not fit" with the fit's reason (bite 9). `run.summary` adds
+`mem_load_bytes`, `mem_low` and `vm_hwm`. Builder's readings: (1) memory on a camera is what the load took from the
+heap (`gc.mem_free()` before minus after load; on /flash that includes the file's copy: AE3 256 px 1.5 MiB against a
+983 KiB file and a 512 KiB compiler figure, ROMFS0 518 KiB) and the lowest free heap after a window; on the Pi the
+process's peak (VmHWM), the figure D85 names; (2) a run in another data folder is named with its folder, not linked
+(that folder is another app's; this app serves only its own cards), and a run in the app's own folder links to its
+card page's row (`/bench/cards/<n>#run-<run id>`); (3) the estimate for a ROMFS0 figure is the /rom compile's
+(`fit.json` `rom.estimate_ms`, OSPI), for /flash the main compile's; the Pi has no compiler, so no estimate (the
+laptop's LiteRT ms is not one). The one-page report (bite 8b) is the next PR.
+
 **Folders:**
 
 ```

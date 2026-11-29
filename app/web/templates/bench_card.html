@@ -48,7 +48,7 @@
   <tr><th>Run</th><th>State</th><th>Model</th><th>Windows</th><th>Median ms</th><th>Spread (window means)</th><th>Free after load</th></tr>
   {% for r in runs %}{% set ms = r.models.items() | list %}
   {% for name, m in (ms or [("—", None)]) %}
-  <tr>
+  <tr{% if loop.first %} id="run-{{ r.run_id }}"{% endif %}>
     {% if loop.first %}<td rowspan="{{ ms | length or 1 }}"><code>bench/{{ r.run_id }}</code></td>
     <td rowspan="{{ ms | length or 1 }}">{% if r.job %}<a href="/jobs/{{ r.job.id }}/log">{{ r.job.state }}</a>{% else %}{{ r.run.outcome or "?" }}{% endif %}
       {% if r.run.error %}<br><span class="error">{{ r.run.error }}</span>{% endif %}

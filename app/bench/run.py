@@ -136,8 +136,21 @@ def summary(folder: Path) -> dict:
                         # None where the board gives no figure (the laptop's agent has no /proc): QE PR 105 nit 4
                         "mem_after_load": min((w["mem_after_load"] for w in ws if w.get("mem_after_load") is not None),
                                               default=None),
+                        # S7 bite 8: what the load took (free before minus free after, bytes), the lowest free
+                        # memory after a window, and the Pi's peak (its process's VmHWM, bytes)
+                        **_memory(ws),
                         **({"end_window_ms": end[0]} if end else {})}
     return {"run_id": folder.name, "run": run, "models": models, "diagnostic": diagnostic(card) if card else None}
+
+
+def _memory(ws: list[dict]) -> dict:
+    def most(k, f):
+        vals = [w[k] for w in ws if w.get(k) is not None]
+        return f(vals) if vals else None
+    took = [w["mem_before_load"] - w["mem_after_load"] for w in ws
+            if w.get("mem_before_load") is not None and w.get("mem_after_load") is not None]
+    return {"mem_load_bytes": max(took) if took else None, "mem_low": most("mem_after", min),
+            "vm_hwm": most("vm_hwm", max)}
 
 
 def runs_for_card(data_dir, number: int) -> list[dict]:
