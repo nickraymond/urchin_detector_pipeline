@@ -50,6 +50,18 @@ class Owl:
         self._q = q[None]                                                # (1, Q, 512)
         self.prompts = list(prompts)
 
+    def rescore(self, top) -> dict[str, float]:
+        """Re-screen (D101, bite 4): {prompt: score} from a still's stored top-k patch features,
+        through the class head only (no image pass). The PoC: correlation 0.992-1.0 with a full
+        pass, about 0.3 ms per still."""
+        torch = self.torch
+        f = torch.from_numpy(np.asarray(top, dtype=np.float32))[None].to(self.device)   # (1, k, 768)
+        with torch.no_grad():
+            mask = torch.ones(1, len(self.prompts), dtype=torch.bool, device=self.device)
+            logits, _ = self.model.class_predictor(f, self._q, mask)
+            scores = torch.sigmoid(logits[0].float()).amax(0).cpu().tolist()
+        return {p: round(float(s), 5) for p, s in zip(self.prompts, scores)}
+
     def run(self, image, top_k: int) -> tuple[dict[str, float], np.ndarray, np.ndarray]:
         """({prompt: score}, top-k patch features (k, 768) float16, pooled embedding (768,)
         float32) for one RGB image."""

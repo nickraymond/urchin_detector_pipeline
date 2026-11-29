@@ -97,6 +97,14 @@
         (c.missing ? " · " + c.missing + " video" + (c.missing === 1 ? "" : "s") + " need Re-screen" : "");
       const all = tr.querySelector(".all");
       all.disabled = !c || !c.open;
+      // bite 4 (D103): the threshold that keeps 90 % of the accepted stills, one click to apply
+      const off = tr.querySelector(".offer");
+      off.hidden = !c || !c.offer || Math.abs(c.offer.threshold - rows[i].threshold) < 0.005;
+      if (c && c.offer) {
+        off.querySelector("span").textContent = "From your choices: " + c.offer.threshold.toFixed(2) + " keeps 90 % of " +
+          c.offer.accepted + " accepted stills (and " + c.offer.rejected_kept + " of " + c.offer.rejected + " rejected)";
+        off.querySelector("button").onclick = () => { rows[i].threshold = c.offer.threshold; draw(); later(0); };
+      }
     });
     missingEl.hidden = !answer.some(c => c.missing);
     bands();
@@ -112,7 +120,8 @@
       cell(tr, "<input class='name' size='16' maxlength='60'>").firstChild.value = r.name;
       cell(tr, "<input class='prompts' size='36'>").firstChild.value = r.prompts.join(", ");
       cell(tr, "<input class='thr' type='range' min='0.05' max='1' step='0.01'> <output></output>");
-      cell(tr, "<span class='n hint'></span>");
+      cell(tr, "<span class='n hint'></span><div class='offer' hidden><span class='hint'></span> " +
+               "<button type='button'>Apply</button></div>");
       cell(tr, "<button type='button' class='all' title='Accept every suggestion of this class in every video'>" +
                "Accept all</button> <button type='button' class='del' title='Remove this class'>Remove</button>");
       tr.querySelector(".all").addEventListener("click", async () => {

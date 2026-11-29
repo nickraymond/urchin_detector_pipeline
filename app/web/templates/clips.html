@@ -39,7 +39,13 @@
   <p><button type="button" id="suggest-add">Add class</button>
     <span class="hint" id="suggest-msg"></span></p>
   <p class="hint" id="suggest-missing" hidden>Some classes have no scores yet on videos already screened (new or
-    reworded): Re-screen fills them in from the saved index (coming next). Screen videos covers videos not yet screened.</p>
+    reworded): press <b>Re-screen</b> to score them from the saved index, in seconds, with no video decoding.</p>
+  <form method="post" action="/p/{{ info.name }}/clips/rescreen" class="screen-form">
+    <input type="hidden" name="v" value="{{ current.path_code if current }}">
+    <button type="submit" data-job-lock="queued running pausing scheduled" {% if rescreen_job.active or screen_job.active %}disabled{% endif %}>Re-screen</button>
+    <span class="hint">re-scores every saved still for the classes above (new or reworded), from the index</span>
+  </form>
+  <div id="rescreen-job" data-live="/p/{{ info.name }}/live/rescreen?back={{ sback | urlencode }}" data-reload-on="done error">{% if rescreen_job %}{{ job_panel(rescreen_job, sback) }}{% endif %}</div>
   <p class="hint">Click a blue suggestion on the timeline to select it: <b>A</b> accepts it as a clip (note
     "auto: class score"; only the parts outside your clips are added), <b>X</b> rejects it, <b>I</b> / <b>O</b> trim it first.</p>
   <form method="post" action="/p/{{ info.name }}/clips/screen" class="screen-form">

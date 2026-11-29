@@ -46,6 +46,27 @@ def progress(p: dict) -> tuple[int, int]:
     return index.progress(folder, p["videos"], p["settings"]["every_s"])
 
 
+def rescreen_params(folder: Path, videos: list[dict], prompts: list[str]) -> dict:
+    """Bite 4: score these prompts on every saved still from the index (no decode)."""
+    p = params(folder, videos, prompts)
+    return {k: p[k] for k in ("folder", "videos", "prompts", "settings", "model_hook")}
+
+
+def rescreen_progress(p: dict) -> tuple[int, int]:
+    folder = Path(p["folder"])
+    vids = [v for v in p["videos"] if index.read_stills(folder, v["path_code"])]
+    done = sum(all(all(q in (r.get("scores") or {}) for q in p["prompts"])
+                   for r in index.read_stills(folder, v["path_code"]) if r["status"] == "screened")
+               for v in vids)
+    return done, len(vids)
+
+
+def rescreen_kind() -> Kind:
+    return Kind("rescreen", module="app.screen.rescreen_worker", prepare=build_job,
+                progress=rescreen_progress, env={"PYTORCH_ENABLE_MPS_FALLBACK": "1", "HF_HUB_OFFLINE": "1"},
+                item="video")
+
+
 def screen_kind() -> Kind:
     return Kind("screen", module="app.screen.worker", prepare=build_job, progress=progress,
                 env={"PYTORCH_ENABLE_MPS_FALLBACK": "1", "HF_HUB_OFFLINE": "1"}, item="still")

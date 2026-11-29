@@ -73,7 +73,7 @@ templates.env.globals["static"] = static_url
 JOB_NAMES = {"sam": "SAM labeling", "extract": "Extraction", "playback": "Playback copy",
              "export": "Export", "sam_add": "Add a missed object",
              "freeze": "Freeze a dataset version", "train": "Training",
-             "screen": "Screen videos (Suggest clips)"}
+             "screen": "Screen videos (Suggest clips)", "rescreen": "Re-screen (Suggest clips)"}
 AWAKE_CMD: list[str] | None = None   # tests: a fake keep-awake command (D38); None = the real one
 # A duration as the pages show it: "7 min", or "2.5 h" from 90 min on.
 templates.env.globals["minutes"] = lambda s: (
@@ -124,6 +124,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             jc.register(extract.extract_kind())
             jc.register(clips.playback_kind())
             jc.register(screen_job.screen_kind())     # sprint SC: Suggest clips (D100)
+            jc.register(screen_job.rescreen_kind())   # sprint SC bite 4: re-score from the index (D101)
             jc.register(fit_convert.convert_kind())   # Build 2 (S6): one model x one camera
             jc.register(bench_run.bench_kind())       # Build 2 (S7): one test card on one board
             jc.register(evaluate_run.evaluate_kind())  # Build 2 (S9): one model x one test set
@@ -250,7 +251,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
     @app.get("/p/{name}/live/{kind}", response_class=HTMLResponse)
     def live_panel(request: Request, name: str, kind: str, back: str = "", compact: str = ""):
         """The latest job of this kind in this project, as the pages show it."""
-        if kind not in ("sam", "extract", "export", "freeze", "train", "evaluate", "screen"):
+        if kind not in ("sam", "extract", "export", "freeze", "train", "evaluate", "screen", "rescreen"):
             return PlainTextResponse(f"No job kind {kind!r}.", status_code=404)
         return with_project(request, name, lambda cfg, info, conn: live_html(
             LIVE["panel"].render(j=job_view(jobctl(cfg).latest(kind, str(info["folder"]))),
@@ -498,6 +499,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
     def screen_view(cfg, info, videos) -> dict:
         """Sprint SC bite 1: the screen's job, its summary and the prompts it would use."""
         job = job_view(jobctl(cfg).latest("screen", str(info["folder"])))
+        rejob = job_view(jobctl(cfg).latest("rescreen", str(info["folder"])))
         idx = screen_index.read_index(info["folder"])
         problem = ""
         try:
@@ -519,7 +521,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                        if (d := screen_index.read_done(info["folder"], v["path_code"]))
                        and d.get("finished", "") >= job["started"][:19])
             summary["job_ratio"] = round(summary["job_s"] / mine, 3) if mine else None
-        return {"screen_job": job, "screen": summary, "screen_classes": rows,
+        return {"screen_job": job, "rescreen_job": rejob, "screen": summary, "screen_classes": rows,
                 "screen_unreadable": problem if problem and not problem.startswith("classes.yaml") else "",
                 "screen_prompts": screen_suggest.prompts_of(rows), "screen_problem": problem,
                 "screen_every": (idx or {}).get("every_s", screen_index.EVERY_S)}
@@ -598,13 +600,15 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             dec = screen_accept.load_decisions(info["folder"])
         except screen_files.Unreadable as e:     # QE PR 165: shown, never replaced
             return JSONResponse({"error": str(e)}, 409)
+        stills = {v["path_code"]: screen_index.read_stills(info["folder"], v["path_code"]) for v in videos}
         out = []
         for c in s["classes"]:
             left = {k: [x for x in cl if not screen_accept.decided(dec.get(k, []), c["name"],
                                                                   x["start_s"], x["end_s"])]
                     for k, cl in c["clips"].items()}
             out.append({**{k: c[k] for k in ("name", "prompts", "threshold", "n", "seconds", "missing")},
-                        "open": sum(len(v) for v in left.values()), "here": left.get(code, [])})
+                        "open": sum(len(v) for v in left.values()), "here": left.get(code, []),
+                        "offer": screen_suggest.offer(stills, dec, c)})
         return JSONResponse({"classes": out, **(extra or {})})
 
     @app.post("/p/{name}/clips/suggest/decide")
@@ -712,6 +716,28 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             except screen_files.Unreadable as e:     # QE PR 164: never saved over
                 return JSONResponse({"error": str(e)}, 409)
             return suggest_answer(info, ingest.added(conn), saved, v)
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/clips/rescreen")
+    def clips_rescreen(request: Request, name: str, v: str = Form("")):
+        """Bite 4 (D101): score the classes' prompts on every saved still from the index."""
+        def back(error: str = ""):
+            q = {"v": v, **({"screen_error": error} if error else {})}
+            return RedirectResponse(f"/p/{name}/clips?" + urlencode(q), status_code=303)
+
+        def work(cfg, info, conn):
+            jc = jobctl(cfg)
+            for kind in ("screen", "rescreen"):
+                old = job_view(jc.latest(kind, str(info["folder"])))
+                if old.get("active") or old.get("state") == "scheduled":
+                    return back("A screen or re-screen is already queued or running.")
+            try:
+                p = screen_job.rescreen_params(info["folder"], ingest.added(conn), screen_suggest.prompts_of(
+                    screen_suggest.load_classes(info["folder"])))
+            except ValueError as e:
+                return back(str(e))
+            jc.submit("rescreen", p, project=str(info["folder"]))
+            return back()
         return with_project(request, name, work)
 
     @app.get("/p/{name}/clips/screen/status")
