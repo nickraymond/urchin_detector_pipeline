@@ -43,6 +43,9 @@ fit" with the reason. Self-test on a scratch app reading bench_app and bench_app
 **Broke/surprised us:** nothing. On the AE3 at 416 px ROMFS0 timed faster than /flash (65.80 against 70.55 ms) though
 its estimate is higher; one run each, not explained here.
 **Next:** bite 8b, the one-page report.
+
+---
+
 ## 2026-11-28 — Sprint SC — Bite 2: suggested clips on the timeline (SC builder)
 **Branch:** sprint/sc-bite2-suggest (on PR 163's head)
 **Done:** `app/screen/suggest.py`: D102's rule (hits at the threshold, default 0.24; joined under 6 s; padded 2 s; at
