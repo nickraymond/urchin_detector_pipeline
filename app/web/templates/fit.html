@@ -8,7 +8,7 @@
     <br><span class="hint">spread {{ "%.2f" | format(f.low_ms) }} – {{ "%.2f" | format(f.high_ms) }}</span>
     <br><span class="hint">memory: {{ mem(f, c) or "no figure" }}</span>
     <br><span class="hint">{% if c == "pi" %}no compiler estimate{% else %}estimate {% if f.estimate.ms %}{{ f.estimate.ms }} ms{% else %}none{% endif %}{% if f.estimate.memory_bytes %}, {{ mib(f.estimate.memory_bytes) }} memory{% endif %}{% endif %}</span>
-    <br><span class="hint">energy not measured</span>
+    <br><span class="hint">{% if f.energy %}energy {{ "%.2f" | format(f.energy.gross_mJ) }} mJ gross{% if f.energy.net_mJ is not none %}, {{ "%.2f" | format(f.energy.net_mJ) }} mJ net{% endif %} per inference (window mean, includes session overhead; {{ f.energy.runs }} of {{ f.energy.of }} runs metered){% if not f.energy.validated %}, <b>not validated</b>{% endif %}{% else %}energy not measured{% endif %}</span>
     <br><span class="hint">{{ runs_of(f.runs) }}</span></div>{% endfor %}
   {% if not m.figures %}<span class="hint">only diagnostic runs, no figure (D83i)</span>{% endif %}
   {% if m.diagnostics %}<details class="hint"><summary>{{ m.diagnostics | sum(attribute="runs", start=[]) | length }} diagnostic run(s), not in the figure</summary>
@@ -54,7 +54,9 @@
   Pi's runtime and threads) are never mixed; the first is the figure, the others follow as "also". Memory on a camera: what
   the load took from its heap (on /flash that includes the copy of the file) and the lowest free heap after a
   window; on the Pi: the process's peak. The estimate is the compiler's (ROMFS0: its /rom compile); the Pi has none.
-  Energy is not measured: there is no meter on the rig yet (D86). The bench times untrained models, so a model of
+  Energy is shown only from runs with a meter listed (D86): gross and net mJ per inference over the window's mean
+  power, which includes session overhead (D86a), and "not validated" until a known-load check for that channel passed
+  before the run; otherwise "energy not measured". The bench times untrained models, so a model of
   any class count counts for its type and size.</p>
 {% if bench.by_size %}
 <table class="fit-detail">

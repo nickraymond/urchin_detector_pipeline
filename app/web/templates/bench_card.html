@@ -13,7 +13,8 @@
   {% if c.rom_models %}<tr><th>Models in /rom</th><td>{{ c.rom_models | join(", ") }} <span class="hint">{% if c.romfs_image %}(in the ROMFS0 image below: timed once it is written){% else %}(already on the {{ c.board | upper }}: timed with no write; each must be in /rom when the run starts){% endif %}</span></td></tr>{% endif %}
   {% if c.romfs_image %}<tr><th>ROMFS0 image</th><td><code>{{ c.romfs_image.path }}</code>, {{ "{:,}".format(c.romfs_image.bytes) }} bytes, sha256 <code>{{ c.romfs_image.sha256[:16] }}…</code>, {{ c.romfs_image.rom | length }} entries <span class="hint">(written whole in place of our built image; the card ends with the backup's ROMFS0 restored, D82f)</span></td></tr>{% endif %}
   {% if c.board == "ae3" and c.ae3_route %}<tr><th>AE3 route</th><td>{% if c.ae3_route == "romfs0" %}ROMFS0 (DFU alt 6): {% if c.restore_only %}the backup's ROMFS0 written back{% elif c.rom_models %}models already in /rom, no write{% else %}the backup's entries plus our /rom compiles, read back, booted, /rom listed{% endif %}; the card ends with the backup's ROMFS0 read back and a hard reset{% else %}/flash: our nb_*.tflite files, removed at the end (bite 5a){% endif %}</td></tr>{% endif %}
-  {% if c.board in ("n6", "ae3") and not c.restore_only and not c.power_cycle %}<tr><th>Timing</th><td>{% if c.one_exec %}one exec: every timing stage in one mpremote session (D83e, the default since D83f){% else %}per stage: one mpremote session per timing stage{% if c.one_exec is not defined %} (saved before D83f made one exec the default){% else %} (for diagnosis){% endif %}{% endif %}</td></tr>{% endif %}
+  {% if c.meter_check %}<tr><th>Known-load check</th><td>{{ c.meter_check.load_what }}: expected {{ c.meter_check.expected_mW }} mW (from {{ c.meter_check.load_source or "not named" }}) ± {{ c.meter_check.tolerance_pct }} %, read for {{ c.meter_check.seconds }} s on meter channel {{ c.meter_check.channel }} (D86)</td></tr>{% endif %}
+  {% if c.board in ("n6", "ae3") and not c.restore_only and not c.power_cycle and not c.meter_check %}<tr><th>Timing</th><td>{% if c.one_exec %}one exec: every timing stage in one mpremote session (D83e, the default since D83f){% else %}per stage: one mpremote session per timing stage{% if c.one_exec is not defined %} (saved before D83f made one exec the default){% else %} (for diagnosis){% endif %}{% endif %}</td></tr>{% endif %}
   {% if c.probe_sessions %}<tr><th>Short sessions</th><td>{{ c.probe_sessions }} {{ "before any model work (Q0)" if c.probe_when == "before" else "after the windows (Q1)" }}; each a new soft-resetting session asking the board type; the first stall stops the card (sessions.jsonl)</td></tr>{% endif %}
   {% if c.several %}<tr><th>Several models</th><td>loaded together in one script (every model in memory at once, peak memory read); if they do not fit, loaded, run and unloaded one after the other in one script, timed as a whole (S7 bite 6)</td></tr>{% endif %}
   {% if c.free_first %}<tr><th>Free first</th><td>each window's exec ends with del m; gc.collect() (Q2)</td></tr>{% endif %}
@@ -68,10 +69,18 @@
       <br><span class="hint">window mean {{ "%.0f" | format(e.load_mW or 0) }} mW{% if e.idle_mW is not none %}, idle {{ "%.0f" | format(e.idle_mW) }} mW{% endif %} (D86){% if e.fake %}; fake meter{% endif %};
       {% if e.validated %}validated by the known-load check of {{ e.check.at }}{% else %}<b>not validated</b>: no passed known-load check for this channel saved before the run{% endif %}</span>
       {% elif e %}<span class="hint">not measured: {{ e.why }}</span>{% endif %}</td>
+    {% elif r.run.meter_check %}{% set k = r.run.meter_check %}<td colspan="6">known-load check <b>{{ "PASS" if k.passed else "FAIL" }}</b>:
+      mean {% if k.mean_mW is not none %}{{ "%.1f" | format(k.mean_mW) }} mW{% else %}no rows{% endif %} against {{ k.expected_mW }} mW ± {{ k.tolerance_pct }} % over {{ k.rows }} rows
+      <span class="hint">({{ k.kind }} meter, channel {{ k.channel }}; saved in bench/meter_checks.jsonl)</span></td>
     {% elif r.run.restores %}<td colspan="6">ROMFS0 restored {{ r.run.restores | length }}×: read back identical ({{ r.run.restores[-1].readback_sha256[:16] }}…), /rom lists {{ r.run.restores[-1].rom | length }} entries</td>
     {% else %}<td colspan="6" class="hint">no window timed yet</td>{% endif %}
   </tr>
-  {% endfor %}{% endfor %}
+  {% endfor %}
+  {% if r.power_chart %}{% set g = r.power_chart %}<tr><td colspan="8"><span class="hint">power over the run: {{ "%.0f" | format(g.min_mW) }}–{{ "%.0f" | format(g.max_mW) }} mW over {{ g.seconds }} s; shaded: the windows</span><br>
+    <svg width="{{ g.width }}" height="{{ g.height }}" viewBox="0 0 {{ g.width }} {{ g.height }}" role="img" aria-label="power over the run">
+      {% for w in g.windows %}<rect x="{{ w.x }}" y="0" width="{{ w.w }}" height="{{ g.height }}" fill="currentColor" opacity="0.12"/>{% endfor %}
+      <polyline points="{{ g.points }}" fill="none" stroke="currentColor" stroke-width="1.2"/></svg></td></tr>{% endif %}
+  {% endfor %}
 </table>
 {% else %}
 <p>No runs of this card yet.</p>
