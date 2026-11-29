@@ -743,8 +743,9 @@ against the fake board only; the rig test session runs each board's first card a
 - [x] 6b, the real boards' scripts: the Pi agent's `together` / `sequence`, the N6's and AE3's in one exec (fake
       agent and fake cameras) *(S7 builder 6)*
 - [ ] the rig cards (the lead): the pairs and the three from S6's "stored together", on each camera
-- [ ] 6c, the headline per camera on "What runs where" and `/fit/report` from those runs: both at once / one after
-      the other / one kind only, in place of D107's "not decided yet" where a run exists
+- [x] 6c, the headline per camera on "What runs where" and `/fit/report` from those runs: both at once / one after
+      the other / one kind only, in place of D107's "not decided yet" where a run exists *(S7 builder 6; D108; it
+      reads the rig cards' runs once they exist)*
 
 **Bite 7 — Power add-on** (D86)
 - [ ] without a meter every run shows "not measured"; a meter listed for a unit adds `power.jsonl`, gross and net

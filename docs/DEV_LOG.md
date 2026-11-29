@@ -17,6 +17,15 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-29 — Sprint S7 — Bite 6c: the several-models headline per camera (S7 builder 6)
+**Branch:** sprint/7-bite6c-headline
+**Done:** "What runs where" and `/fit/report` read every real several-models run. Each combination lists its runs on
+the board, and each camera's headline is "both at once", "one after the other" or "one kind only" where a run
+exists (D108), else "not decided yet" (D107). Fake runs written by hand in the tests.
+**Broke/surprised us:** no several-models run exists on the rig yet, so on real data every camera still says "not
+decided yet"; the rig cards (lead 6) fill it.
+**Next:** the rig cards; S7 bite 7 (power) adds the sequence's energy.
+
 ## 2026-11-29 — Sprint S7 — Bite 6b: several models, the real boards' scripts (S7 builder 6)
 **Branch:** sprint/7-bite6b-boards (on PR 170's head)
 **Done:** the N6 and AE3 run `together` and `sequence` in one exec of three stages (every `ml.Model` kept alive, or
