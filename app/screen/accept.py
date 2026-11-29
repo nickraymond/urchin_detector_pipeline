@@ -65,12 +65,26 @@ def outside(a: float, b: float, taken: list[tuple[float, float]]) -> list[tuple[
             if round(q, 2) - round(p, 2) >= clip_stage.MIN_CLIP_S]
 
 
+COVERED = 0.5   # QE PR 165: a suggestion is decided once decisions of its class cover half of it
+
+
 def decided(decisions: list[dict], cls: str, start_s: float, end_s: float) -> str | None:
-    """"accept" / "reject" if a decision on this class overlaps the span, else None."""
-    for d in decisions:
-        if d["class"] == cls and d["start_s"] < end_s and start_s < d["end_s"]:
-            return d["decision"]
-    return None
+    """"accept" / "reject" when decisions on this class cover at least half of the span (the
+    one covering most of it wins), else None: after the threshold drops, a much larger
+    suggestion that only touches a small earlier reject is offered again (QE PR 165)."""
+    span = max(1e-6, end_s - start_s)
+    # a decision covers the suggestion it was made on (before any trim), when it says which
+    spans = [(d.get("of_start_s", d["start_s"]), d.get("of_end_s", d["end_s"]), d["decision"])
+             for d in decisions if d["class"] == cls]
+    mine = sorted((max(start_s, a), min(end_s, b), dec) for a, b, dec in spans if a < end_s and start_s < b)
+    covered, reach, best = 0.0, start_s, {}
+    for a, b, dec in mine:                    # length of the union of the overlaps
+        covered += max(0.0, b - max(a, reach))
+        reach = max(reach, b)
+        best[dec] = best.get(dec, 0.0) + (b - a)
+    if covered / span < COVERED:
+        return None
+    return max(best, key=best.get)
 
 
 def note(cls: str, score: float) -> str:
@@ -78,8 +92,9 @@ def note(cls: str, score: float) -> str:
 
 
 def decide(folder: Path, video: dict, cls: str, start_s: float, end_s: float, score: float,
-           decision: str) -> list[dict]:
+           decision: str, of: tuple[float, float] | None = None) -> list[dict]:
     """Record one decision; for "accept", add the parts outside existing clips to clips.json.
+    `of` is the suggestion's own span when it was trimmed first (it is then decided as a whole).
     Returns the clips added (may be empty when it lay inside clips already there). Raises
     clips.ClipError if the span is not inside the video."""
     if decision not in ("accept", "reject"):
@@ -99,6 +114,7 @@ def decide(folder: Path, video: dict, cls: str, start_s: float, end_s: float, sc
                                          for c in mine] + added)
     d.setdefault(video["path_code"], []).append(
         {"class": cls, "start_s": a, "end_s": b, "score": round(float(score), 3),
+         **({"of_start_s": round(float(of[0]), 2), "of_end_s": round(float(of[1]), 2)} if of else {}),
          "decision": decision, "added_s": round(sum(c["end_s"] - c["start_s"] for c in added), 2),
          "at": datetime.now().isoformat(timespec="seconds")})
     _save_decisions(folder, d)

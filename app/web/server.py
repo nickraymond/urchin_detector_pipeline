@@ -619,6 +619,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             b = await request.json()
             code, cls, dec = str(b["video"]), str(b["class"]), str(b["decision"])
             a, e, score = float(b["start_s"]), float(b["end_s"]), float(b.get("score") or 0)
+            of = ((float(b["of_start_s"]), float(b["of_end_s"])) if "of_start_s" in b else None)
         except (ValueError, KeyError, TypeError):
             return JSONResponse({"error": "Bad request: expected {video, class, start_s, end_s, "
                                           "score, decision}."}, 400)
@@ -629,7 +630,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             if video is None:
                 return JSONResponse({"error": "That video is not in this project."}, 404)
             try:
-                added = screen_accept.decide(info["folder"], video, cls, a, e, score, dec)
+                added = screen_accept.decide(info["folder"], video, cls, a, e, score, dec, of)
             except screen_files.Unreadable as err:
                 return JSONResponse({"error": str(err)}, 409)
             except (clips.ClipError, ValueError) as err:

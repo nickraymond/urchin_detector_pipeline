@@ -49,7 +49,8 @@
     timeline.querySelectorAll(".sband").forEach(b => b.remove());
     answer.forEach(c => c.here.forEach(s => {
       band(s, c.name, "sband").addEventListener("click", () => {
-        sel = {name: c.name, start_s: s.start_s, end_s: s.end_s, score: s.score};
+        sel = {name: c.name, start_s: s.start_s, end_s: s.end_s, score: s.score, of_start_s: s.start_s,
+               of_end_s: s.end_s};
         bands();
       });
     }));
@@ -62,7 +63,7 @@
     const s = sel;
     const r = await fetch(table.dataset.decide, {method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify({video: code, class: s.name, start_s: s.start_s, end_s: s.end_s, score: s.score,
-                            decision: decision})});
+                            of_start_s: s.of_start_s, of_end_s: s.of_end_s, decision: decision})});
     const a = await r.json();
     if (!r.ok) { info.textContent = a.error || "Not saved."; info.className = "error"; return; }
     info.className = "hint";

@@ -57,6 +57,10 @@ Re-screen button and job box on Pick clips. 3 tests. Browser self-test on the sc
 **Broke/surprised us:** my scratch index from an early bite-1 build had `.npy` features (before the `.npz` change), and
 Re-screen stopped on it with a plain error; merged code never wrote `.npy`, so I rebuilt the scratch index rather than
 add a reader for it.
+From QE PR 165's notes: a suggestion counts as decided once decisions of its class cover half of it, measured on the
+suggestion each decision was made on (`of_start_s` / `of_end_s`, recorded when it was trimmed), so a small earlier
+reject no longer hides a much larger later suggestion, while a trimmed accept still settles its own. Rebased on the
+QE fixes of PRs 164 and 165.
 **Next:** QE; the real-OWLv2 run after SAM job 111 ends (D105), with acceptance (a)-(c) timed on the real model.
 
 ---

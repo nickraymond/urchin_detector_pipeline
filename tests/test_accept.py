@@ -35,7 +35,9 @@ def test_reject_adds_nothing_and_is_remembered(tmp_path):
     assert accept.decide(tmp_path, VIDEO, "urchin", 20.0, 24.0, 0.3, "reject") == []
     assert clips.load_clips(tmp_path) == []
     d = accept.load_decisions(tmp_path)["abc123"]
-    assert accept.decided(d, "urchin", 22, 30) == "reject" and accept.decided(d, "fish", 22, 30) is None
+    assert accept.decided(d, "urchin", 21, 25) == "reject" and accept.decided(d, "fish", 21, 25) is None
+    # a much larger span that only touches the reject is not decided (QE PR 165)
+    assert accept.decided(d, "urchin", 22, 40) is None
 
 
 def test_a_span_outside_the_video_is_refused(tmp_path):
@@ -58,7 +60,8 @@ def test_accept_reject_and_accept_all_through_the_page(tmp_path, monkeypatch):
     r = client.post("/p/p/clips/save", json={"video": code, "clips": [{"start_s": 5, "end_s": 7, "note": ""}]})
     assert r.status_code == 200
     r = client.post("/p/p/clips/suggest/decide", json={
-        "video": code, "class": "red", "start_s": 2.0, "end_s": 10.0, "score": 0.33, "decision": "accept"})
+        "video": code, "class": "red", "start_s": 2.0, "end_s": 10.0, "score": 0.33, "decision": "accept",
+        "of_start_s": 0.0, "of_end_s": 20.0})                    # trimmed from the 0-20 s suggestion
     assert r.status_code == 200 and [c["start_s"] for c in r.json()["added"]] == [2.0, 7.0]
     assert r.json()["classes"][0]["open"] == 0 and r.json()["classes"][0]["here"] == []
     saved = clips.load_clips(folder)
