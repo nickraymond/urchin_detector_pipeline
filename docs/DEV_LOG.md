@@ -46,6 +46,22 @@ its estimate is higher; one run each, not explained here.
 
 ---
 
+## 2026-11-28 — Sprint SC — Bite 3: review and accept suggestions (SC builder)
+**Branch:** sprint/sc-bite3-accept (on PR 164's head)
+**Done:** `app/screen/accept.py`: accept adds only the parts of a suggestion outside every clip already in clips.json
+(hand-marked or accepted earlier), drops parts under 0.5 s, notes them `auto: <class> <score>`, and never changes a
+clip; reject adds nothing; every decision in `<project>/screen_decisions.json`, so a decided suggestion is not offered
+again (bite 4 reads them, D103). On Pick clips: click a blue suggestion, `I` / `O` trim it, `A` accepts, `X` rejects,
+Esc lets go; "Accept all" per class over every video; one lane per class on the timeline so overlapping classes can
+each be clicked. 6 tests. Browser self-test on the scratch app with the stand-in model (trim + A, X, Accept all).
+**Broke/surprised us:** two classes' bands on one strip hid each other; they have a lane each now.
+QE PR 165 fix: `screen_decisions.json` goes through the same helper as the class list (`app/screen/jsonfile.py`): an
+unreadable file stops A, X and Accept all with its message, is never saved over, and "Set it aside" keeps it as
+`.bad-<time>`; rebased on PR 164's fix.
+**Next:** QE; the real-OWLv2 run after SAM job 111 ends (D105); bite 4.
+
+---
+
 ## 2026-11-28 — Sprint SC — Bite 2: suggested clips on the timeline (SC builder)
 **Branch:** sprint/sc-bite2-suggest (on PR 163's head)
 **Done:** `app/screen/suggest.py`: D102's rule (hits at the threshold, default 0.24; joined under 6 s; padded 2 s; at

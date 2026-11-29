@@ -49,6 +49,7 @@ from app.screen import index as screen_index
 from app.screen import job as screen_job
 from app.screen import suggest as screen_suggest
 from app.screen import jsonfile as screen_files
+from app.screen import accept as screen_accept
 from app.review import state as review_state
 from app.stages import clips, extract, ingest, label, review, review_labels
 
@@ -505,6 +506,10 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             rows, problem = [], f"classes.yaml has a problem ({e}); add the classes here."
         except screen_files.Unreadable as e:   # QE PR 164: shown, never replaced silently
             rows, problem = [], str(e)
+        try:
+            screen_accept.load_decisions(info["folder"])
+        except screen_files.Unreadable as e:   # QE PR 165
+            problem = problem or str(e)
         summary = screen_index.summary(info["folder"], videos)
         # QE PR 163: the job's own wall time, model load included, beside the per-video sum
         if job.get("state") == "done" and job.get("started") and job.get("ended"):
@@ -585,11 +590,83 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             return back()
         return with_project(request, name, work)
 
-    def suggest_answer(info, videos, rows, code: str) -> JSONResponse:
+    def suggest_answer(info, videos, rows, code: str, extra: dict | None = None) -> JSONResponse:
+        """Per class its totals and video `code`'s suggestions still open (bite 3: a decided
+        one is no longer offered; an accepted one is a clip now)."""
         s = screen_suggest.suggest(info["folder"], videos, rows)
-        return JSONResponse({"classes": [
-            {**{k: c[k] for k in ("name", "prompts", "threshold", "n", "seconds", "missing")},
-             "here": c["clips"].get(code, [])} for c in s["classes"]]})
+        try:
+            dec = screen_accept.load_decisions(info["folder"])
+        except screen_files.Unreadable as e:     # QE PR 165: shown, never replaced
+            return JSONResponse({"error": str(e)}, 409)
+        out = []
+        for c in s["classes"]:
+            left = {k: [x for x in cl if not screen_accept.decided(dec.get(k, []), c["name"],
+                                                                  x["start_s"], x["end_s"])]
+                    for k, cl in c["clips"].items()}
+            out.append({**{k: c[k] for k in ("name", "prompts", "threshold", "n", "seconds", "missing")},
+                        "open": sum(len(v) for v in left.values()), "here": left.get(code, [])})
+        return JSONResponse({"classes": out, **(extra or {})})
+
+    @app.post("/p/{name}/clips/suggest/decide")
+    async def clips_suggest_decide(request: Request, name: str):
+        """Bite 3: accept (A) or reject (X) one suggestion, maybe trimmed with I / O first. JSON
+        {video: <path code>, class, start_s, end_s, score, decision: accept | reject}."""
+        try:
+            b = await request.json()
+            code, cls, dec = str(b["video"]), str(b["class"]), str(b["decision"])
+            a, e, score = float(b["start_s"]), float(b["end_s"]), float(b.get("score") or 0)
+        except (ValueError, KeyError, TypeError):
+            return JSONResponse({"error": "Bad request: expected {video, class, start_s, end_s, "
+                                          "score, decision}."}, 400)
+
+        def work(cfg, info, conn):
+            videos = ingest.added(conn)
+            video = next((r for r in videos if r["path_code"] == code), None)
+            if video is None:
+                return JSONResponse({"error": "That video is not in this project."}, 404)
+            try:
+                added = screen_accept.decide(info["folder"], video, cls, a, e, score, dec)
+            except screen_files.Unreadable as err:
+                return JSONResponse({"error": str(err)}, 409)
+            except (clips.ClipError, ValueError) as err:
+                return JSONResponse({"error": str(err)}, 400)
+            clips_stage_line(conn, clips.summary(videos, clips.load_clips(info["folder"]),
+                                                 info["settings"]["seconds_between_samples"]))
+            return suggest_answer(info, videos, screen_suggest.load_classes(info["folder"]), code,
+                                  {"added": added})
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/clips/suggest/accept-all")
+    async def clips_suggest_accept_all(request: Request, name: str, v: str = ""):
+        """Bite 3: accept every open suggestion of one class, in every video. JSON {class}."""
+        try:
+            cls = str((await request.json())["class"])
+        except (ValueError, KeyError, TypeError):
+            return JSONResponse({"error": "Bad request: expected {class}."}, 400)
+
+        def work(cfg, info, conn):
+            videos = ingest.added(conn)
+            try:
+                rows = screen_suggest.load_classes(info["folder"])
+                screen_accept.load_decisions(info["folder"])
+            except (classes.ClassesError, screen_files.Unreadable) as e:
+                return JSONResponse({"error": str(e)}, 409)
+            row = next((r for r in rows if r["name"] == cls), None)
+            if row is None:
+                return JSONResponse({"error": f"No class {cls!r} in the list."}, 404)
+            found = screen_suggest.suggest(info["folder"], videos, [row])["classes"][0]["clips"]
+            n = 0
+            for video in videos:
+                for x in found.get(video["path_code"], []):
+                    dec = screen_accept.load_decisions(info["folder"]).get(video["path_code"], [])
+                    if screen_accept.decided(dec, cls, x["start_s"], x["end_s"]):
+                        continue
+                    n += len(screen_accept.decide(info["folder"], video, cls, x["start_s"],
+                                                  x["end_s"], x["score"], "accept"))
+            clips_stage_line(conn, clips.summary(videos, clips.load_clips(info["folder"]),
+                                                 info["settings"]["seconds_between_samples"]))
+            return suggest_answer(info, videos, rows, v, {"accepted_clips": n})
+        return with_project(request, name, work)
 
     @app.get("/p/{name}/clips/suggest")
     def clips_suggest(request: Request, name: str, v: str = ""):
@@ -606,8 +683,14 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
     def clips_suggest_set_aside(request: Request, name: str, v: str = Form("")):
         """QE PR 164: move an unreadable screen file to <name>.bad-<stamp> (kept); defaults apply."""
         def work(cfg, info, conn):
-            moved = screen_files.set_aside(screen_suggest.classes_path(info["folder"]))
-            note = f"Set aside as {moved.name}." if moved else ""
+            moved = []
+            for path, check in ((screen_suggest.classes_path(info["folder"]), screen_suggest._check_file),
+                                (screen_accept.decisions_path(info["folder"]), screen_accept._check)):
+                try:
+                    screen_files.read(path, check)
+                except screen_files.Unreadable:   # only an unreadable file is moved
+                    moved.append(screen_files.set_aside(path).name)
+            note = f"Set aside as {', '.join(moved)}." if moved else ""
             return RedirectResponse(f"/p/{name}/clips?" + urlencode({"v": v, "screen_error": note}),
                                     status_code=303)
         return with_project(request, name, work)
@@ -653,6 +736,14 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             return RedirectResponse(f"/p/{name}/clips?" + urlencode({"v": v}), status_code=303)
         return with_project(request, name, work)
 
+    def clips_stage_line(conn, total: dict) -> None:
+        if total["clips"]:
+            db.set_stage(conn, "clips", "done", f"{total['clips']} clip"
+                         f"{'s' * (total['clips'] != 1)}, "
+                         f"{int(total['marked_s'] // 60)}:{int(total['marked_s'] % 60):02d} marked")
+        else:
+            db.set_stage(conn, "clips", "not started")
+
     @app.post("/p/{name}/clips/save")
     async def clips_save(request: Request, name: str):
         """Replace one video's clips: JSON {video: <path code>, clips: [{start_s, end_s, note}]}.
@@ -675,12 +766,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                                       info["settings"]["seconds_between_samples"])
             except clips.ClipError as e:
                 return JSONResponse({"error": str(e)}, 400)
-            if total["clips"]:
-                db.set_stage(conn, "clips", "done", f"{total['clips']} clip"
-                             f"{'s' * (total['clips'] != 1)}, "
-                             f"{int(total['marked_s'] // 60)}:{int(total['marked_s'] % 60):02d} marked")
-            else:
-                db.set_stage(conn, "clips", "not started")
+            clips_stage_line(conn, total)
             return JSONResponse({"clips": saved, "summary": total})
         return with_project(request, name, work)
 
