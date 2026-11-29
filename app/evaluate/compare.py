@@ -102,7 +102,21 @@ def differences(folder: Path, ids: list[str]) -> list[dict]:
         vals = {m: flat[m].get(k, "(not set)") for m in ids}
         if len({json.dumps(v, sort_keys=True, default=str) for v in vals.values()}) > 1:
             out.append({"setting": k, "values": vals})
+    partly = {m: _partly_checked(models.read_recipe(models.model_dir(folder, m))) for m in ids}
+    if len(set(partly.values())) > 1:            # D94a: a training-data difference, not a setting
+        out.append({"setting": "training frames with only some classes checked", "values": partly})
     return out
+
+
+def _partly_checked(recipe: dict) -> str:
+    """What a run did with frames on which only some of its classes are checked (D66; D94a: RF-DETR leaves them out),
+    from its newest run record."""
+    rec = (recipe.get("train", {}).get("recorded") or [{}])[-1]
+    if "frames_left_out_partly_checked" in rec:
+        return f"left out ({rec['frames_left_out_partly_checked']})"
+    if "train_frames_boxes_only" in rec:
+        return f"trained on their boxes ({rec['train_frames_boxes_only']})"
+    return "(not recorded)"
 
 
 def trained_on(folder: Path, model_id: str) -> set[str]:

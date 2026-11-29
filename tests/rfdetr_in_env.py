@@ -51,6 +51,15 @@ def run(tmp: Path) -> None:
     worker.write_metrics(mdir, rows)
     t2.save(2, 0)
     out["rows"] = rows
+    out["network_attempts"] = t2.describe()["network_attempts"]
+    import os
+    import socket
+    out["offline"] = [os.environ["HF_HUB_OFFLINE"], os.environ["TRANSFORMERS_OFFLINE"]]
+    try:                                            # the guard itself: a lookup fails without leaving the laptop
+        socket.getaddrinfo("localhost", 80)
+        out["probe"] = "not refused"
+    except OSError as e:
+        out["probe"] = str(e)
     out["files"] = sorted(p.name for p in (mdir / "checkpoints").iterdir())
     json.dump(out, sys.stdout)
     print()

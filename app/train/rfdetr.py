@@ -15,16 +15,22 @@ decay (0.993, tau 100). Inputs are 0-1 RGB normalised by ImageNet's means and sp
 Builder's readings (DESIGN, as built bite 6a):
 - the CPU only: torch 2.15 on the Apple GPU aborts inside RF-DETR's training step (measured 2026-11-29, as its
   export did in S6 bite 2e);
-- frames with only some of the run's classes checked are left out: a DETR teaches "nothing here" on every
+- frames with only some of the run's classes checked are left out (D94a, Lead call, lead 6; recorded per run and
+  shown on the Compare page): a DETR teaches "nothing here" on every
   unmatched query, so an unlabeled animal of the unchecked class would be taught as background (YOLOX can switch
   that part off, `BoxesOnlyBCE`; RF-DETR has no such part);
 - the learning rate is constant (RF-DETR's default: no warm-up, no drop);
+- an epoch is len(train) // batch steps, so up to batch - 1 frames sit out each epoch; the order changes per epoch;
+- the network is refused (every connection and name lookup) before rfdetr is imported, and the attempts are counted
+  in the run record and on every epoch line; the trainer starts no child process (no DataLoader workers, no
+  Lightning);
 - starts from scratch only, until a Lead call on the published weights (D94: their licence read and recorded).
 """
 
 from __future__ import annotations
 
 import importlib.util
+import os
 from pathlib import Path
 
 import numpy as np
@@ -57,6 +63,11 @@ class Trainer(yolox.Trainer):
         if (recipe["train"].get("start") or {}).get("kind", "scratch") != "scratch":
             raise RuntimeError("RF-DETR Nano starts from scratch only for now (D94: its published weights wait "
                                "for their licence to be recorded).")
+        # SPEC constraint 1: real frames go through rfdetr and transformers here, so every connection and name lookup
+        # is refused before either is imported, as in the 8-bit step (QE PR 181); the attempts go into the run record
+        from app.fit.to_int8_rfdetr import refuse_network
+        self.network_attempts = refuse_network()
+        os.environ["HF_HUB_OFFLINE"] = os.environ["TRANSFORMERS_OFFLINE"] = "1"
         super().__init__(model_dir, recipe, job)
         self.device = "cpu"
         self.partly_checked = sum(1 for s in self.train if s.get("boxes_only"))
@@ -73,7 +84,8 @@ class Trainer(yolox.Trainer):
         from importlib.metadata import version
         d = super().describe()
         d["train_frames_boxes_only"] = 0
-        d["frames_left_out_partly_checked"] = self.partly_checked
+        d["frames_left_out_partly_checked"] = self.partly_checked      # D94a: shown on the Compare page
+        d["network_attempts"] = len(self.network_attempts)
         d["device_note"] = "CPU only: the Apple GPU aborts inside RF-DETR's training step (measured 2026-11-29)."
         d["libraries"] = {"torch": torch.__version__, "numpy": np.__version__, "rfdetr": version("rfdetr"),
                           "transformers": version("transformers")}
@@ -103,6 +115,12 @@ class Trainer(yolox.Trainer):
         self.ema_updates, self.best = ck["ema_updates"], ck.get("best", -1.0)
         self.partial = ck.get("partial")
         return ck["epoch"], ck["step"]
+
+    def run_epoch(self, epoch: int, start_step: int, stop) -> dict:
+        res = super().run_epoch(epoch, start_step, stop)
+        if res["done"]:
+            res["metrics"]["network_attempts"] = len(self.network_attempts)    # 0: none was made (and none got out)
+        return res
 
     def _lr(self, it: int) -> float:
         return self.lr
