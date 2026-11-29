@@ -130,7 +130,7 @@ def pairs(folder: Path, dirs: list[Path]) -> dict:
         done = set()
         for e in r["evals"]:
             w = WIDTH_KEY.search(e["key"])
-            if not w or e["stale"]:
+            if not w or e["stale"] or not e["own"]:      # QE PR 173: another model's test set is not its own
                 continue
             done.add(int(w.group(1)))
             ev = _read(mdir / "eval" / e["key"] / "eval.json") or {}
