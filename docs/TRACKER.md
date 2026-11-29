@@ -751,7 +751,8 @@ against the fake board only; the rig test session runs each board's first card a
       energy per inference and a power-over-time chart; "not validated" until a saved known-load check; fake meter
       *(7a, builder 8: meter config, pluggable kinds (fake only), power.jsonl, gross and net mJ per inference, "not
       measured" / "not validated" on the card page; DESIGN, As built, bite 7a. Open: 7b, the chart, the known-load
-      check and energy on What runs where)*
+      check and energy on What runs where)* *(7b, builder 8: the chart, the known-load check card and energy on What runs
+      where; DESIGN, As built, bite 7b. Open: a real meter kind, once Nick gives nereus001's monitor chip and channel)*
 
 **Bite 9 — Tile-size sweep** (D96; Nick, 2026-11-28: "We should be cutting to tiles, the urchin are too small to shrink the scene")
 - [ ] YOLOX Nano made by S6's fit job at 192, 256, 320 and 416 px input (5 classes, untrained is enough for speed), each

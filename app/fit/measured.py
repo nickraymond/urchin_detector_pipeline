@@ -13,7 +13,9 @@ in combined's ranking is the board's figure, the same value the combined view us
               file's copy too) and the lowest free memory after a window; Pi: the process's peak (VmHWM)
     estimate  the compiler's, from the candidate's fit.json on that camera (the ROMFS0 method: its /rom compile's);
               its memory figure; the Pi has no compiler and so no estimate
-    energy    "not measured": no meter on the rig yet (D86; bite 7)
+    energy    the median of the runs' gross (and net) mJ per inference where those runs were metered (D86, D86a: a
+              window mean, which includes session overhead), "validated" only when every one of them was; else
+              "not measured" (S7 bite 7b)
 
 Reads only; writes nothing."""
 
@@ -42,6 +44,16 @@ def _link(r: dict, own: Path) -> dict:
             "href": f"/bench/cards/{r['card']}#run-{r['run']}" if here and r.get("card") is not None else None}
 
 
+def _energy(models: list[dict]) -> dict | None:
+    """The metered runs' energy for one figure (S7 bite 7b): None when none was measured."""
+    got = [m["energy"] for m in models if (m.get("energy") or {}).get("gross_mJ") is not None]
+    if not got:
+        return None
+    net = [e["net_mJ"] for e in got if e.get("net_mJ") is not None]
+    return {"gross_mJ": statistics.median(e["gross_mJ"] for e in got), "net_mJ": statistics.median(net) if net else None,
+            "runs": len(got), "of": len(models), "validated": all(e.get("validated") for e in got)}
+
+
 def figures(runs: list[dict], key: str, board: str, own: Path) -> dict | None:
     """One board's measured figures for an arch key: {"figures": [...], "diagnostics": [...]}, or None if no
     finished run on a real unit timed it. figures[0] is the board's figure."""
@@ -59,7 +71,7 @@ def figures(runs: list[dict], key: str, board: str, own: Path) -> dict | None:
         out.append({"method": meth, "ms": statistics.median(m["median_ms"] for _, m in use),
                     "low_ms": min(m["low_ms"] for _, m in use), "high_ms": max(m["high_ms"] for _, m in use),
                     "load_bytes": max(took) if took else None, "free_low": min(low) if low else None,
-                    "peak_bytes": max(peak) if peak else None,
+                    "peak_bytes": max(peak) if peak else None, "energy": _energy([m for _, m in use]),
                     "runs": [_link(r, own) for r, _ in sorted(use, key=lambda u: u[0]["run"])]})
     diag = {}
     for r, _ in mine:

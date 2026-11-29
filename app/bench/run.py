@@ -145,7 +145,7 @@ def diagnostic(card: dict) -> str | None:
     window), short sessions (the probe), "CSI first" (two stages before ml.Model, D83c) or per-stage timing is a diagnostic: shown, never compared. An end-in-exec
     card's windows are plain (its end stage is only in the end window, kept apart by D83h). The Pi has one script.
     Returns why a run is a diagnostic, or None when its numbers can be compared."""
-    if card.get("board") not in ("n6", "ae3"):
+    if card.get("board") not in ("n6", "ae3") or card.get("meter_check"):    # a known-load check times nothing
         return None
     if not card.get("one_exec"):
         return "per stage"
@@ -190,7 +190,9 @@ def summary(folder: Path, data_dir=None) -> dict:
                         # S7 bite 7 (D86): gross and net mJ per inference, or "not measured" and why
                         "energy": meter.energy(folder, run, ws, data_dir),
                         **({"end_window_ms": end[0]} if end else {})}
+    chart = meter.chart(folder, windows_done(folder)) if run.get("meter") or run.get("meter_check") else None
     return {"run_id": folder.name, "run": run, "models": models, "diagnostic": diagnostic(card) if card else None,
+            "power_chart": chart,
             "several": several_summary(folder) if card.get("several") else None}
 
 
