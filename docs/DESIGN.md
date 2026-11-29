@@ -1577,7 +1577,7 @@ MB), far under the 24 MiB model areas. Read from the table:
 - **Vela's estimate: about 1.8× plain** (29 against 16 ms at 192 px, 51 against 28 ms at 256 px). On the laptop's
   LiteRT P2 is 1.4-1.8× plain. Measured board times are the rig's cards (bite 9); n = 1 compile each, untrained.
 
-**S8, 2026-11-28 — the first long pre-training run on Urchinbot (paused at epoch 65 of 120; not finished).**
+**S8, 2026-11-28 to 2026-11-29 — the first full pre-training run on Urchinbot (120 epochs; model `m1-yolox-nano-conv-256-c1`).**
 YOLOX-Nano, plain first layer, 256 px tiles, one class "urchin", from scratch, seed 0, "standard + blur + haze",
 batch 32, on the Apple GPU (the D65 check passed: worst gradient difference 0.19 %). Data: a copy of `s8_squares`
 v2 in a scratch data folder (app on :8010, not Nick's app), whose outside data is Urchinbot (CC-BY-4.0): train
@@ -1592,6 +1592,10 @@ threads, low priority, memory guard 2 GB. Run record: `recipe.json` and `train.j
 | 30 | 5.38 | 0.557 | 0.320 |
 | 50 | 5.05 | 0.615 | 0.373 |
 | 65 | 4.88 | 0.643 | 0.386 |
+| 70 | 4.80 | 0.645 | 0.387 |
+| 90 | 4.64 | 0.660 | 0.394 |
+| 100 | 4.57 | 0.666 | 0.394 |
+| 120 | 4.52 | 0.677 | 0.392 |
 
 Validation is on 35,701 tiles holding 4,350 boxes, every 5 epochs, at the trainer's own threshold. Recall and
 precision still rise and the loss still falls, slowly (5.05 → 4.88 over the last 15 epochs).
@@ -1600,8 +1604,13 @@ With 7,913 photos at 32 a step (248 steps) that is about 2.7 s per step, close t
 the shrunk copies existed (TRACKER bite 4b), although the copies were made (9,644 files, 5.2 GB by `du` in the
 scratch cache). So reading the copies is not what sets the pace now; what does is not measured. The remaining 55
 epochs would take about 10 h at this pace. The run was paused at 9:41 AM on 2026-11-28 to give the GPU to the
-ReefCheck SAM job on Nick's app (job 111); it resumes when that job has ended. One run, n = 1: no claim about the
-recipe beyond "it learns".
+ReefCheck SAM job on Nick's app (job 111) and resumed at 4:31 AM on 2026-11-29, after that job had ended (epochs 1-65
+skipped as done). Epochs 66-120: 55 epochs in 10.4 h of epoch time (375-882 s, median 682 s; epoch 66, just after the
+resume, was the fastest), so the pace did not change. The job ended at 2:55 PM on 2026-11-29: 120 epochs in 22.2 h of
+epoch time (the job's own count: 80,353 s with both halves), `best.pt` and `last.pt` in `checkpoints/`. Over the
+second half recall rose 0.643 → 0.677 and precision stayed at about 0.39 (0.386 → 0.392, peak 0.396 at epoch 95);
+the loss fell 4.88 → 4.52, flattening (4.57 → 4.52 over the last 20 epochs). One run, n = 1: no claim about the
+recipe beyond "it learns", and nothing about how it does on Nick's frames.
 
 **S9 bite 1, 2026-11-27 — the evaluate job on a trained model. SYNTHETIC data only** (S8 builder 2's m4, YOLOX-Nano
 256, 400 epochs on `s8_squares` v1, a copy). Through `JobControl` as the app runs it, on the Apple GPU: 6 test frames,
