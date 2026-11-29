@@ -943,6 +943,8 @@ this test set" for a model of another version, 5c the page)
       an eval there; a model that saw a test frame in training flagged
       *(5a, S9 builder 7: `app/evaluate/compare.py`, test sets, the paired rule, differences, leak flag; DESIGN, As
       built, bite 5a)*
+      *(5b: `run.params(..., test_set=)`: a model scored on another model's test set, keyed by the set; DESIGN, As
+      built, bite 5b)*
 
 **Bite 6 — RF-DETR Nano as a laptop reference** (D94; time-boxed to one day)
 - [ ] a second trainable detector type, laptop only; starting weights only with their licence recorded
