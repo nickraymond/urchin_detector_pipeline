@@ -6,7 +6,9 @@
                 model's folder). "picked" is S11's.
     evals       every eval of the model, newest first, with its key scores and whether it is stale: eval.json's
                 weights_sha256 is not best.pt's sha256 any more (QE PR 121: a paused run resumed after it was
-                evaluated)
+                evaluated). "own" marks an eval on the model's own test set (its dataset version and all its
+                classes); one on another model's test set (S9 bite 5b, D93) is not the model's own score, so the
+                list's headline, its stale line and the combined view use own evals only (QE PR 173)
     notes       notes.txt, in Nick's words; archived: state.json {"archived": true}. Archive hides a row; nothing is
                 ever removed.
 
@@ -57,8 +59,9 @@ def set_archived(mdir: Path, value: bool) -> None:
     models.write_json(Path(mdir) / "state.json", state)
 
 
-def evals(mdir: Path, best_sha: str | None) -> list[dict]:
-    """Every finished eval (eval.json present), newest first, with its key scores per class and staleness."""
+def evals(mdir: Path, best_sha: str | None, version: int | None = None) -> list[dict]:
+    """Every finished eval (eval.json present), newest first, with its key scores per class, staleness and whether
+    it is on the model's own test set (eval.json's version is the model's and it has no model_class_ids)."""
     out = []
     for d in sorted((Path(mdir) / "eval").glob("*/eval.json")) if (Path(mdir) / "eval").is_dir() else []:
         ev = _read_json(d)
@@ -69,7 +72,8 @@ def evals(mdir: Path, best_sha: str | None) -> list[dict]:
                   for c, fig in (m.get("classes") or {}).items()}
         out.append({"key": d.parent.name, "ended": ev.get("ended", ""), "frames": ev.get("frames"),
                     "sensor_width": ev.get("sensor_width"), "scores": scores,
-                    "stale": bool(best_sha and ev.get("weights_sha256") != best_sha)})
+                    "stale": bool(best_sha and ev.get("weights_sha256") != best_sha),
+                    "own": ev.get("version") == version and "model_class_ids" not in ev})
     return sorted(out, key=lambda e: (e["ended"], e["key"]), reverse=True)    # a -b re-eval sorts after its base
 
 
@@ -77,7 +81,7 @@ def stale_sets(ev: list[dict]) -> list[str]:
     """Test sets none of whose evals scored today's best.pt (newest stale key of each): re-evaluating one adds an
     eval keyed -b<sha> beside the stale one (run.params), after which that test set is no longer listed here."""
     sets: dict[str, list[dict]] = {}
-    for e in ev:                                   # newest first
+    for e in (e for e in ev if e["own"]):          # newest first; another set's is re-run from Compare
         sets.setdefault(re.sub(r"-b[0-9a-f]{8}$", "", e["key"]), []).append(e)
     return [group[0]["key"] for group in sets.values() if all(e["stale"] for e in group)]
 
@@ -106,7 +110,8 @@ def row(folder: Path, mid: str, data_dir=None) -> dict:
     arch, t = rec.get("arch", {}), rec.get("train", {})
     best = mdir / "checkpoints" / "best.pt"
     best_sha = versions.sha256_file(best) if best.is_file() else None
-    ev = evals(mdir, best_sha)
+    version = (t.get("dataset") or {}).get("version")
+    ev = evals(mdir, best_sha, int(version) if version is not None else None)
     converted = (mdir / "int8" / "model_int8.tflite").is_file() and any((mdir / "targets").glob("*/fit.json"))
     benched = bench_tested(data_dir, mdir)
     status = ("bench tested" if benched else "converted" if converted else "evaluated" if ev
@@ -115,7 +120,7 @@ def row(folder: Path, mid: str, data_dir=None) -> dict:
     return {"id": mid, "kind": arch.get("kind", ""), "type": t.get("model_type", arch.get("family", "")),
             "size": arch.get("size", ""), "input": t.get("tile"), "classes": arch.get("classes", []),
             "class_names": {str(c): n for c, n in zip(t.get("class_ids") or [], arch.get("classes", []))},
-            "data": t.get("data", "project"), "version": (t.get("dataset") or {}).get("version"),
+            "data": t.get("data", "project"), "version": version,
             "date": (recorded[0].get("at") or "")[:16].replace("T", " "),
             "epochs": t.get("epochs"), "done": len(models.read_metrics(mdir)),
             "bytes": best.stat().st_size if best_sha else None, "status": status, "evals": ev,

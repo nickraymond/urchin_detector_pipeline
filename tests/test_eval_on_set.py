@@ -85,3 +85,27 @@ def test_refusals_say_why(project, jc):
     (versions.root(project) / "v1" / "manifest.json").write_text(json.dumps(hand))
     with pytest.raises(JobError, match="no longer the one test set"):
         runs.params(project, a.name, predictor=FAKE, test_set=key)
+
+
+def test_an_eval_on_another_models_test_set_is_never_read_as_the_models_own_score(project, jc):
+    """QE PR 173: the model list's headline, its stale line and the combined view take own-set evals only."""
+    import shutil
+
+    from app.evaluate import combined, listing
+    a = model(project, "a")
+    on = evaluate(jc, project, a.name)["key"]
+    fake_export(project, dive("reef", 1, 8) + dive("cove", 2, 4) + dive("wall", 3, 3) + dive("bay", 4, 5))
+    assert versions.freeze(project)["number"] == 2
+    b = model(project, "b", dataset={"version": 2, "hash": "h2"})
+    own = evaluate(jc, project, b.name)["key"]
+    with pytest.raises(JobError, match="its width is part of the set"):    # QE nit: never silently replaced
+        runs.params(project, b.name, predictor=FAKE, test_set=on, sensor_width=640)
+    evaluate(jc, project, b.name, test_set=on)                           # v1's test set: not b's own
+    on_w = f"{on}-w640"                                                  # as if v1's set at a sensor width
+    shutil.copytree(runs.eval_dir(project, b.name, on), runs.eval_dir(project, b.name, on_w))
+    row = listing.row(project, b.name)
+    assert {e["key"]: e["own"] for e in row["evals"]} == {own: True, on: False, on_w: False}
+    assert [e["key"] for e in row["evals"] if e["own"] and not e["sensor_width"]] == [own]   # the headline's
+    assert combined.pairs(project, [])["rows"] == []
+    (b / "checkpoints" / "best.pt").write_bytes(b"weights resumed")       # every eval of b is stale now
+    assert listing.row(project, b.name)["stale"] == [own]                  # another set's is re-run from Compare

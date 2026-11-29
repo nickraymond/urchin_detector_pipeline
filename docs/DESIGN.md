@@ -865,6 +865,10 @@ unchanged. `eval.json`'s `class_ids` stay the set's (they key its frames), with 
 draws those only. When the set's classes are the model's own, the job is a plain eval of that version (no extra
 fields). Refused, with the reason: a key that is not a test set, a set no model was evaluated on, a model with none
 of the set's classes. The model list's Evaluate route takes `test_set` (the page is 5c).
+QE PR 173: such an eval sits in the same `eval/` folder, so `listing.evals` marks `own` (eval.json's version is
+the model's and it has no `model_class_ids`); the model list's headline score, its stale line and the combined
+view's `-w` rows read own evals only. A sensor width given beside `test_set` that is not the set's is refused (the
+width is part of the set).
 
 ### Planned for S7 (what runs where, on the boards) — Build 2 lead 2's plan, 2026-11-27 (CLAUDE.md rule 7); becomes as-built as bites land
 

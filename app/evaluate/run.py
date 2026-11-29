@@ -160,7 +160,12 @@ def params(folder: Path, model_id: str, predictor: str | None = None, sensor_wid
     if test_set:
         on = _on_set(folder, model_id, test_set, ids)
         version, frames = on.pop("version"), on.pop("frames")
-        sensor_width = on.pop("sensor_width")
+        set_width = on.pop("sensor_width")
+        if sensor_width is not None and sensor_width != set_width:      # QE PR 173 nit: never silently replaced
+            raise JobError(f"Test set {test_set} is {'at a ' + str(set_width) + ' px sensor' if set_width else 'at full frames'}: "
+                           f"its width is part of the set, so a sensor width of {sensor_width} px cannot be added. "
+                           "Pick the test set with that width instead.")
+        sensor_width = set_width
         if sorted(on["test_class_ids"]) == sorted(ids):
             on = {}                            # the model's own classes: the plain eval, keyed the same
     else:
