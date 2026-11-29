@@ -623,10 +623,9 @@ class N6:
         line = next((l.strip() for l in out.splitlines() if "LIBUSB_ERROR_ACCESS" in l), None)
         if line:
             raise Stop(NO_ANSWER, f"the {self.NAME}'s bootloader ({self.DFU_ID}) is on the USB, but dfu-util was "
-                                  f"refused access to it: {line}. Nothing was written. Recovery: the Pi needs a udev "
-                                  f"rule that lets the agent's user open {self.DFU_ID} (for example OpenMV's "
-                                  "99-openmv-dfu.rules, with that user in its group, such as plugdev), then a udev "
-                                  "reload; that is a write under /etc, so a reviewed card of its own. Then run the card "
+                                  f"refused access to it: {line}. dfu-util wrote nothing in this step. Recovery: the Pi "
+                                  f"needs a udev rule for {self.DFU_ID} that gives the agent's user access to it, then "
+                                  "a udev reload; that is a write under /etc, so a reviewed card of its own. Then run the card "
                                   f"again as a new card. The {self.NAME} stays in its bootloader until then: a "
                                   "restore-only card boots it once access works")
 
