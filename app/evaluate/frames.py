@@ -73,12 +73,15 @@ def _one(sample: dict, boxes: list, c: int, threshold: float) -> dict:
     return {"true": t, "pred": p, "hit": hit, "found": found}
 
 
-def rows(data: dict, sort: str = "count") -> list[dict]:
+def rows(data: dict, sort: str = "count", classes=None) -> list[dict]:
+    """Per test frame: its classes' boxes and the frame's missed, false and |count error|; with `classes`, over
+    those of the eval's scored classes only (the Compare page's side by side, QE PR 175)."""
     ev, thr = data["eval"], float(data["eval"]["threshold"])
+    scored = [c for c in ev.get("scored_class_ids") or ev["class_ids"] if classes is None or int(c) in classes]
     out = []
     for i, s in enumerate(data["frames"]):
         per, missed, false, err = [], 0, 0, 0
-        for c in ev.get("scored_class_ids") or ev["class_ids"]:
+        for c in scored:
             m = _one(s, data["predictions"].get(s["file"], []), int(c), thr)
             n_t, n_p, n_f = len(m["true"]), len(m["pred"]), int(m["found"].sum())
             if n_t or n_p:

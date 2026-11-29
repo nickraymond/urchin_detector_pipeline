@@ -241,15 +241,28 @@ FIGURES = {"within_20": "within ±20 %", "within_20_strict": "within 20 % (stric
 SHARES = ("within_20", "within_20_strict", "empty_with_pred", "precision", "recall", "ap50", "small_recall")
 
 
+def shared_classes(result: dict) -> tuple[list[int], list[int]]:
+    """The classes every model with an eval here scored (side by side compares those only, QE PR 175), and the set's
+    other classes, left out of it: an eval on another model's test set scores only the set's classes it has."""
+    scored = [set(int(c) for c in m["eval_json"].get("scored_class_ids") or m["eval_json"]["class_ids"])
+              for m in result["models"] if m["eval"]]
+    shared = set.intersection(*scored) if scored else set()
+    return ([c for c in result["class_ids"] if int(c) in shared],
+            [c for c in result["class_ids"] if int(c) not in shared])
+
+
 def side_by_side(folder: Path, result: dict) -> list[dict]:
     """The same test frames for every model with an eval: per frame and model, |count error|, missed and false
-    boxes at the threshold (bite 3's rows); the frames where the models disagree most first (the spread of their
-    count errors, then their summed missed + false boxes), then by file name."""
+    boxes at the threshold (bite 3's rows) over the classes all of them scored (shared_classes); the frames where
+    the models disagree most first (the spread of their count errors, then their summed missed + false boxes),
+    then by file name."""
     from app.evaluate import frames as eval_frames
+    shared = {int(c) for c in shared_classes(result)[0]}
     per = {}
     for m in result["models"]:
         if m["eval"]:
-            per[m["id"]] = {r["file"]: r for r in eval_frames.rows(eval_frames.load(folder, m["id"], m["eval"]["key"]))}
+            per[m["id"]] = {r["file"]: r for r in eval_frames.rows(eval_frames.load(folder, m["id"], m["eval"]["key"]),
+                                                                    classes=shared)}
     if not per:
         return []
     out = []

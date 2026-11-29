@@ -52,6 +52,7 @@
 <h3>The same frames side by side</h3>
 <p class="hint">Where the models disagree most first (the spread of their count errors). Click a frame to see every
   model's boxes on it: true found white, true missed red, predicted found yellow, predicted false cyan.</p>
+{% if shared[1] %}<p class="hint" id="left-out">Counted on {% for c in shared[0] %}{{ names.get(c | string, "class " ~ c) }}{% if not loop.last %}, {% endif %}{% else %}no class{% endfor %} only, the classes every model here was scored on; left out: {% for c in shared[1] %}{{ names.get(c | string, "class " ~ c) }}{% if not loop.last %}, {% endif %}{% endfor %} (a model scored on another model's test set has only its own classes).</p>{% endif %}
 <table class="stages" id="frame-grid"><thead><tr><th>#</th><th>Frame</th>{% for x in result.models if x.eval %}<th>{{ x.id }}: count error · missed · false</th>{% endfor %}</tr></thead><tbody>
 {% for r in frames %}<tr><td>{{ loop.index }}</td><td><a href="{{ viewer[loop.index0].src }}" data-i="{{ loop.index0 }}">{{ r.file }}</a></td>
   {% for x in result.models if x.eval %}{% set cell = r.models[x.id] %}<td>{{ cell.count_error }} · {{ cell.missed }} · {{ cell.false }}</td>{% endfor %}</tr>{% endfor %}
