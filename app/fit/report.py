@@ -62,8 +62,9 @@ MVP_PAIR = ("Detector", "Segmenter")          # spec: "The MVP puts two models o
 
 
 def several_runs(dirs: list[Path], own: Path) -> list[dict]:
-    """Every several-models run (S7 bite 6) on a real unit in these data folders that answers: done with a median of
-    its final mode (D83), or stopped with `no_room`. Other stops and fake units are left out."""
+    """Every several-models run (S7 bite 6) on a real unit in these data folders that answers (D108): done with every
+    window of the card complete and a median of its final mode (D83), or stopped with `no_room` (an answer, not a
+    fault). A stall, restore_failed or any other stop, and fake units, are left out."""
     out = []
     for d in dirs:
         top = Path(d) / "bench"
@@ -74,7 +75,8 @@ def several_runs(dirs: list[Path], own: Path) -> list[dict]:
             v = bench_runs.several_summary(p.parent)
             if run.get("outcome") == "stopped: no_room":
                 answer = "no_room"
-            elif run.get("outcome") == "done" and v and v["median_ms"] is not None:
+            elif (run.get("outcome") == "done" and v and v["median_ms"] is not None       # D108: ended clean,
+                  and v["windows"] + ((v.get("earlier") or {}).get("windows") or 0) == card.get("windows")):  # all windows
                 answer = "together" if v["mode"] == "together" else "one after the other"
             else:
                 continue
@@ -120,6 +122,7 @@ def several(rows: list[dict], together: dict, runs: list[dict] = ()) -> dict:
         combos = [{**c, "runs": _measured(c, t["best"], runs, cam)} for c in t["combos"]]
         for c in combos:
             c["answer"] = c["runs"][0]["answer"] if c["runs"] else None
+        src = None                          # D108: the run a measured headline came from, named beside it
         if n == 0:
             head, why = "no kind runs", "no candidate of any kind runs on this camera"
         elif n == 1:
@@ -129,15 +132,16 @@ def several(rows: list[dict], together: dict, runs: list[dict] = ()) -> dict:
             pair = next((c for c in combos if tuple(c["labels"]) == MVP_PAIR), None)
             pick = full if full["runs"] else pair if n == 3 and pair and pair["runs"] else None
             if pick is None:
-                head = "not decided yet"
+                head, src = "not decided yet", None
                 why = ("no several-models run of these on the board yet (the rig cards, TRACKER S7 bite 6); "
                        "the headline needs one (D107)")
             else:
-                head = HEADLINES[pick["answer"]]
-                why = _why(pick["runs"][0], pick["labels"]) + (
-                    "" if pick is full else "; all three together not run on the board yet")
+                head, src = HEADLINES[pick["answer"]], pick["runs"][0]
+                why = _why(src, pick["labels"]) + (
+                    "" if pick is full else "; decided by the detector + segmenter pair: all three together not run "
+                                            "on the board yet")
         fit = [c for c in t["combos"] if c["fits"]]
-        out[cam] = {"headline": head, "why": why, "best": t["best"], "combos": combos, "note": t["note"],
+        out[cam] = {"headline": head, "why": why, "source": src, "best": t["best"], "combos": combos, "note": t["note"],
                     "stored": (None if not t["combos"] else
                                f"{len(fit)} of {len(t['combos'])} combinations fit side by side"
                                if all(c["fits"] is not None for c in t["combos"]) else "limit not known")}

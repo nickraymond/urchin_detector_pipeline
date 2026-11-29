@@ -97,7 +97,7 @@
   {% if not t.combos %}<tr><td>{{ label }}<br><b>{{ s.headline }}</b></td><td colspan="5" class="hint">{% if t.best %}only one kind has a candidate that runs here so far{% else %}no candidate runs here yet{% endif %}</td></tr>{% endif %}
   {% for combo in s.combos %}
   <tr class="{{ 'fit-runs' if combo.fits else ('fit-no' if combo.fits is not none else '') }}">
-    {% if loop.first %}<td rowspan="{{ t.combos | length }}">{{ label }}<br><b>{{ s.headline }}</b> <span class="hint">({{ s.why }})</span><br><span class="hint">{{ t.note }}{% if t.taken %} ({{ mib(t.taken) }} of {{ mib(t.room) }}){% endif %}</span></td>
+    {% if loop.first %}<td rowspan="{{ t.combos | length }}">{{ label }}<br><b>{{ s.headline }}</b> <span class="hint">({{ s.why }}{% if s.source %}; from {% if s.source.href %}<a href="{{ s.source.href }}">card {{ s.source.card }}, run {{ s.source.run }}</a>{% else %}card {{ s.source.card }}, run {{ s.source.run }} in {{ s.source.folder }}{% endif %}{% endif %})</span><br><span class="hint">{{ t.note }}{% if t.taken %} ({{ mib(t.taken) }} of {{ mib(t.room) }}){% endif %}</span></td>
     <td rowspan="{{ t.combos | length }}">{% for kind, b in t.best.items() %}{{ kind }}: {{ b.key }} <span class="hint">{{ mib(b.bytes) }}{% if b.mark %} · {{ b.mark }}{% endif %}</span><br>{% endfor %}</td>{% endif %}
     <td>{{ combo.labels | join(" + ") }}</td><td>{{ mib(combo.bytes) }}</td>
     <td>{% if combo.fits is none %}<span class="hint">limit not known</span>{% elif combo.fits %}<b>fit</b>, {{ mib(combo.left) }} left{% else %}<b>do not fit</b>: {{ mib(-combo.left) }} too much{% endif %}</td>

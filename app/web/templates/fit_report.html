@@ -30,7 +30,7 @@
 <table class="fit-detail">
   <tr><th>Camera</th><th>Headline</th><th>Best of each kind that runs</th><th>Stored together (laptop)</th><th>On the board</th></tr>
   {% for c, label in cameras %}{% set s = several[c] %}<tr><td>{{ label }}</td>
-    <td><b>{{ s.headline }}</b><br><span class="hint">{{ s.why }}</span></td>
+    <td><b>{{ s.headline }}</b><br><span class="hint">{{ s.why }}{% if s.source %}; from {% if s.source.href %}<a href="{{ s.source.href }}">card {{ s.source.card }}, run {{ s.source.run }}</a>{% else %}card {{ s.source.card }}, run {{ s.source.run }} in {{ s.source.folder }}{% endif %}{% endif %}</span></td>
     <td>{% for kind, b in s.best.items() %}{{ kind }}: {{ b.key }} <span class="hint">{{ mib(b.bytes) }}</span><br>{% else %}<span class="hint">none</span>{% endfor %}</td>
     <td>{% if s.combos %}{{ s.stored }}{% for combo in s.combos %}<br><span class="hint">{{ combo.labels | join(" + ") }}: {% if combo.fits is none %}limit not known{% elif combo.fits %}fit, {{ mib(combo.left) }} left{% else %}do not fit, {{ mib(-combo.left) }} too much{% endif %}</span>{% endfor %}<br><span class="hint">{{ s.note }}</span>{% else %}<span class="hint">fewer than two kinds: nothing to store together</span>{% endif %}</td>
     <td>{% if s.combos %}{% for combo in s.combos %}{{ combo.labels | join(" + ") }}: {% include "_several_runs.html" %}<br>{% endfor %}{% else %}<span class="hint">nothing to run together</span>{% endif %}</td></tr>
