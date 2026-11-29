@@ -78,7 +78,7 @@ def bench_runs_in(dirs: list[Path]) -> list[dict]:
             run, card = _read(p) or {}, _read(p.parent / "card.json") or {}
             if run.get("fake") or run.get("outcome") != "done" or not card:
                 continue
-            summ = bench_runs.summary(p.parent)
+            summ = bench_runs.summary(p.parent, d)        # d: its meter checks (S7 bite 7b) are in the same folder
             medians = {name: m["median_ms"] for name, m in summ["models"].items() if m.get("median_ms") is not None}
             if medians:
                 out.append({"run": p.parent.name, "folder": str(d), "board": run.get("board"), "method": method(card),

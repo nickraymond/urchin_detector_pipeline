@@ -214,7 +214,7 @@ def validated(data_dir, unit: str, meter: dict, started: str | None) -> dict | N
     or None ("not validated")."""
     same = [c for c in checks(data_dir) if c.get("passed") and c.get("unit") == unit
             and all(c.get(k) == meter.get(k) for k in ("kind", "address", "channel"))
-            and started and str(c.get("at", "")) < started]
+            and started and str(c.get("at", "")) <= started]
     return max(same, key=lambda c: c["at"]) if same else None
 
 
@@ -237,3 +237,55 @@ def energy(folder: Path, run: dict, windows: list[dict], data_dir=None) -> dict:
             "load_mW": mid([e["load_mW"] for e in per if e["load_mW"] is not None]),
             "idle_mW": mid([e["idle_mW"] for e in per if e["idle_mW"] is not None]),
             "validated": check is not None, "check": check, "fake": m.get("kind") == "fake"}
+
+
+# -- the power-over-time chart (bite 7b) --
+
+def chart(folder: Path, windows: list[dict], width: int = 480, height: int = 90, most: int = 600) -> dict | None:
+    """Points for an inline SVG of mW over the run (at most `most`, every k-th row), with each window's span; None
+    when the run has no rows. Plain numbers in SVG units; the template draws them."""
+    samples = rows(folder)
+    if not samples:
+        return None
+    t_lo, t_hi = samples[0][0], samples[-1][0]
+    lo, hi = min(mw for _, mw in samples), max(mw for _, mw in samples)
+    span_t, span_w = (t_hi - t_lo) or 1.0, (hi - lo) or 1.0
+    x = lambda t: round((t - t_lo) / span_t * width, 1)                     # noqa: E731
+    y = lambda mw: round(height - (mw - lo) / span_w * height, 1)            # noqa: E731
+    step = max(1, len(samples) // most)
+    return {"width": width, "height": height, "seconds": round(t_hi - t_lo, 1), "min_mW": lo, "max_mW": hi,
+            "points": " ".join(f"{x(t)},{y(mw)}" for t, mw in samples[::step]),
+            "windows": [{"x": x(w["t0"]), "w": max(0.5, round(x(w["t1"]) - x(w["t0"]), 1))}
+                        for w in windows if w.get("t0") is not None and w.get("t1") is not None]}
+
+
+# -- the known-load check (bite 7b): a reviewed card, run by the worker, saved in meter_checks.jsonl --
+
+TOLERANCE_PCT = 5.0       # D86b (Lead call): the default; the card's writer may set another, and the review sees it
+CHECK_S = 10.0
+
+
+def known_load(mc: MeterConfig, board: str, expected_mW: float, tolerance_pct: float, seconds: float,
+               folder: Path, sleep=time.sleep, **fake) -> dict:
+    """Run the meter on `board`'s channel for `seconds` with the known load attached, and compare its mean with the
+    expected mW. Rows go to the run's power.jsonl like any run's."""
+    m = open_meter(mc, **fake)
+    if hasattr(m, "busy"):
+        m.busy = True                        # the fake meter: the known load is on
+    t0 = time.time()
+    m.start(Path(folder) / "power.jsonl", board, mc.channels[board])
+    try:
+        sleep(seconds)
+    finally:
+        m.stop()
+    mean, n = _mean(rows(folder), t0, time.time())
+    passed = mean is not None and abs(mean - expected_mW) <= expected_mW * tolerance_pct / 100.0
+    return {**mc.record(board), "unit": mc.unit, "expected_mW": expected_mW, "tolerance_pct": tolerance_pct,
+            "seconds": seconds, "mean_mW": mean, "rows": n, "passed": passed}
+
+
+def save_check(data_dir, result: dict) -> None:
+    p = Path(data_dir) / "bench" / "meter_checks.jsonl"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p, "a", encoding="utf-8") as f:
+        f.write(json.dumps(result, sort_keys=True) + "\n")

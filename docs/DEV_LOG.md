@@ -17,6 +17,22 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-29 — Sprint S7 — Bite 7: the power add-on on a fake meter (builder 8)
+**Branch:** sprint/7-power (7a, PR 176), sprint/7-power-b (7b, on 7a's head)
+**Done:**
+- 7a: a meter per unit under `[bench.meters.<unit>]` (kind, address, channels per board, hz), with pluggable kinds
+  (only "fake" built) and `power.jsonl` per metered run. Each window carries `t0`/`t1`, with an 11 s idle wait before
+  it only when a meter is listed. Gross and net mJ per inference come from D86's formula. A run with no meter, no
+  channel or several models says "not measured" with why, and a metered one says "not validated".
+- 7b: a power-over-time chart under each metered run, a known-load check card (saved pass or fail; a pass validates
+  later runs on that channel), and energy on What runs where. Lead calls D86a and D86b (lead 6).
+**Broke/surprised us:** the fake board answers at once, so a fake-metered window had no rows inside it. The page said
+"not measured" with why. With the fake meter on, a fake window now lasts 0.5 s.
+**Next:** a real meter kind once Nick gives nereus001's N6 monitor chip and channel; until board-side marks exist,
+every energy number says "window mean, includes session overhead".
+
+---
+
 ## 2026-11-29 — Sprint S7 — Bite 6a: several models on one camera, the runner (S7 builder 6)
 **Branch:** sprint/7-bite6-several
 **Done:** a "Several models" card (2 or 3 files): each window loads them together in one script with the peak memory,

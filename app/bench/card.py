@@ -138,7 +138,12 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
     power_cycle = str(form.get("power_cycle", "")).strip().lower() in ("on", "1", "true", "yes")
     if power_cycle and (board != "pi" or restore_only or rom_models or given or str(form.get("models", "")).strip()):
         problems.append("a power-cycle card is a Pi card with no models, no /rom models, no image and no restore")
-    models = [] if restore_only or rom_models or given or power_cycle else _models(data_dir, form.get("models", ""),
+    # S7 bite 7b (D86): the meter's known-load check, on a reviewed card: no models; the load and its expected mW
+    meter_check = str(form.get("meter_check", "")).strip().lower() in ("on", "1", "true", "yes")
+    check = _meter_check(form, unit_name, board, bench, problems) if meter_check else None
+    if meter_check and (restore_only or rom_models or given or power_cycle or str(form.get("models", "")).strip()):
+        problems.append("a known-load check card has no models, no /rom models, no image, no restore and no power cycle")
+    models = [] if restore_only or rom_models or given or power_cycle or meter_check else _models(data_dir, form.get("models", ""),
                                                                                    problems)
     if board == "ae3" and ae3_route == "romfs0" and models:      # only the AE3 step's /rom compiles (bite 5b-i)
         from app.bench.ae3_board import rom_file_checked
@@ -165,7 +170,7 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
     # exec by default, as the earlier work did; "per stage" (one mpremote session per stage) stays for diagnosis
     on = lambda key: str(form.get(key, "")).strip().lower() in ("on", "1", "true", "yes")
     per_stage = on("per_stage")
-    camera = board in ("n6", "ae3") and not restore_only and not power_cycle
+    camera = board in ("n6", "ae3") and not restore_only and not power_cycle and not meter_check
     if per_stage and not camera:
         problems.append("only an N6 or AE3 card that times something can time per stage")
     one_exec = camera and not per_stage
@@ -222,6 +227,7 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
                        f"{'the rig backup (the October state)' if restore_to == 'backup' else 'the stock v5.0.1 image'}"
                        if restore_only
                        else "none: the card power-cycles the rig (app/bench/power.py) and times nothing" if power_cycle
+                       else "none: the card reads the meter with a known load attached and times nothing" if meter_check
                        else "none: the card writes the image, lists /rom and restores" if given and not rom_models
                        else FRAMES_N6 if board == "n6" else FRAMES_N6.replace("N6", "AE3") if board == "ae3"
                        else "one seeded synthetic image at each model's input size, sent as a file (D83)"),
@@ -241,9 +247,44 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
             **({"probe_sessions": probe, "probe_when": probe_when} if probe else {}),
             **({"free_first": True} if free_first else {}),       # recorded either way on a camera card (D83f)
             **({"restore_to": restore_to} if restore_only else {}),
-            **({"ae3_route": ae3_route} if board == "ae3" and not power_cycle else {}),
+            **({"ae3_route": ae3_route} if board == "ae3" and not power_cycle and not meter_check else {}),
             **({"power_cycle": True} if power_cycle else {}),
+            **({"meter_check": check} if meter_check else {}),
             **({"romfs_image": romfs_image} if romfs_image else {})}
+
+
+def _meter_check(form, unit_name, board, bench, problems) -> dict | None:
+    """The known-load check's settings: the load (what it is), its expected mW, the tolerance and the seconds. The
+    unit's meter must list a channel for the board (never guessed)."""
+    from app.bench import meter
+    mc = bench.meters.get(unit_name) if bench else None
+    why = meter.why_not(mc, unit_name, board)
+    if why:
+        problems.append(f"a known-load check needs a meter channel: {why}")
+    what = " ".join(str(form.get("load_what", "")).split())
+    if not what:
+        problems.append("a known-load check names its load (e.g. the resistor and the supply voltage)")
+    source = " ".join(str(form.get("load_source", "")).split())
+    if not source:          # D86b: the expected mW is never a guess
+        problems.append("a known-load check names where its expected mW comes from (the resistor's measured value, or "
+                        "a reference supply's reading)")
+    nums = {}
+    for key, default, lo, hi in (("load_mW", None, 0.0, 1e6), ("tolerance_pct", meter.TOLERANCE_PCT, 0.1, 50.0),
+                                 ("check_s", meter.CHECK_S, 1.0, 600.0)):
+        raw = str(form.get(key, "") or "").strip()
+        try:
+            v = float(raw) if raw else default
+        except ValueError:
+            v = None
+        low_ok = v is not None and (v > lo if key == "load_mW" else v >= lo)
+        if not (low_ok and v <= hi):
+            problems.append(f"{key} must be a number from {lo:g} to {hi:g}" + (" (the load's expected mW)"
+                                                                              if key == "load_mW" else ""))
+        nums[key] = v
+    if why or not what or not source or None in nums.values():
+        return None
+    return {"load_what": what, "load_source": source, "expected_mW": nums["load_mW"], "tolerance_pct": nums["tolerance_pct"],
+            "seconds": nums["check_s"], "channel": mc.channels[board]}
 
 
 def has_restore_rule(rules) -> bool:

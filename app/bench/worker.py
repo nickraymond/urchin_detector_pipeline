@@ -249,6 +249,31 @@ def _stop_meter(meter) -> None:
         meter.stop()
 
 
+def _meter_check(job, cfg, unit, c, folder, run) -> None:
+    """A known-load check card (D86): the meter on the board's channel for the card's seconds; pass or fail is saved
+    in bench/meter_checks.jsonl, and only a pass makes later runs on that channel "validated"."""
+    from app.bench import meter as meters
+    mc, want = cfg.bench.meters.get(unit.name), c["meter_check"]
+    why = meters.why_not(mc, unit.name, c["board"])
+    if not why and mc.channels[c["board"]] != want["channel"]:
+        why = f"the meter now lists channel {mc.channels[c['board']]} for the {c['board']}, not the card's {want['channel']}"
+    if why:
+        run.update(outcome="stopped: refused", ended=_now(), error=f"not run: {why}. Nothing was read.")
+        _write(folder / "run.json", run)
+        raise RuntimeError(f"the known-load check was not run: {why}. Write a new card.")
+    jw.emit("progress", message=f"reading the meter for {want['seconds']:g} s with {want['load_what']}")
+    result = meters.known_load(mc, c["board"], want["expected_mW"], want["tolerance_pct"], want["seconds"], folder,
+                               **job.get("fake_meter", {}))
+    result.update(at=_now(), load_what=want["load_what"], load_source=want.get("load_source"), card=c["number"],
+                  run_id=folder.name)
+    meters.save_check(cfg.data_dir, result)
+    run.update(outcome="done", ended=_now(), meter_check=result)
+    _write(folder / "run.json", run)
+    mean = "no rows" if result["mean_mW"] is None else f"{result['mean_mW']:.1f} mW"
+    jw.emit("done", message=f"known-load check {'PASS' if result['passed'] else 'FAIL'}: mean {mean} against "
+                            f"{want['expected_mW']:g} mW ± {want['tolerance_pct']:g} %")
+
+
 def _power_cycle(job, cfg, unit, folder, run) -> None:
     """A power-cycle card: the cycle, its result in run.json; a stop rule ends the job with what to do next."""
     from app.bench import power
@@ -301,6 +326,8 @@ def main() -> None:
     run["job_id"] = job.get("job_id")             # the page reads the job's state (a Cancel ends the worker at once)
     if c.get("power_cycle"):                          # the rig's power cycle (app/bench/power.py): no board is opened
         return _power_cycle(job, cfg, unit, folder, run)
+    if c.get("meter_check"):                          # S7 bite 7b: the meter's known-load check; no board is opened
+        return _meter_check(job, cfg, unit, c, folder, run)
     try:
         board = open_board(unit, c["board"], data_dir, bench=cfg.bench, log_dir=folder,
                            **board_settings(c, unit), **_fake_settings(job, cfg, unit, c))
