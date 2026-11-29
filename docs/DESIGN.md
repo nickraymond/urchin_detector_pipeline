@@ -1340,6 +1340,39 @@ stored-together answer, never guessed.
 
 ## Bench / test results
 
+**S7 bite 9, 2026-11-29 — YOLOX Nano + P2 (D97) beside plain Nano, through the real `convert` job.** Untrained, 5
+classes, seeded weights and D55's noise calibration; 24 jobs (8 candidates × Pi, N6, AE3) on a scratch app with its
+own data folder (`~/NereusData/urchin_detector_pipeline/scratch_b8_p2/`, outside git), all "done". Compiler results:
+nothing ran on a board; AE3 times are Vela's estimates; the Pi column is LiteRT 2.2.0 on the laptop, one thread, a
+laptop figure that says nothing about the Pi. Known-good: plain Nano's four 8-bit files are byte-identical (sha256) to
+the ones the rig timed (`bench_app_2/fit/`). P2 as built (builder's readings in PR 171): plain Nano plus one top-down
+step to stride 4 (32 channels) and a 4th head; its stride-8/16/32 maps equal plain Nano's given the same weights
+(`tests/test_modeldefs.py`).
+
+| Input | Model | Output cells | N6 (4.0.0): steps hardware + hybrid + software; memory | AE3 (Vela 5.0.0): NPU + CPU operators; memory; estimate (/flash, /rom) | Pi: operators; laptop ms; laptop peak |
+|---|---|---|---|---|---|
+| 192 | plain | 756 | 117 + 2 + 0 of 119; 252 KiB | 378 + 0; 288 KiB; 16.24, 17.37 ms | 370; 1.51 ms; 38.3 MiB |
+| 192 | P2 | 3,060 | 131 + 3 + 0 of 134; 771 KiB | 439 + 0; 497 KiB; 29.28, 30.41 ms | 429; 2.11 ms; 39.3 MiB |
+| 256 | plain | 1,344 | 117 + 2 + 0 of 119; 608 KiB | 378 + 0; 512 KiB; 28.11, 28.94 ms | 370; 2.11 ms; 39.4 MiB |
+| 256 | P2 | 5,440 | 131 + 3 + 0 of 134; 1,882 KiB | 439 + 0; 879 KiB; 51.24, 52.08 ms | 429; 3.82 ms; 41.5 MiB |
+| 320 | plain | 2,100 | 117 + 2 + 0 of 119; 741 KiB | 378 + 0; 800 KiB; 43.24, 43.98 ms | 370; 3.21 ms; 40.2 MiB |
+| 320 | P2 | 8,500 | 131 + 3 + 0 of 134; 2,509 KiB | 439 + 0; 1,371 KiB; 79.35, 80.11 ms | 429; 5.75 ms; 43.7 MiB |
+| 416 | plain | 3,549 | 117 + 2 + 0 of 119; 1,847 KiB | 378 + 0; 1,352 KiB; 73.29, 73.50 ms | 370; 5.30 ms; 43.5 MiB |
+| 416 | P2 | 14,365 | 132 + 3 + 0 of 135; 4,424 KiB | 439 + 0; 2,314 KiB; 134.30, 134.55 ms | 429; 9.75 ms; 50.7 MiB |
+
+Files: P2 adds 40-90 KB at every size (N6 1.18-1.21 → 1.25-1.28 MB; AE3 /flash 1.00 → 1.05 MB; Pi 1.16 → 1.22
+MB), far under the 24 MiB model areas. Read from the table:
+- **Output cells: 4.05× plain Nano at every size** (the stride-4 map holds (px/4)², 64/21 times the other three
+  together), as D97 expected ("about 4x").
+- **Placement: P2 places as fully as plain Nano.** N6: no software step; one more hybrid step (3 against 2, each
+  the nearest-upsampling `DepthToSpace`, which ST runs partly on the CPU: the new branch adds one upsample). AE3: 0
+  CPU operators at every size. Pi: every operator built in.
+- **Memory grows with the stride-4 map:** N6 compiler memory 2.4-3.4× plain (4.3 MiB at 416 px); Vela's 1.7× (2.3
+  MiB at 416 px, against the 3.9 MiB the AE3 had free in the earlier work after a 1 MB model: a reference, not
+  re-measured, and the heap check of D82 decides on the board).
+- **Vela's estimate: about 1.8× plain** (29 against 16 ms at 192 px, 51 against 28 ms at 256 px). On the laptop's
+  LiteRT P2 is 1.4-1.8× plain. Measured board times are the rig's cards (bite 9); n = 1 compile each, untrained.
+
 **S8, 2026-11-28 — the first long pre-training run on Urchinbot (paused at epoch 65 of 120; not finished).**
 YOLOX-Nano, plain first layer, 256 px tiles, one class "urchin", from scratch, seed 0, "standard + blur + haze",
 batch 32, on the Apple GPU (the D65 check passed: worst gradient difference 0.19 %). Data: a copy of `s8_squares`
