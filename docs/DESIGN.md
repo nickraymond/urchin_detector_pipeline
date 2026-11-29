@@ -1237,6 +1237,26 @@ for `sequence`, `gc.mem_free()` as D83); **bite 6c** reads these runs into the p
 and `/fit/report` ("both at once", "one after the other", "one kind only"), in place of D107's "not decided yet"
 wherever a measured run exists.
 
+**As built, bite 7a** (the power add-on, D86; `app/bench/meter.py`, `units.py`, `worker.py`, `run.py`, `bench_card.html`;
+`tests/test_bench_meter.py`): a meter is listed per unit under `[bench.meters.<unit>]` in config.local.toml (kind,
+address, `channels = { n6 = 1, ... }`, hz; `config.example.toml`). Kinds are pluggable (`meter.KINDS`: a class with
+`start(path, board, channel)` and `stop()`, or a `Polled` one giving `read(channel) -> (V, mA)`). Only the fake kind is
+built. It goes with the fake unit only, and the fake unit takes no other kind. Any other kind is left out as "not built
+yet", with that in the page's warnings. A real kind is added once its chip is known: Nick has nereus001's N6 monitor's
+chip and channel. A board without a listed channel, a unit without a meter and a several-models card all run as before,
+and each run's model rows say "not measured" with the reason (`run.json` `meter_why`). On a metered run the worker
+starts the meter on the card's board before the windows (`run.json` `meter`: kind, address, board, channel, hz,
+idle_s). Rows go to `power.jsonl` (laptop epoch `ts`, board, channel, V, mA, mW). Before each window it waits idle_s +
+1 s (10 s, fixed for a real kind; the fake one may shorten it for tests), so D86's idle baseline exists. Each timing
+line gains `t0`/`t1` on the same clock. `run.summary` gives each model an `energy`: the median over its windows (from
+3 windows, D83) of gross mJ per inference (the window's mean mW × the board's own ms per inference: power_calc.py's
+load × time / n) and net (minus the mean of the 10 s ending 1 s before the window). It also gives the load and idle
+mean mW. The figures are "validated" only by a passed known-load check, in `bench/meter_checks.jsonl`, for the same
+unit, kind, address and channel and saved before the run started; until then the card page says **not validated**.
+The card page has an "Energy per inference" column. Builder's reading, sent to lead 6 as a Lead call: without
+board-side marks the window's mean mW also covers the session's load and warm-ups, so the page calls it "window mean".
+Bite 7b (next PR) adds the power-over-time chart, the known-load check's form and job, and energy on "What runs where".
+
 **Folders:**
 
 ```

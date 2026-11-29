@@ -17,7 +17,7 @@ from pathlib import Path
 
 from app import sidecars
 from app.bench import card as cards
-from app.bench import units
+from app.bench import meter, units
 from app.jobctl import JobError, Kind
 
 
@@ -39,7 +39,7 @@ def reserve_run_id(data_dir, number: int, now=None) -> str:
     raise JobError(f"no free run folder for card {number} at {base}")
 
 
-def params(cfg, number: int, fake: dict | None = None) -> dict:
+def params(cfg, number: int, fake: dict | None = None, fake_meter: dict | None = None) -> dict:
     """What the page submits. Refused unless the card is reviewed and its unit may be used. `fake` (tests
     only) sets the fake board's timings and failures; it is refused for a real unit."""
     try:
@@ -57,11 +57,12 @@ def params(cfg, number: int, fake: dict | None = None) -> dict:
     if not unit.fake and not cards.has_restore_rule(c["stop_rules"]):
         raise JobError(f'Card {number} cannot be run: a card for a real unit keeps the stop rule '
                        f'"{cards.RESTORE_RULE}" (D87); write a new card.')
-    if fake and not unit.fake:
+    if (fake or fake_meter) and not unit.fake:
         raise JobError("fake board settings are for the fake unit only")
     run_id = reserve_run_id(cfg.data_dir, number)
     return {"config": str(cfg.path), "data_dir": str(cfg.data_dir), "card": number,
-            "card_sha256": c["sha256"], "run_id": run_id, "fake": fake or {}}
+            "card_sha256": c["sha256"], "run_id": run_id, "fake": fake or {},
+            **({"fake_meter": fake_meter} if fake_meter else {})}
 
 
 def windows_done(folder: Path, name: str = "timing.jsonl") -> list[dict]:
@@ -154,7 +155,7 @@ def diagnostic(card: dict) -> str | None:
     return None
 
 
-def summary(folder: Path) -> dict:
+def summary(folder: Path, data_dir=None) -> dict:
     """Per model: windows timed, median of the window means, spread (lowest and highest window mean), lowest
     free memory after load. A model with fewer than 3 windows has no median (D83: never from one window). The end
     window of an end-in-exec card (`end_window`, Lead call) is reported apart (`end_window_ms`), never in the median."""
@@ -183,6 +184,8 @@ def summary(folder: Path) -> dict:
                         # S7 bite 8: what the load took (free before minus free after, bytes), the lowest free
                         # memory after a window, and the Pi's peak (its process's VmHWM, bytes)
                         **_memory(ws),
+                        # S7 bite 7 (D86): gross and net mJ per inference, or "not measured" and why
+                        "energy": meter.energy(folder, run, ws, data_dir),
                         **({"end_window_ms": end[0]} if end else {})}
     return {"run_id": folder.name, "run": run, "models": models, "diagnostic": diagnostic(card) if card else None,
             "several": several_summary(folder) if card.get("several") else None}
@@ -204,7 +207,7 @@ def runs_for_card(data_dir, number: int) -> list[dict]:
     for p in sidecars.real(root.glob("*/run.json")) if root.is_dir() else []:
         try:
             if json.loads(p.read_text()).get("card") == number:
-                found.append(summary(p.parent))
+                found.append(summary(p.parent, data_dir))
         except ValueError:
             continue
     return sorted(found, key=lambda s: s["run_id"], reverse=True)

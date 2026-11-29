@@ -48,6 +48,7 @@ class Bench:
     problems: list[str] = field(default_factory=list)   # shown on the page; a bad entry is left out
     n6_dfu_serial: str = ""                     # the bench N6's bootloader serial (SPEC: never in git); "" = no N6 writes
     ae3_dfu_serial: str = ""                    # the bench AE3's (bite 5b-ii-b); "" = no AE3 ROMFS0 writes
+    meters: dict = field(default_factory=dict)  # unit name -> meter.MeterConfig (S7 bite 7, D86); none = not measured
 
     def unit(self, name: str) -> Unit:
         """The unit to run on, or Refused. The fake unit always exists and touches nothing."""
@@ -65,7 +66,7 @@ class Bench:
         return [FAKE, *sorted(self.units)]
 
 
-BENCH_KEYS = {"field_units", "units", "n6_dfu_serial", "ae3_dfu_serial"}
+BENCH_KEYS = {"field_units", "units", "n6_dfu_serial", "ae3_dfu_serial", "meters"}
 SERIAL = re.compile(r"^[0-9A-Fa-f]{8,64}$")
 UNIT_KEYS = {"ssh_host", "cameras"}
 
@@ -94,7 +95,7 @@ def parse(raw) -> Bench:
     unknown = sorted(set(raw) - BENCH_KEYS)
     if unknown:
         bench.problems.append(f"[bench] has unknown key(s) {', '.join(unknown)} (known: field_units, units, "
-                              "n6_dfu_serial, ae3_dfu_serial); "
+                              "n6_dfu_serial, ae3_dfu_serial, meters); "
                               "no bench unit is used until it is fixed.")
         return bench
     if "field_units" not in raw:
@@ -127,6 +128,9 @@ def parse(raw) -> Bench:
             bench.problems.append(f"Bench unit {name!r} left out: {why}")
             continue
         bench.units[name] = Unit(name, body["ssh_host"].strip(), tuple(body.get("cameras", [])))
+    from app.bench import meter                 # S7 bite 7 (D86): optional, per unit; a bad entry is left out
+    bench.meters, problems = meter.parse(raw.get("meters"), set(bench.units), FAKE)
+    bench.problems.extend(problems)
     return bench
 
 
