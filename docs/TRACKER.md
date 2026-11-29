@@ -757,9 +757,12 @@ against the fake board only; the rig test session runs each board's first card a
       S7 builder 4. Open: the fits on :8020, then the cards)*
 - [x] the page's table gains the input size as a row key: ms per tile and peak memory per board per size
       *(S7 builder 6, with bite 8a: "Measured on the boards, by input size")*
-- [ ] YOLOX Nano + P2 (D97): a model type `yolox` variant with a stride-4 neck path and a 4th head (S6 bite: model
+- [~] YOLOX Nano + P2 (D97): a model type `yolox` variant with a stride-4 neck path and a 4th head (S6 bite: model
       definition, fit job, convert for Pi / N6 / AE3), then timed in the same sweep beside stride-8 YOLOX Nano; output
       cells, peak memory, compile placement (N6 hardware / software steps, AE3 one `ethos-u` block or not) measured
+      *(laptop half, builder 8, PR 171: `yolox-nano-conv-p2-<px>-c5` at 192/256/320/416 px; fit and convert done for Pi,
+      N6 and AE3, all place fully (N6 3 hybrid, 0 software; AE3 0 CPU); 4.05× the output cells; DESIGN §Bench results,
+      S7 bite 9. Open: the rig cards (lead writes them), timed beside plain Nano)*
 
 **Bite 8 — Measured numbers on the page, and the report** (split by the builder: 8a the cells, 8b the report)
 - [x] 8a: columns in the order Pi, N6, AE3, as on S6's page (Nick, 2026-11-27); each cell shows the median ms and

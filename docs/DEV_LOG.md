@@ -59,6 +59,19 @@ its estimate is higher; one run each, not explained here.
 
 ---
 
+## 2026-11-29 — Sprint S7 — Bite 9: YOLOX Nano + P2 through fit and convert (builder 8)
+**Branch:** sprint/7-yolox-p2 (PR 171)
+**Done:** `app/modeldefs/yolox.py`: variant `strides: "p2"` (Nano only), YOLOX's own PAFPN with one more top-down step
+to stride 4 and YOLOX's own head at strides 4/8/16/32; four sweep sizes as candidates. Tests: four maps; with plain
+Nano's weights the stride-8/16/32 maps equal plain Nano's. 24 real convert jobs on a scratch app (:8040, own data
+folder): every P2 cell converts and places fully (N6 131 + 3 + 0, AE3 439 NPU + 0 CPU, Pi all built in); 4.05× the
+output cells; Vela's estimate about 1.8× plain. Plain Nano's 8-bit files are byte-identical to the rig's. `/fit` shows
+the P2 rows beside plain Nano (browser). Suite: 802 passed, 3 skipped.
+**Broke/surprised us:** nothing. The N6's compiler memory grows 2.4-3.4× (4.3 MiB at 416 px).
+**Next:** QE PR 171; then the lead's rig cards for P2 beside plain Nano.
+
+---
+
 ## 2026-11-28 — Sprint SC — Bite 1: the screen job and its index (SC builder)
 **Branch:** sprint/sc-bite1-screen-job (on PR 162's head, 0feabca)
 **Done:** `app/screen/`: keyframes only at 960 px (`ffmpeg -skip_frame nokey`, times from `showinfo`); one still per
