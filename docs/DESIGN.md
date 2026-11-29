@@ -901,7 +901,7 @@ RF-DETR's training step, measured 2026-11-29); frames with only some classes che
 "nothing here" on every unmatched query, and RF-DETR has no part to switch off as YOLOX's `BoxesOnlyBCE` does);
 constant learning rate (RF-DETR's default). Measured on the scratch app's synthetic project (84 training frames,
 256 px): 2.0 s per step of 4, 43 s per epoch. Not yet: the eval predictor (6b) and published starting weights
-(Lead call pending).
+(with Nick: D62's COCO-image concern; nothing is downloaded from repo.roboflow.com until he answers).
 ### Planned for S7 (what runs where, on the boards) — Build 2 lead 2's plan, 2026-11-27 (CLAUDE.md rule 7); becomes as-built as bites land
 
 **What is reused** from `ADIN_SPI_OpenMV` (Nick's earlier work; read 2026-11-27 by a research helper for the lead,

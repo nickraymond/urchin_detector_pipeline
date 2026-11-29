@@ -437,7 +437,7 @@ RF-DETR Nano as a trainable laptop reference (S9 bite 6a, D94): trained by `app/
   environment `rfdetr-tflite-venv` with the same `rfdetr` 1.12.1 code (below; Apache-2.0); from scratch only, so no
   RF-DETR or DINOv2 weights are downloaded or used (the package logs that the backbone "starts from random
   initialization"). RF-DETR's published COCO weights are not offered: their licence is read (the README's
-  License table lists Nano detection as Apache 2.0, read 2026-11-29) and a Lead call on using them is pending.
+  License table lists Nano detection as Apache 2.0, read 2026-11-29); whether COCO-trained weights may be used is with Nick (D62's concern about COCO's images; SPEC constraint 6 checks code, weights and data apart).
 
 torchvision (model code for the LR-ASPP and DeepLabV3 MobileNetV3 segmenter candidates,
   `app/modeldefs/tvseg.py`; 0.28.0 in the conversion environment, the app's own environment has it too) —
