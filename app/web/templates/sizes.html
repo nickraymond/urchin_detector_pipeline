@@ -54,4 +54,5 @@
   <button>Evaluate</button>{% elif t.can %}<span class="hint">every width its test set can show is evaluated ({{ t.can | join(", ") }} px)</span>
   {% else %}<span class="hint">no simulated width fits: its test frames are narrower than {{ widths_min }} px, or it cannot be evaluated (see Models)</span>{% endif %}</form>
 {% endfor %}
+<script src="{{ static('live.js') }}"></script>
 {% endblock %}

@@ -2,7 +2,7 @@
 {% block title %}Models · {{ info.name }}{% endblock %}
 {% block content %}
 {% from "_job.html" import job_panel %}
-<p><a href="/p/{{ info.name }}">&larr; Project {{ info.name }}</a> · <a href="/p/{{ info.name }}/datasets">Datasets</a> · <a href="/p/{{ info.name }}/train">Train</a> · <a href="/p/{{ info.name }}/sizes">Sensor and tile size</a></p>
+<p><a href="/p/{{ info.name }}">&larr; Project {{ info.name }}</a> · <a href="/p/{{ info.name }}/datasets">Datasets</a> · <a href="/p/{{ info.name }}/train">Train</a> · <a href="/p/{{ info.name }}/sizes">Sensor and tile size</a> · <a href="/p/{{ info.name }}/compare">Compare models</a></p>
 <h1>Models</h1>
 <p class="hint">Every trained model of this project, newest first. The status comes from the model's files:
   trained (it has <code>best.pt</code>) → evaluated → converted → bench tested. Scores are on the model's own
@@ -35,4 +35,5 @@
 <tr class="notes"><td></td><td colspan="7"><form method="post" action="/p/{{ info.name }}/models/{{ m.id }}/notes" class="inline">
   <label>Notes <textarea name="notes" rows="1" cols="70" maxlength="{{ notes_max }}">{{ m.notes }}</textarea></label> <button>Save notes</button></form></td></tr>
 {% endfor %}</tbody></table>{% endif %}
+<script src="{{ static('live.js') }}"></script>
 {% endblock %}
