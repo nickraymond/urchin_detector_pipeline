@@ -22,6 +22,7 @@
   about {{ summary.frames }} frames at one every {{ every | round(1) }} s
   <span class="hint">(before the blur and duplicate filters; Extract caps the total at {{ cap }})</span></p>
 {% from "_job.html" import job_panel %}
+{% macro took(s) %}{{ "%d s" | format(s) if s < 120 else minutes(s) }}{% endmacro %}
 {% set sback = "/p/" ~ info.name ~ "/clips?v=" ~ (current.path_code if current else "") %}
 <details class="suggest" id="suggest" {% if screen_job or screen.done %}open{% endif %}>
   <summary>Suggest clips (automatic)</summary>
@@ -39,9 +40,9 @@
   <div id="screen-job" data-live="/p/{{ info.name }}/live/screen?back={{ sback | urlencode }}" data-reload-on="done error">{% if screen_job %}{{ job_panel(screen_job, sback) }}{% endif %}</div>
   <p class="totals" id="screen-summary">{{ screen.done }} of {{ screen.videos }} videos screened · {{ screen.stills }} stills
     {%- if screen.duplicates %} ({{ screen.duplicates }} near-duplicates skipped){% endif %}
-    {%- if screen.ratio is not none %} · took {{ minutes(screen.wall_s) }} for {{ minutes(screen.footage_s) }} of footage:
+    {%- if screen.ratio is not none %} · took {{ took(screen.wall_s) }} for {{ took(screen.footage_s) }} of footage:
     <b>{{ "%.2f" | format(screen.ratio) }}×</b> footage time
-    <span class="hint">(decoding {{ minutes(screen.decode_s) }}, OWLv2 {{ minutes(screen.model_s) }}; target 0.35× or less)</span>{% endif %}</p>
+    <span class="hint">(decoding {{ took(screen.decode_s) }}, OWLv2 {{ took(screen.model_s) }}; target 0.35× or less)</span>{% endif %}</p>
 </details>
 <div class="clips-layout">
   <ul class="video-list">
@@ -92,5 +93,6 @@
 </div>
 <script src="{{ static('clips.js') }}"></script>
 <script src="{{ static('clipmarks.js') }}"></script>
+<script src="{{ static('live.js') }}"></script>
 {% endif %}
 {% endblock %}

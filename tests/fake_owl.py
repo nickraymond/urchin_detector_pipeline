@@ -36,3 +36,7 @@ class SlowOwl(FakeOwl):
 def calls(folder):
     p = Path(folder) / "owl_calls.txt"
     return len(p.read_text().splitlines()) if p.exists() else 0
+
+
+class HandOwl(FakeOwl):
+    delay = 1.5     # slow enough to press Pause by hand in a self-test

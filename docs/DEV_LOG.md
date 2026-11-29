@@ -17,6 +17,22 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-28 — Sprint SC — Bite 1: the screen job and its index (SC builder)
+**Branch:** sprint/sc-bite1-screen-job (on PR 162's head)
+**Done:** `app/screen/`: keyframes only at 960 px (`ffmpeg -skip_frame nokey`, times from `showinfo`); one still per
+2.5 s window, the sharpest by Extract's blur score, near-duplicates dropped by Extract's dHash rule; OWLv2 whole frame,
+one pass per still (scores per prompt, top-32 patch features, 32 × 768 float16); job kind `screen` (pause, resume,
+cancel, schedule); index under `<project>/screen/`; a "Suggest clips" box on Pick clips (classes, Screen, its job, time
+against footage). OWLv2 runs in the app's environment (D104: `transformers==5.24.1` fits torch 2.10.0; the full forward
+gave the PoC's scores to 4 decimals on 6 stills). 11 tests with a stand-in model; browser self-test on a scratch app
+with the stand-in on 2 Reef Check videos (read only): run, Pause, Resume, done; no still screened twice.
+**Broke/surprised us:** D101 said 512 floats per patch; OWLv2 base's `image_embeds` are 768 (fixed in DESIGN). Pick
+clips never loaded `live.js`, so a job box there did not update. SAM job 111 holds free memory near its 2 GB guard, so
+no real OWLv2 run was safe; the real-model self-test and timings wait for it.
+**Next:** the real-model self-test on the Reef Check project once job 111 ends; QE; bite 2.
+
+---
+
 ## 2026-11-28 — Sprint SC — Plan: Suggest clips, an automatic mode of Pick clips (Build 1 lead)
 **Branch:** sprint/sc-suggest-clips
 - Nick approved building automatic clip screening (Build 1 lead's chat, 2026-11-28, about 4:35 PM, a message typed mid-turn: "once you answer me there, you are approved to build this"). Added sprint SC to TRACKER
