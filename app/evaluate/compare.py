@@ -230,3 +230,94 @@ def compare(folder: Path, key: str, ids: list[str]) -> dict:
     return {"key": key, "version": version, "class_ids": set_ids, "frames": len(frames), "models": per_model,
             "differences": differences(folder, ids), "rank": rank,
             "missing": [m for m, e in scored if not e]}
+
+
+# ---- bite 5c: what the page shows beyond the figures -------------------------------------------------------------
+
+FIGURES = {"within_20": "within ±20 %", "within_20_strict": "within 20 % (strict)",
+           "empty_with_pred": "empty frames with a prediction", "precision": "precision", "recall": "recall",
+           "ap50": "AP50", "small_recall": "small-object recall", "count_error_mean": "mean count error",
+           "count_error_mean_abs": "mean |count error|", "largest_pct_error": "largest box % error (points)"}
+SHARES = ("within_20", "within_20_strict", "empty_with_pred", "precision", "recall", "ap50", "small_recall")
+
+
+def side_by_side(folder: Path, result: dict) -> list[dict]:
+    """The same test frames for every model with an eval: per frame and model, |count error|, missed and false
+    boxes at the threshold (bite 3's rows); the frames where the models disagree most first (the spread of their
+    count errors, then their summed missed + false boxes), then by file name."""
+    from app.evaluate import frames as eval_frames
+    per = {}
+    for m in result["models"]:
+        if m["eval"]:
+            per[m["id"]] = {r["file"]: r for r in eval_frames.rows(eval_frames.load(folder, m["id"], m["eval"]["key"]))}
+    if not per:
+        return []
+    out = []
+    for file in next(iter(per.values())):
+        cells = {m: {k: rows[file][k] for k in ("count_error", "missed", "false")} for m, rows in per.items()}
+        errs = [c["count_error"] for c in cells.values()]
+        out.append({"file": file, "models": cells, "spread": max(errs) - min(errs),
+                    "wrong": sum(c["missed"] + c["false"] for c in cells.values())})
+    return sorted(out, key=lambda r: (-r["spread"], -r["wrong"], r["file"]))
+
+
+def chart(figure: str, points: list[tuple[str, float | None, list | None]], width: int = 360) -> str:
+    """One figure as an inline SVG (no internet assets): a row per model, a dot at its value and a line over its
+    95 % interval. Shares on 0-1; the other figures from the smallest to the largest end shown (0 included)."""
+    row, left, right = 22, 150, 12
+    vals = [v for _, v, iv in points if v is not None] + [x for _, _, iv in points if iv for x in iv]
+    if figure in SHARES:
+        lo, hi = 0.0, 1.0
+    else:
+        lo, hi = min([0.0, *vals]), max([0.0, *vals])
+        hi = hi if hi > lo else lo + 1.0
+    x = lambda v: left + (width - left - right) * (v - lo) / (hi - lo)   # noqa: E731
+    h = row * len(points) + 18
+    parts = [f'<svg class="chart" width="{width}" height="{h}" viewBox="0 0 {width} {h}" role="img" '
+             f'aria-label="{FIGURES.get(figure, figure)}">',
+             f'<line x1="{x(lo):.1f}" y1="{h - 16}" x2="{x(hi):.1f}" y2="{h - 16}" stroke="#888"/>',
+             f'<text x="{x(lo):.1f}" y="{h - 3}" font-size="10" text-anchor="start">{lo:.3g}</text>',
+             f'<text x="{x(hi):.1f}" y="{h - 3}" font-size="10" text-anchor="end">{hi:.3g}</text>']
+    if lo < 0 < hi:
+        parts.append(f'<line x1="{x(0):.1f}" y1="0" x2="{x(0):.1f}" y2="{h - 16}" stroke="#bbb" stroke-dasharray="2 2"/>')
+    for i, (label, v, iv) in enumerate(points):
+        y = row * i + row / 2
+        parts.append(f'<text x="0" y="{y + 4:.1f}" font-size="11">{_esc(label[:24])}</text>')
+        if iv:
+            parts.append(f'<line x1="{x(iv[0]):.1f}" y1="{y:.1f}" x2="{x(iv[1]):.1f}" y2="{y:.1f}" '
+                         'stroke="#1565c0" stroke-width="2"/>')
+        if v is None:
+            parts.append(f'<text x="{left}" y="{y + 4:.1f}" font-size="11" fill="#888">no value</text>')
+        else:
+            parts.append(f'<circle cx="{x(v):.1f}" cy="{y:.1f}" r="4" fill="#1565c0"><title>{v:.4g}'
+                         f'{f" [{iv[0]:.4g}, {iv[1]:.4g}]" if iv else ""}</title></circle>')
+    return "".join(parts) + "</svg>"
+
+
+def _esc(s: str) -> str:
+    return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+def frame_image(folder: Path, pairs: list[tuple[str, str]], file: str, width: int = 3200) -> bytes:
+    """One test frame with each model's boxes (bite 3's overlay and colours), side by side, each under its model
+    id: pairs = [(model id, eval key)]. JPEG bytes for the large viewer."""
+    import io
+
+    from PIL import Image, ImageDraw
+
+    from app.evaluate import frames as eval_frames
+    each = max(320, width // max(1, len(pairs)))
+    ims = [(m, Image.open(io.BytesIO(eval_frames.overlay(eval_frames.load(folder, m, key), file, each))))
+           for m, key in pairs]
+    band, probe = 22, ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    slots = [max(im.width, int(probe.textlength(m)) + 8) for m, im in ims]    # a small frame keeps its label apart
+    out = Image.new("RGB", (sum(slots) + 8 * (len(ims) - 1), max(im.height for _, im in ims) + band),
+                    (255, 255, 255))
+    d, x = ImageDraw.Draw(out), 0
+    for (m, im), slot in zip(ims, slots):
+        d.text((x + 4, 5), m, fill=(0, 0, 0))
+        out.paste(im, (x, band))
+        x += slot + 8
+    buf = io.BytesIO()
+    out.save(buf, "JPEG", quality=85)
+    return buf.getvalue()

@@ -33,6 +33,23 @@ every energy number says "window mean, includes session overhead".
 
 ---
 
+## 2026-11-29 — Sprint S9 — Bite 5: Compare (S9 builder 7)
+**Branches:** sprint/9-compare (5a, PR 172), sprint/9-compare-eval-on (5b, PR 173, on 5a), sprint/9-compare-page
+(5c, on 5b)
+**Done:** 5a `app/evaluate/compare.py`: test sets (an eval key without `-b<sha>`), a model's eval on one, D92's paired
+bootstrap on the eval's own draws with the rank floor, D93's differences and leak flag. 5b `run.params(test_set=)`:
+a model scored on another model's test set (another version, or more classes), keyed by the set. 5c the Compare page:
+figures with intervals per class, one SVG chart per figure, pair verdicts with reasons, "Evaluate on this test set",
+the same frames side by side in the large viewer. Self-test on a scratch app (:8041, synthetic project in
+`~/NereusData/urchin_detector_pipeline/scratch/compare_selftest/`, fake predictor): 3 models, a leak flagged, the
+missing model evaluated from the page through the real job, 27 pair verdicts, 10 charts, the viewer with 3 overlays.
+**Broke/surprised us:** the model list and the combined view never loaded `live.js`, so their job box did not follow
+an evaluation (fixed in 5c). Side-by-side labels ran together on 64 px synthetic frames (each panel now as wide as its
+label).
+**Next:** QE on 5c (173 merged after QE's FAIL was fixed: own-set evals only on the model list and the combined view); bite 6 (RF-DETR Nano as a laptop reference) is the next S9 item.
+
+---
+
 ## 2026-11-29 — Sprint S7 — Bite 6b: several models, the real boards' scripts (S7 builder 6)
 **Branch:** sprint/7-bite6b-boards (on PR 170's head)
 **Done:** the N6 and AE3 run `together` and `sequence` in one exec of three stages (every `ml.Model` kept alive, or

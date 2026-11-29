@@ -870,6 +870,22 @@ the model's and it has no `model_class_ids`); the model list's headline score, i
 view's `-w` rows read own evals only. A sensor width given beside `test_set` that is not the set's is refused (the
 width is part of the set).
 
+**As built, bite 5c** (`app/web/models_pages.py` `/p/<name>/compare`, `compare.html`; `compare.side_by_side`, `chart`,
+`frame_image`): linked from the model list. A test set picker (the set with most models first) and a checkbox per
+candidate; by default the first set and every model evaluated on it. Above the tables: the test set (version,
+frames, classes, the draws' note when the intervals speak for those dives only), a red line per model that trained on
+frames of the set (D93), "Evaluate on this test set" per model with no eval there (bite 5b's job; the route returns
+to the same comparison) and the differences table (bite 5a). Per class: one table, a row per model (flags "stale",
+"trained on test frames"), a column per figure with value, 95 % interval, frames and objects and D92a's note; one
+inline SVG chart per figure (dot and interval line per model; shares on 0-1, others from their smallest to largest
+end with 0 included, no internet assets); and every pair's verdict per ranked figure with its reason. **The same
+frames side by side:** bite 3's per-frame rows for each model, the frames where the models' summed |count errors|
+spread most first (builder's reading of "the same frames side by side"), then the most missed + false boxes; a click
+opens S2's large viewer on one picture holding each model's overlay (bite 3's colours) under its id
+(`/p/<name>/compare/frame/<file>?key=&m=<id>:<eval key>`, each eval checked to be of that set). Found on the way: the
+model list and the combined view never loaded `live.js`, so their job box did not follow an evaluation; all three
+pages load it now. A stale eval on the set (it scored older weights) gets "Evaluate again on this test set", which posts the set's key (QE PR 173 nit).
+
 ### Planned for S7 (what runs where, on the boards) — Build 2 lead 2's plan, 2026-11-27 (CLAUDE.md rule 7); becomes as-built as bites land
 
 **What is reused** from `ADIN_SPI_OpenMV` (Nick's earlier work; read 2026-11-27 by a research helper for the lead,
