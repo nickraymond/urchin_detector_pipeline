@@ -238,5 +238,6 @@ def test_one_exec_is_the_camera_cards_default_and_per_stage_an_option(tmp_path):
     assert "one_exec" not in card.build(tmp_path, bench, {**form, "board": "pi"})
     with pytest.raises(card.CardError, match="per stage"):
         card.build(tmp_path, bench, {**form, "board": "pi", "per_stage": "on"})
-    old = {k: v for k, v in card.build(tmp_path, bench, form).items() if k != "one_exec"}   # saved before D83f
+    old = {k: v for k, v in card.build(tmp_path, bench, form).items()      # saved before D83f (and so before D83g)
+           if k not in ("one_exec", "end_in_exec", "end_window")}
     assert board_settings(old, bench.unit("b")) == {}                                  # keeps its reviewed meaning

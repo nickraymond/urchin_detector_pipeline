@@ -252,10 +252,11 @@ def main() -> None:
         run.update(outcome="running", ended=None)
         _write(folder / "run.json", run)
         done = {(w.get("window"), w.get("model")) for w in runs.windows_done(folder)}
-        total, i = c["windows"] * len(timed), len(done)
+        n_windows = c["windows"] + (1 if c.get("end_window") else 0)   # + the end window, timed apart (Lead call)
+        total, i = n_windows * len(timed), len(done)
         if c.get("probe_sessions") and c.get("probe_when") == "before" and not done:
             _sessions(board, c, folder, "before")      # Q0: after the copy, before any model work
-        for window in range(1, c["windows"] + 1):
+        for window in range(1, n_windows + 1):
             if ctl.pause_requested():                     # Pause after a window (D84)
                 failed = _end_restore(board, run)         # an N6 is left as found; Resume loads again
                 if failed:
@@ -268,11 +269,12 @@ def main() -> None:
             for m in timed:
                 if (window, m["name"]) in done:
                     continue
-                last = window == c["windows"] and m is timed[-1]
+                last = window == n_windows and m is timed[-1]
                 t = (board.time(m["name"], c["n"], last=True) if last and getattr(board, "end_in_exec", False)
                      else board.time(m["name"], c["n"]))       # Q3: the AE3's last timing also ends the card
                 with open(folder / "timing.jsonl", "a", encoding="utf-8") as f:
-                    f.write(json.dumps({"window": window, "model": m["name"], "at": _now(), **t}) + "\n")
+                    f.write(json.dumps({"window": window, "model": m["name"], "at": _now(), **t,
+                                        **({"end_window": True} if window > c["windows"] else {})}) + "\n")
                 i += 1
                 jw.emit("item", i=i, n=total, name=f"window {window}, {m['name']}",
                         seconds=round(t["ms_mean"] * t["n"] / 1000, 3))

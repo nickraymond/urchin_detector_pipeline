@@ -51,9 +51,14 @@
   <p><label><input type="checkbox" name="per_stage"{% if f.per_stage %} checked{% endif %}> Per stage (N6 or AE3, for
     diagnosis): one mpremote session per timing stage, so a hang is pinned to its stage. Without it the card times in
     one exec, every stage in one session as the earlier work's deploy_probe.py ran (the default, D83f)</label></p>
-  <p><label><input type="checkbox" name="end_in_exec"{% if f.end_in_exec %} checked{% endif %}> End in the last exec (AE3,
-    /flash, one exec; the session-hang probe's Q3): the last timing also removes our file, lists /flash and resets the
-    AE3 inside the same exec, so no new session opens after model work</label></p>
+  <p><label>End (AE3, /flash, one exec; the session-hang probe's Q3) <select name="end_in_exec">
+    <option value=""{% if not f.end_in_exec %} selected{% endif %}>the default: in the last exec where it can be</option>
+    <option value="on"{% if f.end_in_exec == "on" %} selected{% endif %}>in the last exec</option>
+    <option value="off"{% if f.end_in_exec == "off" %} selected{% endif %}>in a new session after the windows</option></select></label>
+    <span class="hint">In the last exec, the last timing also removes our file, lists /flash and resets the AE3 inside the
+    same exec, so no new session opens after model work. It is one extra window, the end window, timed and shown apart and
+    never in the median (it runs about 0.44 ms faster, QE 12). Not with short sessions after the windows or with "free the
+    model first": there the default is a new session.</span></p>
   <p><label>Short sessions (AE3, /flash, one exec; the probe's Q0/Q1) <input name="probe_sessions" size="3"
     value="{{ f.probe_sessions or "" }}"> new soft-resetting sessions (1-30), each asking only the board type, run
     <select name="probe_when"><option value="after"{% if f.probe_when != "before" %} selected{% endif %}>after the windows (Q1)</option>

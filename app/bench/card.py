@@ -170,7 +170,12 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
         problems.append("only an N6 or AE3 card that times something can time per stage")
     one_exec = camera and not per_stage
     # The session-hang probe's Q3 (lead 2, QE 12): an AE3 /flash card in one exec may end inside its last timing exec
-    end_in_exec = on("end_in_exec")
+    # Lead call (lead 2, after Q3 passed 3 of 3 on mechanics): the end in the last exec is the DEFAULT for an AE3
+    # /flash card in one exec; "off" ends in a new session as before. Asked for ("on") where it cannot be, it is refused
+    end_raw = str(form.get("end_in_exec", "") or "").strip().lower()
+    end_in_exec, end_off = end_raw in ("on", "1", "true", "yes"), end_raw in ("off", "0", "false", "no")
+    if end_raw and not (end_in_exec or end_off):
+        problems.append(f"the end is on (in the last exec) or off (a new session), not {end_raw!r}")
     flash_route = board == "ae3" and ae3_route == "flash"
     if end_in_exec and (not flash_route or not one_exec or str(form.get("rom_models", "")).strip()):
         problems.append("only an AE3 card that times its /flash file in one exec can end inside its last exec")
@@ -193,6 +198,8 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
     if free_first and end_in_exec:
         problems.append("freeing the model first cannot go with an end in the last exec (its end stage already frees "
                         "the model, so the last window would not)")
+    if not end_raw:                                     # the default: in the last exec wherever it can be
+        end_in_exec = flash_card and not free_first and not (probe and probe_when == "after")
     rules = [" ".join(r.split()) for r in str(form.get("stop_rules", "")).splitlines() if r.strip()]
     if not rules:
         problems.append("a card needs at least one stop rule")
@@ -218,7 +225,10 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
             **({"rom_models": rom_models} if rom_models else {}),
             **({"csi_first": True} if csi_first else {}),
             **({"one_exec": one_exec} if camera else {}),
-            **({"end_in_exec": True} if end_in_exec else {}),
+            # the end window (Lead call, lead 2; QE 12: it ran 0.44 ms faster): one more window than `windows`, the
+            # last, timed and shown apart and never in the median, so the card's windows still give D83's median
+            **({"end_in_exec": True, "end_window": True} if end_in_exec
+               else {"end_in_exec": False} if flash_card and end_off else {}),
             **({"probe_sessions": probe, "probe_when": probe_when} if probe else {}),
             **({"free_first": True} if free_first else {}),       # recorded either way on a camera card (D83f)
             **({"restore_to": restore_to} if restore_only else {}),
