@@ -29,7 +29,9 @@
   <p class="hint">Screens every video for the classes below with OWLv2, on keyframes only, one still every
     {{ screen_every | round(1) }} s, and suggests clips (blue on the timeline). Your hand-marked clips are not touched.</p>
   <table class="videos" id="suggest-classes" data-url="/p/{{ info.name }}/clips/suggest?v={{ current.path_code if current }}"
-         data-save="/p/{{ info.name }}/clips/suggest/classes?v={{ current.path_code if current }}">
+         data-save="/p/{{ info.name }}/clips/suggest/classes?v={{ current.path_code if current }}"
+         data-decide="/p/{{ info.name }}/clips/suggest/decide"
+         data-all="/p/{{ info.name }}/clips/suggest/accept-all?v={{ current.path_code if current }}">
     <thead><tr><th>Class</th><th>Look for (prompts, comma-separated)</th><th>Threshold</th><th>Suggested</th><th></th></tr></thead>
     <tbody></tbody>
   </table>
@@ -38,6 +40,8 @@
     <span class="hint" id="suggest-msg"></span></p>
   <p class="hint" id="suggest-missing" hidden>Some classes have no scores yet on videos already screened (new or
     reworded): Re-screen fills them in from the saved index (coming next). Screen videos covers videos not yet screened.</p>
+  <p class="hint">Click a blue suggestion on the timeline to select it: <b>A</b> accepts it as a clip (note
+    "auto: class score"; only the parts outside your clips are added), <b>X</b> rejects it, <b>I</b> / <b>O</b> trim it first.</p>
   <form method="post" action="/p/{{ info.name }}/clips/screen" class="screen-form">
     <input type="hidden" name="v" value="{{ current.path_code if current }}">
     <button type="submit" data-job-lock="queued running pausing scheduled" {% if screen_job.active or screen_job.state == "scheduled" %}disabled{% endif %}>Suggest (screen videos)</button>
