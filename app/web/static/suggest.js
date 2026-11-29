@@ -53,7 +53,7 @@
       const tr = document.createElement("tr");
       cell(tr, "<input class='name' size='16' maxlength='60'>").firstChild.value = r.name;
       cell(tr, "<input class='prompts' size='36'>").firstChild.value = r.prompts.join(", ");
-      cell(tr, "<input class='thr' type='range' min='0.05' max='0.6' step='0.01'> <output></output>");
+      cell(tr, "<input class='thr' type='range' min='0.05' max='1' step='0.01'> <output></output>");
       cell(tr, "<span class='n hint'></span>");
       cell(tr, "<button type='button' class='del' title='Remove this class'>Remove</button>");
       const thr = tr.querySelector(".thr");
@@ -99,5 +99,10 @@
   });
 
   draw();
-  fetch(table.dataset.url).then(r => r.json()).then(a => { answer = a.classes; counts(); }).catch(() => {});
+  fetch(table.dataset.url).then(async r => {
+    const a = await r.json();
+    if (!r.ok) { msg.textContent = a.error || "Cannot read the classes."; msg.className = "error"; return; }
+    answer = a.classes;
+    counts();
+  }).catch(() => {});
 })();

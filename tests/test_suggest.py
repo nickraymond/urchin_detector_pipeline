@@ -96,3 +96,32 @@ def test_the_panel_saves_classes_and_answers_clips_per_class(tmp_path, monkeypat
     bad = client.post("/p/p/clips/suggest/classes", json={"classes": [{"name": "", "prompts": []}]})
     assert bad.status_code == 400 and "name" in bad.json()["error"]
     assert "last job" in client.get("/p/p/clips").text         # the job's own wall time, load included
+
+
+def test_an_unreadable_class_file_is_shown_never_saved_over_and_can_be_set_aside(tmp_path, monkeypatch):
+    client, lib, folder = project(tmp_path, monkeypatch)
+    p = folder / "screen_classes.json"
+    for bad in ('{"classes": [', '{"classes": [{"name": "urchin", "prompts": []}]}'):
+        p.write_text(bad)
+        page = client.get("/p/p/clips").text
+        assert "screen_classes.json cannot be read" in page and "Set it aside" in page
+        r = client.post("/p/p/clips/suggest/classes", json={"classes": [{"name": "x", "prompts": ["x"]}]})
+        assert r.status_code == 409 and "cannot be read" in r.json()["error"]
+        assert p.read_text() == bad                                  # not saved over
+        assert client.get("/p/p/clips/suggest").status_code == 409
+        r = client.post("/p/p/clips/screen", data={"v": ""})
+        assert "cannot be read" in r.text
+    client.post("/p/p/clips/suggest/set-aside", data={"v": ""})
+    assert not p.exists() and [x.read_text() for x in folder.glob("screen_classes.json.bad-*")] == [bad]
+    assert client.get("/p/p/clips/suggest").json()["classes"][0]["name"] == "urchin"   # defaults again
+    assert client.post("/p/p/clips/suggest/classes",
+                       json={"classes": [{"name": "x", "prompts": ["x"]}]}).status_code == 200
+
+
+def test_a_broken_classes_yaml_answers_with_its_message_not_a_500(tmp_path, monkeypatch):
+    client, lib, folder = project(tmp_path, monkeypatch)
+    client.get("/p/p/clips")                                     # classes.yaml copied in
+    (folder / "classes.yaml").write_text("classes: [{id: 1}]\n")
+    r = client.get("/p/p/clips/suggest")
+    assert r.status_code == 409 and r.json()["error"]
+    assert "classes.yaml has a problem" in client.get("/p/p/clips").text

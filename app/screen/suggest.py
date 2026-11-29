@@ -14,11 +14,9 @@ project's object classes, one per prompt set (purple, red and black urchin share
 
 from __future__ import annotations
 
-import json
-import os
 from pathlib import Path
 
-from app.screen import index
+from app.screen import index, jsonfile
 
 THRESHOLD = 0.24          # D102: every class, new ones included
 GAP_S, PAD_S, MIN_S = 6.0, 2.0, 4.0
@@ -73,19 +71,20 @@ def check(rows: list[dict]) -> list[dict]:
     return out
 
 
+def _check_file(data) -> list[dict]:
+    return check(data["classes"])
+
+
 def load_classes(folder: Path) -> list[dict]:
-    try:
-        return check(json.loads(classes_path(folder).read_text())["classes"])
-    except (FileNotFoundError, ValueError, KeyError, TypeError):
-        return default_classes(folder)
+    """The saved list, or the defaults if none is saved. Raises jsonfile.Unreadable for a file
+    that cannot be read (it is never replaced silently)."""
+    rows = jsonfile.read(classes_path(folder), _check_file)
+    return default_classes(folder) if rows is None else rows
 
 
 def save_classes(folder: Path, rows: list[dict]) -> list[dict]:
     rows = check(rows)
-    p = classes_path(folder)
-    tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps({"classes": rows}, indent=1) + "\n")
-    os.replace(tmp, p)
+    jsonfile.write(classes_path(folder), {"classes": rows}, _check_file)
     return rows
 
 

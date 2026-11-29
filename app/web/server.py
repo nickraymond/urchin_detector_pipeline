@@ -48,6 +48,7 @@ from app.sam import add, classes
 from app.screen import index as screen_index
 from app.screen import job as screen_job
 from app.screen import suggest as screen_suggest
+from app.screen import jsonfile as screen_files
 from app.review import state as review_state
 from app.stages import clips, extract, ingest, label, review, review_labels
 
@@ -502,6 +503,8 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             rows = screen_suggest.load_classes(info["folder"])
         except classes.ClassesError as e:   # the Labeling page shows where
             rows, problem = [], f"classes.yaml has a problem ({e}); add the classes here."
+        except screen_files.Unreadable as e:   # QE PR 164: shown, never replaced silently
+            rows, problem = [], str(e)
         summary = screen_index.summary(info["folder"], videos)
         # QE PR 163: the job's own wall time, model load included, beside the per-video sum
         if job.get("state") == "done" and job.get("started") and job.get("ended"):
@@ -512,6 +515,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                        and d.get("finished", "") >= job["started"][:19])
             summary["job_ratio"] = round(summary["job_s"] / mine, 3) if mine else None
         return {"screen_job": job, "screen": summary, "screen_classes": rows,
+                "screen_unreadable": problem if problem and not problem.startswith("classes.yaml") else "",
                 "screen_prompts": screen_suggest.prompts_of(rows), "screen_problem": problem,
                 "screen_every": (idx or {}).get("every_s", screen_index.EVERY_S)}
 
@@ -564,6 +568,9 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 # bite 2: the panel's classes' prompts unless the form gives its own
                 wanted = (prompts.split(",") if prompts is not None else
                           screen_suggest.prompts_of(screen_suggest.load_classes(info["folder"])))
+            except (screen_files.Unreadable, classes.ClassesError) as e:
+                return back(str(e))
+            try:
                 p = screen_job.params(info["folder"], ingest.added(conn), wanted,
                                       duplicate_distance=st["duplicate_distance"])
             except ValueError as e:
@@ -588,8 +595,21 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
     def clips_suggest(request: Request, name: str, v: str = ""):
         """Sprint SC bite 2 (D102): per class its suggested clips in video v and its totals."""
         def work(cfg, info, conn):
-            return suggest_answer(info, ingest.added(conn),
-                                  screen_suggest.load_classes(info["folder"]), v)
+            try:
+                rows = screen_suggest.load_classes(info["folder"])
+            except (classes.ClassesError, screen_files.Unreadable) as e:   # QE PR 164
+                return JSONResponse({"error": str(e)}, 409)
+            return suggest_answer(info, ingest.added(conn), rows, v)
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/clips/suggest/set-aside")
+    def clips_suggest_set_aside(request: Request, name: str, v: str = Form("")):
+        """QE PR 164: move an unreadable screen file to <name>.bad-<stamp> (kept); defaults apply."""
+        def work(cfg, info, conn):
+            moved = screen_files.set_aside(screen_suggest.classes_path(info["folder"]))
+            note = f"Set aside as {moved.name}." if moved else ""
+            return RedirectResponse(f"/p/{name}/clips?" + urlencode({"v": v, "screen_error": note}),
+                                    status_code=303)
         return with_project(request, name, work)
 
     @app.post("/p/{name}/clips/suggest/classes")
@@ -606,6 +626,8 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 saved = screen_suggest.save_classes(info["folder"], rows)
             except screen_suggest.SuggestError as e:
                 return JSONResponse({"error": str(e)}, 400)
+            except screen_files.Unreadable as e:     # QE PR 164: never saved over
+                return JSONResponse({"error": str(e)}, 409)
             return suggest_answer(info, ingest.added(conn), saved, v)
         return with_project(request, name, work)
 

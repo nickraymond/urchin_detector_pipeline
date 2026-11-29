@@ -53,6 +53,9 @@ clips: name, prompts and a threshold slider per class, "N clips, M min" live, ad
 classes' prompts; suggestions drawn blue under the hand-marked bands; a Re-screen hint for classes with no scores; the
 last job's wall time with the model load. 8 tests. Browser self-test on the scratch app with the stand-in model.
 **Broke/surprised us:** nothing.
+QE PR 164 fix: an unreadable `screen_classes.json` is shown on the page, never saved over, and kept as `.bad-<time>`
+by "Set it aside" (`app/screen/jsonfile.py`); a broken classes.yaml answers GET /clips/suggest with its message; the
+slider goes to 1.0; TRACKER boxes ticked.
 **Next:** QE; bite 2 merges only after the real-OWLv2 run (D105), first thing after SAM job 111 ends.
 
 ---

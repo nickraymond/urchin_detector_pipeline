@@ -404,13 +404,13 @@ beside S5's close-out and Build 2. One draft PR per bite, about 300 lines each.
 - [x] saved under `<project>/screen/`: per still its video, time, score per class, and the top-32 patch features
       and pooled embedding (D101); a re-run skips stills already done; synthetic tests (a made-up video, a stubbed model)
 
-**Bite 2 — Suggested clips on the timeline** (D102)
-- [ ] per class: stills at or above the class's threshold (default 0.24 for every class, D102) are hits; hits closer than 6 s are joined; each clip is
+**Bite 2 — Suggested clips on the timeline** (D102; PR 164)
+- [x] per class: stills at or above the class's threshold (default 0.24 for every class, D102) are hits; hits closer than 6 s are joined; each clip is
       padded by 2 s, at least 4 s long, inside the video
-- [ ] the Pick clips page shows a "Suggest clips" panel: classes (default: the project's object classes and their
+- [x] the Pick clips page shows a "Suggest clips" panel: classes (default: the project's object classes and their
       prompts; add, remove, reword), Suggest button (the job), a threshold slider per class showing "N clips, M min"
       live; suggestions drawn on the existing timeline in their own color
-- [ ] from QE PR 163 (not blocking there): a duplicate window takes the scores of the screened still before it, so a
+- [x] from QE PR 163 (not blocking there): a duplicate window takes the scores of the screened still before it, so a
       long still scene stays one stretch of hits; a one-line hint that new classes on screened videos come with
       Re-screen (bite 4); the screen's job wall time (with model load) shown beside the per-video sum (acceptance (b))
 
