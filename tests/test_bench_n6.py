@@ -373,6 +373,21 @@ def test_a_long_wait_for_the_bootloader_keeps_the_link_alive(rig):
     assert "did not appear within 5 s" in str(e.value) and "no answer from the bench agent" not in str(e.value)
 
 
+def test_a_refused_bootloader_is_said_as_it_is_with_the_udev_hint(rig):
+    """QE 13's card 37a check: the bootloader appeared but dfu-util got LIBUSB_ERROR_ACCESS (no udev rule on the Pi).
+    The stop says so at the first refusal, with the recovery, never "did not appear within 60 s", and writes nothing."""
+    b, state = rig["board"], rig["state"]
+    fault(state, dfu_access=True)
+    with pytest.raises(BoardError) as e:
+        b.load(rig["model"])
+    b.close()
+    words = str(e.value)
+    assert e.value.stop == "no_answer" and "did not appear" not in words
+    assert "is on the USB, but dfu-util was refused access to it" in words and "(LIBUSB_ERROR_ACCESS)" in words
+    assert "udev rule" in words and "99-openmv-dfu.rules" in words and "Nothing was written" in words
+    assert not any("-D" in c for c in calls(state))                       # nothing written
+
+
 def test_dfu_utils_words_are_in_agent_log_and_the_images_are_stored_once(rig):
     """QE 10's card 5 check: agent.log kept dfu-util's output (it was 0 bytes); Lead call: the 24 MiB images are not
     copied into every run folder, but stored once by sha256, and the load names the path."""

@@ -1291,6 +1291,12 @@ loaded alone in stage 2 but not again) is `no_room` too, with how many ran. A `t
 memory while each image is still held. The Pi's VmHWM is the process's high-water since it started, so it is kept as
 `process_hwm_bytes` and shown apart on the card page, never as `peak_bytes` (D83i).
 
+**After card 37a (QE 13's run check, lead 6):** when dfu-util sees a bootloader but the OS refuses it to the agent's
+user (`LIBUSB_ERROR_ACCESS`, no udev rule on the Pi for 37c5:9206), the agent stops at the first refusal with that line
+and the recovery (a udev rule such as OpenMV's 99-openmv-dfu.rules, by a reviewed card; then the card again as a new
+card), not "did not appear within 60 s" (`bench_agent.py` `refused`, in the N6's and AE3's bootloader checks). The
+stop rule stays `no_answer`, so what follows a stop is unchanged.
+
 **As built, bite 7a** (the power add-on, D86; `app/bench/meter.py`, `units.py`, `worker.py`, `run.py`, `bench_card.html`;
 `tests/test_bench_meter.py`): a meter is listed per unit under `[bench.meters.<unit>]` in config.local.toml (kind,
 address, `channels = { n6 = 1, ... }`, hz; `config.example.toml`). Kinds are pluggable (`meter.KINDS`: a class with
