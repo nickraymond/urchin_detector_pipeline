@@ -86,7 +86,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
 
     @app.post("/p/{name}/models/{model_id}/evaluate")
     def models_evaluate(request: Request, name: str, model_id: str, sensor_width: str = Form(""),
-                        back_to: str = Form("")):
+                        back_to: str = Form(""), test_set: str = Form("")):
         """Evaluate on the model's own version's test split (D90), or at a simulated sensor width (D96, from the
         combined view); refused with the reason params gives."""
         def work(cfg, info, conn):
@@ -104,7 +104,8 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                 return RedirectResponse(to(error=f"Sensor width {sensor_width!r} is not a whole number of px."),
                                         status_code=303)
             try:
-                p = eval_runs.params(folder, model_id, sensor_width=int(sensor_width) if sensor_width else None)
+                p = eval_runs.params(folder, model_id, sensor_width=int(sensor_width) if sensor_width else None,
+                                     test_set=test_set or None)
             except JobError as e:
                 return RedirectResponse(to(error=str(e)), status_code=303)
             jc.submit("evaluate", p, project=str(folder))

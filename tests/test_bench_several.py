@@ -108,10 +108,10 @@ def test_the_card_checks_several(site):  # noqa: F811
     assert "several" not in card.load(data, new_card(data, cfg.bench))
 
 
-def test_real_boards_answer_not_built_until_bite_6b():
+def test_a_board_without_the_scripts_answers_not_built():
     b = boards.Board()
     b.kind = "n6"
     for op in (b.together, b.sequence):
         with pytest.raises(boards.BoardError) as e:
             op(["a", "b"], 300)
-        assert e.value.stop == boards.NOT_BUILT and "S7 bite 6b" in str(e.value)
+        assert e.value.stop == boards.NOT_BUILT and "has no script" in str(e.value)

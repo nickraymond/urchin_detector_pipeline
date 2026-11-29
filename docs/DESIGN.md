@@ -854,6 +854,22 @@ valid** splits (valid picks `best.pt`), by file name (D61's identity); pre-train
 is not the same for all the picked models; `recorded` (times, host) is left out. Reads files only; about 2 s for two
 models on 12 frames; the cost grows with frames × classes × models (D92's 1,000 draws each).
 
+**As built, bite 5b** (`app/evaluate/run.py`, `worker.py`; D93's "Evaluate on this test set"): `params(...,
+test_set=<key>)` scores a model on a test set that another model was evaluated on, e.g. of another dataset version.
+The set's class ids come from any eval keyed by it (`run.set_classes`); its frames are its version's test split
+fully checked for those classes, re-hashed and refused when the split was changed by hand. The model is scored on
+the set's classes that it has (`scored_class_ids`), at its own eval scale (D90, `scale_for`) or at the set's sensor
+width (`-w<W>`); the eval is keyed by the set's key, so Compare lines it up, and the stale and `-b<sha>` rules are
+unchanged. `eval.json`'s `class_ids` stay the set's (they key its frames), with `model_class_ids` and
+`scored_class_ids` beside them when they differ; `metrics.json` holds the scored classes only, and the per-frame view
+draws those only. When the set's classes are the model's own, the job is a plain eval of that version (no extra
+fields). Refused, with the reason: a key that is not a test set, a set no model was evaluated on, a model with none
+of the set's classes. The model list's Evaluate route takes `test_set` (the page is 5c).
+QE PR 173: such an eval sits in the same `eval/` folder, so `listing.evals` marks `own` (eval.json's version is
+the model's and it has no `model_class_ids`); the model list's headline score, its stale line and the combined
+view's `-w` rows read own evals only. A sensor width given beside `test_set` that is not the set's is refused (the
+width is part of the set).
+
 ### Planned for S7 (what runs where, on the boards) — Build 2 lead 2's plan, 2026-11-27 (CLAUDE.md rule 7); becomes as-built as bites land
 
 **What is reused** from `ADIN_SPI_OpenMV` (Nick's earlier work; read 2026-11-27 by a research helper for the lead,
@@ -1237,6 +1253,28 @@ for `sequence`, `gc.mem_free()` as D83); **bite 6c** reads these runs into the p
 and `/fit/report` ("both at once", "one after the other", "one kind only"), in place of D107's "not decided yet"
 wherever a measured run exists.
 
+**As built, bite 6b** (the real boards' several-models scripts; `app/bench/agent/bench_agent.py`, `pi_board.py`,
+`n6_board.py` `camera_several`, `ae3_board.py`; `tests/fake_several.py`, shared by `fake_n6.py` and `fake_ae3.py`):
+on the N6 and the AE3 each window is ONE exec of three stages (D83e), each printing its marker: the plain script's
+imports (free memory before), then for `together` every `ml.Model` kept in a list (a MemoryError is printed as
+`no_room` with how many loaded, never raised), then each model's seeded image (D83a) and its 2 warm-ups and N timed
+predicts, the lowest free memory after each; for `sequence` first each model's input made one model at a time
+(outside the timed part: the image's LCG loop is slow on the board), then each model loaded, timed and freed (`m =
+None; gc.collect()`) in turn, with `ticks_us` around each load, each unload and the whole. Peak memory = free before
+minus the lowest free after. The paths are only `/rom/<name>` or our `/flash/nb_*.tflite`, 2 or 3 of them (refused
+otherwise). The laptop checks every model's input (D83a); `no_room` puts nothing back (an answer), any other stop rule
+runs the board's way back as a plain window's does. On the Pi the agent's process holds every loaded model at once
+(`op_load` opened them all), so `together` times each and reads VmHWM as the peak; `sequence` closes them all, then
+opens, times and closes each in turn (no peak: VmHWM is the process's since it started, which saw them together).
+Builder's reading: the AE3's ROMFS0 route gives /rom paths, its /flash route /flash paths, from the card's route as for
+a plain card. The rig cards (the lead) are next; bite 6c reads them.
+QE 13's fixes (FAIL at 1cb1b65): a sequence's stage 2 keeps only each input's shape and sha256, never the image, so
+the heap holds one model and one input at a time; stage 3 makes each input again right after its model's load, and
+the time spent making and freeing it is taken out of the whole (`aside`). A MemoryError in stage 3 (a model that
+loaded alone in stage 2 but not again) is `no_room` too, with how many ran. A `together` window reads its lowest free
+memory while each image is still held. The Pi's VmHWM is the process's high-water since it started, so it is kept as
+`process_hwm_bytes` and shown apart on the card page, never as `peak_bytes` (D83i).
+
 **As built, bite 7a** (the power add-on, D86; `app/bench/meter.py`, `units.py`, `worker.py`, `run.py`, `bench_card.html`;
 `tests/test_bench_meter.py`): a meter is listed per unit under `[bench.meters.<unit>]` in config.local.toml (kind,
 address, `channels = { n6 = 1, ... }`, hz; `config.example.toml`). Kinds are pluggable (`meter.KINDS`: a class with
@@ -1255,6 +1293,13 @@ mean mW. The figures are "validated" only by a passed known-load check, in `benc
 unit, kind, address and channel and saved before the run started; until then the card page says **not validated**.
 The card page has an "Energy per inference" column. D86a (Lead call, lead 6): without board-side marks the window's mean
 mW also covers the session's load and warm-ups, so the page says "window mean, includes session overhead".
+QE 13's nits (PR 176): a check's `at` and a run's `started` are both the worker's `_now()` (local time with its offset,
+to the second), so they compare as strings; a resume whose meter setting differs from the run's (`run.json` `meter`) is
+refused, so rows of two settings never share one `power.jsonl`; Pause is taken after a window, so a metered run's
+Pause can wait up to the 11 s idle wait more. Open (a real kind's own bite): rows and `t0`/`t1` share the laptop's
+clock only because the fake meter runs on the laptop; a meter read on the Pi needs its rows stamped on the laptop's
+clock or the offset measured (the earlier work stamped `PWR_MARK` lines by host time).
+
 **As built, bite 7b** (`meter.chart`, `meter.known_load`, `card.py`, `worker.py`, `bench_card.html`,
 `bench_cards.html`, `app/fit/measured.py`, `fit.html`; `tests/test_bench_meter_check.py`):
 - **The chart.** Every metered run and every check has a power-over-time chart under its row on the card page: an

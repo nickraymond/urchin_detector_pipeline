@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import hashlib  # noqa: E402
 
 from app.bench import romfs  # noqa: E402
+from tests import fake_several  # noqa: E402
 from app.bench.agent.bench_agent import synthetic_bytes  # noqa: E402
 
 SERIAL = "FAKE0N6SERIAL"
@@ -123,6 +124,14 @@ def mpremote(s, args):
             s.put("mode", "dfu")
             print("Traceback (most recent call last):\nOSError: [Errno 5] Input/output error")
             return 1
+        several = fake_several.answer(s, code, 25_000_000, lambda p: 1000 if p[5:] in rom else None)
+        if isinstance(several, str):
+            print("Traceback (most recent call last):\n" + several)
+            return 1
+        if several is not None:                        # S7 bite 6b
+            s.put("session", str(k))
+            print("NB:" + json.dumps({"stage": k, **several}))
+            return 0
         kind = ("csi" if "csi.CSI()" in code else "snap" if "csi0.snapshot()" in code else "model" if "ml.Model(" in code else "shape" if "m.input_shape" in code
                 else "image" if "img.bytearray()" in code else "windows" if "ticks_us" in code
                 else "predict" if "m.predict" in code else "import")

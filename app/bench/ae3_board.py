@@ -34,7 +34,7 @@ from pathlib import Path
 
 from app.bench import riglog, romfs
 from app.bench.board import LOAD_FAILED, NOT_LOADED, RESTORE_FAILED, BoardError, Model
-from app.bench.n6_board import Backup, check_input, image_entries, rom_name
+from app.bench.n6_board import Backup, camera_several, check_input, image_entries, rom_name
 from app.bench.pi_board import PiBoard
 from app.bench.transport import Transport
 from app.bench.units import Unit
@@ -259,6 +259,20 @@ class AE3Board(PiBoard):
         if left:
             raise BoardError(RESTORE_FAILED, f"the end step's listing still shows {', '.join(left)} on the AE3's /flash")
         return done["flash"]
+
+    def _paths(self, names: list[str]) -> dict:
+        """Each model's file on the AE3: in /rom (ours in ROMFS0, bite 5b), else ours on /flash."""
+        missing = [k for k in names if k not in self.rom_names and k not in self.flash_names]
+        if missing:
+            raise BoardError(NOT_LOADED, f"{', '.join(missing)} not on the AE3: load them first")
+        return {k: "/rom/" + self.rom_names[k] if k in self.rom_names else "/flash/" + self.flash_names[k]
+                for k in names}
+
+    def together(self, names: list[str], n: int) -> dict:
+        return camera_several(self, "together", self._paths(names), n)
+
+    def sequence(self, names: list[str], n: int) -> dict:
+        return camera_several(self, "sequence", self._paths(names), n)
 
     def time(self, name: str, n: int, last: bool = False) -> dict:
         self.connect()
