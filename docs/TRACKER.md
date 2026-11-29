@@ -388,18 +388,20 @@ Design: D100–D103; the proof of concept and its numbers are in `~/NereusData/u
 (`PROPOSAL.md`, `screen_bench.py`, `screen_run.py`; outside git, as they read Nick's frames). Build 1 sprint; it may run
 beside S5's close-out and Build 2. One draft PR per bite, about 300 lines each.
 
-**Bite 1 — Screen job and index** (D100, D101)
-- [ ] OWLv2 (`google/owlv2-base-patch16-ensemble`, Apache-2.0) runs in the app or in a tool environment under
+**Bite 1 — Screen job and index** (D100, D101; PR 163; merges on the stand-in model, D105)
+- [~] OWLv2 (`google/owlv2-base-patch16-ensemble`, Apache-2.0) runs in the app or in a tool environment under
       `tools_dir` (D51), whichever works with the app's torch pin (D7); the builder records which and why, and re-times
       0.63 s per still there (the PoC ran on torch 2.14 / transformers 5.19, not the app's environment)
-- [ ] weights load from the local Hugging Face cache, offline (no download at screen time, no network); a missing
+      *In the app (D104). Re-time still open (D105): the real-OWLv2 run on ≥ 2 Reef Check videos happens first thing
+      after SAM job 111 ends, before bite 2 merges.*
+- [x] weights load from the local Hugging Face cache, offline (no download at screen time, no network); a missing
       cache fails loudly with the one-line fetch the lead runs (constraint 7)
-- [ ] `THIRD_PARTY_LICENSES`: OWLv2 weights (Apache-2.0, model card) and transformers if the app now depends on it
-- [ ] job kind `screen` on the job module (pause, resume, cancel, schedule): per video, keyframes only, shrunk to
+- [x] `THIRD_PARTY_LICENSES`: OWLv2 weights (Apache-2.0, model card) and transformers if the app now depends on it
+- [x] job kind `screen` on the job module (pause, resume, cancel, schedule): per video, keyframes only, shrunk to
       960 px wide (`ffmpeg -skip_frame nokey`, D100); one still kept per window of `screen_every_s` (default 2.5 s,
       a setting), the sharpest by Extract's blur score, near-duplicates dropped as in Extract; one whole-frame OWLv2
       pass per still
-- [ ] saved under `<project>/screen/`: per still its video, time, score per class, and the top-32 patch features
+- [x] saved under `<project>/screen/`: per still its video, time, score per class, and the top-32 patch features
       and pooled embedding (D101); a re-run skips stills already done; synthetic tests (a made-up video, a stubbed model)
 
 **Bite 2 — Suggested clips on the timeline** (D102)
@@ -408,6 +410,9 @@ beside S5's close-out and Build 2. One draft PR per bite, about 300 lines each.
 - [ ] the Pick clips page shows a "Suggest clips" panel: classes (default: the project's object classes and their
       prompts; add, remove, reword), Suggest button (the job), a threshold slider per class showing "N clips, M min"
       live; suggestions drawn on the existing timeline in their own color
+- [ ] from QE PR 163 (not blocking there): a duplicate window takes the scores of the screened still before it, so a
+      long still scene stays one stretch of hits; a one-line hint that new classes on screened videos come with
+      Re-screen (bite 4); the screen's job wall time (with model load) shown beside the per-video sum (acceptance (b))
 
 **Bite 3 — Review and accept** (D102, D16)
 - [ ] `A` accepts and `X` rejects the selected suggestion; `I` / `O` trim it first; "Accept all" for a class

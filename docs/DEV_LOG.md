@@ -30,7 +30,8 @@ with the stand-in on 2 Reef Check videos (read only): run, Pause, Resume, done; 
 **Broke/surprised us:** D101 said 512 floats per patch; OWLv2 base's `image_embeds` are 768 (fixed in DESIGN). Pick
 clips never loaded `live.js`, so a job box there did not update. SAM job 111 holds free memory near its 2 GB guard, so
 no real OWLv2 run was safe; the real-model self-test and timings wait for it.
-**Next:** the real-model self-test on the Reef Check project once job 111 ends; QE; bite 2.
+**Next:** QE PR 163 fix 1 settled by Lead call D105 (merge on the stand-in; the real-OWLv2 run first thing after SAM
+job 111 ends, before bite 2 merges); QE's three notes went to bite 2; bite 2 on the stand-in meanwhile.
 
 ---
 
