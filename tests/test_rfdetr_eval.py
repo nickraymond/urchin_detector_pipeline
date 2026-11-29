@@ -57,7 +57,7 @@ def test_a_trained_rfdetr_model_is_evaluated_through_the_job(tmp_path):
         jc.close()
     out = runs.eval_dir(folder, mdir.name, p["key"])
     ev = json.loads((out / "eval.json").read_text())
-    assert ev["device"] == "cpu" and ev["frames"] == p["frames"]
+    assert ev["device"] == "cpu" and ev["frames"] == p["frames"] and ev["network_attempts"] == 0
     assert len((out / "predictions.jsonl").read_text().splitlines()) == p["frames"]
     figs = json.loads((out / "metrics.json").read_text())["classes"]["1"]
     assert {"recall", "precision", "ap50", "within_20"} <= set(figs)

@@ -20,6 +20,13 @@ class Predictor:
     device = "cpu"         # as it trains: the Apple GPU aborts inside RF-DETR (DESIGN, as built bite 6a)
 
     def __init__(self, model_dir, recipe: dict, job: dict):
+        # SPEC constraint 1: test frames go through rfdetr here, so the network is refused before it is imported, as
+        # in the trainer (QE PR 181); the attempts are kept for eval.json
+        import os
+
+        from app.fit.to_int8_rfdetr import refuse_network
+        self.network_attempts = refuse_network()
+        os.environ["HF_HUB_OFFLINE"] = os.environ["TRANSFORMERS_OFFLINE"] = "1"
         from rfdetr.models.lwdetr import build_criterion_and_postprocessors
         limits = job.get("limits") or {}
         torch.set_num_threads(int(limits.get("threads") or 4))

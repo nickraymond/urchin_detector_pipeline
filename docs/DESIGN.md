@@ -915,7 +915,8 @@ records the trainer, and the evaluate kind's `prepare` names the environment's p
 is the one asked for (a test's fake predictor stays on the app's python); the Evaluate route refuses a missing
 environment with the fix. The predictor uses the trainer's normalisation and RF-DETR's post-processing, scores down to
 the job's floor, never the extra logit, and no NMS inside a tile (a DETR gives one box per object; the job merges the
-seams as for YOLOX).
+seams as for YOLOX). As the trainer does (QE PR 181), it refuses the network before `rfdetr` is imported and forces both
+offline variables; eval.json records `network_attempts` (0).
 ### Planned for S7 (what runs where, on the boards) — Build 2 lead 2's plan, 2026-11-27 (CLAUDE.md rule 7); becomes as-built as bites land
 
 **What is reused** from `ADIN_SPI_OpenMV` (Nick's earlier work; read 2026-11-27 by a research helper for the lead,
