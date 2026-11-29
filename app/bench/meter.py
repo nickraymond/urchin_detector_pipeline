@@ -15,7 +15,7 @@ so a metered run waits IDLE_S + 1 s before each window. The figures say "not val
 that unit, kind, address and channel has passed and was saved before the run started (`meter_checks.jsonl`).
 
 A kind is a class with `start(path, board, channel)` and `stop()`; `Polled` kinds give `read(channel) -> (V, mA)`
-and the thread here does the rest. Only the fake kind is built: no meter is on the rig yet, and the chip on the second bench unit's
+and the thread here does the rest. Only the fake kind is built: no meter is on the rig yet, and the chip on unit 2's
 N6 and its channel are not known here (D86: channels are never guessed)."""
 
 from __future__ import annotations

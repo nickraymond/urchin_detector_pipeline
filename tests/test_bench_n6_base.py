@@ -51,7 +51,7 @@ def test_open_board_builds_on_the_units_base_and_ends_on_it(tmp_path):
     assert board.restore_to == "backup" and board.backup_sha256 == SHA
     assert str(board.backup_path) == b.unit("unitx").n6_base.path
     assert board.base_label == "unitx's own N6 base (v5.0.0, n6_ROMFS0_partB.bin)"
-    rig_unit = bench()                                                     # the rig unit's present behavior
+    rig_unit = bench()                                                     # the bench rig's present behavior
     board = open_board(rig_unit.unit("unitx"), "n6", tmp_path, bench=rig_unit)
     assert board.restore_to == "stock" and board.base_label == "the backup"
 
