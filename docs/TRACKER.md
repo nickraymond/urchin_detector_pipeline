@@ -379,6 +379,63 @@ mask sizes matching their images, and `frame_metrics.csv` values matching those 
 pages in sync, memory-guard message, project page, "Labelled so far").
 **Needs:** S4 (demo passed); SPEC Q9 and Q11 answered by Lead calls D41, D42 (Nick can reverse them).
 
+### SC — Suggest clips: automatic Pick clips  `[ ]`
+**Goal:** Pick clips gains an automatic mode: the app screens whole videos for the project's classes (or classes typed
+on the page) and suggests clips; manual Pick clips stays exactly as it is, and an optional review follows either way.
+Approved by Nick (Build 1 lead's chat, 2026-11-28, about 4:35 PM, typed mid-turn, verbatim: "once you answer me there, you are
+approved to build this").
+Design: D100–D103; the proof of concept and its numbers are in `~/NereusData/urchin_detector_pipeline/research/screen/`
+(`PROPOSAL.md`, `screen_bench.py`, `screen_run.py`; outside git, as they read Nick's frames). Build 1 sprint; it may run
+beside S5's close-out and Build 2. One draft PR per bite, about 300 lines each.
+
+**Bite 1 — Screen job and index** (D100, D101)
+- [ ] OWLv2 (`google/owlv2-base-patch16-ensemble`, Apache-2.0) runs in the app or in a tool environment under
+      `tools_dir` (D51), whichever works with the app's torch pin (D7); the builder records which and why, and re-times
+      0.63 s per still there (the PoC ran on torch 2.14 / transformers 5.19, not the app's environment)
+- [ ] weights load from the local Hugging Face cache, offline (no download at screen time, no network); a missing
+      cache fails loudly with the one-line fetch the lead runs (constraint 7)
+- [ ] `THIRD_PARTY_LICENSES`: OWLv2 weights (Apache-2.0, model card) and transformers if the app now depends on it
+- [ ] job kind `screen` on the job module (pause, resume, cancel, schedule): per video, keyframes only, shrunk to
+      960 px wide (`ffmpeg -skip_frame nokey`, D100); one still kept per window of `screen_every_s` (default 2.5 s,
+      a setting), the sharpest by Extract's blur score, near-duplicates dropped as in Extract; one whole-frame OWLv2
+      pass per still
+- [ ] saved under `<project>/screen/`: per still its video, time, score per class, and the top-32 patch features
+      and pooled embedding (D101); a re-run skips stills already done; synthetic tests (a made-up video, a stubbed model)
+
+**Bite 2 — Suggested clips on the timeline** (D102)
+- [ ] per class: stills at or above the class's threshold (default 0.24 for every class, D102) are hits; hits closer than 6 s are joined; each clip is
+      padded by 2 s, at least 4 s long, inside the video
+- [ ] the Pick clips page shows a "Suggest clips" panel: classes (default: the project's object classes and their
+      prompts; add, remove, reword), Suggest button (the job), a threshold slider per class showing "N clips, M min"
+      live; suggestions drawn on the existing timeline in their own color
+
+**Bite 3 — Review and accept** (D102, D16)
+- [ ] `A` accepts and `X` rejects the selected suggestion; `I` / `O` trim it first; "Accept all" for a class
+- [ ] an accepted suggestion becomes a normal clip in `clips.json` with the note `auto: <class> <score>`; where it
+      overlaps any clip already in `clips.json` (hand-marked or accepted earlier, any class), only the parts outside are
+      added and parts shorter than 0.5 s are dropped (D16, D102); clips without the `auto:` note prefix are hand-marked
+      and are never changed; accepted clips flow into Extract unchanged
+
+**Bite 4 — Re-screen and threshold from accepts** (D101, D103)
+- [ ] Re-screen: a new or reworded class re-scores every saved still from the index, with no video decode
+- [ ] after accepts and rejects on a class, the panel offers the threshold that keeps 90 % of the accepted stills;
+      one click applies it
+
+**Acceptance (Nick's Reef Check project, run by the builder before the demo):**
+- [ ] (a) on the 8 pilot videos, AUC of the keyframe stills against the PoC's eval labels is reported beside the PoC's
+      0.93 (whole frame); suggestions cover ≥ 90 % of the labeled urchin stills and the no-urchin videos c2 and c3 get
+      ≤ 20 % of their length suggested (f18 is reported, not gated, until Nick has looked at it)
+- [ ] (b) all 29 videos screened in one unattended run; the page shows wall time and its ratio to footage length
+      (target ≤ 0.35×; D100)
+- [ ] (c) Re-screen with a new class over all 29 videos in < 10 s
+- [ ] (d) manual Pick clips works unchanged (its tests pass; a hand-marked clip saves and extracts as before)
+- [ ] (e) accepted clips flow into Extract and on to labeling
+
+**Demo (Nick):** on the Reef Check project, press Suggest for "purple sea urchin", move the slider, accept two
+suggestions with `A`, reject one with `X`, trim one with `I` / `O`, add the class "sea star" and press Re-screen; see
+the accepted clips in the clip list and run Extract on them. The page shows the screen's time against the footage time.
+**Needs:** S2's Pick clips and Extract (done); S4's job module (done). Not S5.
+
 ### Build 2 — what runs where, then train, compare and bench test (S6–S11)
 Source: `docs/source/build2_spec.md` (Nick's answers of 2026-11-26 and 2026-11-27 are in it). Order (Nick,
 2026-11-27): first what each camera can run for each kind of model, then training and the accuracy comparison.
@@ -930,7 +987,9 @@ the rig is restored to the backup unless Nick says to keep it.
 
 ## Icebox (captured, not scheduled)
 
-- "Suggest clips" and "Pre-screen with SAM" buttons: left out of S2; decide after S3 (a tiled SAM pass costs about a minute per frame).
+- "Pre-screen with SAM" button: left out of S2; "Suggest clips" is now sprint SC (OWLv2, D100), SAM as a screener stays out (D100).
+- Screening extras left out of SC: a classifier trained on accepts / rejects (PoC, whole frame: AUC 0.33–0.81 across videos, worse
+  than the text query), Grounding DINO (PoC: AUC 0.49–0.57), GoPro gyro / motion signals.
 - Re-check the kelp prompts (D29) and urchin defaults on more restoration-site footage once the full pipeline
   works and more video is available (Nick, 2026-11-25: only the SSD's videos for now).
 - Import CVAT outline fixes back into the project (D42; not asked for in Build 1).

@@ -17,6 +17,16 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-28 — Sprint SC — Plan: Suggest clips, an automatic mode of Pick clips (Build 1 lead)
+**Branch:** sprint/sc-suggest-clips
+- Nick approved building automatic clip screening (Build 1 lead's chat, 2026-11-28, about 4:35 PM, a message typed mid-turn: "once you answer me there, you are approved to build this"). Added sprint SC to TRACKER
+  (4 bites, acceptance (a)–(e), demo) and Lead calls D100–D103 to DESIGN.
+- Proof of concept (outside git, `~/NereusData/urchin_detector_pipeline/research/screen/`): OWLv2 whole frame AUC 0.93
+  at 0.63 s per still; fast mode 0.95 at 1.33 s; Grounding DINO 0.49–0.57; a classifier trained across videos 0.33–0.81 (whole frame).
+- Nick found 1.2× footage time too slow. Measured: decoding every frame was most of it (165 s for a 182 s 4K clip);
+  keyframes only took 0.87–8.6 s on 4 videos (`research/screen/keyframes.json`). D100: keyframes + whole frame, about 0.3× footage time (estimate; SC
+  acceptance (a) and (b) measure it).
+- Next: QE on this plan PR, then an SC builder from bite 1.
 ## 2026-11-28 — Sprint S7 — D83i: only the plain timing script is compared (S7/S9 builder 6)
 **Branch:** sprint/7-comparable-timing (on PR 160's head)
 **Done:** `run.diagnostic(card)`: per stage, free first and the probe make a run a diagnostic; `run.summary` says so; the
