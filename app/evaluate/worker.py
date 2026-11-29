@@ -75,9 +75,11 @@ def main() -> None:
     mdir = models.root(folder) / mid
     recipe = models.read_recipe(mdir)
     ids, version = list(job["class_ids"]), int(job["version"])
-    frames = runs.test_frames(folder, version, ids)
+    # S9 bite 5b: on another model's test set, its frames and classes; scored on the ones this model has
+    test_ids, scored = list(job.get("test_class_ids") or ids), list(job.get("scored_class_ids") or ids)
+    frames = runs.test_frames(folder, version, test_ids)
     width = job.get("sensor_width")           # D96: a simulated sensor's eval keys as -w<width>
-    base = f"v{version}-{runs.test_hash(frames, ids)}" + (f"-w{width}" if width else "")
+    base = f"v{version}-{runs.test_hash(frames, test_ids)}" + (f"-w{width}" if width else "")
     if job["key"] != base and not job["key"].startswith(base + "-b"):    # -b<sha>: a re-eval of newer weights
         raise RuntimeError(f"The test set of version {version} is no longer the one this job was made for "
                            "(the version was changed by hand). Start the evaluation again.")
@@ -117,18 +119,20 @@ def main() -> None:
         jw.emit("item", i=i, n=n, name=s["file"], seconds=line["seconds"])
     preds = runs.read_predictions(out, [f["file"] for f in frames])    # every test frame once, or no eval.json
     scale = {f["file"]: runs.sensor_factor(f, width) for f in frames} if width else factor
-    figs = metrics.figures(frames, preds, ids, scale, runs.THRESHOLD, runs.test_groups(folder, version))  # D91, D92
+    figs = metrics.figures(frames, preds, scored, scale, runs.THRESHOLD, runs.test_groups(folder, version))  # D91, D92
     if width:                                  # D96: recall by urchin size in pixels at this width
-        figs["by_size"] = metrics.recall_by_size(frames, preds, ids, scale, runs.THRESHOLD)
+        figs["by_size"] = metrics.recall_by_size(frames, preds, scored, scale, runs.THRESHOLD)
     tmp = out / ".metrics.json.tmp"
     tmp.write_text(json.dumps(figs, indent=1, sort_keys=True))
     os.replace(tmp, out / "metrics.json")
     body = {"model": mid, "weights": str(best.relative_to(mdir)), "weights_sha256": sha,
-            "version": version, "test_set": job["key"], "class_ids": ids, "frames": n,
+            "version": version, "test_set": job["key"], "class_ids": test_ids, "frames": n,
             "eval_scale": job["eval_scale"], "eval_scale_source": job["source"], "eval_overlap": job["eval_overlap"],
             "eval_overlap_capped": job["eval_overlap_capped"], "canvas": canvas, "threshold": runs.THRESHOLD,
             "score_floor": runs.SCORE_FLOOR, "nms_iou": runs.NMS_IOU, "predictor": job["predictor"],
             "device": getattr(predictor, "device", ""), "code": code_version(), "started": started, "ended": _now()}
+    if test_ids != ids:                         # S9 bite 5b: class_ids are the test set's (they key its frames)
+        body["model_class_ids"], body["scored_class_ids"] = ids, scored
     if width:
         body["sensor_width"] = width
         body["frames_at_native"] = sum(1 for f in frames if f["width"] <= width)   # narrower than the sensor

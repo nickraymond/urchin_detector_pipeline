@@ -854,6 +854,22 @@ valid** splits (valid picks `best.pt`), by file name (D61's identity); pre-train
 is not the same for all the picked models; `recorded` (times, host) is left out. Reads files only; about 2 s for two
 models on 12 frames; the cost grows with frames × classes × models (D92's 1,000 draws each).
 
+**As built, bite 5b** (`app/evaluate/run.py`, `worker.py`; D93's "Evaluate on this test set"): `params(...,
+test_set=<key>)` scores a model on a test set that another model was evaluated on, e.g. of another dataset version.
+The set's class ids come from any eval keyed by it (`run.set_classes`); its frames are its version's test split
+fully checked for those classes, re-hashed and refused when the split was changed by hand. The model is scored on
+the set's classes that it has (`scored_class_ids`), at its own eval scale (D90, `scale_for`) or at the set's sensor
+width (`-w<W>`); the eval is keyed by the set's key, so Compare lines it up, and the stale and `-b<sha>` rules are
+unchanged. `eval.json`'s `class_ids` stay the set's (they key its frames), with `model_class_ids` and
+`scored_class_ids` beside them when they differ; `metrics.json` holds the scored classes only, and the per-frame view
+draws those only. When the set's classes are the model's own, the job is a plain eval of that version (no extra
+fields). Refused, with the reason: a key that is not a test set, a set no model was evaluated on, a model with none
+of the set's classes. The model list's Evaluate route takes `test_set` (the page is 5c).
+QE PR 173: such an eval sits in the same `eval/` folder, so `listing.evals` marks `own` (eval.json's version is
+the model's and it has no `model_class_ids`); the model list's headline score, its stale line and the combined
+view's `-w` rows read own evals only. A sensor width given beside `test_set` that is not the set's is refused (the
+width is part of the set).
+
 ### Planned for S7 (what runs where, on the boards) — Build 2 lead 2's plan, 2026-11-27 (CLAUDE.md rule 7); becomes as-built as bites land
 
 **What is reused** from `ADIN_SPI_OpenMV` (Nick's earlier work; read 2026-11-27 by a research helper for the lead,

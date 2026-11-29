@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 
 from app.datasets import loaders, versions
@@ -25,6 +26,7 @@ THRESHOLD = 0.3          # D91: the figures' score threshold (the trainer's vali
 SCORE_FLOOR = 0.01       # predictions are kept down to this score, for mAP50 over all scores (D91)
 NMS_IOU = 0.45           # the trainer's (app/train/yolox.py)
 SENSOR_WIDTHS = (1280, 1920, 2560, 3840)   # D96: simulated sensor widths in px (and the source's, if wider)
+TEST_SET = re.compile(r"^v(\d+)-([0-9a-f]{12})(?:-w(\d+))?$")     # a test set: an eval key without -b<sha>
 
 
 def eval_dir(folder: Path, model_id: str, key: str) -> Path:
@@ -92,10 +94,51 @@ def sensor_overlap(folder: Path, train: dict, width: int) -> tuple[int, bool]:
     return tiles.overlap(scaled, 1.0, canvas), tiles.wanted_overlap(scaled, 1.0) > tiles.overlap(scaled, 1.0, canvas)
 
 
-def params(folder: Path, model_id: str, predictor: str | None = None, sensor_width: int | None = None) -> dict:
+def set_classes(folder: Path, key: str) -> list[int] | None:
+    """The class ids of test set `key`, from any model's eval keyed by it (eval.json class_ids), or None."""
+    for p in sorted(models.root(folder).glob(f"*/eval/{key}*/eval.json")):
+        if re.sub(r"-b[0-9a-f]{8}$", "", p.parent.name) == key:
+            try:
+                return [int(c) for c in json.loads(p.read_text())["class_ids"]]
+            except (OSError, ValueError, KeyError):
+                continue
+    return None
+
+
+def _on_set(folder: Path, model_id: str, key: str, ids: list[int]) -> dict:
+    """S9 bite 5b (D93's "Evaluate on this test set"): the version, the set's classes and the classes scored (the
+    set's that the model has) for test set `key`, which another model was evaluated on. Refused with the reason."""
+    m = TEST_SET.match(key or "")
+    if not m:
+        raise JobError(f"{key!r} is not a test set of this app (expected v<version>-<test hash>, as on the "
+                       "Compare page).")
+    test_ids = set_classes(folder, key)
+    if test_ids is None:
+        raise JobError(f"No model has an eval on test set {key}: there is nothing to evaluate against.")
+    scored = sorted(set(test_ids) & set(ids))
+    if not scored:
+        raise JobError(f"Model {model_id} has none of test set {key}'s classes (ids {test_ids}; the model's: "
+                       f"{ids}): it cannot be scored there.")
+    version = int(m.group(1))
+    try:
+        frames = test_frames(folder, version, test_ids)
+    except loaders.DatasetError as e:
+        raise JobError(str(e)) from None
+    if not frames or test_hash(frames, test_ids) != m.group(2):
+        raise JobError(f"Version {version}'s test split is no longer the one test set {key} scored (it was changed "
+                       "by hand): it cannot be evaluated on again.")
+    return {"version": version, "test_class_ids": test_ids, "scored_class_ids": scored, "frames": frames,
+            "sensor_width": int(m.group(3)) if m.group(3) else None}
+
+
+def params(folder: Path, model_id: str, predictor: str | None = None, sensor_width: int | None = None,
+           test_set: str | None = None) -> dict:
     """What the page submits for one model. Refused (JobError) with the reason when it cannot be evaluated.
     With `sensor_width` (D96, S9 bite 7) the test frames are resampled to that width and tiled at its native
-    pixels, in place of the model's eval factor; the eval's key ends in -w<width>, beside the plain one."""
+    pixels, in place of the model's eval factor; the eval's key ends in -w<width>, beside the plain one.
+    With `test_set` (S9 bite 5b, D93) the model is scored on another test set (one another model was evaluated on,
+    e.g. of another dataset version): that set's frames, on the set's classes that the model has, at the model's
+    own eval scale; the eval is keyed by the set's key, so the Compare page lines it up with the others."""
     folder, mdir = Path(folder), models.root(folder) / model_id
     try:
         recipe = models.read_recipe(mdir)
@@ -113,14 +156,27 @@ def params(folder: Path, model_id: str, predictor: str | None = None, sensor_wid
     if not predictor and train.get("trainer") not in PREDICTORS:
         raise JobError(f"No evaluation is built for trainer {train.get('trainer')!r} yet.")
     version, ids = int(train["dataset"]["version"]), list(train["class_ids"])
-    try:
-        frames = test_frames(folder, version, ids)
-    except loaders.DatasetError as e:
-        raise JobError(str(e)) from None
+    on = {}
+    if test_set:
+        on = _on_set(folder, model_id, test_set, ids)
+        version, frames = on.pop("version"), on.pop("frames")
+        set_width = on.pop("sensor_width")
+        if sensor_width is not None and sensor_width != set_width:      # QE PR 173 nit: never silently replaced
+            raise JobError(f"Test set {test_set} is {'at a ' + str(set_width) + ' px sensor' if set_width else 'at full frames'}: "
+                           f"its width is part of the set, so a sensor width of {sensor_width} px cannot be added. "
+                           "Pick the test set with that width instead.")
+        sensor_width = set_width
+        if sorted(on["test_class_ids"]) == sorted(ids):
+            on = {}                            # the model's own classes: the plain eval, keyed the same
+    else:
+        try:
+            frames = test_frames(folder, version, ids)
+        except loaders.DatasetError as e:
+            raise JobError(str(e)) from None
     if not frames:
         raise JobError(f"Version {version}'s test split has no frame with every class of model {model_id} fully "
                        "checked: there is nothing to score (the Datasets page shows what is skipped).")
-    key = f"v{version}-{test_hash(frames, ids)}"
+    key = f"v{version}-{test_hash(frames, on.get('test_class_ids', ids))}"
     sensor = {}
     if sensor_width is not None:
         widths = sensor_widths(frames)
@@ -148,7 +204,7 @@ def params(folder: Path, model_id: str, predictor: str | None = None, sensor_wid
                        "evals are never overwritten.")
     return {"folder": str(folder), "model_id": model_id, "version": version, "class_ids": ids, "key": key,
             "frames": len(frames), "predictor": predictor or PREDICTORS[train["trainer"]],
-            **(sensor or scale_for(folder, train))}
+            **on, **(sensor or scale_for(folder, train))}
 
 
 def _lines(folder: Path) -> list[tuple[str, dict]]:
