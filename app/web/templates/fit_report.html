@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}What runs where: report{% endblock %}
+{% block content %}
+<p><a href="/fit">&larr; What runs where</a></p>
+<h1>What runs where: report</h1>
+<p class="hint">Made {{ when }} from the compiler results in <code>{{ cfg.data_dir }}/fit/</code> and
+  {{ bench.bench_runs }} finished bench run{{ "s" if bench.bench_runs != 1 }} in {% for d in bench.dirs %}<code>{{ d }}</code>{% if not loop.last %}, {% endif %}{% endfor %}.
+  Permissive licences only: Roboflow-licensed sizes are evaluation only (SPEC hard constraint 6) and named apart.
+  Untrained models: speed, size and placement do not depend on what a model has learned. Measured figures follow the
+  page's rules (only plain timing runs that ended "done" on a real unit; D83, D83h, D83i).</p>
+
+<h2>Which kinds run on which camera</h2>
+<table class="fit-detail">
+  <tr><th>Kind</th>{% for c, label in cameras %}<th>{{ label }}</th>{% endfor %}</tr>
+  {% for k in kinds %}<tr><th>{{ k.label }}</th>
+    {% for c, label in cameras %}{% set x = k.cells[c] %}<td class="fit-{{ x.code }}"><b>{{ x.headline }}</b>
+      {% for e in x.run %}<br>{{ e.key }}: {% if e.measured %}<b>{{ "%.2f" | format(e.measured.ms) }} ms</b> measured ({{ e.measured.method }}){% if e.estimate_ms %}, estimate {{ e.estimate_ms }} ms{% endif %}{% elif e.estimate_ms %}{{ e.estimate_ms }} ms estimate, not timed{% else %}not timed{% endif %}{% if e.headline != "runs" %} <span class="hint">({{ e.headline }}: {{ e.why }})</span>{% endif %}{% endfor %}
+      {% if x.not %}<div class="hint">does not run:{% for e in x.not %}<br>{{ e.key }}: {{ e.why or e.headline }}{% endfor %}</div>{% endif %}
+      {% if x.untried %}<div class="hint">not tried: {{ x.untried | join(", ") }}</div>{% endif %}
+      {% if x.marked %}<div class="hint"><b class="warn-text">{{ x.marked.mark }}: evaluation only</b>: {{ x.marked.key }} {{ x.marked.headline }}</div>{% endif %}
+    </td>{% endfor %}</tr>
+  {% endfor %}
+</table>
+
+<h2>What it decides</h2>
+<ul>{% for k in kinds %}<li><b>{{ k.label }}</b>: {% if k.trained_for %}trained for {% for c in k.trained_for %}the {{ labels[c] }} <span class="hint">({{ "timed on the board" if c in k.timed_on else "compiler result only, not timed yet" }})</span>{% if not loop.last %}, {% endif %}{% endfor %}{% else %}runs on no camera so far: trainable as a laptop reference only{% endif %}</li>{% endfor %}</ul>
+<p class="hint">Spec: only kinds and architectures that run on a camera are trained for that camera.</p>
+
+<h2>Several models on one camera</h2>
+<table class="fit-detail">
+  <tr><th>Camera</th><th>Headline</th><th>Best of each kind that runs</th><th>Stored together (laptop)</th></tr>
+  {% for c, label in cameras %}{% set s = several[c] %}<tr><td>{{ label }}</td>
+    <td><b>{{ s.headline }}</b><br><span class="hint">{{ s.why }}</span></td>
+    <td>{% for kind, b in s.best.items() %}{{ kind }}: {{ b.key }} <span class="hint">{{ mib(b.bytes) }}</span><br>{% else %}<span class="hint">none</span>{% endfor %}</td>
+    <td>{% if s.combos %}{{ s.stored }}{% for combo in s.combos %}<br><span class="hint">{{ combo.labels | join(" + ") }}: {% if combo.fits is none %}limit not known{% elif combo.fits %}fit, {{ mib(combo.left) }} left{% else %}do not fit, {{ mib(-combo.left) }} too much{% endif %}</span>{% endfor %}<br><span class="hint">{{ s.note }}</span>{% else %}<span class="hint">fewer than two kinds: nothing to store together</span>{% endif %}</td></tr>
+  {% endfor %}
+</table>
+<p class="hint">The spec's headline per camera is "both at once", "one after the other" or "one kind only". The first two
+  need the board half (loaded together with peak memory, or run in one wake-up), which is not measured yet; the
+  report says "not decided yet" rather than guess. In the earlier work ({{ earlier_source }}, as the build 2 spec quotes it) two YOLOX
+  detectors were stored together on the N6 (one model image, with the vendor's models) and on the AE3 (its file
+  flash); nothing there measured two models in memory at once.</p>
+{% endblock %}

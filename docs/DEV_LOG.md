@@ -17,6 +17,20 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-28 — Sprint S7 — Bite 8b: the one-page "what runs where" report (S7 builder 6)
+**Branch:** sprint/7-bite8b-report (on PR 167's head)
+**Done:** `/fit/report`, linked from "What runs where": per kind and camera the headline, each running candidate with
+its measured ms (else its estimate), each that does not run with its reason; what it decides (trained per camera,
+"timed on the board" or "compiler result only"); several models per camera: "one kind only" / "no kind runs" where the
+compiler results settle it, else "not decided yet" until bite 6, beside the stored-together answer. Self-test on the
+scratch app with bench_app's and bench_app_2's fit results and bench runs (read only): all three kinds run on all
+three cameras by the compiler; only the detector is timed (Pi and AE3); every camera "not decided yet", 4 of 4
+combinations stored together.
+**Broke/surprised us:** nothing.
+**Next:** S7 bite 6 (several models, board half) decides the several-models headline; it needs rig cards.
+
+---
+
 ## 2026-11-28 — Sprint S7 — Bite 8a: measured numbers on "What runs where", by input size (S7 builder 6)
 **Branch:** sprint/7-bite8-measured
 **Done:** `app/fit/measured.py`: per candidate and board the bench's median ms, spread, memory (camera: what the load

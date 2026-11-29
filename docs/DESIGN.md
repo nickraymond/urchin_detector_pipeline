@@ -1183,6 +1183,18 @@ card page's row (`/bench/cards/<n>#run-<run id>`); (3) the estimate for a ROMFS0
 (`fit.json` `rom.estimate_ms`, OSPI), for /flash the main compile's; the Pi has no compiler, so no estimate (the
 laptop's LiteRT ms is not one). The one-page report (bite 8b) is the next PR.
 
+**As built, bite 8b** (the one-page report, `/fit/report`; `app/fit/report.py`, `fit_report.html`;
+`tests/test_fit_report.py`): linked from "What runs where", no buttons, built from the same table, bite 8a's measured
+numbers and S6's stored-together check. Per kind and camera: the compiler headline (permissive candidates only, SPEC
+hard constraint 6; a Roboflow-licensed one named apart), every candidate that runs with its measured figure (bite 8a's
+board figure) or else its estimate, every candidate that does not run with its reason, and those not tried. "What it
+decides" (spec): each kind's cameras where it runs, each marked "timed on the board" or "compiler result only, not timed
+yet"; a kind that runs on no camera is a laptop reference. Several models per camera, builder's reading of the spec's
+three headlines: fewer than two kinds running is "one kind only" (none: "no kind runs"), which the compiler results
+settle; "both at once" and "one after the other" need the board half (loaded together with peak memory, run in one
+wake-up: TRACKER S7 bite 6, not built), so until then the headline is "not decided yet", shown with the laptop's
+stored-together answer, never guessed.
+
 **Folders:**
 
 ```

@@ -15,6 +15,7 @@
     {% for d in m.diagnostics %}<div>{{ d.why }}: {{ runs_of(d.runs) }}</div>{% endfor %}</details>{% endif %}{% endif %}{% endmacro %}
 <p><a href="/">&larr; Projects</a> · <a href="/jobs">Jobs</a></p>
 <h1>What runs where</h1>
+<p><a href="/fit/report">The one-page report</a>: which kinds run on which camera and why not, and several models per camera.</p>
 <p class="hint">Each candidate model, untrained, is converted to 8-bit and put through each camera's own compiler on
   this laptop: those are compiler results, not measurements, and times marked "estimate" are the compiler's. Numbers marked
   "measured" ran on the bench rig's boards (S7), each linked to its test card and run. A model that fails is a result and stays in the table with its reason.
