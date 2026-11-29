@@ -21,6 +21,28 @@
   {{ "%d:%02d" | format(summary.marked_s // 60, summary.marked_s % 60) }} marked ·
   about {{ summary.frames }} frames at one every {{ every | round(1) }} s
   <span class="hint">(before the blur and duplicate filters; Extract caps the total at {{ cap }})</span></p>
+{% from "_job.html" import job_panel %}
+{% set sback = "/p/" ~ info.name ~ "/clips?v=" ~ (current.path_code if current else "") %}
+<details class="suggest" id="suggest" {% if screen_job or screen.done %}open{% endif %}>
+  <summary>Suggest clips (automatic)</summary>
+  <p class="hint">Screens every video for the classes below with OWLv2, on keyframes only, one still every
+    {{ screen_every | round(1) }} s; your hand-marked clips are not touched. Suggested clips on the timeline come next.</p>
+  <form method="post" action="/p/{{ info.name }}/clips/screen" class="screen-form">
+    <input type="hidden" name="v" value="{{ current.path_code if current }}">
+    <label>Look for <input name="prompts" size="60" value="{{ screen_prompts | join(', ') }}"></label>
+    <span class="hint">comma-separated; default: the project's object classes</span>
+    <button type="submit" data-job-lock="queued running pausing scheduled" {% if screen_job.active or screen_job.state == "scheduled" %}disabled{% endif %}>Screen videos</button>
+    <label>Start at <input name="start" type="time"></label> <label>Stop by <input name="stop" type="time"></label>
+    {% include "_awake.html" %}
+  </form>
+  {% if screen_error or screen_problem %}<p class="error">{{ screen_error or screen_problem }}</p>{% endif %}
+  <div id="screen-job" data-live="/p/{{ info.name }}/live/screen?back={{ sback | urlencode }}" data-reload-on="done error">{% if screen_job %}{{ job_panel(screen_job, sback) }}{% endif %}</div>
+  <p class="totals" id="screen-summary">{{ screen.done }} of {{ screen.videos }} videos screened · {{ screen.stills }} stills
+    {%- if screen.duplicates %} ({{ screen.duplicates }} near-duplicates skipped){% endif %}
+    {%- if screen.ratio is not none %} · took {{ minutes(screen.wall_s) }} for {{ minutes(screen.footage_s) }} of footage:
+    <b>{{ "%.2f" | format(screen.ratio) }}×</b> footage time
+    <span class="hint">(decoding {{ minutes(screen.decode_s) }}, OWLv2 {{ minutes(screen.model_s) }}; target 0.35× or less)</span>{% endif %}</p>
+</details>
 <div class="clips-layout">
   <ul class="video-list">
   {% for v in videos %}{% set st = status[v.path_code] %}

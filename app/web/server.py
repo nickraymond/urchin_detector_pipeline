@@ -45,6 +45,8 @@ from app.bench import run as bench_run
 from app.evaluate import run as evaluate_run
 from app.fit import setup as fit_setup
 from app.sam import add, classes
+from app.screen import index as screen_index
+from app.screen import job as screen_job
 from app.review import state as review_state
 from app.stages import clips, extract, ingest, label, review, review_labels
 
@@ -67,7 +69,8 @@ def static_url(name: str) -> str:
 templates.env.globals["static"] = static_url
 JOB_NAMES = {"sam": "SAM labeling", "extract": "Extraction", "playback": "Playback copy",
              "export": "Export", "sam_add": "Add a missed object",
-             "freeze": "Freeze a dataset version", "train": "Training"}
+             "freeze": "Freeze a dataset version", "train": "Training",
+             "screen": "Screen videos (Suggest clips)"}
 AWAKE_CMD: list[str] | None = None   # tests: a fake keep-awake command (D38); None = the real one
 # A duration as the pages show it: "7 min", or "2.5 h" from 90 min on.
 templates.env.globals["minutes"] = lambda s: (
@@ -117,6 +120,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             jc.register(train_job.train_kind())
             jc.register(extract.extract_kind())
             jc.register(clips.playback_kind())
+            jc.register(screen_job.screen_kind())     # sprint SC: Suggest clips (D100)
             jc.register(fit_convert.convert_kind())   # Build 2 (S6): one model x one camera
             jc.register(bench_run.bench_kind())       # Build 2 (S7): one test card on one board
             jc.register(evaluate_run.evaluate_kind())  # Build 2 (S9): one model x one test set
@@ -162,7 +166,8 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                     " (preview)" if params.get("preview") else
                     " (estimate)" if params.get("estimate") else ""),
                 "item": ("frame" if job["kind"] in ("sam", "extract", "export", "freeze")
-                         else "epoch" if job["kind"] == "train" else "item"),
+                         else "epoch" if job["kind"] == "train"
+                         else "window" if job["kind"] == "screen" else "item"),
                 "guard_paused": guard,   # D36c: resumes by itself at twice the limit
                 "guard_resume_gb": f"{2 * float((job.get('limits') or {}).get('memory_guard_gb') or 0):g}",
                 "percent": round(100 * job["done"] / total, 1) if total else 0.0,
@@ -242,7 +247,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
     @app.get("/p/{name}/live/{kind}", response_class=HTMLResponse)
     def live_panel(request: Request, name: str, kind: str, back: str = "", compact: str = ""):
         """The latest job of this kind in this project, as the pages show it."""
-        if kind not in ("sam", "extract", "export", "freeze", "train", "evaluate"):
+        if kind not in ("sam", "extract", "export", "freeze", "train", "evaluate", "screen"):
             return PlainTextResponse(f"No job kind {kind!r}.", status_code=404)
         return with_project(request, name, lambda cfg, info, conn: live_html(
             LIVE["panel"].render(j=job_view(jobctl(cfg).latest(kind, str(info["folder"]))),
@@ -487,8 +492,22 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             out[code] = {**st, "ready": clips.ready(info["folder"], code)}
         return out
 
+    def screen_view(cfg, info, videos) -> dict:
+        """Sprint SC bite 1: the screen's job, its summary and the prompts it would use."""
+        job = job_view(jobctl(cfg).latest("screen", str(info["folder"])))
+        idx = screen_index.read_index(info["folder"])
+        prompts, problem = (job.get("params") or {}).get("prompts"), ""
+        if not prompts:
+            try:
+                prompts = screen_job.default_prompts(info["folder"])
+            except classes.ClassesError as e:   # the Labeling page shows where
+                prompts, problem = [], f"classes.yaml has a problem ({e}); type the classes."
+        return {"screen_job": job, "screen": screen_index.summary(info["folder"], videos),
+                "screen_prompts": prompts, "screen_problem": problem,
+                "screen_every": (idx or {}).get("every_s", screen_index.EVERY_S)}
+
     @app.get("/p/{name}/clips", response_class=HTMLResponse)
-    def clips_page(request: Request, name: str, v: str = ""):
+    def clips_page(request: Request, name: str, v: str = "", screen_error: str = ""):
         def work(cfg, info, conn):
             videos = ingest.added(conn)
             current = next((r for r in videos if r["path_code"] == v), videos[0] if videos else None)
@@ -510,7 +529,49 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 # videos with no copy and no job queued or running: what the button starts
                 "idle": sum(1 for st in status.values() if not st["ready"]
                             and st.get("state") not in ("queued", "running")),
-                "strip_every": clips.STRIP_EVERY_S})
+                "strip_every": clips.STRIP_EVERY_S, "screen_error": screen_error,
+                **screen_view(cfg, info, videos)})
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/clips/screen")
+    def clips_screen(request: Request, name: str, v: str = Form(""), prompts: str = Form(""),
+                     start: str = Form(""), stop: str = Form(""), keep_awake: str = Form("")):
+        """Sprint SC bite 1 (D100): queue a screen job over every video of the project. A paused
+        or interrupted screen is replaced; its stills stay in the index and are not redone."""
+        def back(error: str = ""):
+            q = {"v": v, **({"screen_error": error} if error else {})}
+            return RedirectResponse(f"/p/{name}/clips?" + urlencode(q), status_code=303)
+
+        def work(cfg, info, conn):
+            start_at, stop_by, problem = read_schedule(start, stop)
+            if problem:
+                return back(problem)
+            jc = jobctl(cfg)
+            old = job_view(jc.latest("screen", str(info["folder"])))
+            if old.get("active") or old.get("state") == "scheduled":
+                return back("A screen is already queued, scheduled or running.")
+            st = {**project.DEFAULT_SETTINGS, **info["settings"]}
+            try:
+                p = screen_job.params(info["folder"], ingest.added(conn),
+                                      [x for x in prompts.split(",")],
+                                      duplicate_distance=st["duplicate_distance"])
+            except ValueError as e:
+                return back(str(e))
+            if old.get("state") in ("paused", "interrupted"):
+                try:
+                    jc.cancel(old["id"])
+                except JobError:
+                    pass
+            jc.submit("screen", p, project=str(info["folder"]), start_at=start_at,
+                      stop_by=stop_by, keep_awake=bool(keep_awake))
+            return back()
+        return with_project(request, name, work)
+
+    @app.get("/p/{name}/clips/screen/status")
+    def clips_screen_status(request: Request, name: str):
+        def work(cfg, info, conn):
+            view = screen_view(cfg, info, ingest.added(conn))
+            return JSONResponse({"job": view["screen_job"], "summary": view["screen"]})
         return with_project(request, name, work)
 
     @app.post("/p/{name}/clips/prepare")
