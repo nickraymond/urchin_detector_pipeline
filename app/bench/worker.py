@@ -233,7 +233,7 @@ def _idle_then_busy(meter) -> dict:
         return {}
     import time
     time.sleep(meter.mc.idle_s + 1.0)
-    if hasattr(meter, "busy"):
+    if meter.mc.kind == "fake":              # only the fake meter has this switch (QE 14, PR 177)
         meter.busy = True                     # the fake meter shows the load while the window runs
     return {"t0": round(time.time(), 3)}
 
@@ -243,7 +243,7 @@ def _end_busy(meter, stamps: dict) -> dict:
         return stamps
     import time
     t1 = round(time.time(), 3)
-    if hasattr(meter, "busy"):
+    if meter.mc.kind == "fake":              # only the fake meter has this switch (QE 14, PR 177)
         meter.busy = False
     return {**stamps, "t1": t1}
 

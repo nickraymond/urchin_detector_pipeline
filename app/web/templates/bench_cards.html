@@ -85,7 +85,8 @@
     <label>expected <input name="load_mW" type="number" step="any" min="0" value="{{ f.load_mW }}"> mW</label>
     <label>± <input name="tolerance_pct" type="number" step="any" min="0.1" max="50" value="{{ f.tolerance_pct or 5 }}"> %</label>
     <label>for <input name="check_s" type="number" step="any" min="1" max="600" value="{{ f.check_s or 10 }}"> s</label>
-    <br><span class="hint">A pass is saved and makes later runs on that channel "validated"; a fail is saved too.</span></p>
+    <br><span class="hint">A pass is saved and makes later runs on that channel "validated"; a fail is saved too. On a real
+    unit the load is attached by hand, a hardware step: the card says who attaches it (Nick) and when, and its review checks that.</span></p>
   <p><label>Windows (at least {{ min_windows }}) <input name="windows" type="number" min="{{ min_windows }}" value="{{ f.windows }}"></label>
      <label>N per window <input name="n" type="number" min="1" value="{{ f.n }}"></label>
      <label>Threads (Pi board only) <input name="threads" type="number" min="1" max="4" value="{{ f.threads }}"></label>
