@@ -366,20 +366,18 @@ out = []
 low = gc.mem_free()
 for m in ms:""" + _IMAGE + _WINDOW + """
     out.append(one)
+    low = min(low, gc.mem_free())
     img = b = None
     gc.collect()
-    low = min(low, gc.mem_free())
 print('NB:' + json.dumps({'stage': %(k)d, 'models': out, 'mem_after': low}))
 """)]
 SEQUENCE_STAGES = [STAGES[0], ("inputs, one model at a time", """
 paths = %(paths)r
-imgs = []
 ins = []
 no_room = None
 try:
     for p in paths:
         m = ml.Model(p)""" + _IMAGE.replace("\n    ", "\n        ") + """
-        imgs.append(img)
         ins.append(one)
         m = img = b = None
         gc.collect()
@@ -389,21 +387,32 @@ print('NB:' + json.dumps({'stage': %(k)d, 'inputs': ins, 'no_room': no_room}))
 """), ("load, run and unload each, timed as a whole", """
 steps = []
 low = gc.mem_free()
+aside = 0
 t_all = time.ticks_us()
 for k in range(len(paths) if no_room is None else 0):
     t0 = time.ticks_us()
-    m = ml.Model(paths[k])
+    try:
+        m = ml.Model(paths[k])
+    except MemoryError as e:
+        m = None
+        no_room = str(k) + ' of ' + str(len(paths)) + ' ran, then ' + paths[k] + ' did not load again: ' + str(e)
+        break
     load_us = time.ticks_diff(time.ticks_us(), t0)
+    t1 = time.ticks_us()""" + _IMAGE + """
+    aside += time.ticks_diff(time.ticks_us(), t1)
+    low = min(low, gc.mem_free())""" + _WINDOW + """
     low = min(low, gc.mem_free())
-    img = imgs[k]
-    one = {}""" + _WINDOW + """
+    t1 = time.ticks_us()
+    img = b = None
+    gc.collect()
+    aside += time.ticks_diff(time.ticks_us(), t1)
     t0 = time.ticks_us()
     m = None
     gc.collect()
     one.update({'load_us': load_us, 'unload_us': time.ticks_diff(time.ticks_us(), t0)})
     steps.append(one)
-us_all = time.ticks_diff(time.ticks_us(), t_all)
-print('NB:' + json.dumps({'stage': %(k)d, 'steps': steps, 'us_all': us_all, 'mem_low': low}))
+us_all = time.ticks_diff(time.ticks_us(), t_all) - aside
+print('NB:' + json.dumps({'stage': %(k)d, 'steps': steps, 'us_all': us_all, 'mem_low': low, 'no_room': no_room}))
 """)]
 
 
@@ -1033,7 +1042,9 @@ class Agent:
                     "peak_bytes": before - low,
                     "models": {k: {**ms(t), **{x: t[x] for x in ("input_shape", "input_sha256", "input_bytes")}}
                                for k, t in zip(names, got["models"])}}
-        steps = [{"model": k, "load_ms": t["load_us"] / 1000, "unload_ms": t["unload_us"] / 1000, **ms(t), **i}
+        # stage 3 makes each input again after its model's load (QE 13, PR 174): the input timed is that one, D83a
+        steps = [{"model": k, "load_ms": t["load_us"] / 1000, "unload_ms": t["unload_us"] / 1000, **ms(t),
+                  **{x: t.get(x, i[x]) for x in ("input_shape", "input_sha256", "input_bytes")}}
                  for k, t, i in zip(names, got["steps"], got["inputs"])]
         return {"n": n, "warmups": WARMUPS, "one_exec": True, "ms_total": got["us_all"] / 1000, "steps": steps,
                 "mem_before": before, "mem_low": got["mem_low"], "peak_bytes": before - got["mem_low"]}
@@ -1225,7 +1236,8 @@ class Agent:
 
     def op_together(self, req):
         """S7 bite 6b: the Pi holds every loaded model in this one process at once (op_load opened them all); each is
-        timed as op_time does. Peak memory: the process's VmHWM."""
+        timed as op_time does. No peak of these models: the process's VmHWM (its high-water since it started) is
+        kept apart as `process_hwm_bytes`, never as `peak_bytes` (QE 13, PR 174; D83i)."""
         names = list(req["names"])
         missing = [k for k in names if k not in self.loaded]
         if missing:
@@ -1233,7 +1245,7 @@ class Agent:
         models = {k: self.op_time({"name": k, "n": req["n"]}) for k in names}
         return {"n": int(req["n"]), "warmups": WARMUPS, "mem_before": self.mem_before_load,
                 "mem_low": min((t["mem_after"] for t in models.values() if t["mem_after"] is not None), default=None),
-                "peak_bytes": proc_kib("/proc/self/status", "VmHWM"),
+                "peak_bytes": None, "process_hwm_bytes": proc_kib("/proc/self/status", "VmHWM"),
                 "models": {k: {x: t[x] for x in ("ms_mean", "ms_min", "ms_max")} for k, t in models.items()}}
 
     def op_sequence(self, req):

@@ -23,7 +23,9 @@ what broke, what's next.*
 each loaded, timed and freed in turn, timed as a whole); a MemoryError is `no_room`; each model's input checked
 (D83a). The Pi agent's `op_together` / `op_sequence`. Fake N6, fake AE3 and the local agent tested.
 **Broke/surprised us:** a fake AE3 that resets mid-window gives `restore_failed` (our files cannot be removed from its
-bootloader), as a plain window does.
+bootloader), as a plain window does. QE 13 FAIL at 1cb1b65: a sequence held every model's input image through its
+timed stage (more memory than one model at a time) and had no MemoryError catch there; both fixed, and the Pi's
+VmHWM is now `process_hwm_bytes`, apart from the cameras' peak.
 **Next:** the rig cards (lead 6), then S7 bite 6c (the headline per camera).
 
 ## 2026-11-29 — Sprint S7 — Bite 6a: several models on one camera, the runner (S7 builder 6)

@@ -307,6 +307,8 @@ def test_pi_several_models_together_then_one_after_the_other(tmp_path):
         board.load_several([Model("det", a), Model("seg", c)])
         t = board.together(["det", "seg"], 5)
         assert sorted(t["models"]) == ["det", "seg"] and t["n"] == 5 and t["warmups"] == 2
+        # QE 13 (PR 174): VmHWM is the process's high-water, kept apart from a peak of these models
+        assert t["peak_bytes"] is None and "process_hwm_bytes" in t
         q = board.sequence(["det", "seg"], 5)
         assert [s["model"] for s in q["steps"]] == ["det", "seg"] and q["peak_bytes"] is None
         assert q["ms_total"] >= sum(s["load_ms"] + s["unload_ms"] for s in q["steps"])

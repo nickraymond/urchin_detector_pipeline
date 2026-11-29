@@ -1232,6 +1232,12 @@ runs the board's way back as a plain window's does. On the Pi the agent's proces
 opens, times and closes each in turn (no peak: VmHWM is the process's since it started, which saw them together).
 Builder's reading: the AE3's ROMFS0 route gives /rom paths, its /flash route /flash paths, from the card's route as for
 a plain card. The rig cards (the lead) are next; bite 6c reads them.
+QE 13's fixes (FAIL at 1cb1b65): a sequence's stage 2 keeps only each input's shape and sha256, never the image, so
+the heap holds one model and one input at a time; stage 3 makes each input again right after its model's load, and
+the time spent making and freeing it is taken out of the whole (`aside`). A MemoryError in stage 3 (a model that
+loaded alone in stage 2 but not again) is `no_room` too, with how many ran. A `together` window reads its lowest free
+memory while each image is still held. The Pi's VmHWM is the process's high-water since it started, so it is kept as
+`process_hwm_bytes` and shown apart on the card page, never as `peak_bytes` (D83i).
 
 **Folders:**
 

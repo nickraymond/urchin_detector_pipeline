@@ -115,6 +115,9 @@ def several_summary(folder: Path) -> dict | None:
             "low_ms": min(ms, default=None), "high_ms": max(ms, default=None),
             "models": {k: mid(v) for k, v in per.items()}, "load_unload_ms": mid(seq),
             "peak_bytes": max((w["peak_bytes"] for w in ws if w.get("peak_bytes") is not None), default=None),
+            # the Pi's VmHWM: its process's high-water since it started, never read as these models' peak (QE 13)
+            "process_hwm_bytes": max((w["process_hwm_bytes"] for w in ws if w.get("process_hwm_bytes") is not None),
+                                     default=None),
             "mem_low": min((w["mem_low"] for w in ws if w.get("mem_low") is not None), default=None)}
 
 

@@ -42,6 +42,10 @@ def answer(s, code, heap, size_of):
     if "out = []" in code:
         return {"models": [{**input_, **run(i)} for i in range(1, len(st["paths"]) + 1)],
                 "mem_after": st["heap"] - sum(st["sizes"]) - 500}
-    steps = [{**run(i), "load_us": 30_000, "unload_us": 1_000} for i in range(1, len(st["paths"]) + 1)]
+    if s.faults.get("reload_fails"):                       # loaded alone in stage 2, not again in stage 3
+        return {"steps": [], "us_all": 0, "mem_low": st["heap"],
+                "no_room": f"0 of {len(st['paths'])} ran, then {st['paths'][0]} did not load again: "
+                           "memory allocation failed"}
+    steps = [{**input_, **run(i), "load_us": 30_000, "unload_us": 1_000} for i in range(1, len(st["paths"]) + 1)]
     return {"steps": steps, "us_all": sum(t["load_us"] + t["unload_us"] + t["us_total"] * (n + 2) // n for t in steps),
             "mem_low": st["heap"] - max(st["sizes"])}
