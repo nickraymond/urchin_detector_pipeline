@@ -3,6 +3,7 @@
     card.json       the card and its review, as they were when the run started (saved with the run)
     run.json        unit, board, its info, models and sha256, route, start / end, the outcome
     timing.jsonl    one line per window and model: n, ms mean / min / max, memory readouts (append-only)
+    several.jsonl   a several-models card (S7 bite 6): one line per window, loaded together or one after the other
 
 App side only (no board work): params at submit, progress from timing.jsonl, the summary the pages show.
 The worker is app/bench/worker.py."""
@@ -63,8 +64,8 @@ def params(cfg, number: int, fake: dict | None = None) -> dict:
             "card_sha256": c["sha256"], "run_id": run_id, "fake": fake or {}}
 
 
-def windows_done(folder: Path) -> list[dict]:
-    p = Path(folder) / "timing.jsonl"
+def windows_done(folder: Path, name: str = "timing.jsonl") -> list[dict]:
+    p = Path(folder) / name
     if not p.is_file():
         return []
     out = []
@@ -76,6 +77,39 @@ def windows_done(folder: Path) -> list[dict]:
     return out
 
 
+def several_done(folder: Path) -> list[dict]:
+    return windows_done(folder, "several.jsonl")
+
+
+def several_ms(t: dict) -> float:
+    """One several-models window: ms for one inference of each model (loads and unloads are apart)."""
+    each = t["models"].values() if t["mode"] == "together" else t["steps"]
+    return sum(m["ms_mean"] for m in each)
+
+
+def several_summary(folder: Path) -> dict | None:
+    """A several-models run (S7 bite 6): how it ran (loaded together, or one after the other and why), the median and
+    spread of one inference of each model (from 3 windows, D83), per model its median, a sequence's load + unload
+    time, and the peak memory the models took (the most over the windows) with the lowest free memory."""
+    ws = several_done(folder)
+    run = json.loads((Path(folder) / "run.json").read_text()) if (Path(folder) / "run.json").is_file() else {}
+    if not ws and not run.get("several"):
+        return None
+    mid = lambda xs: statistics.median(xs) if len(xs) >= cards.MIN_WINDOWS else None     # noqa: E731
+    per: dict[str, list[float]] = {}
+    for w in ws:
+        for name, m in (w["models"].items() if w["mode"] == "together" else ((s["model"], s) for s in w["steps"])):
+            per.setdefault(name, []).append(m["ms_mean"])
+    seq = [sum(s["load_ms"] + s["unload_ms"] for s in w["steps"]) for w in ws if w["mode"] != "together"]
+    ms = [several_ms(w) for w in ws]
+    return {"mode": (run.get("several") or {}).get("mode") or (ws[-1]["mode"] if ws else None),
+            "why": (run.get("several") or {}).get("why"), "windows": len(ws), "median_ms": mid(ms),
+            "low_ms": min(ms, default=None), "high_ms": max(ms, default=None),
+            "models": {k: mid(v) for k, v in per.items()}, "load_unload_ms": mid(seq),
+            "peak_bytes": max((w["peak_bytes"] for w in ws if w.get("peak_bytes") is not None), default=None),
+            "mem_low": min((w["mem_low"] for w in ws if w.get("mem_low") is not None), default=None)}
+
+
 def progress(p: dict) -> tuple[int, int]:
     folder = run_dir(p["data_dir"], p["run_id"])
     try:
@@ -83,6 +117,8 @@ def progress(p: dict) -> tuple[int, int]:
             else cards.load(p["data_dir"], p["card"])
     except (cards.CardError, ValueError):
         return 0, 0
+    if c.get("several"):
+        return len({w.get("window") for w in several_done(folder)}), c["windows"]
     keys = {(w.get("window"), w.get("model")) for w in windows_done(folder)}
     return len(keys), c["windows"] * len(c["models"])
 
@@ -140,7 +176,8 @@ def summary(folder: Path) -> dict:
                         # memory after a window, and the Pi's peak (its process's VmHWM, bytes)
                         **_memory(ws),
                         **({"end_window_ms": end[0]} if end else {})}
-    return {"run_id": folder.name, "run": run, "models": models, "diagnostic": diagnostic(card) if card else None}
+    return {"run_id": folder.name, "run": run, "models": models, "diagnostic": diagnostic(card) if card else None,
+            "several": several_summary(folder) if card.get("several") else None}
 
 
 def _memory(ws: list[dict]) -> dict:

@@ -17,6 +17,19 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-29 — Sprint S7 — Bite 6a: several models on one camera, the runner (S7 builder 6)
+**Branch:** sprint/7-bite6-several
+**Done:** a "Several models" card (2 or 3 files): each window loads them together in one script with the peak memory,
+or, after the first `no_room`, loads, runs and unloads them one after the other in one script, timed as a whole;
+`several.jsonl` per run, apart from `timing.jsonl`; the card page shows how it ran, one inference of each model
+(median, spread), each model, loads + unloads, peak and lowest free memory. Fake board only (`heap`, `load_ms`,
+`unload_ms`); the real boards answer `not_built`.
+**Broke/surprised us:** a camera card today loads one `ml.Model` per exec, so "stored together" was never "loaded
+together" in memory: that is what bite 6b's scripts add.
+**Next:** S7 bite 6b (the real boards' scripts), then 6c (the headline per camera).
+
+---
+
 ## 2026-11-28 — Sprint S7 — Bite 8b: the one-page "what runs where" report (S7 builder 6)
 **Branch:** sprint/7-bite8b-report (on PR 167's head)
 **Done:** `/fit/report`, linked from "What runs where": per kind and camera the headline, each running candidate with

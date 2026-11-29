@@ -46,6 +46,10 @@
      <textarea name="rom_models" rows="2" cols="80">{{ f.rom_models }}</textarea></label></p>
   <p><label>Or, N6 only: a whole ROMFS0 image to write instead of building one (OpenMV's stock <code>romfs0.img</code>, under the data folder); the /rom models above are then timed in it, and the card ends with the backup restored (D82f)<br>
      <input name="romfs_image" size="80" value="{{ f.romfs_image }}"></label></p>
+  <p><label><input type="checkbox" name="several"{% if f.several %} checked{% endif %}> Several models on one camera
+     (2 or 3 model files, S7 bite 6): each window loads them together in one script, every model in memory at once,
+     and reads the peak memory; if they do not fit, it loads, runs and unloads them one after the other in one script,
+     timed as a whole. The plain script only</label></p>
   <p><label><input type="checkbox" name="csi_first"{% if f.csi_first %} checked{% endif %}> CSI first (N6): before
      ml.Model, set the camera up and take one snapshot, as the earlier work's deploy_probe.py did; the input stays the seeded image (D83c)</label></p>
   <p><label><input type="checkbox" name="per_stage"{% if f.per_stage %} checked{% endif %}> Per stage (N6 or AE3, for

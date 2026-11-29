@@ -1195,6 +1195,25 @@ settle; "both at once" and "one after the other" need the board half (loaded tog
 wake-up: TRACKER S7 bite 6, not built), so until then the headline is "not decided yet" (D107, Lead call), shown with the laptop's
 stored-together answer, never guessed.
 
+**As built, bite 6a** (several models on one camera, the runner; `app/bench/board.py`, `worker.py`, `run.py`, `card.py`,
+the card pages; `tests/test_bench_several.py`): a card may tick "Several models" (2 or 3 model files, the plain script
+only: no end in the last exec, free first, short sessions, CSI first or per stage). The worker loads (stores) them with
+`load_several` as any card, then each window is one line in `several.jsonl`, not `timing.jsonl`, so its numbers are
+never mixed with the plain timing's (D83i). Two new board operations: `together(names, n)`, one script with every model
+in memory at once, each timed n times (2 warm-ups first, D83), and the peak memory they took; and `sequence(names, n)`,
+one script that loads, runs n times and unloads each model in turn, the whole sequence timed on the board, with each
+model's load and unload. The first `no_room` answer from `together` (they do not fit in memory together: an answer,
+not a fault) is saved in run.json with why, and every window from then on runs `sequence`; `no_room` from `sequence`
+(even one alone does not fit) stops the card with what it means. The summary per run: how it ran, the median and spread
+of one inference of each model (from 3 windows), each model's median, a sequence's load + unload ms apart, the peak
+memory and the lowest free memory. The fake board takes `heap`, `load_ms` and `unload_ms`. Builder's readings: "one
+wake-up" is one inference of each model, with a sequence's loads and unloads shown apart, not one figure that mixes
+them; energy is bite 7's (no meter: not measured). The real boards answer `not_built` until **bite 6b** (the Pi agent's
+ops, the N6 and AE3 one-exec scripts: every `ml.Model` kept alive for `together`, `del m; gc.collect()` between models
+for `sequence`, `gc.mem_free()` as D83); **bite 6c** reads these runs into the per-camera headline on "What runs where"
+and `/fit/report` ("both at once", "one after the other", "one kind only"), in place of D107's "not decided yet"
+wherever a measured run exists.
+
 **Folders:**
 
 ```

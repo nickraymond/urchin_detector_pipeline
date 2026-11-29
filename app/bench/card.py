@@ -198,8 +198,16 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
     if free_first and end_in_exec:
         problems.append("freeing the model first cannot go with an end in the last exec (its end stage already frees "
                         "the model, so the last window would not)")
+    # S7 bite 6 (spec "More than one model at once"): 2 or 3 model files loaded together in one script, or, if they do
+    # not fit, loaded, run and unloaded one after the other in one script; the plain timing script's options only
+    several = on("several")
+    if several and not 2 <= len(models) <= 3:
+        problems.append("several models together needs 2 or 3 model files (a pair, or all three kinds)")
+    if several and (end_in_exec or free_first or probe or csi_first or per_stage):
+        problems.append("several models together runs the plain script only: no end in the last exec, free first, "
+                        "short sessions, CSI first or per stage")
     if not end_raw:                                     # the default: in the last exec wherever it can be
-        end_in_exec = flash_card and not free_first and not (probe and probe_when == "after")
+        end_in_exec = flash_card and not free_first and not (probe and probe_when == "after") and not several
     rules = [" ".join(r.split()) for r in str(form.get("stop_rules", "")).splitlines() if r.strip()]
     if not rules:
         problems.append("a card needs at least one stop rule")
@@ -224,6 +232,7 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
             **({"restore_only": True} if restore_only else {}),
             **({"rom_models": rom_models} if rom_models else {}),
             **({"csi_first": True} if csi_first else {}),
+            **({"several": True} if several else {}),
             **({"one_exec": one_exec} if camera else {}),
             # the end window (Lead call, lead 2; QE 12: it ran 0.44 ms faster): one more window than `windows`, the
             # last, timed and shown apart and never in the median, so the card's windows still give D83's median
