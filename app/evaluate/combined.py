@@ -82,7 +82,8 @@ def bench_runs_in(dirs: list[Path]) -> list[dict]:
             medians = {name: m["median_ms"] for name, m in summ["models"].items() if m.get("median_ms") is not None}
             if medians:
                 out.append({"run": p.parent.name, "folder": str(d), "board": run.get("board"), "method": method(card),
-                            "medians": medians, "diagnostic": bench_runs.diagnostic(card)})
+                            "medians": medians, "diagnostic": bench_runs.diagnostic(card), "card": run.get("card"),
+                            "models": {n: summ["models"][n] for n in medians}})
     return out
 
 

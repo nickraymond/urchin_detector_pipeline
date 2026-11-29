@@ -17,6 +17,21 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-28 — Sprint S7 — Bite 8a: measured numbers on "What runs where", by input size (S7 builder 6)
+**Branch:** sprint/7-bite8-measured
+**Done:** `app/fit/measured.py`: per candidate and board the bench's median ms, spread, memory (camera: what the load
+took, lowest free heap; Pi: peak VmHWM), the compiler's estimate (ROMFS0: the /rom compile's), "energy not measured",
+each linked to its card and run; S9 7b's run rule reused, so a figure equals the combined view's; diagnostics listed
+apart (D83i). The main cells list measured candidates; a new by-input-size table (bite 9's row key) says "does not
+fit" with the reason. Self-test on a scratch app reading bench_app and bench_app_2 (read only): AE3 192/256/320/416 px
+/flash 15.00 / 25.58 / 40.61 / 70.55 ms against estimates 16.24 / 28.11 / 43.24 / 73.29; Pi (LiteRT, 4 threads) 192 /
+320 / 416 px 12.8 / 32.89 / 56.39 ms; the N6 has no candidate timed yet.
+**Broke/surprised us:** nothing. On the AE3 at 416 px ROMFS0 timed faster than /flash (65.80 against 70.55 ms) though
+its estimate is higher; one run each, not explained here.
+**Next:** bite 8b, the one-page report.
+
+---
+
 ## 2026-11-28 — Sprint SC — Bite 1: the screen job and its index (SC builder)
 **Branch:** sprint/sc-bite1-screen-job (on PR 162's head, 0feabca)
 **Done:** `app/screen/`: keyframes only at 960 px (`ffmpeg -skip_frame nokey`, times from `showinfo`); one still per

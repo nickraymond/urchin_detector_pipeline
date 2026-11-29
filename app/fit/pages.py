@@ -1,4 +1,4 @@
-"""The "What runs where" page (S6 bite 4): GET /fit shows the table, POST /fit/run-all queues every
+"""The "What runs where" page (S6 bite 4; measured numbers S7 bite 8): GET /fit shows the table, POST /fit/run-all queues every
 missing cell as `convert` jobs, POST /fit/run queues one cell again. Registered by app/web/server.py."""
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ from fastapi import Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app import config, modeldefs
-from app.fit import convert, setup, table
+from app.fit import convert, measured, setup, table
 from app.jobctl import JobError
 
 WAITING = ("scheduled", "queued", "running", "pausing", "paused", "interrupted")
@@ -31,13 +31,14 @@ def register(app, templates, config_path, jobctl, dashboard) -> None:
             return dashboard(request, status=503)
         active = active_cells(jobctl(cfg))
         rows = table.table(cfg.data_dir, active)
+        bench = measured.attach(rows, cfg.bench_dirs, cfg.data_dir)      # S7 bite 8: the bench's numbers, read only
         return templates.TemplateResponse(request, "fit.html", {
             "cfg": cfg, "note": note, "error": error, "rows": rows, "together": table.stored_together(rows),
             "tools": setup.items(cfg.tools_dir), "outside": setup.outside(cfg.fit),
             "setup_job": jobctl(cfg).latest("tools_setup"),
             "cameras": [(c, convert.CAMERAS[c]) for c in table.CAMERA_ORDER], "active": len(active),
             "missing": len(table.missing(cfg.data_dir)) - sum(c in convert.CAMERAS for _, c in active), "mib": table.mib, "memory_figure": table.memory_figure,
-            "earlier_source": table.EARLIER_SOURCE})
+            "earlier_source": table.EARLIER_SOURCE, "bench": bench})
 
     @app.post("/fit/run-all")
     def fit_run_all(request: Request):
