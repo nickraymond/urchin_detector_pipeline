@@ -30,9 +30,13 @@
   const mins = s => s < 90 ? Math.round(s) + " s" : (s / 60).toFixed(1) + " min";
   const fmt = t => Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
 
+  // one lane per class in the timeline's lower half, so overlapping classes can each be clicked
   function band(s, name, cls) {
     const b = document.createElement("div");
+    const lanes = Math.max(1, answer.length), lane = Math.max(0, answer.findIndex(c => c.name === name));
     b.className = cls;
+    b.style.height = (48 / lanes) + "%";
+    b.style.bottom = (lane * 48 / lanes) + "%";
     b.style.left = (100 * s.start_s / duration) + "%";
     b.style.width = (100 * (s.end_s - s.start_s) / duration) + "%";
     b.title = "suggested: " + name + " " + s.score.toFixed(2) + " · " + fmt(s.start_s) + "–" + fmt(s.end_s);
