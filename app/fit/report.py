@@ -12,8 +12,9 @@ Several models per camera (spec: "both at once", "one after the other" or "one k
 than two kinds run is "one kind only" (or "no kind runs"), from the compiler results. Otherwise the headline comes
 from the board (S7 bite 6c): the several-models runs of the camera's best of each kind (`several_runs`). A run
 answers when it is done with a median (D83: 3 windows of its final mode), or stopped with `no_room` (even one alone
-did not load in the script). All of the best together decide it; where they have no run, the detector + segmenter
-pair (the MVP's two models) does; where neither has one, it stays "not decided yet" (D107). Several runs of one set
+did not load in the script; QE 13: stage 2's, before any window). The headline is the better answer of the all-three
+run and the detector + segmenter pair's (the MVP's two models), named by its set, with both sets' answers (D108);
+where neither has one, it stays "not decided yet" (D107). Several runs of one set
 (another method or AE3 route) are all listed; the best answer is the headline. It is never guessed."""
 
 from __future__ import annotations
@@ -113,6 +114,11 @@ def _why(r: dict, labels) -> str:
     return f"{what}: even one alone did not load in the several-models script ({r['method']}): {r['error'] or 'no_room'}"
 
 
+def _set_name(combo: dict, n: int) -> str:
+    """How the why line names a set: "all three", or its kinds ("detector + segmenter")."""
+    return "all three" if n == 3 and len(combo["labels"]) == 3 else " + ".join(combo["labels"]).lower()
+
+
 def _bytes(b) -> str:
     return "not read" if b is None else table.mib(b)
 
@@ -135,16 +141,20 @@ def several(rows: list[dict], together: dict, runs: list[dict] = ()) -> dict:
         else:
             full = next(c for c in combos if len(c["labels"]) == n)
             pair = next((c for c in combos if tuple(c["labels"]) == MVP_PAIR), None)
-            pick = full if full["runs"] else pair if n == 3 and pair and pair["runs"] else None
+            # D108 as amended (lead 6): the better answer of the all-three run and the detector + segmenter pair run
+            # (a tie: all three), named by its set; the why line names both sets' answers
+            sets = [(c, _set_name(c, n)) for c in ([full, pair] if n == 3 and pair else [full])]
+            measured = [(c, name) for c, name in sets if c["runs"]]
+            pick, pick_name = min(measured, key=lambda x: ANSWERS.index(x[0]["answer"])) if measured else (None, None)
             if pick is None:
                 head, src = "not decided yet", None
                 why = ("no several-models run of these on the board yet (the rig cards, TRACKER S7 bite 6); "
                        "the headline needs one (D107)")
             else:
                 head, src = HEADLINES[pick["answer"]], pick["runs"][0]
-                why = _why(src, pick["labels"]) + (
-                    "" if pick is full else "; decided by the detector + segmenter pair: all three together not run "
-                                            "on the board yet")
+                others = [f"{name}: {HEADLINES[c['answer']] if c['runs'] else 'not run on the board yet'}"
+                          for c, name in sets if c is not pick]
+                why = "; ".join([f"{head} ({pick_name})"] + others) + ". " + _why(src, pick["labels"])
         fit = [c for c in t["combos"] if c["fits"]]
         out[cam] = {"headline": head, "why": why, "source": src, "best": t["best"], "combos": combos, "note": t["note"],
                     "stored": (None if not t["combos"] else

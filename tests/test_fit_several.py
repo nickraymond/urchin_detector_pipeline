@@ -58,12 +58,13 @@ def test_the_headline_per_camera_comes_from_the_boards_runs(site):  # noqa: F811
     rows = html.split("Several models on one camera")[1]
     pi, n6, ae3 = rows.split("<tr><td>")[1:4]
     assert "<b>no kind runs</b>" in pi
-    assert "<b>one after the other</b>" in n6 and "did not fit in memory together; one after the other in one wake-up" in n6
+    assert "<b>one after the other</b>" in n6 and "one after the other (all three)" not in n6 and "did not fit in memory together; one after the other in one wake-up" in n6
     assert "92.00 ms with loads and unloads; from" in n6 and 'from <a href="/bench/cards/8#run-r5">' in n6   # 2 × (30 + 1) + 10 + 20
     assert n6.index("one after the other</b> <span class=\"hint\">(one exec") < n6.index("one kind only</b> <span class=\"hint\">(per stage")
     assert "<b>both at once</b>" in ae3 and "Detector + Segmenter loaded together on the board (one exec, ROMFS0)" in ae3
-    assert ("30.00 ms, peak memory 2.0 MiB; decided by the detector + segmenter pair: all three together not run on "
-            'the board yet; from <a href="/bench/cards/4#run-r1">card 4, run r1</a>') in ae3      # D108: names its run
+    assert ("both at once (detector + segmenter); all three: not run on the board yet. Detector + Segmenter loaded "
+            "together") in ae3                                     # D108 amended: its set, and both sets' answers
+    assert '30.00 ms, peak memory 2.0 MiB; from <a href="/bench/cards/4#run-r1">card 4, run r1</a>' in ae3
     assert all(f"run {r}" not in ae3 for r in ("r2", "r3", "r6", "r7"))
     assert "run r8" not in n6 and "run r9" not in n6 and "run r4" in n6
     assert "Detector + Segmenter + Instance segmenter: <span class=\"hint\">not run on the board yet" in ae3
@@ -81,8 +82,16 @@ def test_all_of_the_best_decide_over_the_pair_and_no_room_is_one_kind_only():
     together = {cam: {"best": best if cam == "ae3" else {}, "combos": combos if cam == "ae3" else [], "note": ""}
                 for cam in ("pi", "n6", "ae3")}
     run = lambda keys, answer: {"board": "ae3", "keys": sorted(k.rsplit("-c", 1)[0] for k in keys), "answer": answer,  # noqa: E731
-                                "method": "one exec, /flash", "summary": None, "error": "no_room: x", "run": "r", "card": 1,
+                                "method": "one exec, /flash", "summary": {"median_ms": 30.0, "peak_bytes": None}, "error": "no_room: x", "run": "r", "card": 1,
                                 "folder": "f", "href": None}
+    # D108 amended (lead 6): the better answer of all three and the pair, named by its set, with both answers
     got = report.several([], together, [run([DET, SEG], "together"), run([DET, SEG, INS], "no_room")])["ae3"]
-    assert got["headline"] == "one kind only" and "even one alone did not load" in got["why"]
+    assert got["headline"] == "both at once" and got["why"].startswith(
+        "both at once (detector + segmenter); all three: one kind only. Detector + Segmenter loaded together")
+    got = report.several([], together, [run([DET, SEG, INS], "no_room")])["ae3"]
+    assert got["headline"] == "one kind only" and got["why"].startswith(
+        "one kind only (all three); detector + segmenter: not run on the board yet. ")
+    assert "even one alone did not load" in got["why"]
+    got = report.several([], together, [run([DET, SEG], "together"), run([DET, SEG, INS], "together")])["ae3"]
+    assert got["why"].startswith("both at once (all three); detector + segmenter: both at once")      # a tie: all three
     assert report.several([], together, [])["ae3"]["headline"] == "not decided yet"
