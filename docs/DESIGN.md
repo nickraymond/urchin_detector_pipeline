@@ -834,6 +834,26 @@ the stale one stays for comparison. Notes: `notes.txt`, at most 2,000 characters
 starts bite 1's job (refused with `params`' reason; one evaluation per project at a time); the page shows its job
 panel. Linked from the project page and the Train page.
 
+**As built, bite 5a** (`app/evaluate/compare.py`; D92, D93; no page yet, bite 5c): a **test set** is an eval's key
+without its `-b<sha>` suffix (version, the test frames' hash, and `-w<W>` for a simulated sensor), so every eval keyed
+by it scored the same frames. A model's eval on a set is its newest one that scored today's `best.pt`, else its newest,
+marked stale. Candidates are the model list's rows that are not archived and not pre-training. `compare(folder, key,
+ids)` gives per model its eval (or none: bite 5b's "Evaluate on this test set"), its `metrics.json` figures and its
+leak flag; the differences; and the paired rule over the models that have an eval there. **Paired rule (D92):** the
+eval's own draws (`metrics.draws` on the test frames, seed 0, groups from 5 site-and-date groups), each model's
+per-frame stats (`metrics._stats`) and figures per draw (`metrics._values` plus the three frame shares), the
+difference A - B per draw, its 2.5 and 97.5 percentiles; a verdict only when that interval excludes 0 and the class
+has 10 test frames and 30 true objects; otherwise "no difference this test set can show" with the interval or the
+floor as the reason. A class is compared only between models scored on it. **Builder's readings:** (1) the ranked
+figures and their direction: higher is better for within ±20 % (both), precision, recall, AP50, small-object recall;
+lower for empty frames with a prediction, mean |count error| and largest-box % error; the signed mean count error is
+shown, not ranked (over- and under-counting by as much are equally wrong); (2) a figure is judged only when at least
+95 % of the draws give it for both models; (3) **D93's "training frames"** are the model's version's train **and
+valid** splits (valid picks `best.pt`), by file name (D61's identity); pre-training on outside data has none;
+(4) **differences** are every `arch.*` and `train.*` recipe setting (dataset version and classes included) whose value
+is not the same for all the picked models; `recorded` (times, host) is left out. Reads files only; about 2 s for two
+models on 12 frames; the cost grows with frames × classes × models (D92's 1,000 draws each).
+
 ### Planned for S7 (what runs where, on the boards) — Build 2 lead 2's plan, 2026-11-27 (CLAUDE.md rule 7); becomes as-built as bites land
 
 **What is reused** from `ADIN_SPI_OpenMV` (Nick's earlier work; read 2026-11-27 by a research helper for the lead,
