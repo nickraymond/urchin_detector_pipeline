@@ -39,7 +39,7 @@ each linked to its card and run; S9 7b's run rule reused, so a figure equals the
 apart (D83i). The main cells list measured candidates; a new by-input-size table (bite 9's row key) says "does not
 fit" with the reason. Self-test on a scratch app reading bench_app and bench_app_2 (read only): AE3 192/256/320/416 px
 /flash 15.00 / 25.58 / 40.61 / 70.55 ms against estimates 16.24 / 28.11 / 43.24 / 73.29; Pi (LiteRT, 4 threads) 192 /
-320 / 416 px 12.8 / 32.89 / 56.39 ms; the N6 has no candidate timed yet.
+320 / 416 px 12.82 / 32.89 / 56.39 ms; the N6 has no candidate timed yet.
 **Broke/surprised us:** nothing. On the AE3 at 416 px ROMFS0 timed faster than /flash (65.80 against 70.55 ms) though
 its estimate is higher; one run each, not explained here.
 **Next:** bite 8b, the one-page report.
