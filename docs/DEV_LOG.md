@@ -46,6 +46,21 @@ its estimate is higher; one run each, not explained here.
 
 ---
 
+## 2026-11-28 — Sprint SC — Bite 4: Re-screen and a threshold from accepts (SC builder)
+**Branch:** sprint/sc-bite4-rescreen (on PR 165's head)
+**Done:** job kind `rescreen` (`app/screen/rescreen_worker.py`): every screened still missing one of the classes'
+prompts gets it from its stored top-32 patch features through OWLv2's class head (`Owl.rescore`), with no decode and no
+image pass; filled prompts are listed in the still's `rescored`; stills.jsonl rewritten atomically per video. The
+threshold offer (D103, `suggest.offer`): the one keeping 90 % of the stills inside accepted spans of the class, shown
+only after at least 5 accepted stills and one reject, with how many rejected stills it would still keep; Apply sets it.
+Re-screen button and job box on Pick clips. 3 tests. Browser self-test on the scratch app with the stand-in model.
+**Broke/surprised us:** my scratch index from an early bite-1 build had `.npy` features (before the `.npz` change), and
+Re-screen stopped on it with a plain error; merged code never wrote `.npy`, so I rebuilt the scratch index rather than
+add a reader for it.
+**Next:** QE; the real-OWLv2 run after SAM job 111 ends (D105), with acceptance (a)-(c) timed on the real model.
+
+---
+
 ## 2026-11-28 — Sprint SC — Bite 3: review and accept suggestions (SC builder)
 **Branch:** sprint/sc-bite3-accept (on PR 164's head)
 **Done:** `app/screen/accept.py`: accept adds only the parts of a suggestion outside every clip already in clips.json
