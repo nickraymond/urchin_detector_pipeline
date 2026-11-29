@@ -1,5 +1,6 @@
 """OWLv2 whole frame (D100) for the screen worker: one image pass per still, scores for every
-prompt, and the top-k patch features by objectness for re-scoring later (D101).
+prompt, the top-k patch features by objectness for re-scoring later, and the pooled image
+embedding (the L2-normalised mean of all patch features, as the PoC's `emb`) (D101).
 
 Reused from the PoC (research/screen/screen_bench.py): the query embedding is the text model's
 pooled output through `text_projection` (transformers 5.x: get_text_features returns an object,
@@ -49,8 +50,9 @@ class Owl:
         self._q = q[None]                                                # (1, Q, 512)
         self.prompts = list(prompts)
 
-    def run(self, image, top_k: int) -> tuple[dict[str, float], np.ndarray]:
-        """({prompt: score}, top-k patch features (k, 768) float16) for one RGB image."""
+    def run(self, image, top_k: int) -> tuple[dict[str, float], np.ndarray, np.ndarray]:
+        """({prompt: score}, top-k patch features (k, 768) float16, pooled embedding (768,)
+        float32) for one RGB image."""
         torch = self.torch
         pix = self.proc(images=image, return_tensors="pt")["pixel_values"].to(self.device)
         with torch.no_grad():
@@ -62,7 +64,9 @@ class Owl:
             obj = self.model.objectness_predictor(feats)[0]               # (P,)
             idx = torch.topk(obj, min(top_k, obj.shape[0])).indices
             top = feats[0, idx].half().cpu().numpy()
-        return {p: round(float(s), 5) for p, s in zip(self.prompts, scores)}, top
+            pooled = torch.nn.functional.normalize(feats[0].float().mean(0), dim=0).cpu().numpy()
+        return ({p: round(float(s), 5) for p, s in zip(self.prompts, scores)}, top,
+                pooled.astype(np.float32))
 
 
 def make(job: dict):

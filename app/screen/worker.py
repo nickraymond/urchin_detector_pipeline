@@ -4,7 +4,7 @@ Per video, in order: decode its keyframes only at 960 px; in each window of `eve
 keep the sharpest keyframe by Extract's blur score; drop it as a near-duplicate when its dHash
 differs from the previous screened still of the video by fewer than `duplicate_distance` bits
 (Extract's rule and setting); run OWLv2 once on the whole frame; save its scores and top-k patch
-features. A window already in the index is skipped, so Resume and a re-run repeat no model pass
+features and pooled embedding (D101). A window already in the index is skipped, so Resume and a re-run repeat no model pass
 (the keyframes are decoded again, which is cheap). Pause ends ffmpeg and stops before the next
 still; Cancel kills the worker, and a still is only written once complete.
 """
@@ -82,10 +82,11 @@ def screen_video(job: dict, model, v: dict, ctl, counter: dict) -> bool:
                         skipped=True)
             else:
                 t0 = time.perf_counter()
-                scores, feats = model.run(im, job["settings"]["top_k"])
+                scores, top, pooled = model.run(im, job["settings"]["top_k"])
                 secs = time.perf_counter() - t0
                 stats["model_s"] += secs
-                index.add_still(folder, code, {**rec, "status": "screened", "scores": scores}, feats)
+                index.add_still(folder, code, {**rec, "status": "screened", "scores": scores},
+                                top, pooled)
                 anchor = h
                 jw.emit("item", i=counter["i"], n=counter["n"], name=f"{code} {t:.1f} s",
                         seconds=round(secs, 3), counts={"stills": 1})

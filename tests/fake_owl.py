@@ -26,7 +26,8 @@ class FakeOwl:
             time.sleep(self.delay)
         red = float(a[..., 0].mean() / 255)
         feats = np.tile(a.reshape(-1, 3).mean(0) / 255, (top_k, 256)).astype(np.float16)  # (k, 768)
-        return {p: round(red, 5) for p in self.prompts}, feats
+        pooled = np.ones(768, np.float32) / np.sqrt(768)
+        return {p: round(red, 5) for p in self.prompts}, feats, pooled
 
 
 class SlowOwl(FakeOwl):

@@ -96,7 +96,10 @@ def test_screen_job_writes_the_index_and_a_rerun_redoes_nothing(tmp_path, monkey
     assert [r["w"] for r in recs] == [0, 1, 2, 3] and {r["status"] for r in recs} == {"screened"}
     assert set(recs[0]["scores"]) == {"purple sea urchin", "sea star"}
     f = index.read_feats(folder, code, recs[0])
-    assert f.shape == (32, 768) and f.dtype == np.float16
+    assert f["top"].shape == (32, 768) and f["top"].dtype == np.float16
+    assert f["pooled"].shape == (768,) and f["pooled"].dtype == np.float32
+    p = index.video_dir(folder, code) / "feats" / recs[0]["feats"]
+    assert p.suffix == ".npz" and p.stat().st_size < 52_224 + 1024   # D101: 52,224 B + npz headers
     assert fake_owl.calls(folder) == 4
     assert set((folder / "owl_calls.txt").read_text().split()) == {"960x720"}   # whole frame, 960 px
     done = index.read_done(folder, code)
@@ -153,12 +156,12 @@ def test_an_index_with_other_settings_is_moved_aside_not_erased(tmp_path):
     s = {"model_id": index.MODEL_ID, "size": 960, "every_s": 2.5, "top_k": 32}
     index.open_index(folder, s, ["urchin"])
     index.add_still(folder, "abc123", {"w": 0, "t": 0.0, "status": "screened", "scores": {}},
-                    np.zeros((32, 768)))
+                    np.zeros((32, 768)), np.zeros(768))
     again = index.open_index(folder, s, ["sea star"])
     assert again["moved_to"] is None and len(again["runs"]) == 2
     moved = index.open_index(folder, {**s, "every_s": 2.0}, ["urchin"])
     assert moved["moved_to"] and (tmp_path / "p" / "screen_older").is_dir()
-    assert list((tmp_path / "p" / "screen_older").rglob("0.npy"))
+    assert list((tmp_path / "p" / "screen_older").rglob("0.npz"))
     assert index.read_stills(folder, "abc123") == []
 
 

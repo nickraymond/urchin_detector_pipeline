@@ -3,13 +3,14 @@
     index.json             model, settings and settings key; the prompts of each run
     <code>/stills.jsonl    one line per window decided, in time order: {w, t, status, blur, hash,
                            scores {prompt: score}, feats} with status "screened" or "duplicate"
-    <code>/feats/<ms>.npy  a screened still's top-k patch features by objectness, float16 (k, 768)
+    <code>/feats/<ms>.npz  a screened still's `top`: top-k patch features by objectness, float16
+                           (k, 768), and `pooled`: the pooled image embedding, float32 (768,)
     <code>/done.json       the video is finished: windows, keyframes, stills, times (decode, model, wall)
     <code>/partial.json    times of runs that paused inside the video (added into done.json)
 
 <code> is the video's path code (ingest). Plain formats on purpose: a line per still, appended
-after its features file is in place, so a stop between the two leaves at most an unused .npy
-that the next run writes again. A run with other settings (model, size, window, top-k) moves the
+after its features file is in place, so a stop between the two leaves at most an unused .npz
+that the next run writes again. 52,224 B of features per still (D101). A run with other settings (model, size, window, top-k) moves the
 old index to <project>/screen_older/<stamp>/, never erasing it. No frame image is kept.
 """
 
@@ -105,16 +106,18 @@ def read_stills(folder: Path, code: str) -> list[dict]:
     return out
 
 
-def add_still(folder: Path, code: str, rec: dict, feats: np.ndarray | None = None) -> None:
-    """Append one decided window; a screened still's features go to feats/<ms>.npy first."""
+def add_still(folder: Path, code: str, rec: dict, top: np.ndarray | None = None,
+              pooled: np.ndarray | None = None) -> None:
+    """Append one decided window; a screened still's features go to feats/<ms>.npz first."""
     vdir = video_dir(folder, code)
-    if feats is not None:
+    if top is not None:
         fdir = vdir / "feats"
         fdir.mkdir(parents=True, exist_ok=True)
-        name = f"{round(rec['t'] * 1000)}.npy"
+        name = f"{round(rec['t'] * 1000)}.npz"
         tmp = fdir / (name + ".tmp")
-        with open(tmp, "wb") as f:
-            np.save(f, np.asarray(feats, dtype=np.float16))
+        with open(tmp, "wb") as f:   # uncompressed: float features barely compress
+            np.savez(f, top=np.asarray(top, dtype=np.float16),
+                     pooled=np.asarray(pooled, dtype=np.float32).reshape(-1))
         os.replace(tmp, fdir / name)
         rec = {**rec, "feats": name}
     vdir.mkdir(parents=True, exist_ok=True)
@@ -122,8 +125,10 @@ def add_still(folder: Path, code: str, rec: dict, feats: np.ndarray | None = Non
         f.write(json.dumps(rec) + "\n")
 
 
-def read_feats(folder: Path, code: str, rec: dict) -> np.ndarray:
-    return np.load(video_dir(folder, code) / "feats" / rec["feats"])
+def read_feats(folder: Path, code: str, rec: dict) -> dict[str, np.ndarray]:
+    """{"top": (k, 768) float16, "pooled": (768,) float32} of a screened still."""
+    with np.load(video_dir(folder, code) / "feats" / rec["feats"]) as z:
+        return {"top": z["top"], "pooled": z["pooled"]}
 
 
 def read_partial(folder: Path, code: str) -> dict:
