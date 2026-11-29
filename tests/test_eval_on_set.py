@@ -109,3 +109,22 @@ def test_an_eval_on_another_models_test_set_is_never_read_as_the_models_own_scor
     assert combined.pairs(project, [])["rows"] == []
     (b / "checkpoints" / "best.pt").write_bytes(b"weights resumed")       # every eval of b is stale now
     assert listing.row(project, b.name)["stale"] == [own]                  # another set's is re-run from Compare
+
+
+def test_side_by_side_counts_only_the_classes_every_model_scored(project, jc):
+    """QE PR 175 nit: a one-class model scored on a two-class set has no sea-star count, so the side by side
+    compares purple urchins only and says sea stars were left out."""
+    b, a = two_class_model(project, "b"), model(project, "a")
+    key = evaluate(jc, project, b.name)["key"]
+    assert evaluate(jc, project, a.name, test_set=key)["scored_class_ids"] == [1]
+    preds = runs.eval_dir(project, b.name, key) / "predictions.jsonl"      # b sees a sea star in every frame
+    lines = [json.loads(x) for x in preds.read_text().splitlines()]       # (the frames hold none)
+    preds.write_text("".join(json.dumps({**x, "boxes": x["boxes"] + [[3, 40, 30, 6, 6, 0.9]]}) + "\n"
+                             for x in lines))
+    result = compare.compare(project, key, [b.name, a.name])
+    assert compare.shared_classes(result) == ([1], [3])
+    side = {r["file"]: r["models"] for r in compare.side_by_side(project, result)}
+    own = {r["file"]: r for r in ef.rows(ef.load(project, b.name, key), classes={1})}
+    every = {r["file"]: r for r in ef.rows(ef.load(project, b.name, key))}
+    assert all(side[f][b.name]["count_error"] == own[f]["count_error"] for f in side)
+    assert any(own[f]["count_error"] != every[f]["count_error"] for f in side)   # sea stars would have counted
