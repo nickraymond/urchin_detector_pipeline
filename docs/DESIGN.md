@@ -1237,6 +1237,28 @@ for `sequence`, `gc.mem_free()` as D83); **bite 6c** reads these runs into the p
 and `/fit/report` ("both at once", "one after the other", "one kind only"), in place of D107's "not decided yet"
 wherever a measured run exists.
 
+**As built, bite 6b** (the real boards' several-models scripts; `app/bench/agent/bench_agent.py`, `pi_board.py`,
+`n6_board.py` `camera_several`, `ae3_board.py`; `tests/fake_several.py`, shared by `fake_n6.py` and `fake_ae3.py`):
+on the N6 and the AE3 each window is ONE exec of three stages (D83e), each printing its marker: the plain script's
+imports (free memory before), then for `together` every `ml.Model` kept in a list (a MemoryError is printed as
+`no_room` with how many loaded, never raised), then each model's seeded image (D83a) and its 2 warm-ups and N timed
+predicts, the lowest free memory after each; for `sequence` first each model's input made one model at a time
+(outside the timed part: the image's LCG loop is slow on the board), then each model loaded, timed and freed (`m =
+None; gc.collect()`) in turn, with `ticks_us` around each load, each unload and the whole. Peak memory = free before
+minus the lowest free after. The paths are only `/rom/<name>` or our `/flash/nb_*.tflite`, 2 or 3 of them (refused
+otherwise). The laptop checks every model's input (D83a); `no_room` puts nothing back (an answer), any other stop rule
+runs the board's way back as a plain window's does. On the Pi the agent's process holds every loaded model at once
+(`op_load` opened them all), so `together` times each and reads VmHWM as the peak; `sequence` closes them all, then
+opens, times and closes each in turn (no peak: VmHWM is the process's since it started, which saw them together).
+Builder's reading: the AE3's ROMFS0 route gives /rom paths, its /flash route /flash paths, from the card's route as for
+a plain card. The rig cards (the lead) are next; bite 6c reads them.
+QE 13's fixes (FAIL at 1cb1b65): a sequence's stage 2 keeps only each input's shape and sha256, never the image, so
+the heap holds one model and one input at a time; stage 3 makes each input again right after its model's load, and
+the time spent making and freeing it is taken out of the whole (`aside`). A MemoryError in stage 3 (a model that
+loaded alone in stage 2 but not again) is `no_room` too, with how many ran. A `together` window reads its lowest free
+memory while each image is still held. The Pi's VmHWM is the process's high-water since it started, so it is kept as
+`process_hwm_bytes` and shown apart on the card page, never as `peak_bytes` (D83i).
+
 **Folders:**
 
 ```

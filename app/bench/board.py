@@ -15,7 +15,8 @@ Several models on one camera (S7 bite 6; spec "More than one model at once"), on
                                 taken; `no_room` when they do not fit together (not a fault: the card goes on below)
     sequence(names, n)          one script: each model in turn loaded, run n times and unloaded, the whole sequence
                                 timed on the board; `no_room` when even one alone does not fit
-The real boards' scripts are S7 bite 6b; until then they answer `not_built`.
+The real boards' scripts are S7 bite 6b (the agent's `op_together` / `op_sequence` on the Pi; TOGETHER_STAGES and
+SEQUENCE_STAGES in one exec on the N6 and the AE3). A board that has neither answers `not_built`.
 
 A failure is a BoardError whose `stop` names the test card's stop rule (D84). The real kinds come with
 bites 3 (pi, `pi_board.py`), 4 (n6, `n6_board.py`) and 5 (ae3, `ae3_board.py`: /flash in 5a, ROMFS0 in 5b).
@@ -89,11 +90,10 @@ class Board:
         raise NotImplementedError
 
     def together(self, names: list[str], n: int) -> dict:
-        raise BoardError(NOT_BUILT, f"several models together are not built for the {self.kind} yet (S7 bite 6b)")
+        raise BoardError(NOT_BUILT, f"this {self.kind} board has no script for several models together")
 
     def sequence(self, names: list[str], n: int) -> dict:
-        raise BoardError(NOT_BUILT, f"several models one after the other are not built for the {self.kind} yet "
-                                    "(S7 bite 6b)")
+        raise BoardError(NOT_BUILT, f"this {self.kind} board has no script for several models one after the other")
 
     def _undo(self) -> str:
         return {"pi": "delete the model files from the agent's folder on the Pi",

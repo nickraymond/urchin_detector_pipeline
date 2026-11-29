@@ -89,6 +89,15 @@ class PiBoard(Board):
         self.connect()
         self.transport.request("reset", kind="pi")
 
+    def together(self, names: list[str], n: int) -> dict:
+        """S7 bite 6b: the agent's process holds every loaded model at once; each timed, VmHWM as the peak."""
+        self.connect()
+        return self.transport.request("together", kind="pi", names=names, n=n)
+
+    def sequence(self, names: list[str], n: int) -> dict:
+        self.connect()
+        return self.transport.request("sequence", kind="pi", names=names, n=n)
+
     def close(self) -> None:
         self.transport.close()
         self.hello = None
