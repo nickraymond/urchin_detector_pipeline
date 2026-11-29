@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Compare · {{ info.name }}{% endblock %}
+{% block content %}
+{% from "_job.html" import job_panel %}
+<p><a href="/p/{{ info.name }}/models">&larr; Models</a> · <a href="/p/{{ info.name }}">Project {{ info.name }}</a></p>
+<h1>Compare models</h1>
+<p class="hint">Pick models and one test set. Every figure is at score 0.3 and IoU 0.5 (D91) with its 95 % interval
+  (D92). One model ranks above another only when the paired bootstrap over the same test frames gives a difference
+  whose interval excludes 0, and the class has at least 10 test frames and 30 objects; otherwise the page says "no
+  difference this test set can show" and why.</p>
+{% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
+<div data-live="/p/{{ info.name }}/live/evaluate?back={{ back | urlencode }}" data-reload-on="done error cancelled">{{ job_panel(job, back) }}</div>
+{% if not sets %}<p>No model has been evaluated yet: evaluate two on the <a href="/p/{{ info.name }}/models">model list</a> first.</p>{% else %}
+<form method="get" id="pick">
+  <label>Test set <select name="key">{% for s in sets %}
+    <option value="{{ s.key }}"{% if s.key == key %} selected{% endif %}>{{ s.key }}: version {{ s.version }}, {{ s.frames }} frames{% if s.sensor_width %}, {{ s.sensor_width }} px sensor{% endif %} ({{ s.models | length }} model{{ "s" if s.models | length != 1 }})</option>{% endfor %}</select></label>
+  <fieldset><legend>Models</legend>{% for c in rows %}
+    <label><input type="checkbox" name="m" value="{{ c.id }}"{% if c.id in picked %} checked{% endif %}> {{ c.id }}</label>{% endfor %}</fieldset>
+  <button>Compare</button>
+</form>
+{% endif %}
+{% if result %}
+<h2>Test set {{ result.key }}</h2>
+<p>Version {{ result.version }}'s test split: {{ result.frames }} frames, classes {% for c in result.class_ids %}{{ names.get(c | string, "class " ~ c) }}{% if not loop.last %}, {% endif %}{% endfor %}.
+  {% if result.rank and result.rank.draws.note %}<span class="hint">{{ result.rank.draws.note }}</span>{% endif %}</p>
+{% for x in result.models if x.leak %}<p class="problem leak">{{ x.id }} trained on {{ x.leak | length }} frame{{ "s" if x.leak | length != 1 }} of this test set ({{ x.leak[:3] | join(", ") }}{% if x.leak | length > 3 %}, …{% endif %}): its scores here are not a test.</p>{% endfor %}
+{% for x in result.models if not x.eval or x.eval.stale %}<form method="post" action="/p/{{ info.name }}/models/{{ x.id }}/evaluate" class="inline missing">
+  <input type="hidden" name="test_set" value="{{ result.key }}"><input type="hidden" name="back_to" value="{{ back }}">
+  {% if x.eval %}{{ x.id }}'s eval on this test set scored older weights than today's <code>best.pt</code>. <button>Evaluate again on this test set</button>
+  {% else %}{{ x.id }} has no eval on this test set. <button>Evaluate on this test set</button>{% endif %}</form>{% endfor %}
+
+<h3>What differs between the models</h3>
+{% if result.differences %}<table class="stages" id="differences"><thead><tr><th>Setting</th>{% for x in result.models %}<th>{{ x.id }}</th>{% endfor %}</tr></thead><tbody>
+{% for d in result.differences %}<tr><td><code>{{ d.setting }}</code></td>{% for x in result.models %}<td>{{ d["values"][x.id] }}</td>{% endfor %}</tr>{% endfor %}
+</tbody></table>{% else %}<p>Same dataset version, classes and recipe settings.</p>{% endif %}
+
+{% for c in result.class_ids %}{% set cs = c | string %}
+<h3>{{ names.get(cs, "class " ~ c) }}</h3>
+<table class="stages figures"><thead><tr><th>Model</th>{% for f, label in figures.items() %}<th>{{ label }}</th>{% endfor %}</tr></thead><tbody>
+{% for x in result.models %}<tr><td>{{ x.id }}{% if x.eval and x.eval.stale %} <em class="stale">(stale: scored older weights)</em>{% endif %}{% if x.leak %} <em class="leak">(trained on test frames)</em>{% endif %}</td>
+  {% for f in figures %}{% set g = x.figures.get(cs, {}).get(f) %}<td>{% if not x.eval %}no eval{% elif not g %}not scored{% elif g.value is none %}—{% else %}{{ g.value | round(3) }}{% if g.interval %} <span class="hint">[{{ g.interval[0] | round(3) }}, {{ g.interval[1] | round(3) }}]</span>{% endif %}<div class="hint">{{ g.frames }} frames{% if g.objects is defined %}, {{ g.objects }} objects{% endif %}{% if g.interval_note %}; {{ g.interval_note }}{% endif %}</div>{% endif %}</td>{% endfor %}</tr>{% endfor %}
+</tbody></table>
+<div class="charts">{% for f, label in figures.items() %}<figure><figcaption>{{ label }}</figcaption>{{ charts[cs][f] | safe }}</figure>{% endfor %}</div>
+{% set rk = result.rank.classes.get(cs) if result.rank else none %}
+{% if rk %}<table class="stages verdicts"><thead><tr><th>Figure</th><th>Pair</th><th>Difference [95 %]</th><th>Ranking</th></tr></thead><tbody>
+{% for p in rk.pairs %}<tr><td>{{ figures[p.figure] }} ({{ p.better }} is better)</td><td>{{ p.a }} − {{ p.b }}</td>
+  <td>{% if p.diff is none %}—{% else %}{{ p.diff | round(3) }}{% if p.interval %} [{{ p.interval[0] | round(3) }}, {{ p.interval[1] | round(3) }}]{% endif %}{% endif %}</td>
+  <td>{% if p.verdict %}<strong>{{ p.verdict }}</strong>: {% endif %}{{ p.why }}</td></tr>{% endfor %}
+</tbody></table>{% else %}<p class="hint">Fewer than two models are scored on this class here: nothing to rank.</p>{% endif %}
+{% endfor %}
+
+<h3>The same frames side by side</h3>
+<p class="hint">Where the models disagree most first (the spread of their count errors). Click a frame to see every
+  model's boxes on it: true found white, true missed red, predicted found yellow, predicted false cyan.</p>
+<table class="stages" id="frame-grid"><thead><tr><th>#</th><th>Frame</th>{% for x in result.models if x.eval %}<th>{{ x.id }}: count error · missed · false</th>{% endfor %}</tr></thead><tbody>
+{% for r in frames %}<tr><td>{{ loop.index }}</td><td><a href="{{ viewer[loop.index0].src }}" data-i="{{ loop.index0 }}">{{ r.file }}</a></td>
+  {% for x in result.models if x.eval %}{% set cell = r.models[x.id] %}<td>{{ cell.count_error }} · {{ cell.missed }} · {{ cell.false }}</td>{% endfor %}</tr>{% endfor %}
+</tbody></table>
+<div class="viewer" id="viewer" hidden>
+  <button class="v-close" data-v="close" title="Close (Esc)">&times; Close</button>
+  <button class="v-prev" data-v="prev" title="Previous frame (&larr;)">&lsaquo;</button>
+  <img alt="">
+  <button class="v-next" data-v="next" title="Next frame (&rarr;)">&rsaquo;</button>
+  <p class="v-caption"></p>
+</div>
+<script type="application/json" id="frame-list">{{ {"base": "", "frames": viewer} | tojson }}</script>
+<script src="{{ static('viewer.js') }}"></script>
+{% endif %}
+<script src="{{ static('live.js') }}"></script>
+{% endblock %}
