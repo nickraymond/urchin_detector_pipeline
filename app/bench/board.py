@@ -114,13 +114,14 @@ class FakeBoard(Board):
     fail_at: the time() call number (1, 2, ...) at which "time" fails, when set; earlier calls work
     delay_s: seconds each time() call takes (tests of Pause and Cancel)
     heap:    bytes of memory the models may take (S7 bite 6); None: any number fit together
+    no_room_at: the together() call number (1, 2, ...) from which they no longer fit together, when set (QE 13)
     load_ms, unload_ms: what one model's load and unload take in a sequence (S7 bite 6)
     """
 
     def __init__(self, unit: Unit, kind: str, data_dir, ms: dict | None = None, jitter: float = 0.05,
                  mem_free: int = 4_090_000, model_bytes: int = 1_000_000, fail: dict | None = None, seed: int = 0,
                  fail_at: int = 0, delay_s: float = 0.0, heap: int | None = None, load_ms: float = 40.0,
-                 unload_ms: float = 2.0):
+                 unload_ms: float = 2.0, no_room_at: int = 0):
         if not unit.fake:
             raise ValueError("FakeBoard runs only on the fake unit")
         if kind not in unit.kinds:
@@ -129,7 +130,7 @@ class FakeBoard(Board):
         self.ms, self.jitter, self.mem_free, self.model_bytes = ms or {}, jitter, mem_free, model_bytes
         self.fail, self.rng = dict(fail or {}), random.Random(seed)
         self.fail_at, self.delay_s, self.timed = fail_at, delay_s, 0
-        self.heap, self.load_ms, self.unload_ms = heap, load_ms, unload_ms
+        self.heap, self.load_ms, self.unload_ms, self.no_room_at, self.togethers = heap, load_ms, unload_ms, no_room_at, 0
         self.loaded: dict[str, str] = {}
         self.calls: list[str] = []
         self.image_on_board, self.restores = False, []    # the N6's model area (bite 4b), pretended
@@ -192,6 +193,9 @@ class FakeBoard(Board):
 
     def together(self, names: list[str], n: int) -> dict:
         self._maybe_fail("together")
+        self.togethers += 1
+        if self.no_room_at and self.togethers >= self.no_room_at:
+            raise BoardError(NO_ROOM, f"fake {self.kind} board: no room together from call {self.no_room_at} on")
         self._room(len(names), f"{len(names)} models together")
         taken = self.model_bytes * len(names)
         return {"n": n, "warmups": WARMUPS, "models": {m: self._window(m, n) for m in names},

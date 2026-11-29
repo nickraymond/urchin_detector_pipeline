@@ -64,9 +64,29 @@ def test_one_after_the_other_when_they_do_not_fit_together(site, jc):  # noqa: F
     v = runs.summary(folder)["several"]
     assert v["mode"] == "one after the other" and v["windows"] == 3 and v["median_ms"] == pytest.approx(30.0)
     assert v["load_unload_ms"] == pytest.approx(2 * (40.0 + 2.0)) and v["peak_bytes"] == 1_000_000
+    assert v["wake_ms"] == pytest.approx(30.0 + 84.0) and v["earlier"] is None       # one wake-up (QE 13 nit 3)
     w = runs.several_done(folder)[0]
     assert [s["model"] for s in w["steps"]] == ["yolox_nano", "yolox_tiny"]
     assert w["ms_total"] == pytest.approx(84.0 + (2 + 50) * 30.0)      # loads, warm-ups, N inferences, unloads
+
+
+def test_a_switch_after_window_1_keeps_the_earlier_windows_apart(site, jc):  # noqa: F811
+    """QE 13 (PR 170, D83i): no_room first at window 2: window 1 (together) is apart, never in a figure; the 2 windows
+    one after the other give no median (D83: from 3 windows only)."""
+    cfg, data = site
+    n, _, job, folder = run_card(cfg, data, jc, no_room_at=2)
+    assert job["state"] == "done", job
+    assert [w["mode"] for w in runs.several_done(folder)] == ["together", "one after the other", "one after the other"]
+    v = runs.summary(folder)["several"]
+    assert v["mode"] == "one after the other" and v["windows"] == 2 and v["median_ms"] is None
+    assert v["earlier"] == {"mode": "together", "windows": 1} and v["peak_bytes"] == 1_000_000   # sequence's own
+    assert v["models"] == {"yolox_nano": None, "yolox_tiny": None}
+    app = server.create_app(cfg.path)
+    try:
+        html = " ".join(TestClient(app, base_url="http://127.0.0.1:8000").get(f"/bench/cards/{n}").text.split())
+    finally:
+        app.state.close_jobs()
+    assert "1 earlier window together, before the switch: apart, not in these figures" in html
 
 
 def test_none_fits_alone_stops_with_what_it_means(site, jc):  # noqa: F811

@@ -89,12 +89,17 @@ def several_ms(t: dict) -> float:
 
 def several_summary(folder: Path) -> dict | None:
     """A several-models run (S7 bite 6): how it ran (loaded together, or one after the other and why), the median and
-    spread of one inference of each model (from 3 windows, D83), per model its median, a sequence's load + unload
-    time, and the peak memory the models took (the most over the windows) with the lowest free memory."""
-    ws = several_done(folder)
+    spread of one inference of each model (from 3 windows, D83, of the final mode only), per model its median, a
+    sequence's load + unload time and one wake-up (their sum), and the peak memory the models took (the most over the windows) with the lowest free memory."""
+    every = several_done(folder)
     run = json.loads((Path(folder) / "run.json").read_text()) if (Path(folder) / "run.json").is_file() else {}
-    if not ws and not run.get("several"):
+    if not every and not run.get("several"):
         return None
+    mode = (run.get("several") or {}).get("mode") or (every[-1]["mode"] if every else None)
+    # QE 13 (PR 170, D83i): only the windows of the run's final mode are in a figure; a switch after window 1 leaves
+    # the earlier windows apart (counted, never in the median), so a run may then have no median (D83)
+    ws = [w for w in every if w["mode"] == mode]
+    earlier = [w for w in every if w["mode"] != mode]
     mid = lambda xs: statistics.median(xs) if len(xs) >= cards.MIN_WINDOWS else None     # noqa: E731
     per: dict[str, list[float]] = {}
     for w in ws:
@@ -102,8 +107,11 @@ def several_summary(folder: Path) -> dict | None:
             per.setdefault(name, []).append(m["ms_mean"])
     seq = [sum(s["load_ms"] + s["unload_ms"] for s in w["steps"]) for w in ws if w["mode"] != "together"]
     ms = [several_ms(w) for w in ws]
-    return {"mode": (run.get("several") or {}).get("mode") or (ws[-1]["mode"] if ws else None),
-            "why": (run.get("several") or {}).get("why"), "windows": len(ws), "median_ms": mid(ms),
+    # QE 13 nit 3: one wake-up of a sequence = its loads + one inference of each model + its unloads
+    wake = [m + q for m, q in zip(ms, seq)] if seq else []
+    return {"mode": mode, "why": (run.get("several") or {}).get("why"), "windows": len(ws), "median_ms": mid(ms),
+            "earlier": {"mode": earlier[0]["mode"], "windows": len(earlier)} if earlier else None,
+            "wake_ms": mid(wake),
             "low_ms": min(ms, default=None), "high_ms": max(ms, default=None),
             "models": {k: mid(v) for k, v in per.items()}, "load_unload_ms": mid(seq),
             "peak_bytes": max((w["peak_bytes"] for w in ws if w.get("peak_bytes") is not None), default=None),

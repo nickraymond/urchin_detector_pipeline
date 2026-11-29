@@ -1205,8 +1205,11 @@ one script that loads, runs n times and unloads each model in turn, the whole se
 model's load and unload. The first `no_room` answer from `together` (they do not fit in memory together: an answer,
 not a fault) is saved in run.json with why, and every window from then on runs `sequence`; `no_room` from `sequence`
 (even one alone does not fit) stops the card with what it means. The summary per run: how it ran, the median and spread
-of one inference of each model (from 3 windows), each model's median, a sequence's load + unload ms apart, the peak
-memory and the lowest free memory. The fake board takes `heap`, `load_ms` and `unload_ms`. Builder's readings: "one
+of one inference of each model (from 3 windows), each model's median, a sequence's load + unload ms apart and one
+wake-up (loads + one inference of each + unloads; QE 13), the peak memory and the lowest free memory. Only the windows
+of the run's final mode are in these figures (QE 13, D83i): when `no_room` first comes after window 1, the earlier
+"together" windows are counted and shown apart, never in a median, so such a run may have none (D83). A sequence line
+also keeps the whole timed script (`ms_total`); a together line has no such figure. The fake board takes `heap`, `load_ms` and `unload_ms`. Builder's readings: "one
 wake-up" is one inference of each model, with a sequence's loads and unloads shown apart, not one figure that mixes
 them; energy is bite 7's (no meter: not measured). The real boards answer `not_built` until **bite 6b** (the Pi agent's
 ops, the N6 and AE3 one-exec scripts: every `ml.Model` kept alive for `together`, `del m; gc.collect()` between models
