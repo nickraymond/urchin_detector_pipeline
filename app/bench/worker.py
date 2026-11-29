@@ -17,7 +17,8 @@ from app import config
 from app.bench import card as cards
 from app.bench import run as runs
 from app.bench.board import (BAD_ANSWER, LOAD_FAILED, LOW_MEMORY, NO_ANSWER, NOT_BUILT, NOT_LOADED, READBACK,
-                             BOARD_RESET, INPUT_DIFFERS, RESTORE_FAILED, SCRIPT_FAILED, BoardError, Model, open_board)
+                             BOARD_RESET, INPUT_DIFFERS, NO_ROOM, RESTORE_FAILED, SCRIPT_FAILED, BoardError, Model,
+                             open_board)
 from app.bench.units import Refused
 from app.jobctl import worker as jw
 
@@ -32,6 +33,8 @@ HINTS = {   # D84: what to do after each stop rule
                 "report it; nothing more runs until it is understood",
     LOW_MEMORY: "the Pi had under 50 MB free (D89): find what uses its memory (another process?) before running again",
     NOT_BUILT: "this board's route is not built yet: use the fake board or wait for its bite",
+    NO_ROOM: "even one of the card's models alone does not fit in the board's memory, so they cannot run one after "
+             "the other: on this camera only one kind runs at a time, with a smaller candidate (S7 bite 6)",
     BOARD_RESET: "the N6 reset itself during the timing (its port dropped or it showed its bootloader); the job put "
                  "ROMFS0 back. The message names the last stage that answered: report it; the next card isolates that "
                  "stage (a vendor model already in /rom needs no write)",
@@ -139,6 +142,27 @@ def _put_back(run: dict) -> str:
     if run.get("board") == "ae3":
         return " Our files were removed from the AE3's /flash."
     return f" ROMFS0 was put back from {run['restores'][-1].get('target', 'the backup')}."
+
+
+def _several(board, c: dict, folder: Path, run: dict, window: int) -> dict:
+    """S7 bite 6: one window of a several-models card, one line in several.jsonl. Loaded together while they fit; the
+    first `no_room` says why in run.json and every window from then on runs them one after the other."""
+    names = [m["name"] for m in c["models"]]
+    t = None
+    if run.setdefault("several", {}).get("mode") != "one after the other":
+        try:
+            t = {"mode": "together", **board.together(names, c["n"])}
+            run["several"]["mode"] = "together"
+        except BoardError as e:
+            if e.stop != NO_ROOM:
+                raise
+            run["several"] = {"mode": "one after the other", "why": str(e), "window": window}
+            _write(folder / "run.json", run)
+    if t is None:
+        t = {"mode": "one after the other", **board.sequence(names, c["n"])}
+    with open(folder / "several.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps({"window": window, "at": _now(), **t}) + "\n")
+    return t
 
 
 def _close(board) -> None:
@@ -254,6 +278,9 @@ def main() -> None:
         done = {(w.get("window"), w.get("model")) for w in runs.windows_done(folder)}
         n_windows = c["windows"] + (1 if c.get("end_window") else 0)   # + the end window, timed apart (Lead call)
         total, i = n_windows * len(timed), len(done)
+        if c.get("several"):                              # S7 bite 6: one line per window for all the models
+            done = {(w.get("window"), m["name"]) for w in runs.several_done(folder) for m in timed}
+            total, i = n_windows, len(runs.several_done(folder))
         if c.get("probe_sessions") and c.get("probe_when") == "before" and not done:
             _sessions(board, c, folder, "before")      # Q0: after the copy, before any model work
         for window in range(1, n_windows + 1):
@@ -266,6 +293,13 @@ def main() -> None:
                 _close(board)
                 jw.emit("paused")
                 return
+            if c.get("several"):
+                if (window, timed[0]["name"]) not in done:
+                    t = _several(board, c, folder, run, window)
+                    i += 1
+                    jw.emit("item", i=i, n=total, name=f"window {window}, {t['mode']}",
+                            seconds=round(runs.several_ms(t) / 1000, 3))
+                continue
             for m in timed:
                 if (window, m["name"]) in done:
                     continue
@@ -324,6 +358,11 @@ def main() -> None:
                            f"hard reset) did not finish: {failed}. Next: {hint(failed.stop, {**run, "error": str(failed)})}.") from None
     run.update(outcome="done", ended=_now())
     _write(folder / "run.json", run)
+    if c.get("several"):
+        v = runs.several_summary(folder)
+        return jw.emit("done", message=f"{v['mode']}: median {v['median_ms']:.2f} ms for one inference of each model over "
+                                       f"{v['windows']} windows, peak {v['peak_bytes']} B" if v["median_ms"] is not None
+                       else f"{v['mode']}: {v['windows']} windows")
     s = runs.summary(folder)["models"]
     jw.emit("done", message="; ".join(f"{k}: median {v['median_ms']:.2f} ms over {v['windows']} windows"
                                       for k, v in s.items() if v["median_ms"] is not None) or "done")

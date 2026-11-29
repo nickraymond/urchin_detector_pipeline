@@ -10,6 +10,13 @@ A board is one of three kinds: `pi` (the bench Pi itself), `n6`, `ae3`. Its five
                                 (free memory in bytes; the bench job reads these, QE PR 108)
     reset()                     back to a known state (a soft reset; no rig change)
 
+Several models on one camera (S7 bite 6; spec "More than one model at once"), on models already loaded (stored):
+    together(names, n)          one script: every named model in memory at once, each timed n times; the peak memory
+                                taken; `no_room` when they do not fit together (not a fault: the card goes on below)
+    sequence(names, n)          one script: each model in turn loaded, run n times and unloaded, the whole sequence
+                                timed on the board; `no_room` when even one alone does not fit
+The real boards' scripts are S7 bite 6b; until then they answer `not_built`.
+
 A failure is a BoardError whose `stop` names the test card's stop rule (D84). The real kinds come with
 bites 3 (pi, `pi_board.py`), 4 (n6, `n6_board.py`) and 5 (ae3, `ae3_board.py`: /flash in 5a, ROMFS0 in 5b).
 """
@@ -30,6 +37,7 @@ WARMUPS = 2                               # D83
 NO_ANSWER, READBACK, LOAD_FAILED, NOT_LOADED = "no_answer", "readback_differs", "load_failed", "not_loaded"
 # from the bench agent (S7 bite 3b): a line that is not JSON, free memory under the floor, a route not built yet
 BAD_ANSWER, LOW_MEMORY, NOT_BUILT = "bad_answer", "low_memory", "not_built"
+NO_ROOM = "no_room"                       # S7 bite 6: the models do not fit in memory together (an answer, not a fault)
 
 
 # the N6 (S7 bite 4b): the built-in restore of ROMFS0 from the backup did not verify
@@ -80,6 +88,13 @@ class Board:
     def reset(self) -> None:
         raise NotImplementedError
 
+    def together(self, names: list[str], n: int) -> dict:
+        raise BoardError(NOT_BUILT, f"several models together are not built for the {self.kind} yet (S7 bite 6b)")
+
+    def sequence(self, names: list[str], n: int) -> dict:
+        raise BoardError(NOT_BUILT, f"several models one after the other are not built for the {self.kind} yet "
+                                    "(S7 bite 6b)")
+
     def _undo(self) -> str:
         return {"pi": "delete the model files from the agent's folder on the Pi",
                 "n6": "write the backup's ROMFS0 partition back (DFU alt 3: the job's own restore, or RESTORE.md "
@@ -98,11 +113,15 @@ class FakeBoard(Board):
     fail:    {"load" | "time" | "info" | "reset": stop} to raise BoardError with that stop rule
     fail_at: the time() call number (1, 2, ...) at which "time" fails, when set; earlier calls work
     delay_s: seconds each time() call takes (tests of Pause and Cancel)
+    heap:    bytes of memory the models may take (S7 bite 6); None: any number fit together
+    no_room_at: the together() call number (1, 2, ...) from which they no longer fit together, when set (QE 13)
+    load_ms, unload_ms: what one model's load and unload take in a sequence (S7 bite 6)
     """
 
     def __init__(self, unit: Unit, kind: str, data_dir, ms: dict | None = None, jitter: float = 0.05,
                  mem_free: int = 4_090_000, model_bytes: int = 1_000_000, fail: dict | None = None, seed: int = 0,
-                 fail_at: int = 0, delay_s: float = 0.0):
+                 fail_at: int = 0, delay_s: float = 0.0, heap: int | None = None, load_ms: float = 40.0,
+                 unload_ms: float = 2.0, no_room_at: int = 0):
         if not unit.fake:
             raise ValueError("FakeBoard runs only on the fake unit")
         if kind not in unit.kinds:
@@ -111,6 +130,7 @@ class FakeBoard(Board):
         self.ms, self.jitter, self.mem_free, self.model_bytes = ms or {}, jitter, mem_free, model_bytes
         self.fail, self.rng = dict(fail or {}), random.Random(seed)
         self.fail_at, self.delay_s, self.timed = fail_at, delay_s, 0
+        self.heap, self.load_ms, self.unload_ms, self.no_room_at, self.togethers = heap, load_ms, unload_ms, no_room_at, 0
         self.loaded: dict[str, str] = {}
         self.calls: list[str] = []
         self.image_on_board, self.restores = False, []    # the N6's model area (bite 4b), pretended
@@ -158,6 +178,37 @@ class FakeBoard(Board):
     def reset(self) -> None:
         self._maybe_fail("reset")
         self.loaded = {}
+
+    def _window(self, name: str, n: int) -> dict:
+        if name not in self.loaded:
+            raise BoardError(NOT_LOADED, f"{name} is not loaded on the fake {self.kind} board")
+        base = float(self.ms.get(name, 10.0))
+        each = [base * (1 + self.rng.uniform(-self.jitter, self.jitter)) for _ in range(n)]
+        return {"ms_mean": sum(each) / n, "ms_min": min(each), "ms_max": max(each)}
+
+    def _room(self, k: int, what: str) -> None:
+        if self.heap is not None and self.model_bytes * k > self.heap:
+            raise BoardError(NO_ROOM, f"fake {self.kind} board: {what} take {self.model_bytes * k} B, "
+                                      f"{self.heap} B free for models")
+
+    def together(self, names: list[str], n: int) -> dict:
+        self._maybe_fail("together")
+        self.togethers += 1
+        if self.no_room_at and self.togethers >= self.no_room_at:
+            raise BoardError(NO_ROOM, f"fake {self.kind} board: no room together from call {self.no_room_at} on")
+        self._room(len(names), f"{len(names)} models together")
+        taken = self.model_bytes * len(names)
+        return {"n": n, "warmups": WARMUPS, "models": {m: self._window(m, n) for m in names},
+                "mem_before": self.mem_free, "mem_low": self.mem_free - taken, "peak_bytes": taken}
+
+    def sequence(self, names: list[str], n: int) -> dict:
+        self._maybe_fail("sequence")
+        self._room(1, "one model alone")
+        steps = [{"model": m, "load_ms": self.load_ms, **self._window(m, n), "unload_ms": self.unload_ms}
+                 for m in names]
+        total = sum(s["load_ms"] + (WARMUPS + n) * s["ms_mean"] + s["unload_ms"] for s in steps)
+        return {"n": n, "warmups": WARMUPS, "ms_total": total, "steps": steps, "mem_before": self.mem_free,
+                "mem_low": self.mem_free - self.model_bytes, "peak_bytes": self.model_bytes}
 
     def finish(self) -> dict:
         """The fake camera's end-of-card hard reset (fail={"finish": ...} to make it fail)."""

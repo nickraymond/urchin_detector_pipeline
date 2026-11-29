@@ -736,10 +736,14 @@ against the fake board only; the rig test session runs each board's first card a
 - [x] the AE3's undo texts (`/flash` and ROMFS0) set from what the routes really do (QE PR 98 nit 4)
       *(/flash: 5a; ROMFS0: 5b-ii-a, `ae3_board.WRITE_UNDO` and `RESTORE_UNDO`)*
 
-**Bite 6 — Several models on one camera, board half** (DESIGN §Planned for S7)
-- [ ] the pairs and the three from S6's "stored together": loaded together (peak memory) or, if not, load, run and
-      unload in one script with the whole sequence timed; headline per camera: both at once / one after the
-      other / one kind only
+**Bite 6 — Several models on one camera, board half** (DESIGN §Planned for S7, As built bite 6a)
+- [x] 6a, the runner on the fake board: a "Several models" card (2 or 3 files) loads them together in one script
+      (peak memory) or, if they do not fit, loads, runs and unloads them one after the other in one script, the whole
+      sequence timed; `several.jsonl`, the run's summary on the card page *(S7 builder 6)*
+- [ ] 6b, the real boards' scripts: the Pi agent's `together` / `sequence`, the N6's and AE3's in one exec (fake
+      agent and fake cameras); then the rig cards (the lead): the pairs and the three from S6's "stored together"
+- [ ] 6c, the headline per camera on "What runs where" and `/fit/report` from those runs: both at once / one after
+      the other / one kind only, in place of D107's "not decided yet" where a run exists
 
 **Bite 7 — Power add-on** (D86)
 - [ ] without a meter every run shows "not measured"; a meter listed for a unit adds `power.jsonl`, gross and net
