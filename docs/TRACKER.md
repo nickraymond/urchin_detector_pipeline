@@ -633,8 +633,16 @@ against the fake board only; the rig test session runs each board's first card a
       Pi card's runtime from its files' kind; the 8-bit QDQ file `targets/pi/model_qdq.onnx` from S6's Pi step (D85a, `app/fit/to_qdq.py`). Open: the Pi cards; ncnn)*
 - [x] ONNX Runtime telemetry off everywhere (D85c, Lead call; QE 11's card 9 check): app, agent, child envs, tests
       *(S7 builder 4)*
-- [ ] Nick: telemetry may already have reached Microsoft from the Pi (card 9) and the laptop; whether to delete the two
+- [x] Nick: telemetry may already have reached Microsoft from the Pi (card 9) and the laptop; whether to delete the two
       local stores (Nick answered via the lead, 2026-11-28: delete them; not done in this PR)
+      *(closed 2026-11-29. Nick, in lead 6's chat, read at the source by lead 6: delete the stores, then "Yes delete the
+      copy." All three are gone:
+      - the laptop store `~/Library/Application Support/Microsoft/DeveloperTools/.onnxruntime/`: checked 2026-11-29 by
+        builder 8, the folder now holds only the other Microsoft tools' `deviceid` of 2026-03-02;
+      - card 9's evidence copy `onnxruntime.db.copy` in the SSD run folder 20261128-004549-card9: checked by builder 8,
+        not in its `evidence/`;
+      - the Pi's store, deleted on the rig after QE 11's review, per lead 6's status notes: not checked by builder 8, who
+        does not touch the rig)*
 - [ ] one runtime picked, with its licence recorded (QE PR 94 carried nit 1)
 - [x] 3b, before the Pi's first card (QE PR 108 nits; D89): `PiBoard` wired into `open_board`, an `SshTransport` built
       only from a unit `Bench.unit` returned (a test that an unlisted alias never reaches ssh); a non-JSON line on
@@ -758,7 +766,7 @@ against the fake board only; the rig test session runs each board's first card a
       *(7a, builder 8: meter config, pluggable kinds (fake only), power.jsonl, gross and net mJ per inference, "not
       measured" / "not validated" on the card page; DESIGN, As built, bite 7a. Open: 7b, the chart, the known-load
       check and energy on What runs where)* *(7b, builder 8: the chart, the known-load check card and energy on What runs
-      where; DESIGN, As built, bite 7b. Open: a real meter kind, once Nick gives nereus001's monitor chip and channel)*
+      where; DESIGN, As built, bite 7b. Open: a real meter kind, once Nick gives the second bench unit's monitor chip and channel)*
 
 **Bite 9 — Tile-size sweep** (D96; Nick, 2026-11-28: "We should be cutting to tiles, the urchin are too small to shrink the scene")
 - [ ] YOLOX Nano made by S6's fit job at 192, 256, 320 and 416 px input (5 classes, untrained is enough for speed), each
