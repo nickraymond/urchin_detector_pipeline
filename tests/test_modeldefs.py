@@ -52,8 +52,12 @@ def test_detector_candidates_are_complete_recipes():
         assert modeldefs.export_settings(a)["env"] in ("convert-venv", "rfdetr-tflite-venv", "rfdetr-plus-tflite-venv", "mmdet-venv")
     assert {"rfdetr-nano-384-c5", "rfdetr-nano-256-c5"} <= set(keys)
     # S7 bite 9 (D96): YOLOX Nano at four input sizes for the tile-size sweep; Tiny keeps its two
-    assert [k for k in keys if k.startswith("yolox-nano-conv-")] == [
+    assert [k for k in keys if k.startswith("yolox-nano-conv-") and "-p2-" not in k] == [
         f"yolox-nano-conv-{px}-c5" for px in (192, 256, 320, 416)]
+    # D97: Nano + P2 at the same four sizes
+    assert [k for k in keys if k.startswith("yolox-nano-conv-p2-")] == [
+        f"yolox-nano-conv-p2-{px}-c5" for px in (192, 256, 320, 416)]
+    assert not any("tiny-conv-p2" in k for k in keys)
     assert [k for k in keys if k.startswith("yolox-tiny-conv-")] == ["yolox-tiny-conv-256-c5", "yolox-tiny-conv-320-c5"]
     keys = [modeldefs.arch_key(a) for a in modeldefs.candidates("instance")]
     assert keys == ["rfdetr-seg-nano-312-c5", "yoloxproto-nano-conv-256-c5", "yoloxproto-tiny-conv-256-c5",
@@ -274,3 +278,47 @@ def test_yolox_builds_untrained_with_raw_maps(size, px):
     outs = modeldefs.build(a)(torch.zeros(1, 3, px, px))
     assert [tuple(o.shape) for o in outs] == [(1, 10, px // s, px // s) for s in yolox.STRIDES]
     assert all(0 <= float(o[:, 4:].min()) and float(o[:, 4:].max()) <= 1 for o in outs)
+
+
+def test_yolox_p2_recipe_and_checks():
+    """D97: Nano + P2 is a variant of the yolox family; plain Nano's recipe and key do not change."""
+    plain, p2 = yolox.arch("nano", 256, ["x"]), yolox.arch("nano", 256, ["x"], p2=True)
+    assert plain["variant"] == {"stem": "conv"} and modeldefs.arch_key(plain) == "yolox-nano-conv-256-c1"
+    assert modeldefs.arch_key(p2) == "yolox-nano-conv-p2-256-c1" and modeldefs.check(p2) == []
+    assert p2["outputs"]["names"] == ["out_s4", "out_s8", "out_s16", "out_s32"]
+    assert p2["outputs"]["strides"] == [4, 8, 16, 32] and yolox.strides(p2) == (4, 8, 16, 32)
+    assert yolox.strides(plain) == yolox.STRIDES and not yolox.is_p2(plain)
+    assert any("Nano only" in p for p in modeldefs.check(yolox.arch("tiny", 256, ["x"], p2=True)))
+    assert any('must be "p2"' in p for p in modeldefs.check({**p2, "variant": {"stem": "conv", "strides": "p3"}}))
+    assert any("unknown settings: neck" in p for p in modeldefs.check({**p2, "variant": {"stem": "conv", "neck": "x"}}))
+
+
+@pytest.mark.skipif(not _yolox_here(), reason="YOLOX's code or its imports are not in this environment")
+@pytest.mark.parametrize("px", [192, 256])
+def test_yolox_p2_builds_four_maps_and_keeps_plain_nanos_three(px):
+    """The stride-4 map is added; with plain Nano's weights copied in, the stride-8/16/32 maps are plain Nano's
+    own (the neck's other steps and the three heads are unchanged, D97)."""
+    import torch
+    torch.manual_seed(0)
+    plain = yolox.build_model(yolox.arch("nano", px, modeldefs.BUILD2_CLASSES)).eval()
+    full = yolox.build_model(yolox.arch("nano", px, modeldefs.BUILD2_CLASSES, p2=True)).eval()
+    state = {}
+    for name, value in plain.state_dict().items():     # the head's level k is level k + 1 in the P2 head
+        parts = name.split(".")
+        if parts[0] == "head" and len(parts) > 2 and parts[2].isdigit():
+            parts[2] = str(int(parts[2]) + 1)
+        state[".".join(parts)] = value
+    missing, unexpected = full.load_state_dict(state, strict=False)
+    assert unexpected == []
+    assert all(m.startswith(("backbone.reduce_conv2", "backbone.C3_p2", "head.")) for m in missing)
+    assert all(".0." in m for m in missing if m.startswith("head."))     # only the new stride-4 level is new
+    x = torch.rand(1, 3, px, px)
+    with torch.no_grad():
+        p_outs = yolox.export_module(plain)(x)
+        f_outs = yolox.export_module(full)(x)
+    assert [tuple(o.shape) for o in f_outs] == [(1, 10, px // s, px // s) for s in yolox.P2_STRIDES]
+    for a, b in zip(p_outs, f_outs[1:]):
+        assert torch.allclose(a, b, atol=1e-6)
+    # about 4x the output cells of plain Nano at the same input (D97)
+    cells = lambda outs: sum(o.shape[2] * o.shape[3] for o in outs)
+    assert cells(f_outs) == cells(p_outs) + (px // 4) ** 2
