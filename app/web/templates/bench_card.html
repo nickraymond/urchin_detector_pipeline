@@ -51,7 +51,8 @@
   <tr>
     {% if loop.first %}<td rowspan="{{ ms | length or 1 }}"><code>bench/{{ r.run_id }}</code></td>
     <td rowspan="{{ ms | length or 1 }}">{% if r.job %}<a href="/jobs/{{ r.job.id }}/log">{{ r.job.state }}</a>{% else %}{{ r.run.outcome or "?" }}{% endif %}
-      {% if r.run.error %}<br><span class="error">{{ r.run.error }}</span>{% endif %}</td>{% endif %}
+      {% if r.run.error %}<br><span class="error">{{ r.run.error }}</span>{% endif %}
+      {% if r.diagnostic %}<br><span class="hint">diagnostic ({{ r.diagnostic }}): not compared with other runs (D83i)</span>{% endif %}</td>{% endif %}
     {% if m %}<td>{{ name }}</td><td>{{ m.windows }} of {{ r.run.windows }}</td>
     <td>{% if m.median_ms is not none %}{{ "%.2f" | format(m.median_ms) }}{% else %}<span class="hint">fewer than 3 windows</span>{% endif %}</td>
     <td>{% if m.low_ms is not none %}{{ "%.2f" | format(m.low_ms) }} – {{ "%.2f" | format(m.high_ms) }}{% endif %}{% if m.end_window_ms is defined and m.end_window_ms is not none %}<br><span class="hint">end window (apart, not in the median): {{ "%.2f" | format(m.end_window_ms) }}</span>{% endif %}</td><td>{% if m.mem_after_load is not none %}{{ m.mem_after_load }} B{% if c.csi_first %} <span class="hint">(the camera's frame buffer is taken too: CSI first)</span>{% endif %}{% else %}<span class="hint">no figure</span>{% endif %}</td>

@@ -164,3 +164,16 @@ def test_the_end_window_is_timed_apart_and_never_in_the_median(tmp_path):
     (tmp_path / "timing.jsonl").write_text(json.dumps(lines[-1]) + "\n")
     only = runs.summary(tmp_path)["models"]["m"]
     assert (only["windows"], only["median_ms"], only["end_window_ms"]) == (0, None, 24.6)
+
+
+def test_a_window_that_carried_the_end_stage_before_d83h_is_apart_too(tmp_path):
+    """The three Q3 runs (bench_app_2, card 8) were timed before D83h: 3 windows, the 3rd with `end`, no `end_window`.
+    That window is apart; the 2 left are under D83's 3, so the run has no median."""
+    import json
+
+    from app.bench import run as runs
+    lines = [{"window": 1, "model": "m", "ms_mean": 25.584, "n": 300}, {"window": 2, "model": "m", "ms_mean": 25.585,
+             "n": 300}, {"window": 3, "model": "m", "ms_mean": 25.154, "n": 300, "end": {"asked": ["nb_m.tflite"]}}]
+    (tmp_path / "timing.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines))
+    m = runs.summary(tmp_path)["models"]["m"]
+    assert (m["windows"], m["median_ms"], m["end_window_ms"], m["high_ms"]) == (2, None, 25.154, 25.585)

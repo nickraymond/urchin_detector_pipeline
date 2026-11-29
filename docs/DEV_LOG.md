@@ -17,6 +17,16 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-28 — Sprint S7 — D83i: only the plain timing script is compared (S7/S9 builder 6)
+**Branch:** sprint/7-comparable-timing (on PR 160's head)
+**Done:** `run.diagnostic(card)`: per stage, free first and the probe make a run a diagnostic; `run.summary` says so; the
+card page labels it; the combined view leaves it out of ms per tile and lists it in the cell ("only diagnostic runs"
+when a board has nothing else). D99 (2)'s per-stage fallback is gone. An end-in-exec card's windows stay comparable.
+**Broke/surprised us:** nothing.
+**Next:** QE.
+
+---
+
 ## 2026-11-28 — Sprint S9 — Bite 7b: the combined view, sensor width × tile size (S7/S9 builder 6)
 **Branch:** sprint/9-combined-view (on PR 159's head)
 **Done:** `/p/<name>/sizes` (`app/evaluate/combined.py`): per class, each sensor-width eval with its tile, tiles per

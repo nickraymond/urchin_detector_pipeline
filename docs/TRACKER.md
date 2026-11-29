@@ -643,6 +643,8 @@ against the fake board only; the rig test session runs each board's first card a
 - [ ] card P1 (lead writes, QE pre-reviews): the AE3 at 320 px in one exec; reading per D83e
 - [x] D83g, D83h (Lead calls, lead 2, after Q3): the end in the last exec is the default for an AE3 /flash one-exec
       card; its end window is one more than the card's windows, shown apart and never in the median *(S7 builder 6)*
+- [x] D83i (Lead call, lead 2): only the plain timing script's numbers are compared; per-stage, free-first and probe runs
+      are diagnostics, labeled on the card page and left out of the combined view's figures *(S7 builder 6)*
 
 **Bite 5 — The AE3 route** (D82; under the one-day AE3 time box, S6's compile time counted)
 - [x] 5a: `/flash` route with a heap check and an on-board size and sha256 check; every AE3 card ends with our

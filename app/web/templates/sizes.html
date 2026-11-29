@@ -13,7 +13,8 @@
   model type and input size on the board (untrained, any class count). It is the model's own time only: cutting tiles,
   resampling the frame and image-to-tensor work are not in it. Only runs that ended "done" on a real unit count, so a run
   whose windows all finished but whose end step failed (such as card 17b) is left out;
-  one-exec runs come first, and per-stage runs are used only when a board has no other (marked "per stage"). On the Pi,
+  only runs of the plain timing script count (D83i): per-stage runs, and cards with "free the model first" or short
+  sessions, move the AE3's time by up to 2.7 %, so they are diagnostics, listed in the cell and never in the figure. On the Pi,
   LiteRT before ONNX Runtime, then the most threads. Bench runs read from: {% for d in bench_dirs %}<code>{{ d }}</code>{% if not loop.last %}, {% endif %}{% endfor %}
   ({{ data.bench_runs }} finished run{{ "s" if data.bench_runs != 1 }}; set <code>[evaluate] bench_data_dirs</code> in the settings file to read others).</p>
 {% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
@@ -31,9 +32,10 @@
   <td>{% if r.tiles_per_frame is not none %}{{ r.tiles_per_frame | round(1) }}{% else %}—{% endif %}</td>
   <td>{{ (f.value * 100) | round(1) }} %{% if f.interval %} ({{ (f.interval[0] * 100) | round(1) }} – {{ (f.interval[1] * 100) | round(1) }} %){% endif %}
     <span class="hint">{{ f.frames }} frames</span></td>
-  {% for b in data.boards %}<td>{% set s = r.ms_per_frame.get(b) %}{% if s %}{{ s.frame_ms | round(1) }}
-    <span class="hint">({{ s.ms | round(2) }} ms × {{ r.tiles_per_frame | round(1) }}; {{ s.method }}{% if s.fallback %}: the fallback{% endif %},
-    {{ s.runs | length }} run{{ "s" if s.runs | length != 1 }}{% if s.others %}; also timed {{ s.others | join(", ") }}{% endif %})</span>
+  {% for b in data.boards %}<td>{% set s = r.ms_per_frame.get(b) %}{% if s and s.ms is not none %}{{ s.frame_ms | round(1) }}
+    <span class="hint">({{ s.ms | round(2) }} ms × {{ r.tiles_per_frame | round(1) }}; {{ s.method }},
+    {{ s.runs | length }} run{{ "s" if s.runs | length != 1 }}{% for o in s.others %}; apart: {{ o.method }} {{ o.ms | round(2) }} ms per tile ({{ o.runs | length }} run{{ "s" if o.runs | length != 1 }}){% endfor %}{% if s.diagnostics %}; diagnostics not counted: {{ s.diagnostics | join(", ") }}{% endif %})</span>
+    {% elif s %}<span class="hint">only diagnostic runs ({{ s.diagnostics | join(", ") }}): not compared (D83i)</span>
     {% else %}<span class="hint">not timed</span>{% endif %}</td>{% endfor %}
   <td>{% for bin in r.by_size.get(c, []) %}<div>{{ bin.px[0] }}–{{ bin.px[1] }}: {{ bin.found }} of {{ bin.objects }}{% if bin.interval %}
     <span class="hint">({{ (bin.interval[0] * 100) | round(0) }}–{{ (bin.interval[1] * 100) | round(0) }} %)</span>{% endif %}</div>{% else %}—{% endfor %}</td>
