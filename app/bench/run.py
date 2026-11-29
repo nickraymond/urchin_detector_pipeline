@@ -94,7 +94,7 @@ def bench_kind() -> Kind:
 def diagnostic(card: dict) -> str | None:
     """D83i (Lead call, lead 2): numbers that are compared come only from the plain timing script. A camera card's
     windows are plain in one exec with no extra stage; a card with "free the model first" (a 7th stage in every
-    window), short sessions (the probe) or per-stage timing is a diagnostic: shown, never compared. An end-in-exec
+    window), short sessions (the probe), "CSI first" (two stages before ml.Model, D83c) or per-stage timing is a diagnostic: shown, never compared. An end-in-exec
     card's windows are plain (its end stage is only in the end window, kept apart by D83h). The Pi has one script.
     Returns why a run is a diagnostic, or None when its numbers can be compared."""
     if card.get("board") not in ("n6", "ae3"):
@@ -105,6 +105,8 @@ def diagnostic(card: dict) -> str | None:
         return "free the model first"
     if card.get("probe_sessions"):
         return "short sessions (the probe)"
+    if card.get("csi_first"):                  # QE PR 161: two stages before ml.Model on the N6 (D83c)
+        return "CSI first"
     return None
 
 

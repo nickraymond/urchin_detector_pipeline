@@ -51,14 +51,20 @@ def method(card: dict) -> str:
     per stage); a Pi card its runtime and threads (D85, D88), which are never mixed in one median."""
     if card.get("board") == "pi":
         return f"{card.get('runtime', 'litert')}, {card.get('threads', 1)} thread{'s' if card.get('threads', 1) != 1 else ''}"
-    return "one exec" if card.get("one_exec") else "per stage"
+    how = "one exec" if card.get("one_exec") else "per stage"
+    if card.get("board") == "ae3":     # QE PR 161: a /flash file and a /rom compile (OSPI) are different files and runs
+        how += ", ROMFS0" if card.get("ae3_route") == "romfs0" else ", /flash"   # cards before bite 5b-ii-b: /flash
+    return how
 
 
 def _rank(meth: str) -> tuple:
-    """Which comparable runs a board's figure uses (the builder's reading for the Pi, D99): LiteRT (D85's first
-    runtime) before ONNX Runtime, then the most threads. A camera's comparable runs are all one exec (D83i)."""
-    if meth in ("one exec", "per stage"):
-        return (0 if meth == "one exec" else 1,)
+    """Which comparable runs a board's figure uses; the others get their own value beside it, never mixed in. On the
+    Pi (the builder's reading, D99) LiteRT (D85's first runtime) before ONNX Runtime, then the most threads. On the
+    AE3 (the builder's reading, QE PR 161) /flash before ROMFS0: a file under the heap check goes to /flash (D82), and
+    ROMFS0 is the route for the larger ones; its OSPI compile is its own figure. A camera's comparable runs are all
+    one exec (D83i)."""
+    if meth.startswith(("one exec", "per stage")):
+        return (0 if meth.startswith("one exec") else 1, 1 if meth.endswith("ROMFS0") else 0)
     runtime, threads = meth.split(", ")
     return (0 if runtime == "litert" else 1, -int(threads.split()[0]))
 
@@ -98,7 +104,9 @@ def ms_per_tile(runs: list[dict], key: str) -> dict:
         best = [f for f in found if f[0]["method"] == meth]
         out[board] = {"ms": statistics.median(ms for _, ms in best), "runs": [r["run"] for r, _ in best],
                       "method": meth, "diagnostics": diag,
-                      "others": sorted({r["method"] for r, _ in found} - {meth}, key=_rank),
+                      "others": [{"method": m, "ms": statistics.median(ms for r, ms in found if r["method"] == m),
+                                  "runs": [r["run"] for r, _ in found if r["method"] == m]}
+                                 for m in sorted({r["method"] for r, _ in found} - {meth}, key=_rank)],
                       "names": sorted({n for r, _ in best for n in r["medians"] if speed_key(n) == key})}
     return out
 

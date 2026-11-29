@@ -34,7 +34,7 @@
     <span class="hint">{{ f.frames }} frames</span></td>
   {% for b in data.boards %}<td>{% set s = r.ms_per_frame.get(b) %}{% if s and s.ms is not none %}{{ s.frame_ms | round(1) }}
     <span class="hint">({{ s.ms | round(2) }} ms × {{ r.tiles_per_frame | round(1) }}; {{ s.method }},
-    {{ s.runs | length }} run{{ "s" if s.runs | length != 1 }}{% if s.others %}; also timed {{ s.others | join(", ") }}{% endif %}{% if s.diagnostics %}; diagnostics not counted: {{ s.diagnostics | join(", ") }}{% endif %})</span>
+    {{ s.runs | length }} run{{ "s" if s.runs | length != 1 }}{% for o in s.others %}; apart: {{ o.method }} {{ o.ms | round(2) }} ms per tile ({{ o.runs | length }} run{{ "s" if o.runs | length != 1 }}){% endfor %}{% if s.diagnostics %}; diagnostics not counted: {{ s.diagnostics | join(", ") }}{% endif %})</span>
     {% elif s %}<span class="hint">only diagnostic runs ({{ s.diagnostics | join(", ") }}): not compared (D83i)</span>
     {% else %}<span class="hint">not timed</span>{% endif %}</td>{% endfor %}
   <td>{% for bin in r.by_size.get(c, []) %}<div>{{ bin.px[0] }}–{{ bin.px[1] }}: {{ bin.found }} of {{ bin.objects }}{% if bin.interval %}

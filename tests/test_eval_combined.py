@@ -38,15 +38,21 @@ def test_ms_per_tile_takes_done_real_plain_runs_and_lists_the_diagnostics_apart(
     bench_run(a, "r10", "ae3", "yolox-nano-conv-256-c5", 25.0, one_exec=True)                 # another size
     bench_run(a, "r11", "ae3", "yolox-nano-conv-320-c5", 39.3, one_exec=True, free_first=True)  # D83i diagnostics
     bench_run(a, "r12", "ae3", "yolox-nano-conv-320-c5", 40.5, one_exec=True, probe_sessions=20, probe_when="after")
+    bench_run(a, "r13", "ae3", "yolox-nano-conv-320-c5", 42.6, one_exec=True, ae3_route="romfs0")   # the OSPI /rom file
+    bench_run(a, "r14", "n6", "yolox-nano-conv-320-c5", 8.0, one_exec=True, csi_first=True)          # D83c: 2 stages
     found = combined.bench_runs_in([a, b, tmp_path / "missing"])
-    assert sorted(r["run"] for r in found) == ["r1", "r10", "r11", "r12", "r2", "r3", "r6", "r7", "r8", "r9"]
+    assert sorted(r["run"] for r in found) == ["r1", "r10", "r11", "r12", "r13", "r14", "r2", "r3", "r6", "r7", "r8", "r9"]
     s = combined.ms_per_tile(found, "yolox-nano-conv-320")
     assert s["ae3"]["ms"] == pytest.approx(40.5) and sorted(s["ae3"]["runs"]) == ["r1", "r2"]
-    assert s["ae3"]["method"] == "one exec" and s["ae3"]["others"] == []
+    assert s["ae3"]["method"] == "one exec, /flash" and sorted(s["ae3"]["runs"]) == ["r1", "r2"]     # never mixed
+    assert s["ae3"]["others"] == [{"method": "one exec, ROMFS0", "ms": 42.6, "runs": ["r13"]}]
     assert s["ae3"]["diagnostics"] == ["free the model first", "per stage", "short sessions (the probe)"]
-    assert s["n6"]["ms"] is None and s["n6"]["diagnostics"] == ["per stage"] and s["n6"]["runs"] == []
+    assert s["n6"]["ms"] is None and s["n6"]["diagnostics"] == ["CSI first", "per stage"] and s["n6"]["runs"] == []
     assert s["pi"]["ms"] == 33.0 and s["pi"]["method"] == "litert, 4 threads"
-    assert s["pi"]["others"] == ["litert, 1 thread", "onnxruntime, 4 threads"]
+    assert [o["method"] for o in s["pi"]["others"]] == ["litert, 1 thread", "onnxruntime, 4 threads"]
+    assert [o["ms"] for o in s["pi"]["others"]] == [60.0, 20.0]
+    only_rom = combined.ms_per_tile([r for r in found if r["run"] == "r13"], "yolox-nano-conv-320")
+    assert only_rom["ae3"]["method"] == "one exec, ROMFS0" and only_rom["ae3"]["ms"] == 42.6
     assert combined.ms_per_tile(found, "yolox-nano-conv-256")["ae3"]["ms"] == 25.0
     assert combined.speed_key("yolox-nano-conv-320-c2") == "yolox-nano-conv-320"
 
@@ -86,7 +92,7 @@ def test_the_view_starts_a_sensor_eval_and_shows_ms_per_frame_from_the_bench(pag
     assert row["tiles_per_frame"] == pytest.approx(ev["tiles"] / ev["frames"])
     assert row["ms_per_frame"]["ae3"]["frame_ms"] == pytest.approx(10.0 * ev["tiles"] / ev["frames"])
     html = " ".join(client.get("/p/p/sizes").text.split())
-    assert "purple urchin" in html and "one exec, 1 run; diagnostics not counted: per stage" in html
+    assert "purple urchin" in html and "one exec, /flash, 1 run; diagnostics not counted: per stage" in html
     assert "not timed" in html
     assert "the model's own time only" in html and "end step failed" in html
     assert "nothing here passes or fails" in html and "pass" not in html.split("Evaluate at a sensor width")[1]
@@ -107,3 +113,5 @@ def test_a_run_says_whether_its_numbers_can_be_compared():
     assert diagnostic({**ae3, "free_first": True}) == "free the model first"
     assert diagnostic({**ae3, "probe_sessions": 20, "probe_when": "before"}) == "short sessions (the probe)"
     assert diagnostic({"board": "n6", "one_exec": False}) == diagnostic({"board": "ae3"}) == "per stage"
+    assert diagnostic({"board": "n6", "one_exec": True, "csi_first": True}) == "CSI first"         # QE PR 161
+    assert diagnostic({**ae3, "ae3_route": "romfs0"}) is None              # plain, but its own figure (combined)
