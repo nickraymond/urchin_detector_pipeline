@@ -48,17 +48,24 @@ def test_the_headline_per_camera_comes_from_the_boards_runs(site):  # noqa: F811
     several_run(data, "r4", "n6", [DET, SEG], "one after the other", card=7, outcome="stopped: no_room", windows=0,
                 error="no_room: even one alone does not load", one_exec=False)
     several_run(data, "r5", "n6", [DET, SEG], "one after the other", card=8)
+    # QE 13 (PR 178): not clean ends, left out: stage 3's "did not load again" (each loaded alone in stage 2), and a
+    # stage 2 no_room after a window had completed
+    several_run(data, "r8", "n6", [DET, SEG], "one after the other", card=11, outcome="stopped: no_room", windows=0,
+                error="no_room: OpenMV N6: 0 of 2 ran, then /rom/x did not load again: memory allocation failed")
+    several_run(data, "r9", "n6", [DET, SEG], "one after the other", card=12, outcome="stopped: no_room", windows=1,
+                error="no_room: OpenMV N6: even one alone does not load (0 of 2 did): memory allocation failed")
     html = " ".join(client.get("/fit/report").text.split())
     rows = html.split("Several models on one camera")[1]
     pi, n6, ae3 = rows.split("<tr><td>")[1:4]
     assert "<b>no kind runs</b>" in pi
     assert "<b>one after the other</b>" in n6 and "did not fit in memory together; one after the other in one wake-up" in n6
-    assert "92.00 ms with loads and unloads; energy not measured" in n6 and 'from <a href="/bench/cards/8#run-r5">' in n6   # 2 × (30 + 1) + 10 + 20
+    assert "92.00 ms with loads and unloads; from" in n6 and 'from <a href="/bench/cards/8#run-r5">' in n6   # 2 × (30 + 1) + 10 + 20
     assert n6.index("one after the other</b> <span class=\"hint\">(one exec") < n6.index("one kind only</b> <span class=\"hint\">(per stage")
     assert "<b>both at once</b>" in ae3 and "Detector + Segmenter loaded together on the board (one exec, ROMFS0)" in ae3
     assert ("30.00 ms, peak memory 2.0 MiB; decided by the detector + segmenter pair: all three together not run on "
             'the board yet; from <a href="/bench/cards/4#run-r1">card 4, run r1</a>') in ae3      # D108: names its run
     assert all(f"run {r}" not in ae3 for r in ("r2", "r3", "r6", "r7"))
+    assert "run r8" not in n6 and "run r9" not in n6 and "run r4" in n6
     assert "Detector + Segmenter + Instance segmenter: <span class=\"hint\">not run on the board yet" in ae3
     assert "not decided yet" not in rows.split("</table>")[0]
     # the same headline on What runs where, beside the stored-together check

@@ -1279,7 +1279,10 @@ memory while each image is still held. The Pi's VmHWM is the process's high-wate
 `templates/_several_runs.html`, `fit.html`, `fit_report.html`; `tests/test_fit_several.py`): every several-models run
 on a real unit in the bench data folders is read (fake units and runs stopped for anything but `no_room` are left out).
 A run answers when it is done with a median of its final mode (D83: 3 windows) or stopped with `no_room` (even one
-alone did not load in the script). Its models are matched to the camera's stored-together best of each kind by speed
+alone did not load in the script). QE 13 (PR 178): only that stage-2 `no_room` ("even one alone does not load"; the
+Pi's "alone does not load"), with no window completed, is "one kind only". Stage 3's "did not load again" (each model
+did load alone) or a `no_room` after completed windows is not a clean end, and is left out as a stall is. The why line
+leaves energy to the energy line (bite 7). Its models are matched to the camera's stored-together best of each kind by speed
 key (class count left out, as the plain timing is). Each combination on both pages lists its runs, best answer first,
 with method, one inference of each, one wake-up, peak memory and a link to the card. The camera's headline follows
 D108: "both at once", "one after the other" or "one kind only", with why (energy: not measured, bite 7). Without a run
