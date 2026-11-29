@@ -35,6 +35,13 @@ data_dir = "/Volumes/Nick_R_SSD/NereusData/urchin_detector_pipeline"
 # [bench.units.<bench unit name>]
 # ssh_host = "<alias from ~/.ssh/config>"
 # cameras = ["n6", "ae3"]
+# Optional (S7 bite 7; DESIGN D86): a power meter on a unit. Without one every run says "not measured".
+# Only built kinds are taken (today: "fake", for the fake unit); a board with no channel listed is not measured.
+# [bench.meters.<bench unit name>]
+# kind = "<a built meter kind>"
+# address = "<the meter's address, e.g. its I2C address>"
+# channels = { n6 = 1 }             # the meter channel on each board's supply: from the rig's wiring, never guessed
+# hz = 10
 
 # Build 2 only, optional (S9 bite 7b; DESIGN D99): the data folders whose bench runs give the combined view its
 # ms per tile (read only). Leave it out and the view reads the app's own data folder. A list replaces that default,

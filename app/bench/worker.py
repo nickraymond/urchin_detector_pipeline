@@ -195,6 +195,64 @@ def _end_restore(board, run: dict):
         run["restores"] = list(getattr(board, "restores", []))
 
 
+def _start_meter(job, cfg, unit, c, folder, run):
+    """S7 bite 7 (D86): the unit's meter on the card's board, writing power.jsonl while the windows run; None (and
+    why, in run.json) when it is not measured. A several-models card is not metered yet."""
+    from app.bench import meter as meters
+    mc = cfg.bench.meters.get(unit.name)
+    why = "several-models runs are not metered yet" if c.get("several") else meters.why_not(mc, unit.name, c["board"])
+    if why:
+        run["meter_why"] = why
+        return None
+    if run.get("meter") and run["meter"] != mc.record(c["board"]):     # QE 13 (PR 176) nit 2: never mix two settings
+        raise RuntimeError(f"the meter for {unit.name} changed since this run started ({run['meter']} then, "
+                           f"{mc.record(c['board'])} now): not resumed, so its power.jsonl keeps one setting. Run the "
+                           "card again as a new run.")
+    run["meter"] = mc.record(c["board"])
+    _write(folder / "run.json", run)
+    m = meters.open_meter(mc, **job.get("fake_meter", {}))
+    m.start(folder / "power.jsonl", c["board"], mc.channels[c["board"]])
+    return m
+
+
+def _fake_settings(job, cfg, unit, c) -> dict:
+    """The fake board's settings from the job. With the fake meter on, a fake window lasts FAKE_WINDOW_S unless the
+    job says otherwise: the fake board answers at once, and a window shorter than one sample has no power rows."""
+    fake = dict(job.get("fake", {}))
+    if unit.fake and c["board"] in getattr(cfg.bench.meters.get(unit.name), "channels", {}) and not c.get("several"):
+        fake.setdefault("delay_s", FAKE_WINDOW_S)
+    return fake
+
+
+FAKE_WINDOW_S = 0.5
+
+
+def _idle_then_busy(meter) -> dict:
+    """Metered: wait for the idle baseline (10 s ending 1 s before the window), then stamp t0."""
+    if meter is None:
+        return {}
+    import time
+    time.sleep(meter.mc.idle_s + 1.0)
+    if hasattr(meter, "busy"):
+        meter.busy = True                     # the fake meter shows the load while the window runs
+    return {"t0": round(time.time(), 3)}
+
+
+def _end_busy(meter, stamps: dict) -> dict:
+    if meter is None:
+        return stamps
+    import time
+    t1 = round(time.time(), 3)
+    if hasattr(meter, "busy"):
+        meter.busy = False
+    return {**stamps, "t1": t1}
+
+
+def _stop_meter(meter) -> None:
+    if meter is not None:
+        meter.stop()
+
+
 def _power_cycle(job, cfg, unit, folder, run) -> None:
     """A power-cycle card: the cycle, its result in run.json; a stop rule ends the job with what to do next."""
     from app.bench import power
@@ -249,7 +307,7 @@ def main() -> None:
         return _power_cycle(job, cfg, unit, folder, run)
     try:
         board = open_board(unit, c["board"], data_dir, bench=cfg.bench, log_dir=folder,
-                           **board_settings(c, unit), **job.get("fake", {}))
+                           **board_settings(c, unit), **_fake_settings(job, cfg, unit, c))
         run["board_info"] = board.info()
         if c.get("restore_only"):                         # the rehearsal card (N6; AE3, bite 5b-ii-b): the restore only
             r = board.restore_backup() if c["board"] == "ae3" else board.restore()
@@ -283,8 +341,10 @@ def main() -> None:
             total, i = n_windows, len(runs.several_done(folder))
         if c.get("probe_sessions") and c.get("probe_when") == "before" and not done:
             _sessions(board, c, folder, "before")      # Q0: after the copy, before any model work
+        meter = _start_meter(job, cfg, unit, c, folder, run)      # S7 bite 7 (D86): None = "not measured"
         for window in range(1, n_windows + 1):
             if ctl.pause_requested():                     # Pause after a window (D84)
+                _stop_meter(meter)
                 failed = _end_restore(board, run)         # an N6 is left as found; Resume loads again
                 if failed:
                     raise failed
@@ -304,17 +364,21 @@ def main() -> None:
                 if (window, m["name"]) in done:
                     continue
                 last = window == n_windows and m is timed[-1]
+                stamps = _idle_then_busy(meter)               # metered: the idle baseline, then t0 (laptop clock)
                 t = (board.time(m["name"], c["n"], last=True) if last and getattr(board, "end_in_exec", False)
                      else board.time(m["name"], c["n"]))       # Q3: the AE3's last timing also ends the card
+                stamps = _end_busy(meter, stamps)
                 with open(folder / "timing.jsonl", "a", encoding="utf-8") as f:
-                    f.write(json.dumps({"window": window, "model": m["name"], "at": _now(), **t,
+                    f.write(json.dumps({"window": window, "model": m["name"], "at": _now(), **t, **stamps,
                                         **({"end_window": True} if window > c["windows"] else {})}) + "\n")
                 i += 1
                 jw.emit("item", i=i, n=total, name=f"window {window}, {m['name']}",
                         seconds=round(t["ms_mean"] * t["n"] / 1000, 3))
         if c.get("probe_sessions") and c.get("probe_when") == "after":
             _sessions(board, c, folder, "after")       # Q1/Q2: after the windows, before the end step
+        _stop_meter(locals().get("meter"))
     except BoardError as e:
+        _stop_meter(locals().get("meter"))
         board = locals().get("board")
         if e.stop != RESTORE_FAILED:                      # a failed restore is not tried twice
             failed = _end_restore(board, run)
@@ -331,11 +395,13 @@ def main() -> None:
         raise RuntimeError(f"stop rule {e.stop}: {e}. Next: {hint(e.stop, run)}. "
                            "The windows already timed are kept.") from None
     except Refused as e:                  # e.g. the alias now resolves to a field unit (QE PR 112 nit 2)
+        _stop_meter(locals().get("meter"))
         _close(locals().get("board"))
         run.update(outcome="stopped: refused", ended=_now(), error=str(e))
         _write(folder / "run.json", run)
         raise RuntimeError(f"refused: {e} Nothing more was done on the unit; the windows already timed are kept.") from None
     except Exception as e:                # QE PR 123: any other exit (a full disk, a bad answer) still ends restored (D82c)
+        _stop_meter(locals().get("meter"))
         board = locals().get("board")
         failed = _end_restore(board, run)
         _close(board)
@@ -364,7 +430,8 @@ def main() -> None:
                                        f"{v['windows']} windows, peak {v['peak_bytes']} B" if v["median_ms"] is not None
                        else f"{v['mode']}: {v['windows']} windows")
     s = runs.summary(folder)["models"]
-    jw.emit("done", message="; ".join(f"{k}: median {v['median_ms']:.2f} ms over {v['windows']} windows"
+    jw.emit("done", message="; ".join(f"{k}: median {v['median_ms']:.2f} ms over {v['windows']} windows" + (
+        f", {v['energy']['gross_mJ']:.2f} mJ gross per inference" if v["energy"].get("gross_mJ") is not None else "")
                                       for k, v in s.items() if v["median_ms"] is not None) or "done")
 
 

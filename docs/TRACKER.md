@@ -748,8 +748,11 @@ against the fake board only; the rig test session runs each board's first card a
       reads the rig cards' runs once they exist)*
 
 **Bite 7 — Power add-on** (D86)
-- [ ] without a meter every run shows "not measured"; a meter listed for a unit adds `power.jsonl`, gross and net
+- [~] without a meter every run shows "not measured"; a meter listed for a unit adds `power.jsonl`, gross and net
       energy per inference and a power-over-time chart; "not validated" until a saved known-load check; fake meter
+      *(7a, builder 8: meter config, pluggable kinds (fake only), power.jsonl, gross and net mJ per inference, "not
+      measured" / "not validated" on the card page; DESIGN, As built, bite 7a. Open: 7b, the chart, the known-load
+      check and energy on What runs where)*
 
 **Bite 9 — Tile-size sweep** (D96; Nick, 2026-11-28: "We should be cutting to tiles, the urchin are too small to shrink the scene")
 - [ ] YOLOX Nano made by S6's fit job at 192, 256, 320 and 416 px input (5 classes, untrained is enough for speed), each
@@ -943,13 +946,15 @@ per bite, about 300 lines each. Bites 1–2 need only a trained model folder (a 
 
 **Bite 5 — Compare** (D92, D93; split by the builder: 5a the comparison in `app/evaluate/compare.py`, 5b "Evaluate on
 this test set" for a model of another version, 5c the page)
-- [~] pick models and one test set: one table, one chart per metric, the same frames side by side; differences in
+- [x] pick models and one test set: one table, one chart per metric, the same frames side by side; differences in
       version, recipe or classes called out; the paired rank rule; "Evaluate on this test set" for a model without
       an eval there; a model that saw a test frame in training flagged
       *(5a, S9 builder 7: `app/evaluate/compare.py`, test sets, the paired rule, differences, leak flag; DESIGN, As
       built, bite 5a)*
       *(5b: `run.params(..., test_set=)`: a model scored on another model's test set, keyed by the set; DESIGN, As
       built, bite 5b)*
+      *(5c: the page `/p/<name>/compare`, linked from the model list; the model list and the combined view now load
+      `live.js` (their job box never followed an evaluation); DESIGN, As built, bite 5c)*
 
 **Bite 6 — RF-DETR Nano as a laptop reference** (D94; time-boxed to one day)
 - [ ] a second trainable detector type, laptop only; starting weights only with their licence recorded

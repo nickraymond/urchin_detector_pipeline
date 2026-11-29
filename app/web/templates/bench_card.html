@@ -46,7 +46,7 @@
 {% endif %}
 {% if runs %}
 <table>
-  <tr><th>Run</th><th>State</th><th>Model</th><th>Windows</th><th>Median ms</th><th>Spread (window means)</th><th>Free after load</th></tr>
+  <tr><th>Run</th><th>State</th><th>Model</th><th>Windows</th><th>Median ms</th><th>Spread (window means)</th><th>Free after load</th><th>Energy per inference</th></tr>
   {% for r in runs %}{% set ms = r.models.items() | list %}
   {% for name, m in (ms or [("—", None)]) %}
   <tr{% if loop.first %} id="run-{{ r.run_id }}"{% endif %}>
@@ -54,7 +54,7 @@
     <td rowspan="{{ ms | length or 1 }}">{% if r.job %}<a href="/jobs/{{ r.job.id }}/log">{{ r.job.state }}</a>{% else %}{{ r.run.outcome or "?" }}{% endif %}
       {% if r.run.error %}<br><span class="error">{{ r.run.error }}</span>{% endif %}
       {% if r.diagnostic %}<br><span class="hint">diagnostic ({{ r.diagnostic }}): not compared with other runs (D83i)</span>{% endif %}</td>{% endif %}
-    {% if r.several and loop.first %}{% set v = r.several %}<td colspan="5">{% if v.mode %}<b>{{ v.mode }}</b>{% if v.why %} <span class="hint">({{ v.why }})</span>{% endif %}:
+    {% if r.several and loop.first %}{% set v = r.several %}<td colspan="6">{% if v.mode %}<b>{{ v.mode }}</b>{% if v.why %} <span class="hint">({{ v.why }})</span>{% endif %}:
       {{ v.windows }} of {{ r.run.windows }} windows;
       one inference of each model {% if v.median_ms is not none %}<b>{{ "%.2f" | format(v.median_ms) }} ms</b> median ({{ "%.2f" | format(v.low_ms) }} – {{ "%.2f" | format(v.high_ms) }}){% else %}<span class="hint">fewer than 3 windows</span>{% endif %}{% if v.load_unload_ms is not none %}, plus {{ "%.2f" | format(v.load_unload_ms) }} ms of loads and unloads{% endif %}{% if v.wake_ms is not none %}: one wake-up <b>{{ "%.2f" | format(v.wake_ms) }} ms</b> (loads + one inference of each + unloads){% endif %};
       {% if v.earlier %}<span class="hint">{{ v.earlier.windows }} earlier window{{ "s" if v.earlier.windows != 1 }} {{ v.earlier.mode }}, before the switch: apart, not in these figures</span>;{% endif %}
@@ -64,8 +64,12 @@
     {% elif m %}<td>{{ name }}</td><td>{{ m.windows }} of {{ r.run.windows }}</td>
     <td>{% if m.median_ms is not none %}{{ "%.2f" | format(m.median_ms) }}{% else %}<span class="hint">fewer than 3 windows</span>{% endif %}</td>
     <td>{% if m.low_ms is not none %}{{ "%.2f" | format(m.low_ms) }} – {{ "%.2f" | format(m.high_ms) }}{% endif %}{% if m.end_window_ms is defined and m.end_window_ms is not none %}<br><span class="hint">end window (apart, not in the median): {{ "%.2f" | format(m.end_window_ms) }}</span>{% endif %}</td><td>{% if m.mem_after_load is not none %}{{ m.mem_after_load }} B{% if c.csi_first %} <span class="hint">(the camera's frame buffer is taken too: CSI first)</span>{% endif %}{% else %}<span class="hint">no figure</span>{% endif %}</td>
-    {% elif r.run.restores %}<td colspan="5">ROMFS0 restored {{ r.run.restores | length }}×: read back identical ({{ r.run.restores[-1].readback_sha256[:16] }}…), /rom lists {{ r.run.restores[-1].rom | length }} entries</td>
-    {% else %}<td colspan="5" class="hint">no window timed yet</td>{% endif %}
+    <td>{% set e = m.energy %}{% if e and e.state == "measured" %}{% if e.gross_mJ is not none %}<b>{{ "%.2f" | format(e.gross_mJ) }} mJ</b> gross{% if e.net_mJ is not none %}, {{ "%.2f" | format(e.net_mJ) }} mJ net{% endif %} <span class="hint">(window mean, includes session overhead)</span>{% else %}<span class="hint">fewer than 3 metered windows</span>{% endif %}
+      <br><span class="hint">window mean {{ "%.0f" | format(e.load_mW or 0) }} mW{% if e.idle_mW is not none %}, idle {{ "%.0f" | format(e.idle_mW) }} mW{% endif %} (D86){% if e.fake %}; fake meter{% endif %};
+      {% if e.validated %}validated by the known-load check of {{ e.check.at }}{% else %}<b>not validated</b>: no passed known-load check for this channel saved before the run{% endif %}</span>
+      {% elif e %}<span class="hint">not measured: {{ e.why }}</span>{% endif %}</td>
+    {% elif r.run.restores %}<td colspan="6">ROMFS0 restored {{ r.run.restores | length }}×: read back identical ({{ r.run.restores[-1].readback_sha256[:16] }}…), /rom lists {{ r.run.restores[-1].rom | length }} entries</td>
+    {% else %}<td colspan="6" class="hint">no window timed yet</td>{% endif %}
   </tr>
   {% endfor %}{% endfor %}
 </table>
