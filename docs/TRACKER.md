@@ -740,8 +740,9 @@ against the fake board only; the rig test session runs each board's first card a
 - [x] 6a, the runner on the fake board: a "Several models" card (2 or 3 files) loads them together in one script
       (peak memory) or, if they do not fit, loads, runs and unloads them one after the other in one script, the whole
       sequence timed; `several.jsonl`, the run's summary on the card page *(S7 builder 6)*
-- [ ] 6b, the real boards' scripts: the Pi agent's `together` / `sequence`, the N6's and AE3's in one exec (fake
-      agent and fake cameras); then the rig cards (the lead): the pairs and the three from S6's "stored together"
+- [x] 6b, the real boards' scripts: the Pi agent's `together` / `sequence`, the N6's and AE3's in one exec (fake
+      agent and fake cameras) *(S7 builder 6)*
+- [ ] the rig cards (the lead): the pairs and the three from S6's "stored together", on each camera
 - [ ] 6c, the headline per camera on "What runs where" and `/fit/report` from those runs: both at once / one after
       the other / one kind only, in place of D107's "not decided yet" where a run exists
 
@@ -949,6 +950,8 @@ this test set" for a model of another version, 5c the page)
       an eval there; a model that saw a test frame in training flagged
       *(5a, S9 builder 7: `app/evaluate/compare.py`, test sets, the paired rule, differences, leak flag; DESIGN, As
       built, bite 5a)*
+      *(5b: `run.params(..., test_set=)`: a model scored on another model's test set, keyed by the set; DESIGN, As
+      built, bite 5b)*
 
 **Bite 6 — RF-DETR Nano as a laptop reference** (D94; time-boxed to one day)
 - [ ] a second trainable detector type, laptop only; starting weights only with their licence recorded

@@ -78,7 +78,7 @@ def rows(data: dict, sort: str = "count") -> list[dict]:
     out = []
     for i, s in enumerate(data["frames"]):
         per, missed, false, err = [], 0, 0, 0
-        for c in ev["class_ids"]:
+        for c in ev.get("scored_class_ids") or ev["class_ids"]:
             m = _one(s, data["predictions"].get(s["file"], []), int(c), thr)
             n_t, n_p, n_f = len(m["true"]), len(m["pred"]), int(m["found"].sum())
             if n_t or n_p:
@@ -104,7 +104,7 @@ def overlay(data: dict, file: str, width: int = LARGE_WIDTH) -> bytes:
         im = im.resize((round(im.width * s), round(im.height * s)), Image.BILINEAR)
     d, line = ImageDraw.Draw(im), max(2, round(im.width / 800))
     thr = float(data["eval"]["threshold"])
-    for c in data["eval"]["class_ids"]:
+    for c in data["eval"].get("scored_class_ids") or data["eval"]["class_ids"]:
         m = _one(sample, data["predictions"].get(file, []), int(c), thr)
         for boxes, ok, yes, no in ((m["true"], m["found"], "found", "missed"), (m["pred"], m["hit"], "hit", "false")):
             for (x, y, w, h, *_), good in zip(boxes, ok):

@@ -204,6 +204,10 @@ def _start_meter(job, cfg, unit, c, folder, run):
     if why:
         run["meter_why"] = why
         return None
+    if run.get("meter") and run["meter"] != mc.record(c["board"]):     # QE 13 (PR 176) nit 2: never mix two settings
+        raise RuntimeError(f"the meter for {unit.name} changed since this run started ({run['meter']} then, "
+                           f"{mc.record(c['board'])} now): not resumed, so its power.jsonl keeps one setting. Run the "
+                           "card again as a new run.")
     run["meter"] = mc.record(c["board"])
     _write(folder / "run.json", run)
     m = meters.open_meter(mc, **job.get("fake_meter", {}))

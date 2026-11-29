@@ -21,6 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.bench import romfs  # noqa: E402
+from tests import fake_several  # noqa: E402
 from app.bench.agent.bench_agent import synthetic_bytes  # noqa: E402
 
 ROM = {"fomo_face_detection.tflite": 37680, "person_detect.tflite": 244256}
@@ -96,6 +97,17 @@ def stage(s, k, code):
             s.put("mode", "dead")
         print("Traceback (most recent call last):\nOSError: [Errno 5] Input/output error")   # the port drops
         return 1
+    several = fake_several.answer(s, code, int(s.get("heap", "4000000")), lambda p: (
+        1000 if p.startswith("/rom/") and p[5:] in rom(s) else
+        (s.d / "flash" / p[7:]).stat().st_size if p.startswith("/flash/") and (s.d / "flash" / p[7:]).is_file()
+        else None))
+    if isinstance(several, str):
+        print("Traceback (most recent call last):\n" + several)
+        return 1
+    if several is not None:                            # S7 bite 6b
+        s.put("session", str(k))
+        print("NB:" + json.dumps({"stage": k, **several}))
+        return 0
     kind = ("model" if "ml.Model(" in code else "shape" if "m.input_shape" in code else "image" if "img.bytearray()" in code
             else "windows" if "ticks_us" in code else "predict" if "m.predict" in code else "import")
     answers = {"import": {"mem_before_load": int(s.get("heap", "4000000"))}, "shape": {"input_shape": [1, 8, 8, 3]},

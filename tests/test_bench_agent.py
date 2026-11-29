@@ -295,3 +295,25 @@ def test_no_alive_line_after_the_last_inference_of_a_window(tmp_path, monkeypatc
     out = talk(agent, {"id": 1, "op": "load", "files": {"m": sha}}, {"id": 2, "op": "time", "name": "m", "n": 4})
     alive = [o["done"] for o in out if o.get("alive")]
     assert alive == [1, 2, 3] and out[-1]["ok"] and out[-1]["n"] == 4
+
+
+def test_pi_several_models_together_then_one_after_the_other(tmp_path):
+    """S7 bite 6b: the agent's process holds both models at once and times each; a sequence closes them all, then opens,
+    times and closes each in turn, timed as a whole (no peak: VmHWM saw them together)."""
+    board = PiBoard(fake_unit(), tmp_path / "data", LocalTransport(tmp_path / "agent"), threads=1)
+    try:
+        a, _ = model_file(tmp_path, "a.tflite", b"a")
+        c, _ = model_file(tmp_path, "c.tflite", b"c")
+        board.load_several([Model("det", a), Model("seg", c)])
+        t = board.together(["det", "seg"], 5)
+        assert sorted(t["models"]) == ["det", "seg"] and t["n"] == 5 and t["warmups"] == 2
+        # QE 13 (PR 174): VmHWM is the process's high-water, kept apart from a peak of these models
+        assert t["peak_bytes"] is None and "process_hwm_bytes" in t
+        q = board.sequence(["det", "seg"], 5)
+        assert [s["model"] for s in q["steps"]] == ["det", "seg"] and q["peak_bytes"] is None
+        assert q["ms_total"] >= sum(s["load_ms"] + s["unload_ms"] for s in q["steps"])
+        with pytest.raises(BoardError) as e:                    # every model closed after the sequence
+            board.time("det", 1)
+        assert e.value.stop == NOT_LOADED
+    finally:
+        board.close()

@@ -140,3 +140,14 @@ def test_fake_meter_settings_are_for_the_fake_unit_only(metered):
         cfg = config.load(path)
         n = new_card(data, cfg.bench, unit="bench-a", models="fit/yolox_nano/int8/model_int8.tflite")
         runs.params(cfg, n, fake_meter={"idle_mW": 1.0})
+
+
+def test_resume_with_another_meter_setting_is_refused(metered):
+    from app.bench import worker
+    cfg, data, jc, path = metered
+    folder = data / "bench" / "r1"
+    folder.mkdir(parents=True)
+    run = {"meter": {**cfg.bench.meters["fake"].record("n6"), "channel": 3}}      # as written before a config change
+    with pytest.raises(RuntimeError, match="changed since this run started"):
+        worker._start_meter({}, cfg, units.Bench().unit("fake"), {"board": "n6"}, folder, run)
+    assert not (folder / "power.jsonl").exists()

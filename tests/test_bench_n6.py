@@ -757,3 +757,31 @@ def test_d83e_one_exec_on_the_n6_too(rig):
     one.close()
     assert e.value.detail["one_exec"] is True and e.value.detail["stage_failed"] == 2
     assert "one exec: stage 2 (ml.Model) did not answer" in str(e.value) and "put back from the backup" in str(e.value)
+
+
+def test_several_models_in_our_image_together_or_one_after_the_other(rig):
+    """S7 bite 6b: both of our /rom models loaded together in one exec; a MemoryError is `no_room` and leaves our image
+    on the board (an answer, not a fault: the card goes on one after the other); a bad input still stops (D83a)."""
+    from app.bench.board import NO_ROOM
+    b, state = rig["board"], rig["state"]
+    seg = rig["model"].path.with_name("model_seg.tflite")
+    seg.write_bytes(b"NBIN" + bytes(2000))
+    names = ["yolox-nano-conv-256-c5", "plainseg-s-256-c6"]
+    try:
+        b.load_several([rig["model"], Model(names[1], seg)])
+        t = b.together(names, 300)
+        assert {k: round(v["ms_mean"], 3) for k, v in t["models"].items()} == {names[0]: 10.0, names[1]: 20.0}
+        assert t["peak_bytes"] == 2500 and all("input_check" in v for v in t["models"].values())
+        image = (state / "romfs0.bin").read_bytes()
+        fault(state, model_heap=13_000_000)
+        with pytest.raises(BoardError) as e:
+            b.together(names, 300)
+        assert e.value.stop == NO_ROOM and (state / "romfs0.bin").read_bytes() == image    # nothing put back
+        q = b.sequence(names, 300)
+        assert [s["model"] for s in q["steps"]] == names and q["peak_bytes"] == 13_000_000
+        fault(state, input_differs=1)
+        with pytest.raises(BoardError) as e:
+            b.together(names, 300)
+        assert e.value.stop == INPUT_DIFFERS
+    finally:
+        b.close()
