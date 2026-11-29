@@ -30,6 +30,14 @@ class FakeOwl:
         return {p: round(red, 5) for p in self.prompts}, feats, pooled
 
 
+    def rescore(self, top):
+        """From the stored features alone: their mean (the image's mean colour / 255, red first)."""
+        with open(self.log.with_name("owl_rescores.txt"), "a") as f:
+            f.write("1\n")
+        red = float(np.asarray(top, dtype=np.float32)[:, 0].mean())
+        return {p: round(red, 5) for p in self.prompts}
+
+
 class SlowOwl(FakeOwl):
     delay = 0.4
 

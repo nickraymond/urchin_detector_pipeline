@@ -155,3 +155,34 @@ def suggest(folder: Path, videos: list[dict], rows: list[dict]) -> dict:
             secs += sum(c["end_s"] - c["start_s"] for c in cl)
         out.append({**r, "clips": per, "n": n, "seconds": round(secs, 1), "missing": missing})
     return {"classes": out}
+
+
+# --- bite 4: a threshold from accepts and rejects (D103) ---
+
+KEEP = 0.90           # D103: the threshold that keeps 90 % of the accepted stills
+MIN_ACCEPTED = 5      # D106 (1): at least 5 accepted stills and 1 reject before an offer
+
+
+def offer(stills_by_code: dict[str, list[dict]], decisions: dict[str, list[dict]], row: dict) -> dict | None:
+    """The threshold D103 offers for one class, or None until there are at least MIN_ACCEPTED
+    accepted stills and one reject (D106). Accepted / rejected stills: windows whose time lies in a span
+    of this class that was accepted / rejected (a duplicate counts with its carried score).
+    Returns {threshold, accepted, rejected, rejected_kept}."""
+    acc, rej = [], []
+    for code, decs in decisions.items():
+        mine = [d for d in decs if d["class"] == row["name"]]
+        if not mine:
+            continue
+        pts = series(stills_by_code.get(code, []), row["prompts"]) or []
+        for t, s in pts:
+            for d in mine:
+                if d["start_s"] <= t <= d["end_s"]:
+                    (acc if d["decision"] == "accept" else rej).append(s)
+                    break
+    if len(acc) < MIN_ACCEPTED or not any(d["class"] == row["name"] and d["decision"] == "reject"
+                                          for decs in decisions.values() for d in decs):
+        return None
+    acc.sort()
+    thr = acc[int(round((1 - KEEP) * len(acc), 6))]   # at least 90 % of accepted stills score >= thr
+    return {"threshold": round(thr, 3), "accepted": len(acc), "rejected": len(rej),
+            "rejected_kept": sum(s >= thr for s in rej)}
