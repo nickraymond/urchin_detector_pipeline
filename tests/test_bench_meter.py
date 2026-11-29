@@ -106,7 +106,7 @@ def test_metered_run_writes_power_and_energy(metered):
     assert e["gross_mJ"] == pytest.approx(9.0, rel=0.1) and e["net_mJ"] == pytest.approx(4.0, rel=0.25)
     jc.close()                                   # the app opens the jobs folder itself
     page = TestClient(server.create_app(path), base_url="http://127.0.0.1:8000").get(f"/bench/cards/{n}").text
-    assert "mJ</b> gross" in page and "not validated" in page and "fake meter" in page
+    assert "mJ</b> gross" in page and "window mean, includes session overhead" in page and "not validated" in page and "fake meter" in page
 
 
 def test_no_meter_says_not_measured(metered, tmp_path):
