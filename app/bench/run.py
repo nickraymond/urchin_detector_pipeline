@@ -54,6 +54,11 @@ def params(cfg, number: int, fake: dict | None = None, fake_meter: dict | None =
         unit = cfg.bench.unit(c["unit"])
     except units.Refused as e:
         raise JobError(f"Card {number} cannot be run: {e}") from None
+    base = unit.n6_base.record() if unit.n6_base and c.get("board") == "n6" else None
+    if c.get("board") == "n6" and c.get("n6_base") != base:
+        raise JobError(f"Card {number} cannot be run: {unit.name}'s N6 base in [bench] changed since the card was "
+                       f"written (the card: {c.get('n6_base') or 'the rig base'}; now: {base or 'the rig base'}); "
+                       "write a new card.")
     if not unit.fake and not cards.has_restore_rule(c["stop_rules"]):
         raise JobError(f'Card {number} cannot be run: a card for a real unit keeps the stop rule '
                        f'"{cards.RESTORE_RULE}" (D87); write a new card.')

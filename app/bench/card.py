@@ -97,9 +97,16 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
         problems.append("an AE3 restore-only card puts the rig backup's ROMFS0 back (there is no stock AE3 image here)")
     if board == "ae3":
         restore_to = "backup"                           # the AE3 has one way back: the rig backup's ROMFS0
+    # S7, card 37 (Lead call, lead 6): a unit with its own N6 base ([bench.units.<unit>.n6_base]) builds on it and
+    # ends on exactly it; the stock v5.0.1 image (D82g) is never written to it
+    n6_base = unit.n6_base if unit and board == "n6" else None
+    if n6_base and str(form.get("restore_to", "")).strip() == "stock":
+        problems.append(f"{unit_name}'s N6 ends on its own base ({n6_base.firmware}), not the stock v5.0.1 image")
+    if n6_base:
+        restore_to = "backup"
     if restore_to not in ("stock", "backup"):
         problems.append(f"the restore target is stock or backup, not {restore_to!r}")
-    if restore_to == "backup" and not restore_only and board == "n6":
+    if restore_to == "backup" and not restore_only and board == "n6" and not n6_base:
         problems.append("only a restore-only card can name the backup as its target (every other N6 card ends on "
                         "stock, D82g)")
     # Lead call (lead 2, after card 6): an N6 card may time models already in /rom (a vendor's), with no write at all
@@ -218,6 +225,8 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
     return {"question": text["question"], "unit": unit_name, "board": board, "models": models,
             "frames": ("none: a restore-only card times nothing; the AE3's ROMFS0 goes back to the rig backup"
                        if restore_only and board == "ae3"
+                       else f"none: a restore-only card times nothing; ROMFS0 goes back to {unit_name}'s own N6 base "
+                       f"({n6_base.firmware})" if restore_only and n6_base
                        else f"none: a restore-only card times nothing; ROMFS0 goes back to "
                        f"{'the rig backup (the October state)' if restore_to == 'backup' else 'the stock v5.0.1 image'}"
                        if restore_only
@@ -243,6 +252,7 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
             **({"restore_to": restore_to} if restore_only else {}),
             **({"ae3_route": ae3_route} if board == "ae3" and not power_cycle else {}),
             **({"power_cycle": True} if power_cycle else {}),
+            **({"n6_base": n6_base.record()} if n6_base else {}),     # reviewed with the card; checked again at Run
             **({"romfs_image": romfs_image} if romfs_image else {})}
 
 
