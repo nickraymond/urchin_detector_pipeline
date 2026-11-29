@@ -160,12 +160,12 @@ def suggest(folder: Path, videos: list[dict], rows: list[dict]) -> dict:
 # --- bite 4: a threshold from accepts and rejects (D103) ---
 
 KEEP = 0.90           # D103: the threshold that keeps 90 % of the accepted stills
-MIN_ACCEPTED = 5      # never offer from a handful of stills (team rule: no recommendation from n = 1)
+MIN_ACCEPTED = 5      # D106 (1): at least 5 accepted stills and 1 reject before an offer
 
 
 def offer(stills_by_code: dict[str, list[dict]], decisions: dict[str, list[dict]], row: dict) -> dict | None:
     """The threshold D103 offers for one class, or None until there are at least MIN_ACCEPTED
-    accepted stills and one reject. Accepted / rejected stills: windows whose time lies in a span
+    accepted stills and one reject (D106). Accepted / rejected stills: windows whose time lies in a span
     of this class that was accepted / rejected (a duplicate counts with its carried score).
     Returns {threshold, accepted, rejected, rejected_kept}."""
     acc, rej = [], []

@@ -65,7 +65,7 @@ def outside(a: float, b: float, taken: list[tuple[float, float]]) -> list[tuple[
             if round(q, 2) - round(p, 2) >= clip_stage.MIN_CLIP_S]
 
 
-COVERED = 0.5   # QE PR 165: a suggestion is decided once decisions of its class cover half of it
+COVERED = 0.5   # D106 (2): a suggestion is decided once decisions of its class cover half of it
 
 
 def decided(decisions: list[dict], cls: str, start_s: float, end_s: float) -> str | None:
