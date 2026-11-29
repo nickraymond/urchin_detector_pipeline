@@ -24,9 +24,10 @@
 <p>Version {{ result.version }}'s test split: {{ result.frames }} frames, classes {% for c in result.class_ids %}{{ names.get(c | string, "class " ~ c) }}{% if not loop.last %}, {% endif %}{% endfor %}.
   {% if result.rank and result.rank.draws.note %}<span class="hint">{{ result.rank.draws.note }}</span>{% endif %}</p>
 {% for x in result.models if x.leak %}<p class="problem leak">{{ x.id }} trained on {{ x.leak | length }} frame{{ "s" if x.leak | length != 1 }} of this test set ({{ x.leak[:3] | join(", ") }}{% if x.leak | length > 3 %}, …{% endif %}): its scores here are not a test.</p>{% endfor %}
-{% for x in result.models if not x.eval %}<form method="post" action="/p/{{ info.name }}/models/{{ x.id }}/evaluate" class="inline missing">
+{% for x in result.models if not x.eval or x.eval.stale %}<form method="post" action="/p/{{ info.name }}/models/{{ x.id }}/evaluate" class="inline missing">
   <input type="hidden" name="test_set" value="{{ result.key }}"><input type="hidden" name="back_to" value="{{ back }}">
-  {{ x.id }} has no eval on this test set. <button>Evaluate on this test set</button></form>{% endfor %}
+  {% if x.eval %}{{ x.id }}'s eval on this test set scored older weights than today's <code>best.pt</code>. <button>Evaluate again on this test set</button>
+  {% else %}{{ x.id }} has no eval on this test set. <button>Evaluate on this test set</button>{% endif %}</form>{% endfor %}
 
 <h3>What differs between the models</h3>
 {% if result.differences %}<table class="stages" id="differences"><thead><tr><th>Setting</th>{% for x in result.models %}<th>{{ x.id }}</th>{% endfor %}</tr></thead><tbody>

@@ -884,7 +884,7 @@ spread most first (builder's reading of "the same frames side by side"), then th
 opens S2's large viewer on one picture holding each model's overlay (bite 3's colours) under its id
 (`/p/<name>/compare/frame/<file>?key=&m=<id>:<eval key>`, each eval checked to be of that set). Found on the way: the
 model list and the combined view never loaded `live.js`, so their job box did not follow an evaluation; all three
-pages load it now.
+pages load it now. A stale eval on the set (it scored older weights) gets "Evaluate again on this test set", which posts the set's key (QE PR 173 nit).
 
 ### Planned for S7 (what runs where, on the boards) — Build 2 lead 2's plan, 2026-11-27 (CLAUDE.md rule 7); becomes as-built as bites land
 

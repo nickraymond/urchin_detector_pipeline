@@ -87,3 +87,7 @@ def test_flags_and_evaluate_on_this_test_set_through_the_job(page):
     again = client.post(f"/p/p/models/{b.name}/evaluate", data={"test_set": key, "back_to": url}, follow_redirects=False)
     assert again.headers["location"].startswith(url + "&error=") and "already+evaluated" in again.headers["location"]
     assert metrics.RANK_FRAMES <= len(test)
+    # QE PR 173 nit: a stale eval on the set is re-run on the same set from here (the model list re-runs its own)
+    (b / "checkpoints" / "best.pt").write_bytes(b"weights resumed")
+    html = client.get(url).text
+    assert f"{b.name}'s eval on this test set scored older weights" in html and "Evaluate again on this test set" in html
