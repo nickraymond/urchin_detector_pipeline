@@ -624,8 +624,10 @@ class N6:
         if line:
             raise Stop(NO_ANSWER, f"the {self.NAME}'s bootloader ({self.DFU_ID}) is on the USB, but dfu-util was "
                                   f"refused access to it: {line}. dfu-util wrote nothing in this step. Recovery: the Pi "
-                                  f"needs a udev rule for {self.DFU_ID} that gives the agent's user access to it, then "
-                                  "a udev reload; that is a write under /etc, so a reviewed card of its own. Then run the card "
+                                  f"needs a udev rule for {self.DFU_ID} that gives the agent's user access to it (the "
+                                  "ADIN_SPI_OpenMV repo's pi/ae3_flash/99-openmv-dfu.rules gives every 37c5 device "
+                                  "mode 0664, group plugdev), then a udev reload; that is a write under /etc, so a "
+                                  "reviewed card of its own. Then run the card "
                                   f"again as a new card. The {self.NAME} stays in its bootloader until then: a "
                                   "restore-only card boots it once access works")
 

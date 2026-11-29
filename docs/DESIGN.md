@@ -1294,7 +1294,9 @@ memory while each image is still held. The Pi's VmHWM is the process's high-wate
 **After card 37a (QE 13's run check, lead 6):** when dfu-util sees a bootloader but the OS refuses it to the agent's
 user (`LIBUSB_ERROR_ACCESS`, no udev rule on the Pi for 37c5:9206), the agent stops at the first refusal with that line
 and the recovery (a udev rule for the board's DFU id giving the agent's user access, by a reviewed card; then the card
-again as a new card; QE 14: no rule file is named, as none was read), not "did not appear within 60 s" (`bench_agent.py` `refused`, in the N6's and AE3's bootloader checks). The
+again as a new card). The rule named is the ADIN_SPI_OpenMV repo's `pi/ae3_flash/99-openmv-dfu.rules` (sha256 4cc333d3…,
+read by builder 6): `SUBSYSTEM=="usb", ATTRS{idVendor}=="37c5", MODE="0664", GROUP="plugdev"`, so it covers 37c5:9206
+and 37c5:96e3; the 11-27 backup's `inventory/inventory_pi_2.txt` holds the same rule (lead 6's source, after QE 14), not "did not appear within 60 s" (`bench_agent.py` `refused`, in the N6's and AE3's bootloader checks). The
 stop rule stays `no_answer`, so what follows a stop is unchanged. It says only that dfu-util wrote nothing in this
 step: the check also runs in the restore and boot steps, after a load may have written (QE 14 nit).
 

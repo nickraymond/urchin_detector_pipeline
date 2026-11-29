@@ -385,7 +385,7 @@ def test_a_refused_bootloader_is_said_as_it_is_with_the_udev_hint(rig):
     assert e.value.stop == "no_answer" and "did not appear" not in words
     assert "is on the USB, but dfu-util was refused access to it" in words and "(LIBUSB_ERROR_ACCESS)" in words
     assert "a udev rule for 37c5:9206 that gives the agent's user access" in words
-    assert "dfu-util wrote nothing in this step" in words
+    assert "dfu-util wrote nothing in this step" in words and "pi/ae3_flash/99-openmv-dfu.rules" in words
     assert not any("-D" in c for c in calls(state))                       # nothing written
 
 
