@@ -22,7 +22,7 @@ from pathlib import Path
 
 from app.bench import riglog, romfs
 from app.bench.agent.bench_agent import SEED, file_name, synthetic_bytes
-from app.bench.board import INPUT_DIFFERS, LOAD_FAILED, NOT_LOADED, RESTORE_FAILED, BoardError, Model
+from app.bench.board import INPUT_DIFFERS, LOAD_FAILED, NO_ROOM, NOT_LOADED, RESTORE_FAILED, BoardError, Model
 from app.bench.pi_board import PiBoard
 from app.bench.transport import Transport
 from app.bench.units import Unit
@@ -83,6 +83,23 @@ def check_input(t: dict) -> None:
                                         f"{str(t.get('input_sha256'))[:16]}…, the laptop's from seed {SEED} "
                                         f"{want[:16]}…: the window is not counted")
     t["input_check"] = f"sha256 {want[:16]}… equal to the laptop's (seed {SEED})"
+
+
+def camera_several(board, how: str, paths: dict, n: int) -> dict:
+    """S7 bite 6b, the N6 and the AE3: one window of several models (`together` or `sequence`) in one exec on the board;
+    each model's input checked as D83a. `no_room` is an answer: nothing is put back for it. Any other stop rule runs
+    the board's built-in way back first, as a plain window's does."""
+    board.connect()
+    try:
+        t = board.transport.request(how, kind=board.kind, models=paths, n=n,
+                                    **({"dfu_serial": board.dfu_serial} if board.dfu_serial else {}))
+        for m in (t["models"].values() if how == "together" else t["steps"]):
+            check_input(m)
+        return t
+    except BoardError as e:
+        if e.stop != NO_ROOM:
+            board._restore_after(e)
+        raise
 
 
 class Backup:
@@ -266,6 +283,18 @@ class N6Board(PiBoard):
         except BoardError as e:
             self._restore_after(e)
             raise
+
+    def _paths(self, names: list[str]) -> dict:
+        missing = [k for k in names if k not in self.rom_names]
+        if missing:
+            raise BoardError(NOT_LOADED, f"{', '.join(missing)} not in the N6's model area: load them first")
+        return {k: "/rom/" + self.rom_names[k] for k in names}
+
+    def together(self, names: list[str], n: int) -> dict:
+        return camera_several(self, "together", self._paths(names), n)
+
+    def sequence(self, names: list[str], n: int) -> dict:
+        return camera_several(self, "sequence", self._paths(names), n)
 
     def reset(self) -> None:
         self.connect()

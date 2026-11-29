@@ -42,6 +42,7 @@ SEED = 0
 NO_ANSWER, READBACK, LOAD_FAILED, NOT_LOADED, NOT_BUILT, LOW_MEMORY = (
     "no_answer", "readback_differs", "load_failed", "not_loaded", "not_built", "low_memory")
 INSTALL_FAILED = "install_failed"
+NO_ROOM = "no_room"            # S7 bite 6: the models do not fit in memory together (an answer, not a fault)
 MEM_FLOOR = 50 * 1024 * 1024   # D89: no load and no window when MemAvailable is under 50 MB
 
 
@@ -317,6 +318,93 @@ csi0.snapshot()
 print('NB:' + json.dumps({'stage': %(k)d}))
 """)]                  # two stages, so a reset while the camera starts is told apart from one at the snapshot (QE 11)
 BOARD_RESET, SCRIPT_FAILED = "board_reset", "script_failed"
+
+# S7 bite 6b: several models on one camera, each card window in ONE exec of three stages (D83e), the plain script's
+# statements otherwise. A MemoryError while loading is the answer `no_room` (printed, not raised), never a fault.
+# The seeded image (D83a) and the timing loop are STAGES' own lines, per model.
+_IMAGE = """
+    s = m.input_shape[0]
+    h, w, c = s[-3], s[-2], s[-1]
+    img = image.Image(w, h, image.GRAYSCALE if c == 1 else image.RGB565)
+    b = img.bytearray()
+    x = %(seed)d
+    for i in range(len(b)):
+        x = (%(a)d * x + %(c)d) & %(m)d
+        b[i] = (x >> 16) & 0xff
+    one = {'input_shape': list(s), 'input_bytes': len(b),
+           'input_sha256': binascii.hexlify(hashlib.sha256(b).digest()).decode()}
+"""
+_WINDOW = """
+    m.predict([img])
+    m.predict([img])
+    total = 0
+    lo = hi = None
+    for _ in range(%(n)d):
+        t = time.ticks_us()
+        m.predict([img])
+        d = time.ticks_diff(time.ticks_us(), t)
+        total += d
+        lo = d if lo is None or d < lo else lo
+        hi = d if hi is None or d > hi else hi
+    one.update({'us_total': total, 'us_min': lo, 'us_max': hi})
+"""
+TOGETHER_STAGES = [STAGES[0], ("load together", """
+paths = %(paths)r
+ms = []
+no_room = None
+try:
+    for p in paths:
+        ms.append(ml.Model(p))
+        gc.collect()
+except MemoryError as e:
+    no_room = str(len(ms)) + ' of ' + str(len(paths)) + ' loaded, then MemoryError: ' + str(e)
+    ms = []
+gc.collect()
+print('NB:' + json.dumps({'stage': %(k)d, 'mem_after_load': gc.mem_free(), 'no_room': no_room}))
+"""), ("time each, all loaded", """
+out = []
+low = gc.mem_free()
+for m in ms:""" + _IMAGE + _WINDOW + """
+    out.append(one)
+    img = b = None
+    gc.collect()
+    low = min(low, gc.mem_free())
+print('NB:' + json.dumps({'stage': %(k)d, 'models': out, 'mem_after': low}))
+""")]
+SEQUENCE_STAGES = [STAGES[0], ("inputs, one model at a time", """
+paths = %(paths)r
+imgs = []
+ins = []
+no_room = None
+try:
+    for p in paths:
+        m = ml.Model(p)""" + _IMAGE.replace("\n    ", "\n        ") + """
+        imgs.append(img)
+        ins.append(one)
+        m = img = b = None
+        gc.collect()
+except MemoryError as e:
+    no_room = 'even one alone does not load (' + str(len(ins)) + ' of ' + str(len(paths)) + ' did): ' + str(e)
+print('NB:' + json.dumps({'stage': %(k)d, 'inputs': ins, 'no_room': no_room}))
+"""), ("load, run and unload each, timed as a whole", """
+steps = []
+low = gc.mem_free()
+t_all = time.ticks_us()
+for k in range(len(paths) if no_room is None else 0):
+    t0 = time.ticks_us()
+    m = ml.Model(paths[k])
+    load_us = time.ticks_diff(time.ticks_us(), t0)
+    low = min(low, gc.mem_free())
+    img = imgs[k]
+    one = {}""" + _WINDOW + """
+    t0 = time.ticks_us()
+    m = None
+    gc.collect()
+    one.update({'load_us': load_us, 'unload_us': time.ticks_diff(time.ticks_us(), t0)})
+    steps.append(one)
+us_all = time.ticks_diff(time.ticks_us(), t_all)
+print('NB:' + json.dumps({'stage': %(k)d, 'steps': steps, 'us_all': us_all, 'mem_low': low}))
+""")]
 
 
 
@@ -778,6 +866,11 @@ class Agent:
     def handle(self, req):
         op = req.get("op")
         kind = req.get("kind", "pi")
+        if kind in ("n6", "ae3") and op in ("together", "sequence"):        # S7 bite 6b
+            board = self.n6 if kind == "n6" else self.ae3
+            if req.get("dfu_serial"):
+                board.serial = str(req["dfu_serial"])
+            return self._several(board, req, op)
         if kind == "n6" and op in ("info", "load", "time", "reset", "restore", "hard_reset"):
             if req.get("dfu_serial"):
                 self.n6.serial = str(req["dfu_serial"])
@@ -788,7 +881,7 @@ class Agent:
         fn = getattr(self, "op_" + str(op), None)
         if fn is None:
             raise Stop(LOAD_FAILED, f"unknown op {op!r}")
-        if op in ("info", "load", "time", "reset") and kind != "pi":
+        if op in ("info", "load", "time", "reset", "together", "sequence") and kind != "pi":
             raise Stop(NOT_BUILT, f"no {kind} route in this agent; it runs the Pi, the N6 and the AE3")
         return fn(req)
 
@@ -913,6 +1006,37 @@ class Agent:
                                removed_in_exec=True, asked=got.get("asked", []), flash=got.get("flash", {})) from None
                 last = self.ae3.waiting(last)
         return {"asked": got.get("asked", []), "flash": got.get("flash", {}), "back": os.path.basename(port)}
+
+    def _several(self, board, req, how):
+        """S7 bite 6b: one window of several models on a camera, in one exec (TOGETHER_STAGES or SEQUENCE_STAGES).
+        req["models"]: {name: its path on the board, /rom/<name> or /flash/nb_*.tflite (ours only)}. A MemoryError on
+        the board is `no_room`; the seeded input of each model comes back for D83a's check on the laptop."""
+        names, n = list(req["models"]), int(req["n"])
+        paths = [req["models"][k] for k in names]
+        bad = [p for p in paths if not ((p.startswith("/rom/") and ROM_NAME.match(p[5:]))
+                                        or (p.startswith("/flash/") and FLASH_NAME.match(p[7:])))]
+        if bad or not 2 <= len(paths) <= 3 or n < 1:
+            raise Stop(LOAD_FAILED, f"refused: several models are 2 or 3 /rom names or our /flash files, n at least 1 "
+                                    f"({', '.join(bad) or len(paths)})")
+        stages = TOGETHER_STAGES if how == "together" else SEQUENCE_STAGES
+        fill = {"paths": paths, "n": n, "seed": SEED, "a": LCG_A, "c": LCG_C, "m": LCG_M}
+        got = board.one_exec([(name, code % {**fill, "k": k}) for k, (name, code) in enumerate(stages, 1)],
+                             TOOL_S * len(paths) + 2.0 * (n + 1) * len(paths), board.find())
+        if got.get("no_room"):
+            raise Stop(NO_ROOM, f"{board.NAME}: {got['no_room']}", mem_before=got["mem_before_load"])
+        ms = lambda t: {"ms_mean": t["us_total"] / n / 1000, "ms_min": t["us_min"] / 1000,   # noqa: E731
+                        "ms_max": t["us_max"] / 1000}
+        before = got["mem_before_load"]
+        if how == "together":
+            low = min(got["mem_after_load"], got["mem_after"])
+            return {"n": n, "warmups": WARMUPS, "one_exec": True, "mem_before": before, "mem_low": low,
+                    "peak_bytes": before - low,
+                    "models": {k: {**ms(t), **{x: t[x] for x in ("input_shape", "input_sha256", "input_bytes")}}
+                               for k, t in zip(names, got["models"])}}
+        steps = [{"model": k, "load_ms": t["load_us"] / 1000, "unload_ms": t["unload_us"] / 1000, **ms(t), **i}
+                 for k, t, i in zip(names, got["steps"], got["inputs"])]
+        return {"n": n, "warmups": WARMUPS, "one_exec": True, "ms_total": got["us_all"] / 1000, "steps": steps,
+                "mem_before": before, "mem_low": got["mem_low"], "peak_bytes": before - got["mem_low"]}
 
     def n6_reset(self, req):
         rc, out = self.n6.run([self.n6.mpremote, "connect", self.n6.find(), "soft-reset"], TOOL_S)
@@ -1098,6 +1222,43 @@ class Agent:
         return {"n": n, "warmups": WARMUPS, "threads": threads, "ms_mean": sum(each) / n, "ms_min": min(each),
                 "ms_max": max(each), "mem_before_load": self.mem_before_load, "mem_after_load": self.mem_after_load,
                 "mem_after": proc_kib("/proc/meminfo", "MemAvailable"), "vm_hwm": proc_kib("/proc/self/status", "VmHWM")}
+
+    def op_together(self, req):
+        """S7 bite 6b: the Pi holds every loaded model in this one process at once (op_load opened them all); each is
+        timed as op_time does. Peak memory: the process's VmHWM."""
+        names = list(req["names"])
+        missing = [k for k in names if k not in self.loaded]
+        if missing:
+            raise Stop(NOT_LOADED, f"{', '.join(missing)} not loaded on the Pi")
+        models = {k: self.op_time({"name": k, "n": req["n"]}) for k in names}
+        return {"n": int(req["n"]), "warmups": WARMUPS, "mem_before": self.mem_before_load,
+                "mem_low": min((t["mem_after"] for t in models.values() if t["mem_after"] is not None), default=None),
+                "peak_bytes": proc_kib("/proc/self/status", "VmHWM"),
+                "models": {k: {x: t[x] for x in ("ms_mean", "ms_min", "ms_max")} for k, t in models.items()}}
+
+    def op_sequence(self, req):
+        """S7 bite 6b: every model closed, then each opened, timed and closed in turn, the whole timed. VmHWM is the
+        process's peak since it started (it saw the models loaded together), so a sequence reports no peak."""
+        names, n = list(req["names"]), int(req["n"])
+        threads = next(iter(self.loaded.values()))[1] if self.loaded else int(req.get("threads", 1))
+        self.loaded = {}
+        steps, free, start = [], [], time.perf_counter_ns()
+        for k in names:
+            t0 = time.perf_counter_ns()
+            try:
+                self.loaded[k] = (self.runtime.open(os.path.join(self.models_dir, file_name(k)), threads), threads)
+            except MemoryError as e:
+                raise Stop(NO_ROOM, f"the Pi: {k} alone does not load: {e}")
+            load_ms = (time.perf_counter_ns() - t0) / 1e6
+            t = self.op_time({"name": k, "n": n})
+            t0 = time.perf_counter_ns()
+            self.loaded = {}
+            unload_ms = (time.perf_counter_ns() - t0) / 1e6
+            free += [t["mem_after"]] if t["mem_after"] is not None else []
+            steps.append({"model": k, "load_ms": load_ms, "unload_ms": unload_ms,
+                          **{x: t[x] for x in ("ms_mean", "ms_min", "ms_max")}})
+        return {"n": n, "warmups": WARMUPS, "ms_total": (time.perf_counter_ns() - start) / 1e6, "steps": steps,
+                "mem_before": self.mem_before_load, "mem_low": min(free, default=None), "peak_bytes": None}
 
     def op_reset(self, req):
         self.loaded = {}

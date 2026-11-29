@@ -17,6 +17,15 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-29 — Sprint S7 — Bite 6b: several models, the real boards' scripts (S7 builder 6)
+**Branch:** sprint/7-bite6b-boards (on PR 170's head)
+**Done:** the N6 and AE3 run `together` and `sequence` in one exec of three stages (every `ml.Model` kept alive, or
+each loaded, timed and freed in turn, timed as a whole); a MemoryError is `no_room`; each model's input checked
+(D83a). The Pi agent's `op_together` / `op_sequence`. Fake N6, fake AE3 and the local agent tested.
+**Broke/surprised us:** a fake AE3 that resets mid-window gives `restore_failed` (our files cannot be removed from its
+bootloader), as a plain window does.
+**Next:** the rig cards (lead 6), then S7 bite 6c (the headline per camera).
+
 ## 2026-11-29 — Sprint S7 — Bite 6a: several models on one camera, the runner (S7 builder 6)
 **Branch:** sprint/7-bite6-several
 **Done:** a "Several models" card (2 or 3 files): each window loads them together in one script with the peak memory,
