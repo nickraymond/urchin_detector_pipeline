@@ -12,18 +12,6 @@ from app.screen import index
 MODEL_HOOK: str | None = None   # tests: "module:Class", a stand-in for OWLv2
 
 
-def default_prompts(folder: Path) -> list[str]:
-    """The project's object classes' prompts, each once, in class order (TRACKER SC bite 2:
-    the default classes are the project's object classes and their prompts)."""
-    from app.sam import classes
-    cfg = classes.ensure(Path(folder))
-    out: list[str] = []
-    for c in cfg["classes"]:
-        if c.get("kind") == "object":
-            out += [p for p in c.get("prompts") or [] if p not in out]
-    return out
-
-
 def params(folder: Path, videos: list[dict], prompts: list[str], every_s: float = index.EVERY_S,
            duplicate_distance: int = 4) -> dict:
     prompts = [p.strip() for p in prompts if p and p.strip()]

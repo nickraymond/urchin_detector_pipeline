@@ -43,6 +43,17 @@ fit" with the reason. Self-test on a scratch app reading bench_app and bench_app
 **Broke/surprised us:** nothing. On the AE3 at 416 px ROMFS0 timed faster than /flash (65.80 against 70.55 ms) though
 its estimate is higher; one run each, not explained here.
 **Next:** bite 8b, the one-page report.
+## 2026-11-28 — Sprint SC — Bite 2: suggested clips on the timeline (SC builder)
+**Branch:** sprint/sc-bite2-suggest (on PR 163's head)
+**Done:** `app/screen/suggest.py`: D102's rule (hits at the threshold, default 0.24; joined under 6 s; padded 2 s; at
+least 4 s; inside the video; clips that touch once padded become one); a class scores the best of its prompts; a
+near-duplicate takes the scores of the screened still before it (QE PR 163). The screen's classes in
+`<project>/screen_classes.json` (default: the object classes, one per prompt set, so one "urchin"). The panel on Pick
+clips: name, prompts and a threshold slider per class, "N clips, M min" live, add / remove; Suggest screens the
+classes' prompts; suggestions drawn blue under the hand-marked bands; a Re-screen hint for classes with no scores; the
+last job's wall time with the model load. 8 tests. Browser self-test on the scratch app with the stand-in model.
+**Broke/surprised us:** nothing.
+**Next:** QE; bite 2 merges only after the real-OWLv2 run (D105), first thing after SAM job 111 ends.
 
 ---
 

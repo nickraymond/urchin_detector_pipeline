@@ -27,12 +27,20 @@
 <details class="suggest" id="suggest" {% if screen_job or screen.done %}open{% endif %}>
   <summary>Suggest clips (automatic)</summary>
   <p class="hint">Screens every video for the classes below with OWLv2, on keyframes only, one still every
-    {{ screen_every | round(1) }} s; your hand-marked clips are not touched. Suggested clips on the timeline come next.</p>
+    {{ screen_every | round(1) }} s, and suggests clips (blue on the timeline). Your hand-marked clips are not touched.</p>
+  <table class="videos" id="suggest-classes" data-url="/p/{{ info.name }}/clips/suggest?v={{ current.path_code if current }}"
+         data-save="/p/{{ info.name }}/clips/suggest/classes?v={{ current.path_code if current }}">
+    <thead><tr><th>Class</th><th>Look for (prompts, comma-separated)</th><th>Threshold</th><th>Suggested</th><th></th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <script type="application/json" id="suggest-data">{{ {"classes": screen_classes} | tojson }}</script>
+  <p><button type="button" id="suggest-add">Add class</button>
+    <span class="hint" id="suggest-msg"></span></p>
+  <p class="hint" id="suggest-missing" hidden>Some classes have no scores yet on videos already screened (new or
+    reworded): Re-screen fills them in from the saved index (coming next). Screen videos covers videos not yet screened.</p>
   <form method="post" action="/p/{{ info.name }}/clips/screen" class="screen-form">
     <input type="hidden" name="v" value="{{ current.path_code if current }}">
-    <label>Look for <input name="prompts" size="60" value="{{ screen_prompts | join(', ') }}"></label>
-    <span class="hint">comma-separated; default: the project's object classes</span>
-    <button type="submit" data-job-lock="queued running pausing scheduled" {% if screen_job.active or screen_job.state == "scheduled" %}disabled{% endif %}>Screen videos</button>
+    <button type="submit" data-job-lock="queued running pausing scheduled" {% if screen_job.active or screen_job.state == "scheduled" %}disabled{% endif %}>Suggest (screen videos)</button>
     <label>Start at <input name="start" type="time"></label> <label>Stop by <input name="stop" type="time"></label>
     {% include "_awake.html" %}
   </form>
@@ -42,7 +50,9 @@
     {%- if screen.duplicates %} ({{ screen.duplicates }} near-duplicates skipped){% endif %}
     {%- if screen.ratio is not none %} · took {{ took(screen.wall_s) }} for {{ took(screen.footage_s) }} of footage:
     <b>{{ "%.2f" | format(screen.ratio) }}×</b> footage time
-    <span class="hint">(decoding {{ took(screen.decode_s) }}, OWLv2 {{ took(screen.model_s) }}; target 0.35× or less)</span>{% endif %}</p>
+    <span class="hint">(decoding {{ took(screen.decode_s) }}, OWLv2 {{ took(screen.model_s) }}; target 0.35× or less)</span>{% endif %}
+    {%- if screen.job_s is defined %} · last job {{ took(screen.job_s) }} with the model load
+    {%- if screen.job_ratio is not none %} ({{ "%.2f" | format(screen.job_ratio) }}× the footage it screened){% endif %}{% endif %}</p>
 </details>
 <div class="clips-layout">
   <ul class="video-list">
@@ -94,5 +104,6 @@
 <script src="{{ static('clips.js') }}"></script>
 <script src="{{ static('clipmarks.js') }}"></script>
 <script src="{{ static('live.js') }}"></script>
+<script src="{{ static('suggest.js') }}"></script>
 {% endif %}
 {% endblock %}

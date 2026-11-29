@@ -47,6 +47,7 @@ from app.fit import setup as fit_setup
 from app.sam import add, classes
 from app.screen import index as screen_index
 from app.screen import job as screen_job
+from app.screen import suggest as screen_suggest
 from app.review import state as review_state
 from app.stages import clips, extract, ingest, label, review, review_labels
 
@@ -496,14 +497,22 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         """Sprint SC bite 1: the screen's job, its summary and the prompts it would use."""
         job = job_view(jobctl(cfg).latest("screen", str(info["folder"])))
         idx = screen_index.read_index(info["folder"])
-        prompts, problem = (job.get("params") or {}).get("prompts"), ""
-        if not prompts:
-            try:
-                prompts = screen_job.default_prompts(info["folder"])
-            except classes.ClassesError as e:   # the Labeling page shows where
-                prompts, problem = [], f"classes.yaml has a problem ({e}); type the classes."
-        return {"screen_job": job, "screen": screen_index.summary(info["folder"], videos),
-                "screen_prompts": prompts, "screen_problem": problem,
+        problem = ""
+        try:
+            rows = screen_suggest.load_classes(info["folder"])
+        except classes.ClassesError as e:   # the Labeling page shows where
+            rows, problem = [], f"classes.yaml has a problem ({e}); add the classes here."
+        summary = screen_index.summary(info["folder"], videos)
+        # QE PR 163: the job's own wall time, model load included, beside the per-video sum
+        if job.get("state") == "done" and job.get("started") and job.get("ended"):
+            summary["job_s"] = (schedule.parse(job["ended"]) - schedule.parse(job["started"])).total_seconds()
+            # the footage this job finished: videos whose done.json it wrote
+            mine = sum(float(v["duration_s"] or 0) for v in videos
+                       if (d := screen_index.read_done(info["folder"], v["path_code"]))
+                       and d.get("finished", "") >= job["started"][:19])
+            summary["job_ratio"] = round(summary["job_s"] / mine, 3) if mine else None
+        return {"screen_job": job, "screen": summary, "screen_classes": rows,
+                "screen_prompts": screen_suggest.prompts_of(rows), "screen_problem": problem,
                 "screen_every": (idx or {}).get("every_s", screen_index.EVERY_S)}
 
     @app.get("/p/{name}/clips", response_class=HTMLResponse)
@@ -534,7 +543,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         return with_project(request, name, work)
 
     @app.post("/p/{name}/clips/screen")
-    def clips_screen(request: Request, name: str, v: str = Form(""), prompts: str = Form(""),
+    def clips_screen(request: Request, name: str, v: str = Form(""), prompts: str | None = Form(None),
                      start: str = Form(""), stop: str = Form(""), keep_awake: str = Form("")):
         """Sprint SC bite 1 (D100): queue a screen job over every video of the project. A paused
         or interrupted screen is replaced; its stills stay in the index and are not redone."""
@@ -552,8 +561,10 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 return back("A screen is already queued, scheduled or running.")
             st = {**project.DEFAULT_SETTINGS, **info["settings"]}
             try:
-                p = screen_job.params(info["folder"], ingest.added(conn),
-                                      [x for x in prompts.split(",")],
+                # bite 2: the panel's classes' prompts unless the form gives its own
+                wanted = (prompts.split(",") if prompts is not None else
+                          screen_suggest.prompts_of(screen_suggest.load_classes(info["folder"])))
+                p = screen_job.params(info["folder"], ingest.added(conn), wanted,
                                       duplicate_distance=st["duplicate_distance"])
             except ValueError as e:
                 return back(str(e))
@@ -565,6 +576,37 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             jc.submit("screen", p, project=str(info["folder"]), start_at=start_at,
                       stop_by=stop_by, keep_awake=bool(keep_awake))
             return back()
+        return with_project(request, name, work)
+
+    def suggest_answer(info, videos, rows, code: str) -> JSONResponse:
+        s = screen_suggest.suggest(info["folder"], videos, rows)
+        return JSONResponse({"classes": [
+            {**{k: c[k] for k in ("name", "prompts", "threshold", "n", "seconds", "missing")},
+             "here": c["clips"].get(code, [])} for c in s["classes"]]})
+
+    @app.get("/p/{name}/clips/suggest")
+    def clips_suggest(request: Request, name: str, v: str = ""):
+        """Sprint SC bite 2 (D102): per class its suggested clips in video v and its totals."""
+        def work(cfg, info, conn):
+            return suggest_answer(info, ingest.added(conn),
+                                  screen_suggest.load_classes(info["folder"]), v)
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/clips/suggest/classes")
+    async def clips_suggest_classes(request: Request, name: str, v: str = ""):
+        """Save the screen's classes (names, prompts, thresholds) and answer the new totals.
+        JSON {classes: [{name, prompts, threshold}]}; 400 with a message if a row is wrong."""
+        try:
+            rows = list((await request.json())["classes"])
+        except (ValueError, KeyError, TypeError):
+            return JSONResponse({"error": "Bad request: expected {classes: [...]}."}, 400)
+
+        def work(cfg, info, conn):
+            try:
+                saved = screen_suggest.save_classes(info["folder"], rows)
+            except screen_suggest.SuggestError as e:
+                return JSONResponse({"error": str(e)}, 400)
+            return suggest_answer(info, ingest.added(conn), saved, v)
         return with_project(request, name, work)
 
     @app.get("/p/{name}/clips/screen/status")
