@@ -17,11 +17,26 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-29 — Sprint S7 — Docs: telemetry item closed, the n = 2 sweep, D109-D112 (builder 8)
+**Branch:** sprint/7-docs-n2
+**Done:**
+- TRACKER's telemetry-store item is closed. The laptop store and the SSD evidence copy are checked gone; the Pi store's
+  deletion is per lead 6's notes.
+- DESIGN gets the n = 2 sweep table (Pi, AE3 /flash, AE3 ROMFS0 at 4 sizes, run 1 beside run 2, from each run's
+  timing.jsonl; every size within 0.62 %) and Lead calls D109-D112 (27c counts; the update rule; unit 2;
+  several-models cards use the page's pick).
+**Broke/surprised us:** PRs 176, 177 and 180 had put bench unit names into DESIGN, DEV_LOG, TRACKER and two comments,
+against SPEC's "no unit names in git". This PR replaces them with "the bench rig" and "unit 2". Git
+history and those PRs' bodies still hold the names; that is lead 6's call.
+**Next:** lead 6's next item.
+
+---
+
 ## 2026-11-29 — Sprint S7 — Per-unit N6 base (D82i), before card 37 (builder 8)
 **Branch:** sprint/7-n6-base
 **Done:** `[bench.units.<unit>.n6_base]` (the unit's N6 alt 3 read-back path, sha256, firmware). A unit with one builds
 our ROMFS0 image on its entries and ends every N6 card on exactly it; stock v5.0.1 is refused there. The card records
-the base and Run refuses a changed one. Units without it (nereus002) are unchanged. Tested on the fake N6.
+the base and Run refuses a changed one. Units without it (the bench rig) are unchanged. Tested on the fake N6.
 **Broke/surprised us:** a timing card on a base unit was at first refused by the old rule "only a restore-only card
 can name the backup"; the rule now applies only to the rig's base.
 **Next:** card 37 (lead 6) once Part B's read-back passes QE; QE 13's v2 nit (check the board's alt 3 against the base
@@ -40,7 +55,7 @@ before any write) is not in this bite.
   later runs on that channel), and energy on What runs where. Lead calls D86a and D86b (lead 6).
 **Broke/surprised us:** the fake board answers at once, so a fake-metered window had no rows inside it. The page said
 "not measured" with why. With the fake meter on, a fake window now lasts 0.5 s.
-**Next:** a real meter kind once Nick gives nereus001's N6 monitor chip and channel; until board-side marks exist,
+**Next:** a real meter kind once Nick gives unit 2's N6 monitor chip and channel; until board-side marks exist,
 every energy number says "window mean, includes session overhead".
 
 ---
