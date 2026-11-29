@@ -52,7 +52,7 @@
   {% if screen_unreadable %}<form method="post" action="/p/{{ info.name }}/clips/suggest/set-aside">
     <input type="hidden" name="v" value="{{ current.path_code if current }}">
     <button type="submit">Set it aside</button>
-    <span class="hint">the file is kept beside it as .bad-&lt;time&gt;; the default classes then apply</span></form>{% endif %}
+    <span class="hint">the file is kept beside it as .bad-&lt;time&gt;; then the defaults apply (the default classes, or no decisions yet)</span></form>{% endif %}
   <div id="screen-job" data-live="/p/{{ info.name }}/live/screen?back={{ sback | urlencode }}" data-reload-on="done error">{% if screen_job %}{{ job_panel(screen_job, sback) }}{% endif %}</div>
   <p class="totals" id="screen-summary">{{ screen.done }} of {{ screen.videos }} videos screened · {{ screen.stills }} stills
     {%- if screen.duplicates %} ({{ screen.duplicates }} near-duplicates skipped){% endif %}

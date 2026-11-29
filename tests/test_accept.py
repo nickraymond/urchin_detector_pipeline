@@ -97,3 +97,30 @@ def test_accept_all_accepts_every_open_suggestion_of_the_class(tmp_path, monkeyp
     saved = clips.load_clips(folder)
     assert len(saved) == 1 and saved[0]["note"].startswith("auto: red ") and saved[0]["start_s"] == 0.0
     assert client.post("/p/p/clips/suggest/accept-all", json={"class": "nope"}).status_code == 404
+
+
+def test_an_unreadable_decisions_file_stops_decisions_and_is_never_saved_over(tmp_path, monkeypatch):
+    client, lib, folder = project(tmp_path, monkeypatch, seconds=20)
+    client.post("/p/p/clips/suggest/classes", json={"classes": [{"name": "red", "prompts": ["red"],
+                                                                 "threshold": 0.0}]})
+    client.post("/p/p/clips/screen", data={"v": ""})
+    assert wait_for(lambda: status(client)["job"].get("state") == "done", 60)
+    code = client.get("/p/p/clips/status").json().popitem()[0]
+    ok = {"video": code, "class": "red", "start_s": 0.0, "end_s": 6.0, "score": 0.3, "decision": "reject"}
+    assert client.post("/p/p/clips/suggest/decide", json=ok).status_code == 200
+    p = folder / "screen_decisions.json"
+    good = p.read_text()
+    bad = good[: len(good) // 2]                                  # a truncated file
+    p.write_text(bad)
+    page = client.get("/p/p/clips").text
+    assert "screen_decisions.json cannot be read" in page and "Set it aside" in page
+    for r in (client.post("/p/p/clips/suggest/decide", json={**ok, "decision": "accept"}),
+              client.post("/p/p/clips/suggest/accept-all", json={"class": "red"}),
+              client.get(f"/p/p/clips/suggest?v={code}")):
+        assert r.status_code == 409 and "screen_decisions.json cannot be read" in r.json()["error"]
+    assert p.read_text() == bad and clips.load_clips(folder) == []   # nothing written, no clip added
+    # Set it aside keeps the bad file and leaves the readable class list where it is
+    client.post("/p/p/clips/suggest/set-aside", data={"v": ""})
+    assert not p.exists() and [x.read_text() for x in folder.glob("screen_decisions.json.bad-*")] == [bad]
+    assert (folder / "screen_classes.json").exists()
+    assert client.post("/p/p/clips/suggest/decide", json=ok).status_code == 200

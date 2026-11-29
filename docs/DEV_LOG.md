@@ -55,6 +55,9 @@ again (bite 4 reads them, D103). On Pick clips: click a blue suggestion, `I` / `
 Esc lets go; "Accept all" per class over every video; one lane per class on the timeline so overlapping classes can
 each be clicked. 6 tests. Browser self-test on the scratch app with the stand-in model (trim + A, X, Accept all).
 **Broke/surprised us:** two classes' bands on one strip hid each other; they have a lane each now.
+QE PR 165 fix: `screen_decisions.json` goes through the same helper as the class list (`app/screen/jsonfile.py`): an
+unreadable file stops A, X and Accept all with its message, is never saved over, and "Set it aside" keeps it as
+`.bad-<time>`; rebased on PR 164's fix.
 **Next:** QE; the real-OWLv2 run after SAM job 111 ends (D105); bite 4.
 
 ---

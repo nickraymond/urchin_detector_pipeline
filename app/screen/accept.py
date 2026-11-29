@@ -12,11 +12,10 @@ rejects to offer a threshold (D103).
 
 from __future__ import annotations
 
-import json
-import os
 from datetime import datetime
 from pathlib import Path
 
+from app.screen import jsonfile
 from app.stages import clips as clip_stage
 
 AUTO = "auto:"
@@ -26,19 +25,26 @@ def decisions_path(folder: Path) -> Path:
     return Path(folder) / "screen_decisions.json"
 
 
+def _check(d) -> dict[str, list[dict]]:
+    out = {}
+    for k, v in d.items():
+        rows = list(v)
+        for r in rows:
+            if not (isinstance(r, dict) and isinstance(r.get("class"), str)
+                    and r.get("decision") in ("accept", "reject")
+                    and all(isinstance(r.get(x), (int, float)) for x in ("start_s", "end_s"))):
+                raise ValueError(f"video {k}: a decision without class, start_s, end_s and decision")
+        out[str(k)] = rows
+    return out
+
+
 def load_decisions(folder: Path) -> dict[str, list[dict]]:
-    try:
-        d = json.loads(decisions_path(folder).read_text())
-        return {str(k): list(v) for k, v in d.items()}
-    except (FileNotFoundError, ValueError, AttributeError):
-        return {}
+    """Raises jsonfile.Unreadable for a file that cannot be read (QE PR 165: never replaced)."""
+    return jsonfile.read(decisions_path(folder), _check) or {}
 
 
 def _save_decisions(folder: Path, d: dict) -> None:
-    p = decisions_path(folder)
-    tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps(d, indent=1) + "\n")
-    os.replace(tmp, p)
+    jsonfile.write(decisions_path(folder), d, _check)
 
 
 def outside(a: float, b: float, taken: list[tuple[float, float]]) -> list[tuple[float, float]]:
@@ -78,6 +84,7 @@ def decide(folder: Path, video: dict, cls: str, start_s: float, end_s: float, sc
     clips.ClipError if the span is not inside the video."""
     if decision not in ("accept", "reject"):
         raise ValueError(f"decision must be accept or reject, not {decision!r}")
+    d = load_decisions(folder)          # an unreadable file stops here, before any clip is added
     dur = float(video["duration_s"] or 0)
     a, b = round(max(0.0, float(start_s)), 2), round(min(dur, float(end_s)), 2)
     clip_stage.check_clips([{"start_s": a, "end_s": b}], dur)     # inside the video, >= 0.5 s
@@ -90,7 +97,6 @@ def decide(folder: Path, video: dict, cls: str, start_s: float, end_s: float, sc
             clip_stage.save_video_clips(folder, video["path"], dur,
                                         [{k: c[k] for k in ("start_s", "end_s", "note")}
                                          for c in mine] + added)
-    d = load_decisions(folder)
     d.setdefault(video["path_code"], []).append(
         {"class": cls, "start_s": a, "end_s": b, "score": round(float(score), 3),
          "decision": decision, "added_s": round(sum(c["end_s"] - c["start_s"] for c in added), 2),

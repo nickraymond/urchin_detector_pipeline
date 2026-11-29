@@ -506,6 +506,10 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             rows, problem = [], f"classes.yaml has a problem ({e}); add the classes here."
         except screen_files.Unreadable as e:   # QE PR 164: shown, never replaced silently
             rows, problem = [], str(e)
+        try:
+            screen_accept.load_decisions(info["folder"])
+        except screen_files.Unreadable as e:   # QE PR 165
+            problem = problem or str(e)
         summary = screen_index.summary(info["folder"], videos)
         # QE PR 163: the job's own wall time, model load included, beside the per-video sum
         if job.get("state") == "done" and job.get("started") and job.get("ended"):
@@ -590,7 +594,10 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         """Per class its totals and video `code`'s suggestions still open (bite 3: a decided
         one is no longer offered; an accepted one is a clip now)."""
         s = screen_suggest.suggest(info["folder"], videos, rows)
-        dec = screen_accept.load_decisions(info["folder"])
+        try:
+            dec = screen_accept.load_decisions(info["folder"])
+        except screen_files.Unreadable as e:     # QE PR 165: shown, never replaced
+            return JSONResponse({"error": str(e)}, 409)
         out = []
         for c in s["classes"]:
             left = {k: [x for x in cl if not screen_accept.decided(dec.get(k, []), c["name"],
@@ -619,6 +626,8 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 return JSONResponse({"error": "That video is not in this project."}, 404)
             try:
                 added = screen_accept.decide(info["folder"], video, cls, a, e, score, dec)
+            except screen_files.Unreadable as err:
+                return JSONResponse({"error": str(err)}, 409)
             except (clips.ClipError, ValueError) as err:
                 return JSONResponse({"error": str(err)}, 400)
             clips_stage_line(conn, clips.summary(videos, clips.load_clips(info["folder"]),
@@ -637,7 +646,11 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
 
         def work(cfg, info, conn):
             videos = ingest.added(conn)
-            rows = screen_suggest.load_classes(info["folder"])
+            try:
+                rows = screen_suggest.load_classes(info["folder"])
+                screen_accept.load_decisions(info["folder"])
+            except (classes.ClassesError, screen_files.Unreadable) as e:
+                return JSONResponse({"error": str(e)}, 409)
             row = next((r for r in rows if r["name"] == cls), None)
             if row is None:
                 return JSONResponse({"error": f"No class {cls!r} in the list."}, 404)
@@ -670,8 +683,14 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
     def clips_suggest_set_aside(request: Request, name: str, v: str = Form("")):
         """QE PR 164: move an unreadable screen file to <name>.bad-<stamp> (kept); defaults apply."""
         def work(cfg, info, conn):
-            moved = screen_files.set_aside(screen_suggest.classes_path(info["folder"]))
-            note = f"Set aside as {moved.name}." if moved else ""
+            moved = []
+            for path, check in ((screen_suggest.classes_path(info["folder"]), screen_suggest._check_file),
+                                (screen_accept.decisions_path(info["folder"]), screen_accept._check)):
+                try:
+                    screen_files.read(path, check)
+                except screen_files.Unreadable:   # only an unreadable file is moved
+                    moved.append(screen_files.set_aside(path).name)
+            note = f"Set aside as {', '.join(moved)}." if moved else ""
             return RedirectResponse(f"/p/{name}/clips?" + urlencode({"v": v, "screen_error": note}),
                                     status_code=303)
         return with_project(request, name, work)
