@@ -17,6 +17,20 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-28 — Sprint S7 — Bite 8b: the one-page "what runs where" report (S7 builder 6)
+**Branch:** sprint/7-bite8b-report (on PR 167's head)
+**Done:** `/fit/report`, linked from "What runs where": per kind and camera the headline, each running candidate with
+its measured ms (else its estimate), each that does not run with its reason; what it decides (trained per camera,
+"timed on the board" or "compiler result only"); several models per camera: "one kind only" / "no kind runs" where the
+compiler results settle it, else "not decided yet" until bite 6, beside the stored-together answer. Self-test on the
+scratch app with bench_app's and bench_app_2's fit results and bench runs (read only): all three kinds run on all
+three cameras by the compiler; only the detector is timed (Pi and AE3); every camera "not decided yet", 4 of 4
+combinations stored together.
+**Broke/surprised us:** nothing.
+**Next:** S7 bite 6 (several models, board half) decides the several-models headline; it needs rig cards.
+
+---
+
 ## 2026-11-28 — Sprint S7 — Bite 8a: measured numbers on "What runs where", by input size (S7 builder 6)
 **Branch:** sprint/7-bite8-measured
 **Done:** `app/fit/measured.py`: per candidate and board the bench's median ms, spread, memory (camera: what the load
@@ -25,7 +39,7 @@ each linked to its card and run; S9 7b's run rule reused, so a figure equals the
 apart (D83i). The main cells list measured candidates; a new by-input-size table (bite 9's row key) says "does not
 fit" with the reason. Self-test on a scratch app reading bench_app and bench_app_2 (read only): AE3 192/256/320/416 px
 /flash 15.00 / 25.58 / 40.61 / 70.55 ms against estimates 16.24 / 28.11 / 43.24 / 73.29; Pi (LiteRT, 4 threads) 192 /
-320 / 416 px 12.8 / 32.89 / 56.39 ms; the N6 has no candidate timed yet.
+320 / 416 px 12.82 / 32.89 / 56.39 ms; the N6 has no candidate timed yet.
 **Broke/surprised us:** nothing. On the AE3 at 416 px ROMFS0 timed faster than /flash (65.80 against 70.55 ms) though
 its estimate is higher; one run each, not explained here.
 **Next:** bite 8b, the one-page report.

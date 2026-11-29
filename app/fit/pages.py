@@ -1,15 +1,16 @@
-"""The "What runs where" page (S6 bite 4; measured numbers S7 bite 8): GET /fit shows the table, POST /fit/run-all queues every
+"""The "What runs where" page (S6 bite 4; measured numbers S7 bite 8): GET /fit shows the table, GET /fit/report the one-page report (bite 8b), POST /fit/run-all queues every
 missing cell as `convert` jobs, POST /fit/run queues one cell again. Registered by app/web/server.py."""
 
 from __future__ import annotations
 
+from datetime import datetime
 from urllib.parse import urlencode
 
 from fastapi import Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app import config, modeldefs
-from app.fit import convert, measured, setup, table
+from app.fit import convert, measured, report, setup, table
 from app.jobctl import JobError
 
 WAITING = ("scheduled", "queued", "running", "pausing", "paused", "interrupted")
@@ -39,6 +40,19 @@ def register(app, templates, config_path, jobctl, dashboard) -> None:
             "cameras": [(c, convert.CAMERAS[c]) for c in table.CAMERA_ORDER], "active": len(active),
             "missing": len(table.missing(cfg.data_dir)) - sum(c in convert.CAMERAS for _, c in active), "mib": table.mib, "memory_figure": table.memory_figure,
             "earlier_source": table.EARLIER_SOURCE, "bench": bench})
+
+    @app.get("/fit/report", response_class=HTMLResponse)
+    def fit_report(request: Request):
+        """S7 bite 8b: the one-page report, from the same table, bench numbers and stored-together check."""
+        cfg = config.load(config_path)
+        if not cfg.ok:
+            return dashboard(request, status=503)
+        rows = table.table(cfg.data_dir)
+        bench = measured.attach(rows, cfg.bench_dirs, cfg.data_dir)
+        return templates.TemplateResponse(request, "fit_report.html", {
+            "cfg": cfg, "kinds": report.kinds(rows), "several": report.several(rows, table.stored_together(rows)),
+            "bench": bench, "cameras": [(c, convert.CAMERAS[c]) for c in table.CAMERA_ORDER], "mib": table.mib,
+            "labels": convert.CAMERAS, "when": datetime.now().strftime("%Y-%m-%d %H:%M"), "earlier_source": table.EARLIER_SOURCE})
 
     @app.post("/fit/run-all")
     def fit_run_all(request: Request):

@@ -761,8 +761,9 @@ against the fake board only; the rig test session runs each board's first card a
 - [x] 8a: columns in the order Pi, N6, AE3, as on S6's page (Nick, 2026-11-27); each cell shows the median ms and
       spread, memory, and energy (or "not measured") next to the compiler's
       estimate, linked to its card and run *(S7 builder 6; DESIGN, As built, bite 8a)*
-- [ ] 8b: one-page "what runs where" report: which kinds run on which camera
-      and why not, and the several-models headline per camera
+- [x] 8b: one-page "what runs where" report: which kinds run on which camera
+      and why not, and the several-models headline per camera *(S7 builder 6; `/fit/report`; the headline is "not
+      decided yet" wherever two or more kinds run, until bite 6's board half (D107, Lead call, lead 6); DESIGN, As built, bite 8b)*
 
 **Lead calls for the S7 test build's note:** D80–D89 (with D82a, D82b, D82c, D82d, D83a, D85a; D85b: ONNX Runtime's
 bench environment under D89 (3): Eigen MPL-2.0 and Mbed TLS (taken under Apache-2.0) inside onnxruntime's library, and an
