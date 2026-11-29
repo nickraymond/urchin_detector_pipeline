@@ -121,7 +121,8 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                            for mid, c in r["models"].items())} for r in frames]
             return templates.TemplateResponse(request, "compare.html", {
                 "cfg": cfg, "info": info, "error": problem, "rows": rows, "sets": sets, "key": chosen,
-                "picked": ids, "result": result, "frames": frames, "viewer": viewer, "charts": charts,
+                "picked": ids, "result": result, "frames": frames,
+                "shared": cmp.shared_classes(result) if result else ([], []), "viewer": viewer, "charts": charts,
                 "figures": cmp.FIGURES, "ranked": cmp.RANKED, "back": compare_url(name, chosen, ids),
                 "names": {str(c): n for r in rows for c, n in r["row"]["class_names"].items()},
                 "job": job_view(jobctl(cfg).latest("evaluate", str(folder)))})
