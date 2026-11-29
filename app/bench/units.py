@@ -185,4 +185,7 @@ def _problem(name, body, field_units) -> str:
                     "digits) and firmware (e.g. \"v5.0.0\"), each given.")
         if not SHA256.match(base["sha256"].strip()):
             return "n6_base sha256 must be 64 lowercase hex digits (the read-back file's, as recorded with it)."
+        repo = Path(__file__).resolve().parents[2]                 # QE 14 nit: never a 24 MiB read-back in git
+        if Path(base["path"].strip()).expanduser().resolve().is_relative_to(repo):
+            return f"n6_base path must be outside the repository ({repo}): the read-back stays in the data folders."
     return ""

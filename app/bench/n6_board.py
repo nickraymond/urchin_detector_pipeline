@@ -145,8 +145,8 @@ class Target:
                    "the stock v5.0.1 image", STOCK_UNDO)
 
     @classmethod
-    def backup(cls, backup: "Backup", label: str = "the backup") -> "Target":
-        return cls("backup", backup.partition, backup.rom, BACKUP_NAME, label, RESTORE_UNDO)
+    def backup(cls, backup: "Backup", label: str = "the backup", undo: str = RESTORE_UNDO) -> "Target":
+        return cls("backup", backup.partition, backup.rom, BACKUP_NAME, label, undo)
 
 
 class N6Board(PiBoard):
@@ -155,13 +155,15 @@ class N6Board(PiBoard):
     def __init__(self, unit: Unit, data_dir, transport: Transport, work_dir=None, backup: Path = BACKUP,
                  backup_sha256: str = BACKUP_SHA256, partition: int = PARTITION, dfu_serial: str = "",
                  csi_first: bool = False, restore_to: str = "backup", stock: Path | None = None,
-                 stock_sha256: str = STOCK_SHA256, one_exec: bool = False, base_label: str = "the backup"):
+                 stock_sha256: str = STOCK_SHA256, one_exec: bool = False, base_label: str = "the backup",
+                 base_firmware: str = ""):
         super().__init__(unit, data_dir, transport, install=None)
         self.dfu_serial, self.csi_first = dfu_serial, csi_first         # D83c: the CSI snapshot before ml.Model
         self.one_exec = one_exec                     # the hang probe (Lead call): every stage in one exec
         self.work_dir = Path(work_dir or data_dir)
         self.backup_path, self.backup_sha256, self.partition = Path(backup), backup_sha256, partition
         self.base_label = base_label             # a unit's own base (n6_base): its name and firmware in every message
+        self.base_firmware = base_firmware       # set only for a unit's own base (D82i): the undo texts then name it
         if restore_to not in ("backup", "stock"):
             raise ValueError(f"restore_to is backup or stock, not {restore_to!r}")
         self.restore_to, self.stock_sha256 = restore_to, stock_sha256        # D82g: open_board gives "stock"
@@ -331,7 +333,26 @@ class N6Board(PiBoard):
         """What the restore writes (D82g), checked before anything is sent."""
         if self.restore_to == "stock":
             return Target.stock(self.stock_path, self.stock_sha256, self.partition)
-        return Target.backup(Backup(self.backup_path, self.backup_sha256, self.partition), self.base_label)
+        return Target.backup(Backup(self.backup_path, self.backup_sha256, self.partition), self.base_label,
+                             self._own_base_undo("none needed: this writes ") or RESTORE_UNDO)
+
+    def _own_base(self) -> str:
+        return (f"{self.unit.name}'s own N6 base ({self.backup_path}, sha256 {self.backup_sha256[:16]}…, firmware "
+                f"{self.base_firmware})")
+
+    def _own_base_undo(self, lead: str) -> str:
+        """QE 14 (PR 180): on a unit with its own base the way back is that base, never RESTORE.md's rig backup."""
+        if not self.base_firmware:
+            return ""
+        return (f"{lead}{self._own_base()} back: the state before the bench work on this unit (not RESTORE.md's rig "
+                "backup, which is another unit's)")
+
+    def _undo(self) -> str:
+        own = self._own_base_undo("write ")
+        if own:
+            return (own.replace(" back:", " back (DFU alt 3: the job's own restore, or that file):", 1)
+                    + "; then delete n6_*.img from ~/urchin_bench/models on the Pi")
+        return super()._undo()
 
     def _target_on_pi(self, t: Target) -> None:
         """The restore's bytes into the agent's models/ unless the same bytes are there already."""

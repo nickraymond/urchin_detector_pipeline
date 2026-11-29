@@ -749,6 +749,8 @@ against the fake board only; the rig test session runs each board's first card a
 **Per-unit N6 base** (D82i; lead 6, before card 37)
 - [~] `[bench.units.<unit>.n6_base]` (read-back path, sha256, firmware): the N6 route builds on it and ends on exactly
       it; units without it unchanged *(builder 8; fake N6. Open: card 37 on the rig, after Part B's read-back passes QE)*
+- [ ] before any N6 write, the board's alt 3 is read and checked equal to the base (unit's own or the rig's); a
+      difference stops the card with nothing written (QE 13, card 37 pre-review; needs an agent read of alt 3)
 
 **Bite 7 — Power add-on** (D86)
 - [~] without a meter every run shows "not measured"; a meter listed for a unit adds `power.jsonl`, gross and net

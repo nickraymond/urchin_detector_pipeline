@@ -310,7 +310,8 @@ def open_board(unit: Unit, kind: str, data_dir, bench=None, log_dir=None, thread
             # without one, the rig's base and D82g's stock end as before
             base = unit.n6_base
             own = {"backup": Path(base.path), "backup_sha256": base.sha256, "restore_to": "backup",
-                   "base_label": f"{unit.name}'s own N6 base ({base.firmware}, {Path(base.path).name})"} if base else {
+                   "base_label": f"{unit.name}'s own N6 base ({base.firmware}, {Path(base.path).name})",
+                   "base_firmware": base.firmware} if base else {
                 "restore_to": restore_to}   # D82g: stock by default; a restore-only card may name the backup
             return N6Board(unit, data_dir, SshTransport(unit, bench.field_units, log=log), work_dir=log_dir or data_dir,
                            dfu_serial=bench.n6_dfu_serial, csi_first=csi_first, one_exec=one_exec, **own)

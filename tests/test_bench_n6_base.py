@@ -3,6 +3,8 @@ entries and its end step writes exactly it back; a unit without one keeps the ri
 Fake N6 only; made-up unit names, paths and digests."""
 
 
+from pathlib import Path
+
 import pytest
 
 from app.bench import card, riglog, romfs
@@ -37,6 +39,8 @@ def test_n6_base_is_parsed_per_unit_and_checked():
                      ({**BASE, "firmware": " "}, "each given"), ("p", "must be a table")):
         b = bench(bad)
         assert "unitx" not in b.units and any(why in p for p in b.problems), (bad, b.problems)
+    b = bench({**BASE, "path": str(Path(__file__).resolve().parent / "partB.bin")})       # QE 14 nit: not in git
+    assert "unitx" not in b.units and any("outside the repository" in p for p in b.problems)
     b = bench(BASE, cameras=["ae3"])
     assert "unitx" not in b.units and any("with an N6" in p for p in b.problems)
 
@@ -56,7 +60,8 @@ def test_fake_n6_load_and_end_on_the_units_own_base(rig):  # noqa: F811
     b, state = rig["board"], rig["state"]
     own = N6Board(b.unit, rig["data"], LocalTransport(rig["tmp"] / "agent", extra=rig["extra"], timeout_s=30),
                   work_dir=rig["tmp"] / "run", backup=rig["backup"], backup_sha256=b.backup_sha256, partition=P,
-                  dfu_serial="FAKE0N6SERIAL", restore_to="backup", base_label="unitx's own N6 base (v5.0.0, partB.bin)")
+                  dfu_serial="FAKE0N6SERIAL", restore_to="backup", base_label="unitx's own N6 base (v5.0.0, partB.bin)",
+                  base_firmware="v5.0.0")
     base_entries = romfs.decode(rig["partition"])[0]
     own.load(rig["model"])
     written = romfs.decode((state / "romfs0.bin").read_bytes())[0]
@@ -65,7 +70,13 @@ def test_fake_n6_load_and_end_on_the_units_own_base(rig):  # noqa: F811
     own.close()
     assert done["target"] == "unitx's own N6 base (v5.0.0, partB.bin)"
     assert (state / "romfs0.bin").read_bytes() == rig["partition"] and only_alt3_written(state)
-    assert riglog.read(rig["data"])[0]["what"] == "restore ROMFS0 from unitx's own N6 base (v5.0.0, partB.bin) (DFU alt 3)"
+    rows = [r for r in riglog.read(rig["data"]) if r["what"] != "copy the bench agent"]       # newest first
+    assert rows[0]["what"] == "restore ROMFS0 from unitx's own N6 base (v5.0.0, partB.bin) (DFU alt 3)"
+    own = f"{b.unit.name}'s own N6 base ({rig['backup']}, sha256 {b.backup_sha256[:16]}…, firmware v5.0.0)"
+    for r in rows:                         # QE 14 (PR 180): the write's and the restore's undo name the unit's base
+        assert own in r["undo"] and "not RESTORE.md's rig backup" in r["undo"], r
+    assert rows[-1]["undo"].startswith("write ") and rows[0]["undo"].startswith("none needed: this writes ")
+    assert "RESTORE.md \"N6: restore a partition\"" in b._undo()                  # the rig's base: unchanged
 
 
 FORM = {"question": "q", "unit": "unitx", "board": "n6", "windows": "3", "n": "50", "cost_minutes": "5",
