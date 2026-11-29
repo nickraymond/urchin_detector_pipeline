@@ -253,14 +253,16 @@ class Runner:
         lim = limits_mod.load(self.root)          # D36: copied into the job when it starts
         self.store.update(jid, limits=lim, warnings=None)
         job_file = self.root / f"{jid}.json"
-        job_file.write_text(json.dumps(
-            {"job_id": jid, "limits": lim, **kind.prepare({**job["params"], "limits": lim})},
-            indent=1))
+        prepared = kind.prepare({**job["params"], "limits": lim})
+        job_file.write_text(json.dumps({"job_id": jid, "limits": lim, **prepared}, indent=1))
+        # S9 bite 6: a worker whose library lives in a tool environment (D51) runs on that environment's
+        # python, named by the kind's prepare(), never by a web form
+        python = prepared.get("python") or sys.executable
         self.log(jid, f"start: kind {job['kind']}, worker {kind.module}, limits "
                       + json.dumps(lim))
         threads = str(lim["threads"])
         cmd = ((["nice", "-n", "10"] if lim["low_priority"] else []) +   # nice execs: same pid
-               [sys.executable, "-m", kind.module, str(job_file)])
+               [python, "-m", kind.module, str(job_file)])
         with open(self.root / f"{jid}.log", "a") as log:
             proc = subprocess.Popen(
                 cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, text=True,

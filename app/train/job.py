@@ -14,11 +14,29 @@ from app.train import models
 TRAINERS: dict[str, str] = {}
 
 
+# trainer name -> the tool environment (D51) its worker runs in, for a library the app's own environment does not
+# have (S9 bite 6: RF-DETR needs `transformers`); the runner starts the worker on that environment's python
+TOOL_ENVS: dict[str, str] = {"rfdetr": "rfdetr-tflite-venv"}
+
+
+def tool_python(name: str, tools_dir) -> str | None:
+    """The python a trainer's worker runs on: None = the app's own; refused when its environment is not set up."""
+    env = TOOL_ENVS.get(name)
+    if env is None:
+        return None
+    python = Path(tools_dir or "") / env / "bin" / "python"
+    if not tools_dir or not python.is_file():
+        raise ValueError(f"The {name} trainer runs in the tool environment {env}, which is not set up "
+                         f"({python} is missing). Fix: Set up the tools on the Fit page, then start again.")
+    return str(python)
+
+
 def prepare(params: dict) -> dict:
     name = params.get("trainer")
     if name not in TRAINERS:
         raise ValueError(f"No trainer {name!r}. Known: {', '.join(sorted(TRAINERS)) or 'none'}.")
-    return {**params, "trainer": TRAINERS[name]}
+    python = tool_python(name, params.get("tools_dir"))
+    return {**params, "trainer": TRAINERS[name], **({"python": python} if python else {})}
 
 
 ESTIMATE_STEPS = 5               # training steps an Estimate times, after 1 warm-up step
@@ -85,6 +103,22 @@ for _size, _note in (("nano", "smallest; 10.6 ms on the N6 and 26.4 ms on the AE
         "why": {"type": _note, **_YOLOX_WHY}, "licence": "Apache-2.0"}
 
 
+# RF-DETR Nano (S9 bite 6, D94): a laptop reference only (it runs on no camera, S6), trained by app/train/rfdetr.py in
+# its own tool environment, on the CPU (the Apple GPU crashes inside RF-DETR, measured 2026-11-29)
+TRAINERS["rfdetr"] = "app.train.rfdetr:Trainer"
+MODEL_TYPES["rfdetr-nano"] = {
+    "name": "RF-DETR Nano (laptop reference)", "kind": "detector", "trainer": "rfdetr",
+    "modeldef": "app.modeldefs.rfdetr", "family": "rfdetr", "size": "nano", "variant": "", "inputs": [256, 384],
+    "presets": ["standard + blur + haze", "standard", "none"],
+    "defaults": {"epochs": 50, "input": 256, "augment": "standard + blur + haze", "seed": 0, "val_every": 5},
+    "starts": ("scratch",), "outside": False, "licence": "Apache-2.0",
+    "why": {"type": "Runs on no camera (it does not compile for the N6 and is too large for the AE3): it shows how "
+                    "good a larger model gets on the same frames, for the Compare page (D94). Trains on the CPU.",
+            "input": "256 px matches YOLOX's tiles; 384 px is RF-DETR Nano's own size.",
+            "epochs": "RF-DETR's own default is 100; on the CPU an epoch is slow, so 50 to start.",
+            "val_every": _YOLOX_WHY["val_every"], "augment": _YOLOX_WHY["augment"]}}
+
+
 usable = loaders.usable      # the one frame rule of a detector run (app/datasets/loaders.py)
 
 
@@ -138,8 +172,8 @@ def build_recipe(mtype_key: str, form: dict, manifest: dict, class_ids: list[int
         import importlib
 
         from app import modeldefs
-        arch = importlib.import_module(mtype["modeldef"]).arch(
-            mtype["size"], input_px, class_names)
+        mod = importlib.import_module(mtype["modeldef"])
+        arch = getattr(mod, "train_arch", mod.arch)(mtype["size"], input_px, class_names)
         key = modeldefs.arch_key(arch)
     else:
         arch = {"kind": mtype["kind"], "family": mtype["family"], "size": mtype["size"],

@@ -886,6 +886,22 @@ opens S2's large viewer on one picture holding each model's overlay (bite 3's co
 model list and the combined view never loaded `live.js`, so their job box did not follow an evaluation; all three
 pages load it now. A stale eval on the set (it scored older weights) gets "Evaluate again on this test set", which posts the set's key (QE PR 173 nit).
 
+
+**As built, bite 6a** (D94; `app/train/rfdetr.py`, `app/train/job.py` `TOOL_ENVS` / `MODEL_TYPES["rfdetr-nano"]`,
+`app/jobctl/runner.py`): RF-DETR Nano is a model type on the Train page ("laptop reference"; 256 or 384 px, from
+scratch only). Its worker runs on the python of RF-DETR's tool environment (`rfdetr-tflite-venv`, D51), named by the
+train kind's `prepare()` (`python` in the job file; the runner uses it in place of the app's own), because RF-DETR
+needs `transformers`; a missing environment is refused on the page before a model is made, with the fix. The
+trainer is the YOLOX trainer's loop (samples, order, pause mid-epoch, checkpoints, EMA, best.pt from validated
+epochs, D90's validation in tiles) with RF-DETR's own network, loss, optimizer groups (its layer-wise decay, loaded
+from `training/param_groups.py` by file: the package's `training/__init__` needs PyTorch Lightning, which that
+environment does not have), AdamW 1e-4, clip 0.1 and EMA 0.993 / 100. Two hooks in the YOLOX trainer make that
+possible: `LOSS_PARTS` and `_detector()`. Builder's readings: CPU only (on the Apple GPU torch 2.15 aborts inside
+RF-DETR's training step, measured 2026-11-29); frames with only some classes checked are left out (a DETR teaches
+"nothing here" on every unmatched query, and RF-DETR has no part to switch off as YOLOX's `BoxesOnlyBCE` does);
+constant learning rate (RF-DETR's default). Measured on the scratch app's synthetic project (84 training frames,
+256 px): 2.0 s per step of 4, 43 s per epoch. Not yet: the eval predictor (6b) and published starting weights
+(Lead call pending).
 ### Planned for S7 (what runs where, on the boards) — Build 2 lead 2's plan, 2026-11-27 (CLAUDE.md rule 7); becomes as-built as bites land
 
 **What is reused** from `ADIN_SPI_OpenMV` (Nick's earlier work; read 2026-11-27 by a research helper for the lead,
