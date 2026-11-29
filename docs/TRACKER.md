@@ -973,7 +973,8 @@ this test set" for a model of another version, 5c the page)
 **Bite 6 — RF-DETR Nano as a laptop reference** (D94; time-boxed to one day)
 - [ ] a second trainable detector type, laptop only; starting weights only with their licence recorded
       *(6a, S9 builder 7: RF-DETR Nano on the Train page, trained in its tool environment on the CPU, from scratch;
-      DESIGN, As built, bite 6a. Next: 6b the eval predictor; the published COCO weights wait for Nick, via lead 6)*
+      DESIGN, As built, bite 6a; the published COCO weights wait for Nick, via lead 6)*
+      *(6b: evaluated in its tool environment, so it lines up on the Compare page; DESIGN, As built, bite 6b)*
 
 **Demo (Nick):** train a second detector with a different size or recipe; the compare page shows old vs new on
 the same test frames, and which frames each one gets wrong.
