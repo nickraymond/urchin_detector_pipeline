@@ -59,12 +59,13 @@ def check_classes(manifest: dict, class_ids) -> list[int]:
     return ids
 
 
-def detector_samples(folder: Path, number: int, split: str, class_ids=None) -> dict:
+def detector_samples(folder: Path, number: int, split: str, class_ids=None, outlines: bool = False) -> dict:
     """{"samples": [...], "left_out": [{"file", "why"}], "class_ids": [...]} for one split.
     A sample: {"file", "image" (path in datasets/images/), "sha256", "width", "height",
     "boxes": [[class_id, x, y, w, h]] (targets), "checked": [class ids that are fully checked
     here, of the run's], "ignore": [[x, y, w, h]] (boxes of the run's classes not fully
-    checked here)}. Boxes are COCO style, absolute pixels, x / y = top-left."""
+    checked here)}. Boxes are COCO style, absolute pixels, x / y = top-left. With `outlines` (S10, the instance
+    segmenter) a sample also has "polygons": each target box's COCO outline (a list of polygons), in box order."""
     manifest, coco = load(folder, number)
     ids = check_classes(manifest, class_ids if class_ids is not None
                         else default_class_ids(manifest))
@@ -85,16 +86,17 @@ def detector_samples(folder: Path, number: int, split: str, class_ids=None) -> d
             left_out.append({"file": f["file"], "why": "none of the run's classes is fully "
                                                        "checked on it"})
             continue
-        boxes, ignore = [], []
+        boxes, ignore, polygons = [], [], []
         for a in by_image.get(img["id"], []):
             if a["category_id"] in checked:
                 boxes.append([a["category_id"], *a["bbox"]])
+                polygons.append(a.get("segmentation") or [])
             elif a["category_id"] in ids:
                 ignore.append(list(a["bbox"]))
         sha, _, ext = f["image"].partition(".")
         samples.append({"file": f["file"], "sha256": sha, "width": f["width"],
                         "height": f["height"], "boxes": boxes, "checked": checked,
-                        "ignore": ignore,
+                        "ignore": ignore, **({"polygons": polygons} if outlines else {}),
                         "image": str(versions.root(folder) / "images" / f["image"])})
     return {"samples": samples, "left_out": left_out, "class_ids": ids}
 

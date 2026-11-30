@@ -999,6 +999,30 @@ segmenter's set is never taken for a detector's of the same frames. The model li
 cover error per class. Not yet (bite 2c): the segmenter on Compare (its sets are left out of Compare until then), its
 per-frame view (the link says so), and sensor widths or another model's test set (refused).
 
+**As built, instance segmenter bite 1** (S10 builder 10; `app/train/instance.py`, `samples.py` outlines,
+`loaders.detector_samples(..., outlines=True)`, `MODEL_TYPES["yoloxproto-nano-conv"/"yoloxproto-tiny-conv"]`): the
+trainer for our own `yoloxproto` (D58) as the train job's trainer `yoloxproto`, a subclass of the YOLOX trainer, so
+frames (D66), tiles, augmentation, mosaic, SimOTA, EMA, checkpoints, the box validation (D90) and the Apple GPU check
+(D65) are YOLOX's. Each target box brings its COCO outline from the version's `detector_coco.json`; `samples.make`
+moves the outline with its box (scale, crop or mosaic paste, flip) and tags each returned box with its outline's key,
+with no random draw of its own (a detector's canvases are unchanged; tested). The outline is drawn at the canvas's
+pixels and averaged to the prototypes' 1/4 grid (soft targets). Mask loss: per anchor SimOTA matched, BCE of its mask
+(coefficients x prototypes) against its box's outline over the box's cells only, mean per box, then over the matched
+anchors (YOLACT's cropped loss), weight 1.0 against YOLOX's total (not measured). The matches are read by wrapping
+the head's `get_assignments` (after yolox_mps's CPU patch), the coefficients' input by forward hooks on the head's
+`reg_convs`; the checkpoint has `yoloxproto.build`'s keys, so the convert job loads it as the candidate.
+**Builder's reading of "D114 applied per object"**: on a frame with only some run classes fully checked, an object of
+a checked class teaches box, class and mask; an object of an unchecked class teaches nothing (grey, as D66); the frame
+never teaches "nothing here" (`BoxesOnlyBCE`); validation fully checked frames only. A mask is only ever "this object
+against the rest of its own box", so an unlabeled animal nearby is never taught as anything. No outside data (the
+public sources hold boxes, no outlines); scratch starts only. **Apple GPU:** picking matched anchors from a permuted
+copy of the coefficients gave wrong gradients on the Apple GPU (worst 4.3e3 against the CPU, the run fell back to the
+CPU; the losses agreed to 1e-5); indexed in YOLOX's own (B, K, anchors) layout the worst is 5e-4 (the same family of
+fault as D65's channels-last batch; tested where an Apple GPU is). Measured on synthetic frames (8 frames of 64 px,
+round urchins, CPU, seeded): mean mask IoU of matched anchors on the 1/4 grid 0.63 after 60 epochs, 0.66 after 100,
+0.81 after 150. Not yet: mask validation and the evaluate job (mask AP / IoU per object, S9's intervals), Compare;
+the Evaluate button refuses it ("no evaluation is built for trainer yoloxproto yet").
+
 ### Planned for S7 (what runs where, on the boards) — Build 2 lead 2's plan, 2026-11-27 (CLAUDE.md rule 7); becomes as-built as bites land
 
 **What is reused** from `ADIN_SPI_OpenMV` (Nick's earlier work; read 2026-11-27 by a research helper for the lead,

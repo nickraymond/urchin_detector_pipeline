@@ -17,6 +17,16 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-29 — Sprint S10 — Instance segmenter trainer, bite 1 (S10 builder 10, paused for budget)
+**Branch:** sprint/10-instance-trainer (draft PR, not yet with QE)
+**Done:** the `yoloxproto` trainer (D58) as a train job: YOLOX's trainer plus a cropped mask loss on the anchors
+SimOTA matched, from the version's COCO outlines (moved with their boxes through crop, mosaic and flip); partly
+checked frames per object (builder's reading of D114, for lead 6 to confirm); Nano / Tiny + masks on the Train page.
+**Broke/surprised us:** the Apple GPU check failed at 4.3e3 for the new branch (losses agreed): picking anchors from a
+permuted copy of the coefficients gives wrong gradients on the Apple GPU; indexing in YOLOX's own layout gives 5e-4.
+**Next:** full suite, then QE; then mask validation + the evaluate job (bite 2), Compare (bite 3). Handoff:
+`builder10_handoff.md` in lead 6's notes folder.
+
 ## 2026-11-29 — Sprints S10 and S7 — Segmenter (bites 1-2b) and D116 part 1 (S9 builder 7, rotating)
 **Branches:** sprint/10-segmenter (PR 191, merged), sprint/10-segmenter-page (PR 193, merged), sprint/10-segmenter-eval
 (PR 196), sprint/8-gpu-test-import (PR 189), sprint/7-bench-images (PR 199)

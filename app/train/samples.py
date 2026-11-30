@@ -31,6 +31,12 @@ A sample is what app/datasets/loaders.py gives: {"image": path, "boxes": [[class
 "ignore": [[x, y, w, h]]}, boxes in frame pixels, x / y the top-left corner. Outside-data
 samples (one class) are passed with class id 0. Everything is repeatable: the same (seed, epoch,
 index) always gives the same canvas and boxes, so a run resumed mid-epoch continues exactly.
+
+Outlines (S10, the instance segmenter): a sample may carry "polygons", one list of COCO polygons per box (frame
+pixels). Each is moved with its box (scale, crop or mosaic paste, flip) and `make` returns them as "polys":
+{key: [(N, 2) arrays in canvas pixels]}; each returned box's class is then a (class id, key) pair, so a box that
+was dropped or clipped still names its own outline. No random draw depends on them: with or without outlines the
+same (seed, epoch, index) gives the same canvas and boxes.
 """
 
 from __future__ import annotations
@@ -238,8 +244,9 @@ def haze(img: np.ndarray, strength: float, veil=(70, 120, 110)) -> np.ndarray:
     return np.clip(out + 0.5, 0, 255).astype(np.uint8)
 
 
-def _piece(sample: dict, canvas: int, rng: random.Random, geometry: bool):
-    """The frame resized by `_scale`, with its boxes [[class, x0, y0, w, h]] and ignore [[x0, y0, w, h]] in its pixels."""
+def _piece(sample: dict, canvas: int, rng: random.Random, geometry: bool, piece: int = 0):
+    """The frame resized by `_scale`, with its boxes [[class, x0, y0, w, h]], ignore [[x0, y0, w, h]] and outlines
+    {(piece, box index): [(N, 2) arrays]} in its pixels (outlines only for a sample with "polygons")."""
     full = (sample["width"], sample["height"])
     s = _scale(sample, canvas, rng, geometry, full)
     img = _load(sample["image"], (max(1, round(full[0] * s)), max(1, round(full[1] * s))), sample.get("cache"))
@@ -247,7 +254,16 @@ def _piece(sample: dict, canvas: int, rng: random.Random, geometry: bool):
     sx, sy = tw / full[0], th / full[1]
     boxes = [[b[0], b[1] * sx, b[2] * sy, b[3] * sx, b[4] * sy] for b in sample["boxes"]]
     ignore = [[b[0] * sx, b[1] * sy, b[2] * sx, b[3] * sy] for b in sample.get("ignore", [])]
-    return img, boxes, ignore, s
+    polys = {}
+    if sample.get("polygons") is not None:
+        for i, (b, outline) in enumerate(zip(boxes, sample["polygons"])):
+            b[0] = (b[0], (piece, i))
+            polys[(piece, i)] = [np.asarray(p, np.float32).reshape(-1, 2) * (sx, sy) for p in outline]
+    return img, boxes, ignore, s, polys
+
+
+def _shift(polys: dict, dx: float, dy: float) -> dict:
+    return {k: [p + (dx, dy) for p in v] for k, v in polys.items()}
 
 
 def _mosaic(sample: dict, pool: list[dict], canvas: int, rng: random.Random):
@@ -257,9 +273,9 @@ def _mosaic(sample: dict, pool: list[dict], canvas: int, rng: random.Random):
     C = canvas
     big = np.full((2 * C, 2 * C, 3), GREY, np.uint8)
     xc, yc = int(rng.uniform(0.6 * C, 1.4 * C)), int(rng.uniform(0.6 * C, 1.4 * C))
-    every, ignored, first = [], [], None
+    every, ignored, first, outlines = [], [], None, {}
     for k, smp in enumerate([sample] + [pool[rng.randrange(len(pool))] for _ in range(3)]):
-        img, raw, ign, s = _piece(smp, C, rng, True)
+        img, raw, ign, s, polys = _piece(smp, C, rng, True, k)
         first = s if first is None else first
         h, w = img.shape[:2]
         if k == 0:      # top-left: the image's bottom-right corner at the centre
@@ -278,6 +294,7 @@ def _mosaic(sample: dict, pool: list[dict], canvas: int, rng: random.Random):
             continue
         big[y1:y2, x1:x2] = img[sy:sy + (y2 - y1), sx:sx + (x2 - x1)]
         dx, dy = x1 - sx, y1 - sy
+        outlines.update(_shift(polys, dx, dy))     # an outline's part outside the pasted piece is cut by its box
         # each box is cut to the part of its frame that was pasted (the earlier code kept whole boxes, which then
         # could label a neighbouring frame's pixels); one left under MIN_BOX goes at the crop's `_clip`
         for c, bx, by, bw, bh in raw:
@@ -295,7 +312,7 @@ def _mosaic(sample: dict, pool: list[dict], canvas: int, rng: random.Random):
     ox, oy = int(round(min(max(cx - C / 2, 0), C))), int(round(min(max(cy - C / 2, 0), C)))
     out = np.ascontiguousarray(big[oy:oy + C, ox:ox + C])
     return (out, [[c, x - ox, y - oy, w, h] for c, x, y, w, h in every],
-            [[x - ox, y - oy, w, h] for x, y, w, h in ignored], first)
+            [[x - ox, y - oy, w, h] for x, y, w, h in ignored], first, _shift(outlines, -ox, -oy))
 
 
 def make(sample: dict, canvas: int, seed: int, epoch: int, index: int,
@@ -314,11 +331,11 @@ def make(sample: dict, canvas: int, seed: int, epoch: int, index: int,
     if geometry and mosaic > 0 and pool:
         mosaic_rng = random.Random(f"mosaic-{seed}-{epoch}-{index}")     # its own stream: off = as before
         if mosaic_rng.random() < mosaic:
-            out, boxes, ignore, s = _mosaic(sample, pool, C, mosaic_rng)
+            out, boxes, ignore, s, polys = _mosaic(sample, pool, C, mosaic_rng)
             small = []
             return _finish(out, _clip(boxes, C, MIN_BOX, small), _clip(ignore, C, 1) + small, s, C, steps, train, geometry,
-                           rng, blur_rng, haze_rng, True)
-    img, boxes, ignore, s = _piece(sample, canvas, rng, geometry)
+                           rng, blur_rng, haze_rng, True, polys)
+    img, boxes, ignore, s, polys = _piece(sample, canvas, rng, geometry)
     th, tw = img.shape[:2]
     ox = oy = 0
     if geometry:
@@ -339,13 +356,16 @@ def make(sample: dict, canvas: int, seed: int, epoch: int, index: int,
     small = []                  # QE PR 71: a box left under MIN_BOX (cut by the edge, or small) is ignored, not dropped
     boxes = _clip([[c, x - ox, y - oy, w, h] for c, x, y, w, h in boxes], C, MIN_BOX, small)
     ignore = _clip([[x - ox, y - oy, w, h] for x, y, w, h in ignore], C, 1) + small
-    return _finish(out, boxes, ignore, s, C, steps, train, geometry, rng, blur_rng, haze_rng, False)
+    return _finish(out, boxes, ignore, s, C, steps, train, geometry, rng, blur_rng, haze_rng, False,
+                   _shift(polys, -ox, -oy))
 
 
-def _finish(out, boxes, ignore, s, C, steps, train, geometry, rng, blur_rng, haze_rng, quilted: bool) -> dict:
+def _finish(out, boxes, ignore, s, C, steps, train, geometry, rng, blur_rng, haze_rng, quilted: bool,
+            polys: dict) -> dict:
     """Flip, colour, blur and haze, the same for a single frame and a mosaic."""
     if geometry and rng.random() < 0.5:
         out = out[:, ::-1]
+        polys = {k: [np.column_stack([C - p[:, 0], p[:, 1]]) for p in v] for k, v in polys.items()}
         for b in boxes:
             b[1] = C - b[1]
         for b in ignore:
@@ -357,7 +377,8 @@ def _finish(out, boxes, ignore, s, C, steps, train, geometry, rng, blur_rng, haz
         out = ndimage.gaussian_filter(out, sigma=(sigma, sigma, 0))
     if train and steps["haze"] and haze_rng.random() < steps["haze"]:
         out = haze(out, haze_rng.uniform(*HAZE_STRENGTH), haze_rng.choice(HAZE_VEILS))
-    return {"image": np.ascontiguousarray(out), "boxes": boxes, "ignore": ignore, "scale": s, "mosaic": quilted}
+    return {"image": np.ascontiguousarray(out), "boxes": boxes, "ignore": ignore, "scale": s, "mosaic": quilted,
+            **({"polys": polys} if polys else {})}
 
 
 def frame_at(sample: dict, factor: float | None, canvas: int) -> dict:

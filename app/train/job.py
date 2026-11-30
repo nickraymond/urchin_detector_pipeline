@@ -141,6 +141,24 @@ for _size, _note in (("s", "the smaller (S6: 2.3 ms on the AE3's NPU by Vela's e
                 "augment": "Left-right flips and brightness only; the detector's crops would change the cover."}}
 
 
+# The instance segmenter (S10): our own yoloxproto (app/modeldefs/yoloxproto.py, D58), YOLOX plus a prototype-mask
+# branch, trained by app/train/instance.py from the version's COCO outlines; its frames are a detector's (D66)
+TRAINERS["yoloxproto"] = "app.train.instance:Trainer"
+for _size, _note in (("nano", "S6: placed whole on both NPUs (N6 126 + 3 of 129 steps in hardware; AE3 32.6 ms by "
+                              "Vela's estimate)"),
+                     ("tiny", "S6: placed whole on both NPUs, slower (AE3 49.7 ms by Vela's estimate)")):
+    MODEL_TYPES[f"yoloxproto-{_size}-conv"] = {
+        "name": f"YOLOX-{_size.capitalize()} + masks (instance segmenter)", "kind": "instance",
+        "trainer": "yoloxproto", "modeldef": "app.modeldefs.yoloxproto", "family": "yoloxproto", "size": _size,
+        "variant": "conv", "inputs": [256, 320], "presets": ["standard + blur + haze", "standard", "none"],
+        "defaults": {"epochs": 120, "input": 256, "augment": "standard + blur + haze", "seed": 0, "val_every": 5,
+                     "mosaic": 0.0},
+        "starts": ("scratch",), "outside": False, "mosaic": True, "licence": "Apache-2.0 (YOLOX) + own code",
+        "why": {"type": f"A box and an outline for each animal: {_note}. Our own design, trained here first (D58).",
+                **{k: _YOLOX_WHY[k] for k in ("input", "val_every", "augment", "mosaic")},
+                "epochs": "YOLOX's own 120 to start; the mask branch is new and not measured yet."}}
+
+
 usable = loaders.usable      # the one frame rule of a detector run (app/datasets/loaders.py)
 
 

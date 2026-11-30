@@ -1040,6 +1040,9 @@ the same test frames, and which frames each one gets wrong.
 - [ ] instance segmenter from the COCO outlines: on the laptop, and for the N6 if `yoloxproto` or RTMDet-Ins-tiny
       runs there in S7 (Nick, build2 spec answer 16: own permissive instance segmenters for the N6); its counts
       and cover scored like the other two
+      *(instance bite 1, S10 builder 10: the `yoloxproto` trainer (D58) as a train job, from the version's COCO
+      outlines, partly checked frames per object (D114 read per object); YOLOX Nano / Tiny + masks on the Train page;
+      DESIGN §S10 "As built, instance segmenter bite 1". Next: mask validation and the evaluate job, then Compare)*
 **Demo (Nick):** train a segmenter and an instance segmenter; the compare page shows % cover error per class
 and the same frames with each model's masks.
 **Needs:** S9; S6–S7's table.
