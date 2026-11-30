@@ -54,6 +54,8 @@ def worker_alive(pid: int, job_file: Path) -> bool:
     return str(job_file) in r.stdout
 
 
+CANCELLING = "cancelling: ending the worker"     # kept until the job ends (QE PR 125 (1))
+
 class Runner:
     def __init__(self, store: Store, root: Path, kinds: dict):
         self.store, self.root, self.kinds = store, Path(root), kinds
@@ -107,7 +109,7 @@ class Runner:
             proc = self._proc
         job = self.store.get(job_id) or {}
         self.store.set_state(job_id, "pausing", ("running", "pausing"),
-                             message="cancelling: ending the worker" if kill else
+                             message=CANCELLING if kill else
                              self._finishing(job))
         self.log(job_id, f"{what} asked{' (' + reason + ')' if reason else ''}; " +
                  ("ending the worker" if kill else "finishing the item in progress"))
@@ -119,6 +121,8 @@ class Runner:
         """What a pausing job waits for, so the greyed buttons are explained (D34a): e.g.
         "finishing frame 3 of 40; Resume appears in about 1 min"."""
         done, total = job.get("done") or 0, job.get("total")
+        if total and done >= total:     # QE PR 125 (2): every item is done, none is in progress
+            return f"finishing up after {self._item} {total} of {total}; Resume appears in a moment"
         what = f"{self._item} {done + 1}" + (f" of {total}" if total else "")
         try:
             times = list(self._times)   # appended by the follow thread
@@ -401,9 +405,11 @@ class Runner:
             eta = (round(sum(self._times) / len(self._times) * (n - i))
                    if self._times and i is not None and n is not None and n >= i else None)
             with self._lock:   # QE 10: an item read after Pause must not undo "finishing …"
-                pausing = jid in self._want and f"kill-{jid}" not in self._want
+                killing = f"kill-{jid}" in self._want           # QE PR 125 (1): nor after Cancel
+                pausing = jid in self._want and not killing
             self.store.update(jid, done=i or 0, total=n, eta_s=eta,
-                              message=self._finishing({"done": i or 0, "total": n}) if pausing
+                              message=CANCELLING if killing
+                              else self._finishing({"done": i or 0, "total": n}) if pausing
                               else f"{self._item} {i} of {n}")
             self.log(jid, "item " + json.dumps({k: v for k, v in ev.items() if k != "event"}))
         elif e == "progress":   # a kind without items (playback copy): percent + message

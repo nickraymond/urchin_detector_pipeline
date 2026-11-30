@@ -154,6 +154,12 @@ def params(folder: Path, model_id: str, predictor: str | None = None, sensor_wid
     if train.get("data") == "outside":
         raise JobError(f"Model {model_id} is pre-trained on outside data (one class, \"urchin\"): it has none of "
                        "the project's classes to score. Evaluate a run started from it instead.")
+    if recipe.get("arch", {}).get("kind") == "segmenter":          # S10 bite 2b: its own figures (D114)
+        if sensor_width is not None or test_set:
+            raise JobError("A segmenter is evaluated on its own test set at its own scale for now: sensor widths and "
+                           "another model's test set are not built for one.")
+        from app.evaluate import segment
+        return segment.params(folder, model_id, recipe)
     if not predictor and train.get("trainer") not in PREDICTORS:
         raise JobError(f"No evaluation is built for trainer {train.get('trainer')!r} yet.")
     version, ids = int(train["dataset"]["version"]), list(train["class_ids"])
