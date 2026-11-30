@@ -116,6 +116,7 @@ def test_the_job_calibrates_on_training_tiles_and_fit_json_names_weights_and_cal
     fit = convert.read_fit(fdir, "fakecam")
     assert fit["converts"] and fit["weights"] == "trained" and fit["model"]["sha256"] == p["trained"]["sha256"]
     assert fit["calibration"]["tiles"] == 2 and fit["calibration"]["split"] == "train"
+    assert fit["clamp"]["percentile"] == 99.9                     # D118: carried from int8.json to the top of fit.json
     # the same seed picks the same tiles again
     again = trained.prepare({**p, "trained": p["trained"]}, tmp_path / "again")
     assert again["from"] == cal["from"] and again["sha256"] == cal["sha256"]
@@ -182,3 +183,27 @@ def test_the_real_step_loads_best_pt_into_the_export_at_another_size(tmp_path):
     assert all(torch.allclose(a, b) for a, b in zip(want, got)) and got[0].shape[-2:] == (24, 24)
     with pytest.raises(SystemExit, match="sha256 differs"):
         to_int8.load_trained(arch, {**w, "sha256": "0" * 64})
+
+
+@pytest.mark.skipif(not (modeldefs.tools_dir() / "third_party" / "YOLOX" / "yolox" / "__init__.py").is_file(),
+                    reason="YOLOX checkout not found under tools_dir/third_party (set the tools up)")
+def test_d118_clamps_each_conv_block_at_its_percentile_and_the_export_carries_them():
+    import torch
+    from app.fit import to_int8
+    a = yolox.arch("nano", 64, ["urchin"])
+    tiles = np.random.default_rng(1).integers(0, 255, (4, 64, 64, 3)).astype(np.uint8)
+    x = torch.from_numpy(tiles[:1].astype(np.float32).transpose(0, 3, 1, 2).copy())
+    plain = yolox.build(a)
+    with torch.no_grad():
+        want = plain(x)
+    full = yolox.clamp_activations(plain, tiles, 100.0)           # at the 100th percentile nothing seen is cut
+    with torch.no_grad():
+        assert all(torch.allclose(p, q) for p, q in zip(want, plain(x)))
+    model = yolox.build(a)
+    model.load_state_dict(plain.state_dict())
+    bounds = yolox.clamp_activations(model, tiles, 50.0)
+    assert len(bounds) == len(full) > 50 and all(b["bound"] <= f["bound"] for b, f in zip(bounds, full))
+    with torch.no_grad():
+        cut = model(x)
+    assert any(not torch.allclose(p, q) for p, q in zip(want, cut))   # a median clamp changes the outputs
+    assert to_int8.CLAMP_PCT == 99.9

@@ -30,6 +30,7 @@ from app import sidecars
 CALIB_IMAGES = 20
 SEED = 0
 TILES_FILE, TILES_RECORD = "calibration.npy", "calibration.json"     # a trained model's (app/fit/trained.py)
+CLAMP_PCT, CLAMP_FILE = 99.9, "clamp.json"      # D118 (Lead call, lead 6): a trained model's activation clamp
 
 
 def quantised_files(tf_dir: Path) -> list[Path]:
@@ -132,6 +133,18 @@ def main(argv: list[str]) -> None:
     version = code_version(arch)
     h, w = arch["input"]
     names = arch["outputs"]["names"]
+    clamp = None
+    if weights:                  # D118: full int8 with a clamp per conv block at CLAMP_PCT of the training tiles
+        import importlib
+        tiles = np.load(out / TILES_FILE)
+        bounds = importlib.import_module(modeldefs.FAMILIES[arch["family"]]).clamp_activations(model, tiles, CLAMP_PCT)
+        (out / CLAMP_FILE).write_text(json.dumps(bounds, indent=1))
+        b = [x["bound"] for x in bounds]
+        clamp = {"percentile": CLAMP_PCT, "where": "after each conv block (conv, BN, activation)",
+                 "from": f"the calibration tiles (int8/{TILES_FILE}, the training split)", "layers": len(b),
+                 "bound_median": float(np.median(b)), "bound_max": max(b), "file": f"int8/{CLAMP_FILE}",
+                 "why": "D118: 8-bit ranges set by a few outlier tiles left ordinary tiles one or two steps"}
+        print(f"[to_int8] clamp at p{CLAMP_PCT} after {len(b)} conv blocks", flush=True)
 
     onnx_path = out / "model.onnx"
     print(f"[to_int8] ONNX export, opset {settings['opset']}", flush=True)
@@ -184,7 +197,7 @@ def main(argv: list[str]) -> None:
     (out / "int8.json").write_text(json.dumps({
         "arch_key": modeldefs.arch_key(arch), "input": [h, w], "outputs": names,
         "weights": "trained" if weights else "untrained, seeded", "seed": None if weights else SEED,
-        "model": weights or None,
+        "model": weights or None, "clamp": clamp,
         "calibration": calib_record or f"{CALIB_IMAGES} seeded noise images, 0-255 RGB (D55)",
         "export": settings, "code": version, "repo": repo_version(),
         "onnx_bytes": onnx_path.stat().st_size, "tflite_bytes": part.stat().st_size,

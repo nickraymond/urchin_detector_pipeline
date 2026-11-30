@@ -26,7 +26,8 @@ def main() -> None:
     if recipe.get("weights"):          # a trained model (S11): as the real step records it
         cal = json.loads((out / "calibration.json").read_text())
         cal.pop("from", None)
-        body = {**body, "weights": "trained", "seed": None, "model": recipe["weights"], "calibration": cal}
+        body = {**body, "weights": "trained", "seed": None, "model": recipe["weights"], "calibration": cal,
+                "clamp": {"percentile": 99.9, "layers": 2, "file": "int8/clamp.json"}}
     (out / "int8.json").write_text(json.dumps(body))
     time.sleep(fake.get("before_rename_seconds", 0))
     os.replace(part, out / "model_int8.tflite")
