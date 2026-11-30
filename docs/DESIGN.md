@@ -1677,6 +1677,33 @@ second half recall rose 0.643 → 0.677 and precision stayed at about 0.39 (0.38
 the loss fell 4.88 → 4.52, flattening (4.57 → 4.52 over the last 20 epochs). One run, n = 1: no claim about the
 recipe beyond "it learns", and nothing about how it does on Nick's frames.
 
+**S8, 2026-11-29 — what sets pre-training's pace (TRACKER S8).** A scratch copy of builder 4's run (`s8_squares` v2,
+7,913 Urchinbot photos, YOLOX-Nano 256, batch 32, "standard + blur + haze", 5 threads, the Apple GPU), its shrunk
+copies cloned, epoch orders 7 and 70 (a warm cache); probe scripts in `~/NereusData/urchin_detector_pipeline/
+scratch_s8_pace/` (not in git). Each stage timed after a GPU sync; medians over 10-20 steps after one warm-up step.
+
+| Stage of one step | SimOTA on the GPU (as run) | SimOTA on the CPU (the fix) |
+|---|---|---|
+| batch: decode copies + augment (5 threads) | 0.37-0.45 s | 0.38-0.46 s |
+| forward + loss (network alone: 0.018 s) | 1.05-1.20 s | 0.16-0.18 s |
+| backward | 0.10-0.12 s | 0.07 s |
+| optimizer + EMA | 0.02 s | 0.02 s |
+| **step** | **1.56-1.77 s** | **0.61-0.71 s** |
+| the trainer's own `run_epoch`, 40 steps, `nice 10` | 1.59 s | 0.70 s |
+
+One variable at a time: the CPU instead of the GPU for the whole step: 3.65 s (backward 2.2 s), so the GPU stays;
+`nice -n 10` against none: no difference (0.61 against 0.71 s, within the spread). A cProfile of the GPU forward
+put the time in YOLOX's `get_assignments` / `simota_matching` and `torch.topk`, once per image with boxes (19-24 of 32):
+small GPU operations, each waiting on the GPU. **The fix** (`app/train/yolox_mps.py`): for a batch on the Apple GPU the
+assignment (no gradient; YOLOX runs it under `no_grad`) runs on the CPU and only its results go back. On three batches
+with the trained `best.pt`: the same matches, the same loss to 6 decimals and gradients equal bit for bit. YOLOX's own
+"cpu" mode could not be used (it moves results back with `.cuda()`). The data is not what sets the pace: 0.4 s a batch,
+now most of what is left of a step.
+**Not explained:** builder 4's epochs without validation took a median of 655 s (2.65 s a step); the fastest took
+375 s (1.52 s a step, as measured here). What added about a second a step in most epochs was not measured (the laptop
+runs other sessions' suites and jobs; that is not shown to be the cause). At 0.7 s a step an epoch's training is about
+3 min; the next long run will show the real figure. n = 1 copy of one run: a measure of the step, not a promise.
+
 **S9 bite 1, 2026-11-27 — the evaluate job on a trained model. SYNTHETIC data only** (S8 builder 2's m4, YOLOX-Nano
 256, 400 epochs on `s8_squares` v1, a copy). Through `JobControl` as the app runs it, on the Apple GPU: 6 test frames,
 eval factor 0.7586 worked out from version 1's training split (the same as the trainer's), overlap 61, not capped;
