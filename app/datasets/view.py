@@ -15,6 +15,32 @@ from app.export.splits import SPLITS
 TARGET = (150, 200)     # objects per class (docs/source/mvp_spec.md; the Review page's totals)
 
 
+_CACHE: dict[tuple, dict] = {}
+_CACHE_MAX = 64
+
+
+def cached_view(folder: Path, version: dict, class_ids=None) -> dict:
+    """`training_view` once per frozen version, class pick and file state (QE PR 65: the Datasets page built it for
+    every version on each load). A frozen version does not change; the key also holds its manifest hash and the
+    detector file's size and time, so a version changed by hand is read again. DatasetError is not cached."""
+    import os
+    from app.datasets import versions
+    coco = versions.root(folder) / f"v{int(version['number'])}" / "detector_coco.json"
+    try:
+        st = os.stat(coco)
+        stamp = (st.st_size, st.st_mtime_ns)
+    except OSError:
+        stamp = None
+    key = (str(Path(folder).resolve()), int(version["number"]), version.get("hash"), stamp,
+           None if class_ids is None else tuple(sorted(int(c) for c in class_ids)))
+    if key not in _CACHE:
+        got = training_view(folder, version["number"], class_ids)
+        if len(_CACHE) >= _CACHE_MAX:
+            _CACHE.pop(next(iter(_CACHE)))           # the oldest entry
+        _CACHE[key] = got
+    return _CACHE[key]
+
+
 def training_view(folder: Path, number: int, class_ids=None) -> dict:
     """{"classes": [{id, name, default, seen: {split: {objects, frames}}, skipped: {split:
     {objects, frames}}, total, under_target}], "split_no": [files], "unchecked": [{file, split,

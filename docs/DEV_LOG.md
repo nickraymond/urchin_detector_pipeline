@@ -30,6 +30,18 @@ wrong (agreeing devices differ by about 0.004); it uses YOLOX's 0.05.
 **Next:** builder 6 takes over (handoff `builder7_handoff.md` in lead 6's notes folder): D116 part 3 (the Pi / N6 /
 AE3 `infer` routes), part 2 when Nick answers, then S10 bite 2c (segmenter on Compare).
 
+## 2026-11-29 — Sprint S8 — Carried QE items from PRs 65 and 71 (builder 8)
+**Branch:** sprint/8-qe-carried-2
+**Done:**
+- A box left under 8 px after the crop becomes an ignore region instead of background.
+- The recipe records `augment_key` beside the preset's name.
+- The Datasets page's "what training will see" is cached per version, pick and file state.
+**Broke/surprised us:** nothing. Training samples change where a box was cut under 8 px (by design), so a run from
+before this does not replay byte for byte.
+**Next:** lead 6's next item.
+
+---
+
 ## 2026-11-29 — Sprint S7 — Bite 7c: the INA3221 meter kind (builder 8)
 **Branch:** sprint/7-ina3221
 **Done:** kind "ina3221" (address 0x40-0x43, channels 1-3, bus), read by the bench agent's new PowerMonitor (reused

@@ -11,7 +11,8 @@ Adapted from Nick's earlier trainer, `ADIN_SPI_OpenMV/ml/yolox_urchin/data.py` @
   (`frame_at`, app/train/tiles.py, D90) and cuts it into tiles;
 - crop: a canvas-sized window aimed at a random box with jitter (15 % of the time anywhere, so
   backgrounds are seen); outside the frame the canvas is grey (114);
-- a box cut by the canvas edge is clipped; one left under 8 px (MIN_BOX) on a side is dropped;
+- a box cut by the canvas edge is clipped; one left under 8 px (MIN_BOX) on a side is no target, and the part of it
+  on the canvas becomes an ignore region (QE PR 71: painted grey by the trainer, so it never teaches "nothing here");
 - flip left-right half the time; colour jitter in HSV;
 - blur (a Gaussian, sigma 0.3-2.5 px) and, new in Build 2, haze (the frame fades toward one
   veil colour and loses contrast, as in turbid water) each use their own random stream, so
@@ -46,6 +47,9 @@ from app import images
 BAND = (24, 64)          # px: the shorter side of a typical target on the cameras (earlier work)
 MIN_BOX = 8              # px: a box under this on a side after cropping is dropped
 GREY = 114
+# QE PR 71: a recipe records its preset by display name ("augment") and by this stable key ("augment_key")
+PRESET_KEYS = {"none": "none", "crop only": "crop_only", "standard": "standard",
+               "standard + blur + haze": "standard_blur_haze"}
 PRESETS = {              # name -> which steps are on
     "none": {"geometry": False, "colour": False, "blur": 0.0, "haze": 0.0},
     "crop only": {"geometry": True, "colour": False, "blur": 0.0, "haze": 0.0},   # validation views
@@ -204,14 +208,18 @@ def _scale(sample: dict, canvas: int, rng: random.Random, train: bool, full: tup
     return max(0.03, min(rng.uniform(*BAND) / max(sides[len(sides) // 2], 1), 1.5))
 
 
-def _clip(boxes: list[list[float]], canvas: int, min_side: float) -> list[list[float]]:
-    """[..., x0, y0, w, h] -> the part inside the canvas as [..., cx, cy, w, h]; small ones dropped."""
+def _clip(boxes: list[list[float]], canvas: int, min_side: float, small: list | None = None) -> list[list[float]]:
+    """[..., x0, y0, w, h] -> the part inside the canvas as [..., cx, cy, w, h]; small ones dropped. With `small`
+    (a list), each dropped box that still shows on the canvas is added to it as [cx, cy, w, h] (QE PR 71): the caller
+    makes it an ignore region, so its pixels never teach "nothing here"."""
     out = []
     for *head, x0, y0, w, h in boxes:
         x1, y1 = max(0.0, x0), max(0.0, y0)
         x2, y2 = min(float(canvas), x0 + w), min(float(canvas), y0 + h)
         if x2 - x1 >= min_side and y2 - y1 >= min_side:
             out.append([*head, (x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1])
+        elif small is not None and x2 > x1 and y2 > y1:
+            small.append([(x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1])
     return out
 
 
@@ -307,7 +315,8 @@ def make(sample: dict, canvas: int, seed: int, epoch: int, index: int,
         mosaic_rng = random.Random(f"mosaic-{seed}-{epoch}-{index}")     # its own stream: off = as before
         if mosaic_rng.random() < mosaic:
             out, boxes, ignore, s = _mosaic(sample, pool, C, mosaic_rng)
-            return _finish(out, _clip(boxes, C, MIN_BOX), _clip(ignore, C, 1), s, C, steps, train, geometry,
+            small = []
+            return _finish(out, _clip(boxes, C, MIN_BOX, small), _clip(ignore, C, 1) + small, s, C, steps, train, geometry,
                            rng, blur_rng, haze_rng, True)
     img, boxes, ignore, s = _piece(sample, canvas, rng, geometry)
     th, tw = img.shape[:2]
@@ -327,8 +336,9 @@ def make(sample: dict, canvas: int, seed: int, epoch: int, index: int,
     cw, ch = min(tw - x0, C - dx), min(th - y0, C - dy)
     if cw > 0 and ch > 0:
         out[dy:dy + ch, dx:dx + cw] = img[y0:y0 + ch, x0:x0 + cw]
-    boxes = _clip([[c, x - ox, y - oy, w, h] for c, x, y, w, h in boxes], C, MIN_BOX)
-    ignore = _clip([[x - ox, y - oy, w, h] for x, y, w, h in ignore], C, 1)
+    small = []                  # QE PR 71: a box left under MIN_BOX (cut by the edge, or small) is ignored, not dropped
+    boxes = _clip([[c, x - ox, y - oy, w, h] for c, x, y, w, h in boxes], C, MIN_BOX, small)
+    ignore = _clip([[x - ox, y - oy, w, h] for x, y, w, h in ignore], C, 1) + small
     return _finish(out, boxes, ignore, s, C, steps, train, geometry, rng, blur_rng, haze_rng, False)
 
 

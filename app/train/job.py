@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from app.datasets import loaders, outside
-from app.train import models
+from app.train import models, samples
 
 # name -> "module:Class". Only names listed here can run: the job file never carries a module
 # path that came from a web form. Tests add their fake trainer here.
@@ -219,6 +219,7 @@ def build_recipe(mtype_key: str, form: dict, manifest: dict, class_ids: list[int
                          "outside": [{"key": o["key"], "licence": o["licence"]}
                                      for o in manifest.get("outside", [])]},
              "class_ids": class_ids, "tile": input_px, "epochs": epochs, "augment": augment,
+             "augment_key": samples.PRESET_KEYS.get(augment, augment),     # QE PR 71: a stable key beside the name
              "seed": seed, "start": start, "val_every": val_every,
              **({"mosaic": mosaic, "mosaic_off_last": MOSAIC_OFF_LAST} if mtype.get("mosaic") else {})}
     return key, {"arch": arch, "train": train}
