@@ -107,6 +107,16 @@ for _size, _note in (("nano", "smallest; 10.6 ms on the N6 and 26.4 ms on the AE
         "why": {"type": _note, **_YOLOX_WHY}, "licence": "Apache-2.0"}
 
 
+# D118 (Lead call, lead 6): YOLOX-Nano with ReLU6 in place of SiLU, for full-int8 board files (m1's min/max int8 lost
+# nearly all its AP50); same trainer and recipe, its arch carries variant act "relu6"
+MODEL_TYPES["yolox-nano-relu6-conv"] = {
+    **MODEL_TYPES["yolox-nano-conv"], "name": "YOLOX-Nano, ReLU6 (plain first layer)", "arch_kw": {"act": "relu6"},
+    "why": {**MODEL_TYPES["yolox-nano-conv"]["why"],
+            "type": "Nano with ReLU6 in place of SiLU: a bounded activation for 8-bit activations on the cameras (D118). "
+                    "SiLU Nano's activations reached 30-50x their usual size on a few tiles, and 8-bit ranges set by "
+                    "them left too few steps for the rest."}}
+
+
 # RF-DETR Nano (S9 bite 6, D94): a laptop reference only (it runs on no camera, S6), trained by app/train/rfdetr.py in
 # its own tool environment, on the CPU (the Apple GPU crashes inside RF-DETR, measured 2026-11-29)
 TRAINERS["rfdetr"] = "app.train.rfdetr:Trainer"
@@ -205,7 +215,7 @@ def build_recipe(mtype_key: str, form: dict, manifest: dict, class_ids: list[int
 
         from app import modeldefs
         mod = importlib.import_module(mtype["modeldef"])
-        arch = getattr(mod, "train_arch", mod.arch)(mtype["size"], input_px, class_names)
+        arch = getattr(mod, "train_arch", mod.arch)(mtype["size"], input_px, class_names, **mtype.get("arch_kw", {}))
         key = modeldefs.arch_key(arch)
     else:
         arch = {"kind": mtype["kind"], "family": mtype["family"], "size": mtype["size"],
