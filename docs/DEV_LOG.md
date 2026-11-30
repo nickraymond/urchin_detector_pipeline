@@ -17,6 +17,16 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-29 — Sprint S8 — The full pre-training run on Urchinbot is done (S7 builder 4)
+**Branch:** sprint/8-pretrain-result
+**Done:**
+- Job 2 (scratch app on :8010) was resumed at 4:31 AM, after the ReefCheck SAM job on Nick's app had ended. It finished
+  at 2:55 PM: 120 epochs, model `m1-yolox-nano-conv-256-c1`, val recall 0.677, precision 0.392, loss 4.52.
+- DESIGN §Bench results has the second half (epochs 66-120: 10.4 h, median 682 s an epoch; 22.2 h in all). TRACKER
+  S8's "a full pre-training run on Urchinbot" is closed.
+**Broke/surprised us:** nothing. The pace did not change after the resume, so the open pace item stands.
+**Next:** S8's pre-training pace item (what sets about 2.7 s per step), before the next long run.
+
 ## 2026-11-29 — Sprint S7 — Docs: telemetry item closed, the n = 2 sweep, D109-D112 (builder 8)
 **Branch:** sprint/7-docs-n2
 **Done:**

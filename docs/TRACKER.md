@@ -866,9 +866,9 @@ YOLOX detector on it as a job. Reuse first: the trainer and recipe from `ADIN_SP
       (Lead call D66; PR 93)
 - [ ] mosaic (four frames quilted into one canvas; in the earlier v2 recipe, not built here)
 - [ ] measure the warm-up rule (at least 300 steps, at most a third of the run: a guess for small datasets)
-- [ ] a full pre-training run on Urchinbot (hours; so far one epoch as a path check)
-      *Running (2026-11-28): 65 of 120 epochs on a scratch copy of `s8_squares` v2, val recall 0.643, precision
-      0.386; paused for the ReefCheck SAM job, about 10 h left (DESIGN §Bench results).*
+- [x] a full pre-training run on Urchinbot (hours; so far one epoch as a path check)
+      *Done (2026-11-29): 120 epochs on a scratch copy of `s8_squares` v2, model `m1-yolox-nano-conv-256-c1`, val
+      recall 0.677, precision 0.392, 22.2 h of epoch time over two halves (DESIGN §Bench results).*
 - [ ] pre-training's pace: about 2.7 s per step of 32 even with the shrunk copies (epochs 3-65: 495-744 s, median 660 s); find what
       sets it (data loading, the augmentation, or the GPU) before the next long run
 - [ ] carried from QE PR 125 (QE 10): (1) a late item after Cancel overwrites "cancelling" on the Jobs page;
