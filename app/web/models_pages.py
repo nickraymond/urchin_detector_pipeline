@@ -165,7 +165,9 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             try:
                 p = eval_runs.params(folder, model_id, sensor_width=int(sensor_width) if sensor_width else None,
                                      test_set=test_set or None)
-            except JobError as e:
+                p["tools_dir"] = str(cfg.tools_dir)
+                eval_runs.prepare(p)                  # S9 bite 6b: a missing tool environment, refused here
+            except (JobError, ValueError) as e:
                 return RedirectResponse(to(error=str(e)), status_code=303)
             jc.submit("evaluate", p, project=str(folder))
             return RedirectResponse(to() + ("" if sizes or back_to.startswith("/p/") else f"#{model_id}"),
