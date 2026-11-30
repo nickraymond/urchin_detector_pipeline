@@ -886,16 +886,20 @@ YOLOX detector on it as a job. Reuse first: the trainer and recipe from `ADIN_SP
       *(S9 builder 7, 2026-11-29: YOLOX's SimOTA label assignment on the Apple GPU (1.0-1.2 s of a 1.6-1.8 s step); it
       now runs on the CPU, same matches, loss and gradients: 0.6-0.7 s a step. What made most of builder 4's epochs
       about 1 s a step slower still is not measured. DESIGN §Bench results)*
-- [ ] carried from QE PR 125 (QE 10): (1) a late item after Cancel overwrites "cancelling" on the Jobs page;
+- [x] carried from QE PR 125 (QE 10): (1) a late item after Cancel overwrites "cancelling" on the Jobs page;
       (2) the pausing message can say "finishing item n+1 of n"; (3) the focused "Stop by" box does not refresh;
       (4) PR 125's pages were not opened in a browser by QE: check them in the next browser pass
+      *(S7 builder 6: (1) and (2) in `jobctl/runner.py`, (3) in `live.js` (the box follows the job around the
+      focused field's form); (4) opened on a scratch copy with a running training job, seen as in the PR)*
 - [ ] the first run on Nick's real frames (needs frames with classes marked fully checked, D64)
 - [x] the Train page's frame counts (in full / boxes only / validation) follow the class checkboxes; today they
       are for the classes ticked when the page opened (QE PR 93)
       *(`GET /p/<name>/train/counts` renders the same span, `_frame_counts.html`; train.js swaps it on each tick)*
-- [ ] carried from QE: a box cut by the canvas edge and left under 8 px is dropped, not made an ignore region
+- [x] carried from QE: a box cut by the canvas edge and left under 8 px is dropped, not made an ignore region
       (`samples._clip`, PR 71); the preset is recorded by its display name "standard + blur + haze" (PR 71);
       the Datasets page builds "what training will see" for every version on each load (PR 65)
+      *(builder 8: the box's part on the canvas becomes an ignore region; `train.augment_key` beside the name;
+      `view.cached_view` once per version, pick and file state; DESIGN, Samples and Datasets)*
 - [ ] measure the haze preset against "standard" on real frames (the earlier work found haze hurt Nano)
 - [x] a model trained on, or started from, outside data carries each source's attribution text, not only its
       key and licence (`THIRD_PARTY_LICENSES` "Outside data" asks for it; needed by S9's model list and S11's
@@ -1028,6 +1032,8 @@ the same test frames, and which frames each one gets wrong.
       *(bite 1, S10 builder 7: the trainer (plainseg S / M, a train job on synthetic masks), IoU and cover within 10
       points at validation; DESIGN §S10 "As built, bite 1". Next: the Train page's area classes, evaluate and Compare)*
       *(bite 2a: the Train page's area classes, the segmenter's frame counts and what "other" holds; DESIGN §S10)*
+      *(bite 2b: evaluated as a job: IoU, cover error and cover within 10 points per class, largest object % error,
+      with intervals; on the model list. Next 2c: Compare and its per-frame view)*
 - [ ] instance segmenter from the COCO outlines: on the laptop, and for the N6 if `yoloxproto` or RTMDet-Ins-tiny
       runs there in S7 (Nick, build2 spec answer 16: own permissive instance segmenters for the N6); its counts
       and cover scored like the other two

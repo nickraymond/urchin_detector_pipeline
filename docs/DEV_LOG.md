@@ -25,6 +25,28 @@ record show it; older records get the text from SOURCES. A test ties SOURCES' te
 **Broke/surprised us:** the recorded verdict files hold no ready attribution sentence, only its parts (title, DOI,
 licence id). The sentence in SOURCES and THIRD_PARTY_LICENSES is built from them, and `attribution_source` says
 where each part is.
+
+---
+
+## 2026-11-29 — Sprint S8 — QE PR 125's carried items (S7 builder 6)
+**Branch:** sprint/8-jobs-pr125-nits
+**Done:** a late item after Cancel keeps "cancelling"; the pausing message never says "item n+1 of n"; a focused
+Stop by field no longer freezes its job box (the box follows the job around the field's form). PR 125's pages opened
+on a scratch copy with a running CPU training job: the job panel, the model line and the Models table followed the
+run without a reload; Cancel asked first and "no" kept it running; Pause read "finishing epoch 20 of 40"; Cancel
+while pausing ended it at once.
+**Broke/surprised us:** live.js counted a focused button as a field being filled in, so a box froze after a Pause
+or Cancel button took focus; now only fields count.
+**Next:** lead 6's next item.
+
+## 2026-11-29 — Sprint S8 — Carried QE items from PRs 65 and 71 (builder 8)
+**Branch:** sprint/8-qe-carried-2
+**Done:**
+- A box left under 8 px after the crop becomes an ignore region instead of background.
+- The recipe records `augment_key` beside the preset's name.
+- The Datasets page's "what training will see" is cached per version, pick and file state.
+**Broke/surprised us:** nothing. Training samples change where a box was cut under 8 px (by design), so a run from
+before this does not replay byte for byte.
 **Next:** lead 6's next item.
 
 ---

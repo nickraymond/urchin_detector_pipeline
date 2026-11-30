@@ -628,7 +628,9 @@ came out differently:
   fully checked: they train in full and are the only ones validated on) and boxes-only ones (only some
   checked: they train on their labeled boxes, never as "nothing here"). The trainer, the Train page's check
   before Run and the Datasets page's "what training will see" all call it, so the page's counts are the
-  trainer's. In the trainer the boxes-only rule is one small module, `BoxesOnlyBCE`, put in place of YOLOX's
+  trainer's. The page builds each version's view once per process (`view.cached_view`, QE PR 65). The key is the
+  version, its manifest hash, the detector file's size and time, and the class pick, so a version edited by hand
+  is read again; at most 64 views are kept. In the trainer the boxes-only rule is one small module, `BoxesOnlyBCE`, put in place of YOLOX's
   `bcewithlog_loss`: for a flagged image it zeroes the objectness loss on every anchor without an object. It
   relies on YOLOX's loss calling the objectness loss first, over every anchor, and stops the run with a
   clear error if that is no longer so. A labeled box of a class that is not fully checked on a frame is not
@@ -667,7 +669,11 @@ came out differently:
   per epoch, frames used and left out, library versions, YOLOX's commit, `start_used`, `outside_used`).
 - **Samples (bite 4b).** numpy, Pillow and scipy only (no OpenCV in the sample path): scale so the median
   box is 24–64 px, a canvas-sized crop aimed at a box (15 % anywhere), flip, HSV jitter, blur and haze on
-  their own random streams. Presets: "standard + blur + haze" (default), "standard", "none". Order and
+  their own random streams. Presets: "standard + blur + haze" (default), "standard", "none". A recipe records
+  the preset by name (`train.augment`) and by a stable key (`train.augment_key`: `standard_blur_haze`, `standard`,
+  `none`; QE PR 71). A box left under 8 px on a side after the crop (cut by the edge, or small) is no target, and
+  its part on the canvas becomes an ignore region, painted grey by the trainer. Before, it was dropped, and its
+  pixels taught "nothing here" (QE PR 71). Order and
   augmentation are fixed by (seed, epoch, index), which is what lets a paused run end with the same weights
   as an unpaused one (tested on the CPU).
 - **Mosaic (TRACKER S8).** A recipe option, `train.mosaic` (a chance from 0 to 1, default 0: off until measured), with
@@ -981,6 +987,17 @@ detector's boxes; the frame counts (on load and on each tick or model type chang
 partly checked and fully checked validation frames; a note says what "other" holds (D114) and to tick all six packet
 classes for the camera; and the model's line says what its run's "other" holds and how many partly checked frames
 taught their checked classes only.
+
+**As built, bite 2b** (`app/evaluate/segment.py`; `run.params` and the evaluate worker hand a segmenter to it): the
+evaluate job scores a segmenter's best.pt on its version's test frames with every run class fully checked (D114), each
+whole frame as it trained. Per class ("other" and the run's, by name): IoU pooled over the frames, mean |cover error|
+in percentage points and the share of frames within 10 points, each with D92's bootstrap interval; once per eval, the
+mean |error| of the largest object % (D41: the largest connected region of one object class). One `frames.jsonl` line
+per scored frame (Pause / Resume skip them), then `metrics.json` and `eval.json` (`kind: segmenter`, what "other"
+holds). Builder's reading: the test set's key is `v<version>-<12 hex>` hashed with the class marker -1, so a
+segmenter's set is never taken for a detector's of the same frames. The model list shows IoU, cover within 10 and
+cover error per class. Not yet (bite 2c): the segmenter on Compare (its sets are left out of Compare until then), its
+per-frame view (the link says so), and sensor widths or another model's test set (refused).
 
 ### Planned for S7 (what runs where, on the boards) — Build 2 lead 2's plan, 2026-11-27 (CLAUDE.md rule 7); becomes as-built as bites land
 
@@ -1397,6 +1414,14 @@ gets p50, p95, p99 (nearest rank: the time at rank ceil(q × n) of the sorted ti
 median) and `each_n`; `inferences.jsonl` holds the times, one line per window. The card page shows per model the
 median of the window p50s, the highest p95 and p99, and the slow inferences out of all those timed. A camera card with
 it on is a diagnostic ("each inference kept", D83i) until its overhead is measured on a rig card.
+
+**QE PR 125's carried items (S8, builder 6):** a late item event read after Cancel keeps "cancelling: ending the
+worker" (`runner.CANCELLING`), as one read after Pause keeps "finishing …". When every item is done, the pausing
+message says "finishing up after item n of n", not "item n+1 of n". In `live.js` a box with a field being filled in
+(an input, textarea or select; a focused button no longer counts, clicks are the `pressed` guard's) still follows the
+job: every part is swapped except the form holding the field, which keeps its value and focus. Where the new
+fragment's shape differs (another state, a sign appears or goes; whitespace-only text is not part of the shape),
+nothing is swapped until the field loses focus, as before.
 
 **After card 37a (QE 13's run check, lead 6):** when dfu-util sees a bootloader but the OS refuses it to the agent's
 user (`LIBUSB_ERROR_ACCESS`, no udev rule on the Pi for 37c5:9206), the agent stops at the first refusal with that line
