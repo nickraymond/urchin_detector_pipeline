@@ -102,6 +102,11 @@ class Board:
         the board returns them (numpy arrays). Each board's route comes with its own bite."""
         raise BoardError(NOT_BUILT, f"this {self.kind} board cannot run real images yet (D116)")
 
+    def infer_tiles(self, name: str, tiles: list) -> list[list]:
+        """D116: every tile of one image, in order (the images stage calls this). One `infer` per tile here; a camera
+        runs all of an image's tiles in one exec (D116a)."""
+        return [self.infer(name, t) for t in tiles]
+
     def _undo(self) -> str:
         return {"pi": "delete the model files from the agent's folder on the Pi",
                 "n6": "write the backup's ROMFS0 partition back (DFU alt 3: the job's own restore, or RESTORE.md "

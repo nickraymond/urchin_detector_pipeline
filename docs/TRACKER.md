@@ -1068,6 +1068,8 @@ and the same frames with each model's masks.
       then the N6 / AE3 route (D116a))*
       *(D116 part 2, builder 11: "Score the images" decodes a run's outputs, agreement with the laptop's int8, S9's
       figures; Urchinbot's test split allowed and the default (Nick, via lead 6). Next: D115, then D116a)*
+      *(D116a, builder 11: the N6 and AE3 image route on the fake cameras. Next: a 1-image card per camera (the lead
+      writes them, QE pre-reviews))*
 - [ ] before any frame or trained weight goes through RF-DETR's own export (`app/fit/to_int8_rfdetr.py`), its
       network refusal covers the step's child processes too (today it is in-process; onnx2tf starts onnxsim as a
       child), so "0 attempts" counts all of them (QE PR 92 nit 3)

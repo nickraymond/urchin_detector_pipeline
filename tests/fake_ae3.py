@@ -21,10 +21,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.bench import romfs  # noqa: E402
-from tests import fake_several  # noqa: E402
+from tests import fake_images, fake_several  # noqa: E402
 from app.bench.agent.bench_agent import synthetic_bytes  # noqa: E402
 
 ROM = {"fomo_face_detection.tflite": 37680, "person_detect.tflite": 244256}
+NAME = "AE3"
 SERIAL = "FAKE0AE3SERIAL"
 ALTS = ((7, "RECOVERY"), (6, "ROMFS0"), (5, "RWFS"), (4, "TOC"), (3, "ROMFS1"), (2, "HE"), (1, "HP"), (0, "BOOT"))
 
@@ -143,6 +144,10 @@ def stage(s, k, code):
 
 def mpremote(s, args):
     port = args[1]
+    if s.get("mode", "app") == "app" and ("Pyboard" in port) == (NAME == "N6"):   # D116a: the image scripts, run
+        done = fake_images.answer(s, args)
+        if done is not None:
+            return done
     if "Pyboard" in port:                              # the N6: answers who it is; nothing else may be asked of it
         print("NB:N6")
         return 0
