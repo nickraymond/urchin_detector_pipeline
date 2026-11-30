@@ -172,6 +172,9 @@ def dfu_util(s, args):
     if s.get("mode", "app") != "dfu" or ("-S" in args and args[args.index("-S") + 1] != serial):
         print("dfu-util: No DFU capable USB device available")
         return 74
+    if "-l" in args and s.faults.get("dfu_access"):           # QE 13, card 37a: no udev rule for 37c5:9206
+        print("dfu-util: Cannot open DFU device 37c5:9206 found on devnum 8 (LIBUSB_ERROR_ACCESS)")
+        return 74
     if "-l" in args:
         print(dfu_list("1-1.3", serial) + (dfu_list("1-1.4", "SOMEONE_ELSE") if s.faults.get("two_devices") else ""))
         return 0
