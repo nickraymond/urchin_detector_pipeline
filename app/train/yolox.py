@@ -152,6 +152,8 @@ def decode(maps, strides=ydef.STRIDES, score=VAL_SCORE) -> list[np.ndarray]:
 
 
 class Trainer:
+    LOSS_PARTS = ("iou_loss", "conf_loss", "cls_loss")     # the epoch line's loss parts (the loss dict's keys)
+
     def __init__(self, model_dir, recipe: dict, job: dict):
         self.dir, self.arch, self.t = Path(model_dir), recipe["arch"], recipe["train"]
         limits = job.get("limits") or {}
@@ -440,7 +442,7 @@ class Trainer:
 
     def run_epoch(self, epoch: int, start_step: int, stop) -> dict:
         order = samples.order(len(self.train), self.seed, epoch)
-        total, parts = 0.0, {"iou_loss": 0.0, "conf_loss": 0.0, "cls_loss": 0.0}
+        total, parts = 0.0, dict.fromkeys(self.LOSS_PARTS, 0.0)
         if start_step and self.partial and self.partial["at"] == [epoch, start_step]:
             total, parts = self.partial["total"], dict(self.partial["parts"])   # resumed mid-epoch
             done_before = start_step
@@ -503,7 +505,7 @@ class Trainer:
             return {}
         live = {k: v.clone() for k, v in self.model.state_dict().items()}
         self.model.load_state_dict({k: v.to(live[k].dtype) for k, v in self.ema.items()})
-        export = ydef.export_module(self.model)       # eval mode, raw maps
+        detect = self._detector()
         tp = n_pred = n_true = n_tiles = 0
         out_dir = self.dir / "val_frames"
         out_dir.mkdir(exist_ok=True)
@@ -516,7 +518,7 @@ class Trainer:
                     part = flat[k:k + self.batch]
                     imgs = torch.from_numpy(np.ascontiguousarray(
                         np.stack([t for *_, t in part]).transpose(0, 3, 1, 2))).float().to(self.device)
-                    for (n, ox, oy, _), det in zip(part, decode(export(imgs))):
+                    for (n, ox, oy, _), det in zip(part, detect(imgs)):
                         if len(det):
                             th, tw = frames[n]["image"].shape[:2]
                             det = det[~tiles.cut_by_inner_edge(det, ox, oy, self.canvas, tw, th, self.eval_overlap)]
@@ -550,6 +552,12 @@ class Trainer:
         (out_dir / "epoch.txt").write_text(f"{epoch + 1}\n")
         return {"val_recall": round(recall, 4), "val_precision": round(precision, 4),
                 "val_objects": n_true, "val_tiles": n_tiles}
+
+    def _detector(self):
+        """tiles (N, 3, H, W, 0-255) -> per tile [cx, cy, w, h, score, class index] in tile pixels (S9 bite 6: the
+        RF-DETR trainer has its own)."""
+        export = ydef.export_module(self.model)       # eval mode, raw maps
+        return lambda imgs: decode(export(imgs))
 
     @staticmethod
     def _draw(img: np.ndarray, truth: np.ndarray, det: np.ndarray, path: Path) -> None:

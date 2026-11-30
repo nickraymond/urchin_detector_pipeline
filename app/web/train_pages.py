@@ -124,9 +124,10 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
         return with_project(request, name, work)
 
     def outside_param(cfg, recipe: dict) -> dict:
-        """The outside data folder goes into the job file only for a run that reads it."""
+        """The outside data folder goes into the job file only for a run that reads it; the tools folder always
+        (a trainer in a tool environment runs on its python, S9 bite 6)."""
         return ({"outside_dir": str(cfg.outside_data_dir)}
-                if recipe["train"].get("data") == "outside" else {})
+                if recipe["train"].get("data") == "outside" else {}) | {"tools_dir": str(cfg.tools_dir)}
 
     BUSY = ("scheduled", "queued", "running", "pausing", "paused", "interrupted")
 
@@ -219,6 +220,7 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
             try:
                 key, recipe = plan(folder, version, form, model_type, start_kind, start_model,
                                    lambda: cfg.outside_data_dir)
+                train_job.tool_python(recipe["train"]["trainer"], cfg.tools_dir)   # refused before a model exists
                 mdir = models.create(folder, key, recipe)
             except (loaders.DatasetError, starting.StartError, models.ModelError,
                     ValueError) as e:
@@ -252,6 +254,7 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
             try:
                 _, recipe = plan(folder, version, form, model_type, start_kind, start_model,
                                  lambda: cfg.outside_data_dir)
+                train_job.tool_python(recipe["train"]["trainer"], cfg.tools_dir)
             except (loaders.DatasetError, starting.StartError, models.ModelError,
                     ValueError) as e:
                 return back(str(e))

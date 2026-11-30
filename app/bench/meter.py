@@ -15,7 +15,7 @@ so a metered run waits IDLE_S + 1 s before each window. The figures say "not val
 that unit, kind, address and channel has passed and was saved before the run started (`meter_checks.jsonl`).
 
 A kind is a class with `start(path, board, channel)` and `stop()`; `Polled` kinds give `read(channel) -> (V, mA)`
-and the thread here does the rest. Only the fake kind is built: no meter is on the rig yet, and the chip on nereus001's
+and the thread here does the rest. Only the fake kind is built: no meter is on the rig yet, and the chip on unit 2's
 N6 and its channel are not known here (D86: channels are never guessed)."""
 
 from __future__ import annotations
@@ -210,7 +210,8 @@ def checks(data_dir) -> list[dict]:
 
 
 def validated(data_dir, unit: str, meter: dict, started: str | None) -> dict | None:
-    """The latest passed known-load check for this unit, kind, address and channel saved before the run started,
+    """The latest passed known-load check for this unit, kind, address and channel saved before the run started (or in
+    the same second: `at` and `started` are both `_now()`, to the second, so a tie counts as before),
     or None ("not validated")."""
     same = [c for c in checks(data_dir) if c.get("passed") and c.get("unit") == unit
             and all(c.get(k) == meter.get(k) for k in ("kind", "address", "channel"))
@@ -252,7 +253,7 @@ def chart(folder: Path, windows: list[dict], width: int = 480, height: int = 90,
     span_t, span_w = (t_hi - t_lo) or 1.0, (hi - lo) or 1.0
     x = lambda t: round((t - t_lo) / span_t * width, 1)                     # noqa: E731
     y = lambda mw: round(height - (mw - lo) / span_w * height, 1)            # noqa: E731
-    step = max(1, len(samples) // most)
+    step = max(1, -(-len(samples) // most))          # ceiling: never more than `most` points (QE 13/14, PR 177)
     return {"width": width, "height": height, "seconds": round(t_hi - t_lo, 1), "min_mW": lo, "max_mW": hi,
             "points": " ".join(f"{x(t)},{y(mw)}" for t, mw in samples[::step]),
             "windows": [{"x": x(w["t0"]), "w": max(0.5, round(x(w["t1"]) - x(w["t0"]), 1))}
@@ -270,7 +271,7 @@ def known_load(mc: MeterConfig, board: str, expected_mW: float, tolerance_pct: f
     """Run the meter on `board`'s channel for `seconds` with the known load attached, and compare its mean with the
     expected mW. Rows go to the run's power.jsonl like any run's."""
     m = open_meter(mc, **fake)
-    if hasattr(m, "busy"):
+    if mc.kind == "fake":                    # QE 14 (PR 177): only the fake meter has this switch
         m.busy = True                        # the fake meter: the known load is on
     t0 = time.time()
     m.start(Path(folder) / "power.jsonl", board, mc.channels[board])

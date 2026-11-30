@@ -86,3 +86,18 @@ def test_chart_has_no_rows_without_a_meter(tmp_path):
                                                   for t in range(10)))
     g = meter.chart(tmp_path, [{"t0": 2, "t1": 4}])
     assert g["seconds"] == 9 and g["windows"][0]["x"] == pytest.approx(480 * 2 / 9, abs=0.1)
+
+
+def test_qe_pr177_nits_chart_cap_and_fake_switch(tmp_path, monkeypatch):
+    (tmp_path / "power.jsonl").write_text("".join(json.dumps({"ts": t / 10, "mW": 500}) + "\n" for t in range(1199)))
+    assert len(meter.chart(tmp_path, [])["points"].split()) <= 600            # ceiling step: 1,199 rows -> 600 points
+
+    class Chip(meter.FakeMeter):                                            # a later real kind that has a `busy` too
+        pass
+    monkeypatch.setitem(meter.KINDS, "chip", Chip)
+    mc = meter.MeterConfig("unitx", "chip", "0x40", {"n6": 1}, hz=50)
+    seen = []
+    monkeypatch.setattr(Chip, "start", lambda self, *a: seen.append(self.busy))
+    monkeypatch.setattr(Chip, "stop", lambda self: None)
+    meter.known_load(mc, "n6", 900.0, 5.0, 0.0, tmp_path, sleep=lambda s: None)
+    assert seen == [False]                                                  # only the fake kind is switched to its load

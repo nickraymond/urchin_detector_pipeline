@@ -44,6 +44,13 @@ def seg_arch(input_px: int, classes: list[str]) -> dict:
     return a
 
 
+def train_arch(size: str, input_px: int, classes: list[str]) -> dict:
+    """The Train page's form of arch() (app/train/job.py build_recipe; S9 bite 6): Nano only."""
+    if size != "nano":
+        raise ValueError(f"Only RF-DETR Nano trains here, not {size!r}.")
+    return arch(input_px, classes)
+
+
 def arch(input_px: int, classes: list[str]) -> dict:
     return {
         "kind": "detector", "family": "rfdetr", "size": "nano", "variant": {},
