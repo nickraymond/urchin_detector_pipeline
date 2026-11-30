@@ -294,6 +294,7 @@ Design: DESIGN §Planned for S5; Lead calls D40–D46 (they answer SPEC Q9 and Q
 - [~] left side bar that never covers the frame, folds to a strip; sections with short labels; legend inside it
 - [~] close-up emptied on a frame change, then the frame's first object or "No objects on this frame"
 - [~] close-up zoom `[` `]`; Space hides all masks; Enter again ticks every class, once more opens the next to do
+- [~] Tab / Shift+Tab move through every object on the frame (n of N)
 
 **Carried from S4's test (S4 builder, its bite 6c)** (Nick, lead chat 2026-11-25, 9:55–10:14 PM; PR 45)
 - [x] "Labelled so far" on the Labeling page: each frame appears as soon as SAM finishes it, newest first, drawn

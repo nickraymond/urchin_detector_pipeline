@@ -51,16 +51,26 @@
     const go = () => window.viewerFocus(r[0] * f, r[1] * f, r[2] * f, r[3] * f);
     img.addEventListener("load", go, {once: true});
   }
-  function goNext() {
-    const id = nextUntagged();
-    if (id == null) { msg("No untagged urchin left on this frame.", true); return; }
-    sel = id; render(); focusOn(id); redraw();
+  // Tab / Shift+Tab (Nick, 2026-11-30): the next untagged urchin while there is one (zoomed on, bite 4b);
+  // otherwise the next or previous object in reading order, zoomed on only when the view is zoomed in
+  function goNext(back) {
+    if (!view) return;
+    const untagged = back ? null : nextUntagged();
+    if (untagged != null) { sel = untagged; render(); focusOn(untagged); redraw(); return; }
+    const order = view.order;
+    if (!order.length) { msg("No objects on this frame.", true); return; }
+    const k = order.indexOf(sel);
+    sel = order[k < 0 ? (back ? order.length - 1 : 0) : (k + (back ? -1 : 1) + order.length) % order.length];
+    render();
+    if (window.viewerZoomFactor && window.viewerZoomFactor() > 1.01) focusOn(sel);
+    redraw();
   }
 
   function render() {
     const m = selected();
+    const n = m ? view.order.indexOf(m.id) : -1;
     $("rv-selected").textContent = m
-      ? m.name + (m.score != null ? " · " + m.score.toFixed(2) : "") + (m.flag ? " · overlaps" : "") +
+      ? (n >= 0 ? (n + 1) + " of " + view.order.length + " · " : "") + m.name + (m.score != null ? " · " + m.score.toFixed(2) : "") + (m.flag ? " · overlaps" : "") +
         (m.added ? " · added" : "")
       : "";
     const box = $("rv-class");
@@ -354,7 +364,7 @@
     const k = e.key.toLowerCase();
     const type = view && (view.types || []).find(t => t.key && t.key.toLowerCase() === k);
     const m = selected();
-    if (e.key === "Tab") goNext();
+    if (e.key === "Tab") goNext(e.shiftKey);
     else if (type && m && m.urchin) act({action: "tag", mask_ids: [sel], class_id: type.id}, true);
     else if (type) msg("Select an urchin first (click it, or Tab).");
     else if (k === "x" && sel != null) act({action: "delete", mask_ids: [sel]});
