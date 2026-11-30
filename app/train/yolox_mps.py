@@ -86,6 +86,8 @@ def apply() -> None:
 
     def get_assignments(self, batch_idx, num_gt, *tensors, mode="gpu"):
         """SimOTA on the CPU for a batch on the Apple GPU (see the module docstring); elsewhere YOLOX's own."""
+        if tensors and isinstance(tensors[-1], str):          # YOLOX's CUDA-OOM retry passes "cpu" by position
+            *tensors, mode = tensors
         dev = tensors[2].device                               # bboxes_preds_per_image
         if dev.type != "mps":
             return YOLOXHead._gpu_get_assignments(self, batch_idx, num_gt, *tensors, mode=mode)
