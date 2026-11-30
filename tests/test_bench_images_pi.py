@@ -145,6 +145,9 @@ print(json.dumps([it.get_tensor(o["index"]).tobytes().hex() for o in it.get_outp
         outs = board.infer("tiny", t)
         assert [o.tobytes().hex() for o in outs] == json.loads(laptop)
         assert {o.shape for o in outs} == {(1, 8, 8, 6), (1, 4, 4, 4)} and all(o.dtype == np.int8 for o in outs)
+        io = board.load(Model("tiny", model))["io"]["tiny"]           # each output's own scale and zero point (part 2)
+        assert all(len(o["quant"]) == 2 and o["quant"][0] > 0 and isinstance(o["quant"][1], int) for o in io["outputs"])
+        assert io["input"]["quant"][0] > 0
         assert board.time("tiny", 5)["n"] == 5
     finally:
         board.close()

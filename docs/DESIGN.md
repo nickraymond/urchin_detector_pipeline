@@ -1956,7 +1956,7 @@ the tile goes to the agent in the request's JSON line (base64, with its shape an
 `input_differs`); `tile_input` makes the model's input from it (NHWC or NCHW by the input's shape, raw 0-255 RGB as
 D55 calibrates, an integer input quantised by its own scale and zero point, rounded); LiteRT or ONNX Runtime runs it
 and every output goes back base64 with shape and dtype, in the runtime's output order; LiteRT's seeded input is put
-back afterwards. Nothing is written on the Pi (no rig change). Checked on the laptop with real LiteRT: the agent's
+back afterwards; LiteRT's load answer (`io`) gives each tensor's scale and zero point, for part 2. Nothing is written on the Pi (no rig change). Checked on the laptop with real LiteRT: the agent's
 outputs equal the same interpreter's fed `tile_input`, byte for byte. The cameras: D116a.
 ### S5 bite 7 (D45): areas on the whole frame vs tiles; anemone prompts (2026-11-25)
 

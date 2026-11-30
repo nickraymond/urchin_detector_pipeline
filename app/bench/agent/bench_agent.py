@@ -84,7 +84,9 @@ def sha256(path):
 def tile_input(np, tile, shape, dtype, quant=None):
     """D116: one prepared tile (H x W x 3 uint8 RGB, D90) as the model's input tensor: NHWC or NCHW as the input's
     shape says, raw 0-255 RGB as calibrated (D55), and for an integer input quantised by its own scale and zero point
-    (q = round(x / scale) + zero point, clipped). The laptop's int8 reference (D116 part 2) calls this same function."""
+    (q = round(x / scale) + zero point, clipped). The laptop's int8 reference (D116 part 2) calls this same function.
+    numpy rounds halves to even where TFLite's own quantize rounds them away from zero (QE PR 203): harmless while
+    board and laptop both use this function; with our nano (scale ~1, whole-number pixels) no value lies on a half."""
     shape, dtype = [int(v) for v in shape], np.dtype(dtype)
     h, w = tile.shape[:2]
     if len(shape) != 4 or tile.shape != (h, w, 3):
@@ -159,7 +161,8 @@ class LiteRT:
 
     def describe(self, model):
         np = model["np"]
-        shape = lambda d: {"shape": [int(v) for v in d["shape"]], "dtype": np.dtype(d["dtype"]).name}
+        shape = lambda d: {"shape": [int(v) for v in d["shape"]], "dtype": np.dtype(d["dtype"]).name,   # noqa: E731
+                           "quant": [float(d["quantization"][0]), int(d["quantization"][1])]}       # D116 part 2
         return {"input": shape(model["inp"]), "outputs": [shape(o) for o in model["it"].get_output_details()]}
 
     def infer(self, model, raw, hwc):
@@ -1492,7 +1495,9 @@ class Agent:
     def op_infer(self, req):
         """D116: one prepared tile through a loaded model. The tile comes base64 in the request with its shape and
         sha256 (checked here first: input_differs); the raw output tensors go back base64 with shape and dtype, as
-        the runtime returned them. Nothing is written on the Pi."""
+        the runtime returned them. Nothing is written on the Pi. Line sizes (QE PR 203): a 256 px tile is 196,608
+        bytes, about 262 KB of base64 in its request line (416 px: about 692 KB); the nano's three outputs at 256 px
+        come back as about 18 KB. The rig card times one tile."""
         name = req["name"]
         if name not in self.loaded:
             raise Stop(NOT_LOADED, f"{name} is not loaded on the Pi")
