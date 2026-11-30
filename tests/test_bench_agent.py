@@ -89,7 +89,10 @@ def test_pi_board_through_the_local_transport_logs_the_copy(tmp_path):
         assert [r["state"] for r in log] == ["done"] and log[0]["fake"] is True
         assert log[0]["sha256"] == {"fit/yolox-nano-conv-256-c5": sha}
         board.install_agent()                                     # the pin files into the local folder: logged
-        assert [r["what"] for r in riglog.read(data)][0] == "copy the bench agent"
+        copy = riglog.read(data)[0]
+        assert copy["what"] == "copy the bench agent"
+        from app.bench.transport import AGENT                      # QE 13, card 43 nit: which agent went over
+        assert copy["sha256"]["bench_agent.py"] == hashlib.sha256(AGENT.read_bytes()).hexdigest()
     finally:
         board.close()
 
