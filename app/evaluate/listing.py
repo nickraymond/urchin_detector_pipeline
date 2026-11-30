@@ -26,6 +26,7 @@ from app.train import models
 
 NOTES_MAX = 2000
 KEY_SCORES = ("recall", "precision", "ap50", "within_20")   # D91's figures shown in the list, per class
+SEG_SCORES = ("iou", "cover_within_10", "cover_error_mean_abs")   # S10 bite 2b: a segmenter's, per class
 
 
 def _read_json(p: Path) -> dict | None:
@@ -68,10 +69,11 @@ def evals(mdir: Path, best_sha: str | None, version: int | None = None) -> list[
         if ev is None:
             continue
         m = _read_json(d.parent / "metrics.json") or {}
-        scores = {c: {k: (fig.get(k) or {}).get("value") for k in KEY_SCORES}
+        keys = SEG_SCORES if ev.get("kind") == "segmenter" else KEY_SCORES
+        scores = {c: {k: (fig.get(k) or {}).get("value") for k in keys}
                   for c, fig in (m.get("classes") or {}).items()}
         out.append({"key": d.parent.name, "ended": ev.get("ended", ""), "frames": ev.get("frames"),
-                    "sensor_width": ev.get("sensor_width"), "scores": scores,
+                    "sensor_width": ev.get("sensor_width"), "scores": scores, "kind": ev.get("kind", "detector"),
                     "stale": bool(best_sha and ev.get("weights_sha256") != best_sha),
                     "own": ev.get("version") == version and "model_class_ids" not in ev})
     return sorted(out, key=lambda e: (e["ended"], e["key"]), reverse=True)    # a -b re-eval sorts after its base
@@ -119,7 +121,9 @@ def row(folder: Path, mid: str, data_dir=None) -> dict:
     recorded = t.get("recorded") or [{}]
     return {"id": mid, "kind": arch.get("kind", ""), "type": t.get("model_type", arch.get("family", "")),
             "size": arch.get("size", ""), "input": t.get("tile"), "classes": arch.get("classes", []),
-            "class_names": {str(c): n for c, n in zip(t.get("class_ids") or [], arch.get("classes", []))},
+            # a segmenter's classes are "other" + the run's, and its scores are keyed by name (S10 bite 2b)
+            "class_names": ({n: n for n in arch.get("classes", [])} if arch.get("kind") == "segmenter" else
+                            {str(c): n for c, n in zip(t.get("class_ids") or [], arch.get("classes", []))}),
             "data": t.get("data", "project"), "version": version,
             "date": (recorded[0].get("at") or "")[:16].replace("T", " "),
             "epochs": t.get("epochs"), "done": len(models.read_metrics(mdir)),

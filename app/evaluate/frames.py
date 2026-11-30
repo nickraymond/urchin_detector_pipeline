@@ -50,6 +50,9 @@ def load(folder: Path, model_id: str, key: str) -> dict:
     """{"eval": eval.json, "frames": the test samples, "predictions": file -> boxes, "names": class id -> name}."""
     out = eval_folder(folder, model_id, key)
     ev = json.loads((out / "eval.json").read_text())
+    if ev.get("kind") == "segmenter":                 # S10 bite 2b: no boxes; its frames page comes with Compare (2c)
+        raise FramesError(f"Eval {key} is a segmenter's: its per-frame view is not built yet; its figures are on the "
+                          "model list.")
     ids = [int(c) for c in ev["class_ids"]]
     frames = runs.test_frames(folder, int(ev["version"]), ids)
     if not frames or not key.startswith(f"v{ev['version']}-{runs.test_hash(frames, ids)}"):

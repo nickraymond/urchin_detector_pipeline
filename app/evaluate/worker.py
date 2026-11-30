@@ -71,6 +71,9 @@ def frame(sample: dict, factor, canvas: int, overlap: int, predictor) -> tuple[l
 def main() -> None:
     job = jw.load_job()
     ctl = jw.listen()
+    if job.get("kind") == "segmenter":         # S10 bite 2b: a per-pixel segmenter's own loop and figures
+        from app.evaluate import segment
+        return segment.run(job, ctl, jw.emit)
     folder, mid = Path(job["folder"]), job["model_id"]
     mdir = models.root(folder) / mid
     recipe = models.read_recipe(mdir)

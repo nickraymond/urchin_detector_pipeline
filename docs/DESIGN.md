@@ -975,6 +975,17 @@ partly checked and fully checked validation frames; a note says what "other" hol
 classes for the camera; and the model's line says what its run's "other" holds and how many partly checked frames
 taught their checked classes only.
 
+**As built, bite 2b** (`app/evaluate/segment.py`; `run.params` and the evaluate worker hand a segmenter to it): the
+evaluate job scores a segmenter's best.pt on its version's test frames with every run class fully checked (D114), each
+whole frame as it trained. Per class ("other" and the run's, by name): IoU pooled over the frames, mean |cover error|
+in percentage points and the share of frames within 10 points, each with D92's bootstrap interval; once per eval, the
+mean |error| of the largest object % (D41: the largest connected region of one object class). One `frames.jsonl` line
+per scored frame (Pause / Resume skip them), then `metrics.json` and `eval.json` (`kind: segmenter`, what "other"
+holds). Builder's reading: the test set's key is `v<version>-<12 hex>` hashed with the class marker -1, so a
+segmenter's set is never taken for a detector's of the same frames. The model list shows IoU, cover within 10 and
+cover error per class. Not yet (bite 2c): the segmenter on Compare (its sets are left out of Compare until then), its
+per-frame view (the link says so), and sensor widths or another model's test set (refused).
+
 ### Planned for S7 (what runs where, on the boards) — Build 2 lead 2's plan, 2026-11-27 (CLAUDE.md rule 7); becomes as-built as bites land
 
 **What is reused** from `ADIN_SPI_OpenMV` (Nick's earlier work; read 2026-11-27 by a research helper for the lead,

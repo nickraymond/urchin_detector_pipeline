@@ -66,6 +66,8 @@ def test_sets(folder: Path, rows: list[dict] | None = None) -> list[dict]:
     sets: dict[str, dict] = {}
     for c in rows if rows is not None else candidates(folder):
         for e in c["row"]["evals"]:
+            if e.get("kind") == "segmenter":       # S10: a segmenter's figures come to Compare in bite 2c
+                continue
             k = test_set(e["key"])
             s = sets.setdefault(k, {"key": k, "version": int(k.split("-")[0][1:]), "frames": e["frames"],
                                     "sensor_width": e.get("sensor_width"), "models": []})

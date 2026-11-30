@@ -1023,6 +1023,8 @@ the same test frames, and which frames each one gets wrong.
       *(bite 1, S10 builder 7: the trainer (plainseg S / M, a train job on synthetic masks), IoU and cover within 10
       points at validation; DESIGN §S10 "As built, bite 1". Next: the Train page's area classes, evaluate and Compare)*
       *(bite 2a: the Train page's area classes, the segmenter's frame counts and what "other" holds; DESIGN §S10)*
+      *(bite 2b: evaluated as a job: IoU, cover error and cover within 10 points per class, largest object % error,
+      with intervals; on the model list. Next 2c: Compare and its per-frame view)*
 - [ ] instance segmenter from the COCO outlines: on the laptop, and for the N6 if `yoloxproto` or RTMDet-Ins-tiny
       runs there in S7 (Nick, build2 spec answer 16: own permissive instance segmenters for the N6); its counts
       and cover scored like the other two
