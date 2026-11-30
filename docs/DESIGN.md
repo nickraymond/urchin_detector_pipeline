@@ -2041,6 +2041,17 @@ reference. An N6 or AE3 file is compiled from its fit folder's `int8/model_int8.
 `targets/<camera>/fit.json` above the board file and uses that int8 file, refused unless its sha256 is the one fit.json
 records (`int8.tflite_sha256`). score.json and the card page name the reference.
 
+**Scoring a stopped run** (lead 6, after unit 1's card 24, an AE3 stall after 7 of 20 images; builder 11): only the
+images whose outputs are complete are scored (their images.jsonl line, written after the outputs file, and that file);
+score.json gives `images` and `of` per model, the card page says "k of n images" with why, the job's message "k of n";
+nothing is padded. "Score the images" is offered once a run has ended (any outcome but running) with at least one image.
+
+**The tile folder on every way out** (lead 6, QE 13's card 49 pre-review of card 24; builder 11): card 24 stopped in the
+images stage when the AE3's own way back failed (restore_failed). That path skipped the card's end step, so the app never
+asked to remove the RAM tile folder and logged nothing; the folder was gone by 1:10 AM all the same, by no code path of
+the app's (the agent removes it only in `tiles_clear`). Now `worker._clear_tiles` removes it, rig-logged, on every way
+out: the end step, a restore_failed stop, a refusal, any other error. A removal that fails is restore_failed and says so.
+
 **As built, D116a** (builder 11; `n6_board.camera_infer`, the agent's `camera_image_info` / `camera_images`,
 `IMAGE_INFO_SCRIPT`, `IMAGE_SCRIPT`; `Board.infer_tiles`, which the images stage now calls): the first image of a model
 asks the board once for ml.Model's tensors (shape, dtype, scale, zero point; one exec). Each image: the laptop makes the

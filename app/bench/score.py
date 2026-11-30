@@ -153,9 +153,13 @@ def score_model(folder: Path, c: dict, m: dict, lines: list[dict], board, io: di
     diff = {}                                   # output k -> [max |board - laptop| in steps, values differing, values]
     preds = {"board": {}, "laptop_int8": {}}
     agree = {"laptop_boxes": 0, "matched": 0, "board_only": 0}
-    for n, im in enumerate(images):
-        if n not in by_n:
-            raise ScoreError(f"image {n + 1} of {m['name']} has no outputs in this run (the run stopped early?)")
+    # lead 6 (unit 1, card 24: an AE3 stall after 7 of 20 images): only the images whose outputs are complete (their
+    # images.jsonl line is written after the outputs file) are scored, and every figure says "k of n"; none is padded
+    scored = [n for n in range(len(images)) if n in by_n and (folder / by_n[n]["outputs"]).is_file()]
+    if not scored:
+        raise ScoreError(f"{m['name']} has no image with complete outputs in this run: nothing to score")
+    for n in scored:
+        im = images[n]
         if ctl is not None and ctl.pause_requested():
             return None
         if cards.sha256_file(im["path"]) != im["sha256"]:
@@ -183,7 +187,7 @@ def score_model(folder: Path, c: dict, m: dict, lines: list[dict], board, io: di
         agree = {k: agree[k] + got[k] for k in agree}
         done[0] += 1
         emit("item", i=done[0], n=done[1], name=f"image {n + 1}, {m['name']}")
-    out = {"images": len(images), "agreement": {
+    out = {"images": len(scored), "of": len(images), "agreement": {
         "outputs": [{"output": k, "max_abs_diff": v[0], "differing": v[1], "values": v[2],
                      "unit": "steps" if quants[k] else "float"} for k, v in sorted(diff.items())],
         "boxes": {**agree, "match_rate": agree["matched"] / agree["laptop_boxes"] if agree["laptop_boxes"] else None,
@@ -193,7 +197,7 @@ def score_model(folder: Path, c: dict, m: dict, lines: list[dict], board, io: di
         out["not_scored"] = (f"the model has {len(arch['classes'])} classes; the outside labels have one, "
                              "\"urchin\": agreement only")
         return out
-    frames = [_sample(im) for im in images]
+    frames = [_sample(images[n]) for n in scored]
     out["figures"] = {side: metrics.figures(frames, p, [0], prep["factor"], eruns.THRESHOLD, None)
                       for side, p in preds.items()}
     return out
@@ -234,7 +238,10 @@ def run(job: dict, ctl, emit) -> None:
         raise ScoreError(f"no conversion environment at {python}: open What runs where and press \"Set up the tools\"")
     result = {"card": c["number"], "run": folder.name, "split": c["images"]["split"], "label": label(c["images"]),
               "source": c["images"]["source"], "models": {}, "started": time.strftime("%Y-%m-%dT%H:%M:%S")}
-    done = [0, len(c["images"]["images"]) * len(c["models"])]
+    names = {m["name"] for m in c["models"]}
+    ready = {(x["model"], x["n"]) for x in lines if x.get("model") in names and (folder / x["outputs"]).is_file()}
+    every = len(c["images"]["images"]) * len(c["models"])
+    done = [0, len(ready)]
     for m in c["models"]:
         if cards.sha256_file(m["path"]) != m["sha256"]:
             raise ScoreError(f"{m['name']} changed since card {c['number']} was written: its laptop reference "
@@ -254,7 +261,8 @@ def run(job: dict, ctl, emit) -> None:
     tmp = folder / f".{SCORE_NAME}.tmp"
     tmp.write_text(json.dumps(result, indent=1))
     os.replace(tmp, folder / SCORE_NAME)
-    emit("done", message=f"scored {done[1]} model × image runs ({result['label']}); results in {folder / SCORE_NAME}")
+    emit("done", message=f"scored {done[1]} of {every} model × image runs ({result['label']}); results in "
+                         f"{folder / SCORE_NAME}")
 
 
 def main() -> None:

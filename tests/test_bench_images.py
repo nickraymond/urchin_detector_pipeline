@@ -145,3 +145,25 @@ def test_the_card_page_says_what_the_images_stage_sends(site):
     n = card.save(data, card.build(data, cfg.bench, form(), outside_dir=out))
     html = TestClient(server.create_app(cfg.path), base_url="http://127.0.0.1:8000").get(f"/bench/cards/{n}").text
     assert 'id="card-images"' in html and "2 images of urchinbot's train split" in html and "16 px tiles" in html
+
+
+@pytest.mark.parametrize("stop", ["restore_failed", "no_answer"])
+def test_a_camera_run_that_stops_in_the_images_stage_still_removes_its_tile_folder_logged(site, stop):
+    """Lead 6 (unit 1, card 24): a camera's own way back failed (restore_failed), so the end step was skipped and the
+    RAM tile folder's removal was never asked or logged. Now every way out removes it, rig-logged."""
+    from app.bench import riglog
+    cfg, data, out = site
+    n = card.save(data, card.build(data, cfg.bench, form(board="ae3"), outside_dir=out))
+    card.review(data, n, "qe")
+    jc = JobControl(data / "jobs")
+    jc.register(runs.bench_kind())
+    try:
+        p = runs.params(cfg, n, fake={"fail": {"infer": stop}})
+        job = wait(jc, jc.submit("bench", p), "done", "error")
+        assert job["state"] == "error"
+    finally:
+        jc.close()
+    run = json.loads((runs.run_dir(data, p["run_id"]) / "run.json").read_text())
+    assert run["outcome"] == f"stopped: {stop}" and run["tiles_cleared"]["removed"] is True
+    tiles = [(r["what"].split()[0], r["state"]) for r in riglog.read(data) if "RAM tile folder" in r["what"]]
+    assert tiles == [("remove", "done"), ("make", "done")]                  # newest first
