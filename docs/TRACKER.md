@@ -1036,6 +1036,9 @@ and the same frames with each model's masks.
       model is evaluated on the laptop like any model; the compare page shows what converting cost
 - [ ] accuracy run on S7's bench runner: send the test frames, read back raw outputs, score as in S9 / S10; the
       gap to the laptop's 8-bit result is shown (a gap means a runtime bug)
+      *(D116, part 1, builder 7: a card's models run on Urchinbot's public images after the windows, prepared as the
+      evaluate job does; raw outputs saved; fake board only. Next: the Pi / N6 / AE3 routes (part 3); scoring waits
+      for Nick's answer on outside data)*
 - [ ] before any frame or trained weight goes through RF-DETR's own export (`app/fit/to_int8_rfdetr.py`), its
       network refusal covers the step's child processes too (today it is in-process; onnx2tf starts onnxsim as a
       child), so "0 attempts" counts all of them (QE PR 92 nit 3)

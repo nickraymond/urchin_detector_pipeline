@@ -36,8 +36,10 @@ def load_predictor(spec: str, mdir: Path, recipe: dict, job: dict):
     return getattr(importlib.import_module(module), cls)(mdir, recipe, job)
 
 
-def frame(sample: dict, factor, canvas: int, overlap: int, predictor) -> tuple[list, int]:
-    """One test frame -> ([class index, x, y, w, h, score] in native pixels, tiles used)."""
+def cut(sample: dict, factor, canvas: int, overlap: int) -> tuple[dict, tuple[int, int], list]:
+    """D90's preparation of one frame: (frame_at's result, (width, height) of the resized frame, [(ox, oy, tile)]),
+    each tile canvas x canvas x 3 uint8 RGB, grey past the frame's edge. The bench's images stage (D116) sends these
+    same tiles to a board."""
     got = samples.frame_at(sample, factor, canvas)
     img = got["image"].copy()
     for cx, cy, w, h in got["ignore"]:
@@ -49,6 +51,12 @@ def frame(sample: dict, factor, canvas: int, overlap: int, predictor) -> tuple[l
         part = img[oy:oy + canvas, ox:ox + canvas]
         tile[:part.shape[0], :part.shape[1]] = part
         cuts.append((ox, oy, tile))
+    return got, (tw, th), cuts
+
+
+def frame(sample: dict, factor, canvas: int, overlap: int, predictor) -> tuple[list, int]:
+    """One test frame -> ([class index, x, y, w, h, score] in native pixels, tiles used)."""
+    got, (tw, th), cuts = cut(sample, factor, canvas, overlap)
     found = []
     for k in range(0, len(cuts), predictor.batch):
         part = cuts[k:k + predictor.batch]

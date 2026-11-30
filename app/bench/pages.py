@@ -62,7 +62,7 @@ def register_cards(app, templates, config_path, dashboard, jobctl) -> None:
             return dashboard(request, status=503)
         form = dict(await request.form())
         try:
-            n = card.save(cfg.data_dir, card.build(cfg.data_dir, cfg.bench, form))
+            n = card.save(cfg.data_dir, card.build(cfg.data_dir, cfg.bench, form, outside_dir=cfg.outside_data_dir))
         except card.CardError as e:     # the form comes back filled in (QE PR 101 nit 3)
             return cards_view(request, cfg, str(e), {k: str(v) for k, v in form.items()}, status=400)
         return back(f"/bench/cards/{n}", note=f"Card {n} saved. It can be run once someone other than its writer has reviewed it.")
