@@ -11,7 +11,14 @@ the loss: the image batch was channels-last in memory, and with that layout YOLO
 graph gets wrong weight gradients on the Apple GPU (measured 2026-11-27, torch 2.10.0 and 2.13.0,
 already with the sum of YOLOX's first layer's output as the loss; a plain conv stack is right in
 both layouts, so the operation at fault is not isolated). app/train/yolox.py now builds a
-contiguous batch and checks the two devices against each other before every start (D65)."""
+contiguous batch and checks the two devices against each other before every start (D65).
+
+Pace (TRACKER S8 "pre-training's pace", measured 2026-11-29, DESIGN §Bench results): on the Apple GPU most of a
+training step went to SimOTA's label assignment (`get_assignments`, once per image with boxes: many small operations,
+each waiting on the GPU), not to the network (0.02 s a forward) or the data (0.4 s a batch). The assignment needs no
+gradient (YOLOX runs it under `no_grad`), so it now runs on the CPU when the batch is on the Apple GPU, and only its
+results go back: the same matches, loss and gradients bit for bit on three batches; a step of 32 at 256 px fell from
+about 1.7 s to 0.66 s. YOLOX's own "cpu" mode cannot be used: it moves the results back with `.cuda()`."""
 
 from __future__ import annotations
 
@@ -74,6 +81,19 @@ def apply() -> None:
             loss = 1 - iou ** 2
         return loss.mean() if self.reduction == "mean" else loss.sum() if self.reduction == "sum" else loss
 
+    if not hasattr(YOLOXHead, "_gpu_get_assignments"):       # apply() runs at every start: wrap once
+        YOLOXHead._gpu_get_assignments = YOLOXHead.get_assignments
+
+    def get_assignments(self, batch_idx, num_gt, *tensors, mode="gpu"):
+        """SimOTA on the CPU for a batch on the Apple GPU (see the module docstring); elsewhere YOLOX's own."""
+        dev = tensors[2].device                               # bboxes_preds_per_image
+        if dev.type != "mps":
+            return YOLOXHead._gpu_get_assignments(self, batch_idx, num_gt, *tensors, mode=mode)
+        out = YOLOXHead._gpu_get_assignments(
+            self, batch_idx, num_gt, *(t.detach().cpu() if torch.is_tensor(t) else t for t in tensors))
+        return tuple(t.to(dev) if torch.is_tensor(t) else t for t in out)
+
+    YOLOXHead.get_assignments = get_assignments
     YOLOXHead.get_output_and_grid = get_output_and_grid
     boxes_mod.bboxes_iou = bboxes_iou
     head_mod.bboxes_iou = bboxes_iou
