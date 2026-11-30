@@ -870,8 +870,11 @@ YOLOX detector on it as a job. Reuse first: the trainer and recipe from `ADIN_SP
 - [x] a full pre-training run on Urchinbot (hours; so far one epoch as a path check)
       *Done (2026-11-29): 120 epochs on a scratch copy of `s8_squares` v2, model `m1-yolox-nano-conv-256-c1`, val
       recall 0.677, precision 0.392, 22.2 h of epoch time over two halves (DESIGN §Bench results).*
-- [ ] pre-training's pace: about 2.7 s per step of 32 even with the shrunk copies (epochs 3-65: 495-744 s, median 660 s); find what
+- [x] pre-training's pace: about 2.7 s per step of 32 even with the shrunk copies (epochs 3-65: 495-744 s, median 660 s); find what
       sets it (data loading, the augmentation, or the GPU) before the next long run
+      *(S9 builder 7, 2026-11-29: YOLOX's SimOTA label assignment on the Apple GPU (1.0-1.2 s of a 1.6-1.8 s step); it
+      now runs on the CPU, same matches, loss and gradients: 0.6-0.7 s a step. What made most of builder 4's epochs
+      about 1 s a step slower still is not measured. DESIGN §Bench results)*
 - [ ] carried from QE PR 125 (QE 10): (1) a late item after Cancel overwrites "cancelling" on the Jobs page;
       (2) the pausing message can say "finishing item n+1 of n"; (3) the focused "Stop by" box does not refresh;
       (4) PR 125's pages were not opened in a browser by QE: check them in the next browser pass

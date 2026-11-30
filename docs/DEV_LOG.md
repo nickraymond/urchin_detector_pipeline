@@ -17,6 +17,17 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-29 — Sprint S8 — Pre-training's pace (S9 builder 7)
+**Branch:** sprint/8-pretrain-pace
+**Done:** timed each stage of the YOLOX step on a scratch copy of builder 4's Urchinbot run: YOLOX's SimOTA label
+assignment on the Apple GPU took 1.0-1.2 s of a 1.6-1.8 s step (the network 0.02 s, the batch 0.4 s). It now runs on the
+CPU for an Apple GPU batch (`app/train/yolox_mps.py`): the same matches, loss and gradients, 0.6-0.7 s a step.
+**Broke/surprised us:** YOLOX's own "cpu" assignment mode is CUDA-only (`.cuda()`). Builder 4's epochs ran about 1 s a
+step slower than this clean measure in most epochs (fastest epoch matched it); not measured why.
+**Next:** the next long run shows the real epoch time; the 0.4 s batch is now the largest part of a step.
+
+---
+
 ## 2026-11-29 — Sprint S8 — QE PR 120's cache points and the test_limits flake (builder 8)
 **Branch:** sprint/8-qe-carried
 **Done:**

@@ -218,6 +218,39 @@ def test_wrong_apple_gpu_gradients_send_the_run_to_the_cpu_with_a_warning(run, m
     assert d["gpu_check"]["worst_relative_difference"] > 1
 
 
+@pytest.mark.skipif(not _mps(), reason="needs the Apple GPU")
+def test_on_the_apple_gpu_simota_runs_on_the_cpu_with_the_same_loss_and_gradients(run):
+    """TRACKER S8 "pre-training's pace": the label assignment runs on the CPU for a batch on the Apple GPU
+    (app/train/yolox_mps.py); YOLOX's own assignment on the GPU gives the same loss and gradients."""
+    import torch
+    from concurrent.futures import ThreadPoolExecutor
+    from yolox.models.yolo_head import YOLOXHead
+    from app.train.yolox import Trainer
+    mdir, recipe = run("a")
+    t = Trainer(mdir, recipe, {"limits": {"device": "mps", "threads": 2}})
+    t.load()
+    t.load()                                              # apply() twice: wrapped once, not twice
+    assert YOLOXHead.get_assignments is not YOLOXHead._gpu_get_assignments
+    with ThreadPoolExecutor(2) as pool:
+        imgs, targets, made = t._batch([0, 1, 2, 3], pool, 0, t.train, True)
+    got = {}
+    for tag in ("cpu", "gpu"):
+        wrapped = YOLOXHead.get_assignments
+        if tag == "gpu":
+            YOLOXHead.get_assignments = YOLOXHead._gpu_get_assignments
+        try:
+            t.model.zero_grad(set_to_none=True)
+            t.model.head.bcewithlog_loss.begin(torch.ones(4, dtype=torch.bool, device=t.device), 0)
+            out = t.model(imgs, targets)
+            out["total_loss"].backward()
+            got[tag] = (float(out["total_loss"]), [p.grad.cpu().clone() for p in t.model.parameters()
+                                                    if p.grad is not None])
+        finally:
+            YOLOXHead.get_assignments = wrapped
+    assert got["cpu"][0] == pytest.approx(got["gpu"][0], rel=1e-6)
+    assert all(torch.allclose(a, b, rtol=1e-4, atol=1e-7) for a, b in zip(got["cpu"][1], got["gpu"][1]))
+
+
 def test_validation_keeps_at_most_100_boxes_per_canvas():
     """An untrained head can score thousands of cells above the cut-off; decode caps them."""
     import torch
