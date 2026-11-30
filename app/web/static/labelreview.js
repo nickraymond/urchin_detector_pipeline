@@ -134,7 +134,8 @@
     const row = document.querySelector('#label-frames tr[data-file="' + CSS.escape(view.frame) + '"]');
     if (row) row.querySelector(".st").textContent = st.accepted ? "accepted" : "to do";
     frames[at].accepted = st.accepted;
-    $("todo-count").textContent = frames.filter(f => !f.accepted).length;
+    if (!document.getElementById("filter-note"))   // a filtered list holds only some frames
+      $("todo-count").textContent = frames.filter(f => !f.accepted).length;
   }
   // never show a mask of another frame (Nick, 2026-11-30): the close-up is emptied first
   function clearCloseup(text) {

@@ -259,3 +259,28 @@ def test_side_panel_raw_frame_closeup_zoom_and_enter_again(tmp_path):
     assert r["state"]["accepted"]
     r = client.post(f"/p/p/labels/act/{F}", json={"action": "undo"}).json()
     assert r["state"]["checked"] == before and r["state"]["accepted"]
+
+
+def test_frame_list_filter_by_class_and_order_by_count(tmp_path):
+    """Nick 2026-11-30: frames holding every ticked class, most / fewest objects first, after review."""
+    client, folder = labeled(tmp_path, 3)
+    page = client.get("/p/p/labels?sort=most").text
+    assert 'id="filter-note"' in page and "<th>Objects</th>" in page and 'id="todo-count">3<' in page
+    # every synthetic frame: 2 untagged urchins (count toward each urchin type) and a sea star
+    page = client.get("/p/p/labels?has=3").text   # sea star
+    assert "<b>3</b> frames with sea star" in page
+    # delete the sea star on one frame: it drops out of the filter, and its count falls for "most"
+    v = client.get(f"/p/p/labels/frame/{F}").json()
+    star = next(m["id"] for m in v["masks"] if m["name"] == "sea star")
+    client.post(f"/p/p/labels/act/{F}", json={"action": "delete", "mask_ids": [star]})
+    page = client.get("/p/p/labels?has=3").text
+    assert "<b>2</b> frames with sea star" in page and F not in page.split('id="label-frames"')[1]
+    page = client.get("/p/p/labels?has=1&has=3&sort=fewest").text   # purple (untagged counts) and sea star
+    assert "<b>2</b> frames with purple urchin and sea star" in page
+    rows = page.split('id="label-frames"')[1]
+    assert rows.count('class="n-count">3<') == 2       # 2 untagged urchins once + 1 sea star
+    page = client.get("/p/p/labels?sort=fewest").text.split('id="label-frames"')[1]
+    assert page.index(F) < page.index("v_aaaaaa_1.png")   # F has one object fewer
+    assert "No object class with id 99" in client.get("/p/p/labels?has=99").text
+    page = client.get("/p/p/labels?has=4").text   # sunflower sea star: on no frame
+    assert "<b>0</b> frames with sunflower sea star" in page and "run SAM on the" not in page

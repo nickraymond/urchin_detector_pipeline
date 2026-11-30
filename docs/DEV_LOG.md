@@ -25,6 +25,8 @@ set to the first object; `[` `]` close-up zoom; Space = raw frame; Enter / Enter
 checked, next to do. Self-tested on a scratch app copy (synthetic project, port 8012).
 **Broke/surprised us:** the close-up's `display: block` overrode `hidden`, which is why an old frame's mask stayed and a
 broken icon showed. Enter ticked nothing on reefcheck_r1: its class is plain "urchin", outside D64a.
+Then Tab / Shift+Tab through every object (PR 215) and, stacked on it, the frame list filter by class with
+most / fewest first (D120, sprint/5-review-filter).
 **Next:** QE 14; Nick re-checks on reefcheck_r1 after merge.
 
 ## 2026-11-29 — Sprints S7 and S9 — D116 parts 2-4, D116a and D115: real images on the boards, scored (builder 11)
