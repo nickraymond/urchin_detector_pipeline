@@ -60,9 +60,9 @@
   function render() {
     const m = selected();
     $("rv-selected").textContent = m
-      ? "Selected: " + m.name + " (" + m.kind + (m.score != null ? ", score " + m.score.toFixed(2) : "") +
-        (m.flag ? ", overlapped another mask" : "") + (m.added ? ", added by hand" : "") + ")"
-      : "Click a mask to select it.";
+      ? m.name + (m.score != null ? " · " + m.score.toFixed(2) : "") + (m.flag ? " · overlaps" : "") +
+        (m.added ? " · added" : "")
+      : "";
     const box = $("rv-class");
     box.disabled = !m;
     box.value = "";
@@ -75,14 +75,15 @@
       const b = el("button", "rv-type");
       b.type = "button"; b.dataset.type = t.id; b.disabled = !(m && m.urchin);
       const sw = el("span", "swatch"); sw.style.background = colourOf(t.id);
-      b.append(sw, t.name + (t.key ? " (" + t.key + ")" : ""));
+      b.append(sw, t.name);
+      if (t.key) b.append(el("kbd", null, t.key));
       b.title = "Tag the selected urchin " + t.name;
       return b;
     }));
     const all = $("rv-tag-all");
     all.hidden = !types.length;
     if (types.length) {
-      all.textContent = "Tag all remaining as " + types[0].name + " (" + view.untagged.length + ")";
+      all.textContent = "Tag rest " + types[0].name + " (" + view.untagged.length + ")";
       all.dataset.type = types[0].id;
       all.disabled = !view.untagged.length;
     }
@@ -92,14 +93,14 @@
         "&zoom=" + ZOOMS[cz] + "&v=" + version;
       cu.hidden = false;
       $("rv-noobj").hidden = true;
-    } else clearCloseup(view.masks.some(k => k.kind === "object") ? "Nothing selected: click a mask, or Tab." : "No objects on this frame.");
-    $("rv-cz").textContent = ZOOMS[cz] + "×";
+    } else clearCloseup(view.masks.some(k => k.kind === "object") ? "Click a mask or press Tab" : "No objects on this frame");
+    viewer.querySelectorAll("[data-czi]").forEach(b => b.classList.toggle("on", Number(b.dataset.czi) === cz));
     const st = view.state;
     viewer.querySelector('[data-rv="accept"]').hidden = st.accepted;
     viewer.querySelector('[data-rv="reopen"]').hidden = !st.accepted;
-    $("rv-status").textContent = (st.accepted ? "Accepted." : "To do.") +
-      (view.untagged.length ? " " + view.untagged.length + " untagged urchin" +
-       (view.untagged.length > 1 ? "s" : "") + " (grey)." : "");
+    $("rv-status").textContent = (st.accepted ? "Accepted" : "To do") +
+      (view.untagged.length ? " · " + view.untagged.length + " untagged" : "");
+    $("rv-status").classList.toggle("done", st.accepted);
     // legend: this frame's masks per class
     const counts = {};
     view.masks.forEach(k => { counts[k.name] = counts[k.name] || {n: 0, colour: k.colour, kind: k.kind}; counts[k.name].n++; });
@@ -107,7 +108,7 @@
     lg.replaceChildren(...Object.entries(counts).map(([name, c]) => {
       const s = el("span", "lg-item");
       const sw = el("span", "swatch"); sw.style.background = c.colour;
-      s.append(sw, " " + name + ": " + c.n + (c.kind === "object" ? " ☐" : ""));
+      s.append(sw, " " + name + " " + c.n);
       return s;
     }), el("span", "lg-note", "☐ objects are boxed; areas (kelp, rock) are not"));
     viewer.querySelectorAll('input[name="rv-split"]').forEach(r => {
@@ -144,7 +145,7 @@
   }
   async function load(i, keepSel) {
     at = i;
-    if (!keepSel) { sel = null; view = null; clearCloseup("Loading…"); }
+    if (!keepSel) { sel = null; view = null; clearCloseup(" "); }
     const file = frames[i].file;
     document.querySelectorAll("#label-frames tr").forEach(r =>
       r.classList.toggle("current", r.dataset.file === file));
@@ -206,7 +207,7 @@
     adding = on;
     window.viewerBoxMode = on;
     $("rv-add").classList.toggle("on", on);
-    $("rv-add").textContent = on ? "Click on it or drag a box… (click here or Esc: cancel)" : "Add a missed object";
+    $("rv-add").textContent = on ? "Click it or drag a box · Esc cancels" : "+ Object";
   }
   async function addAt(body) {
     setAdding(false);
@@ -277,10 +278,10 @@
     const st = view.state;
     if (!st.accepted) {
       await act({action: "accept"});
-      if (view.state.accepted) msg("frame accepted · Enter again: fully checked for every class", true);
+      if (view.state.accepted) msg("Accepted · Enter: fully checked", true);
     } else if (data.class_info.some(c => !st.checked.includes(c.id))) {
       await act({action: "checked_all"});
-      msg("fully checked for every class · Enter again: the next frame to do", true);
+      msg("Fully checked · Enter: next frame", true);
     } else {
       const j = nextTodo();
       if (j >= 0) window.viewerShow(j); else msg("Every frame is accepted.", true);
@@ -288,8 +289,8 @@
   }
   function toggleMasks() {
     masksOff = !masksOff;
-    $("rv-masks").textContent = (masksOff ? "Show all masks" : "Hide all masks") + " (Space)";
-    $("rv-masks-top").textContent = "Masks: " + (masksOff ? "off" : "on") + " (Space)";
+    $("rv-masks").setAttribute("aria-checked", String(!masksOff));
+    $("rv-masks-top").textContent = masksOff ? "Masks off" : "Masks on";
     if (at >= 0) redraw();
   }
   function closeupZoom(step) {
@@ -298,8 +299,8 @@
   }
   $("rv-masks").addEventListener("click", e => { e.currentTarget.blur(); toggleMasks(); });
   $("rv-masks-top").addEventListener("click", e => { e.currentTarget.blur(); toggleMasks(); });
-  viewer.querySelectorAll("[data-cz]").forEach(b => b.addEventListener("click", () => {
-    b.blur(); closeupZoom(Number(b.dataset.cz));
+  viewer.querySelectorAll("[data-czi]").forEach(b => b.addEventListener("click", () => {
+    b.blur(); closeupZoom(Number(b.dataset.czi) - cz);
   }));
   viewer.querySelectorAll('input[name="rv-mode"]').forEach(r => r.addEventListener("change", () => {
     mode = r.value; redraw();
@@ -319,14 +320,18 @@
   const panel = viewer.querySelector(".v-review");
   // the side panel: the picture fits in the width left of it (viewer.js reads data-inset)
   function sizePanel() {
-    const w = panel.classList.contains("collapsed") ? 34 : 300;
+    const w = panel.classList.contains("collapsed") ? 44 : 320;
     viewer.dataset.inset = String(w);
+    viewer.dataset.side = "left";
     viewer.style.setProperty("--side", w + "px");
     if (window.viewerFit) window.viewerFit();
   }
   function togglePanel() {
     panel.classList.toggle("collapsed");
-    panel.querySelector(".rv-toggle").textContent = panel.classList.contains("collapsed") ? "◂ Review (`)" : "Hide ▸ (`)";
+    const t = panel.querySelector(".rv-toggle"), shut = panel.classList.contains("collapsed");
+    t.textContent = shut ? "»" : "«";
+    t.title = (shut ? "Show" : "Hide") + " the panel (`)";
+    t.setAttribute("aria-label", t.title);
     sizePanel();
   }
   panel.querySelector(".rv-toggle").addEventListener("click", togglePanel);

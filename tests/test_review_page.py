@@ -231,7 +231,7 @@ def test_side_panel_raw_frame_closeup_zoom_and_enter_again(tmp_path):
     client, folder = labeled(tmp_path)
     page = client.get("/p/p/labels").text
     for part in ('class="viewer has-legend has-side"', 'id="rv-noobj"', 'id="rv-masks"', 'id="rv-masks-top"',
-                 'data-cz="1"', "<b>Space</b>", 'id="rv-legend"'):
+                 'data-czi="3"', 'id="rv-legend"'):
         assert part in page, part
     assert page.index('id="review-panel"') < page.index('id="rv-legend"')   # the legend is in the panel
     v = client.get(f"/p/p/labels/frame/{F}").json()

@@ -161,39 +161,100 @@ table.jobs progress { width: 110px; }
 button.primary { background: #2e7d32; color: #fff; border-color: #2e7d32; font-weight: 600; }
 .job-banner { margin: 8px 0; }
 /* Label review (S5 bite 3a): the review panel inside the large viewer */
-/* the panel is a side bar on the right (Nick 2026-11-30: the image is never covered); viewer.js fits the
-   picture in the width left of it (data-inset), --side moves the buttons on the image clear of it */
-.viewer .v-review { position: absolute; z-index: 3; top: 0; right: 0; bottom: 0; width: 300px; box-sizing: border-box; overflow-y: auto; padding: 8px 10px; background: #262626; border-left: 1px solid #444; color: #eee; font-size: 13px; }
-.viewer.has-side .v-next { right: calc(var(--side, 0px) + 12px); }
-.viewer.has-side .v-close { right: calc(var(--side, 0px) + 12px); }
-.viewer.has-side .v-masks { top: 12px; right: calc(var(--side, 0px) + 112px); font-size: 14px; padding: 6px 12px; }
-.viewer.has-side.has-legend .v-caption { max-width: calc(100% - var(--side, 0px) - 300px); }
-.viewer .v-review .v-legend { position: static; display: flex; flex-wrap: wrap; justify-content: flex-start; margin: 6px 0; padding: 0; background: none; }
-.viewer .v-review .rv-noobj { margin: 4px 0; padding: 14px 8px; border: 1px dashed #666; border-radius: 4px; color: #bbb; text-align: center; }
-.viewer .v-review .hint { color: #aaa; }
-.viewer .v-review .rv-row { margin: 4px 0; }
-.viewer .v-review button { position: static; background: rgba(255, 255, 255, .92); color: #222; padding: 3px 8px; margin: 2px 2px 2px 0; }
-.viewer .v-review button:disabled { opacity: .5; cursor: default; }
-.viewer .v-review input[type=search] { width: 100%; box-sizing: border-box; }
-.viewer .v-review input[type=range] { width: 170px; vertical-align: middle; }
-.viewer .v-review .rv-msg { color: #ffd479; min-height: 1em; }
-.viewer .v-review .rv-msg.ok { color: #9fe39f; }
-#label-frames tr.current td { background: #fff7d6; }
-.viewer .v-review .rv-toggle { float: right; margin: -2px -4px 0 0; }
-.viewer .v-review.collapsed { width: 34px; padding: 8px 3px; overflow: hidden; }
-.viewer .v-review.collapsed > :not(.rv-toggle) { display: none; }
-.viewer .v-review.collapsed .rv-toggle { float: none; margin: 0; writing-mode: vertical-rl; padding: 8px 3px; }
-.viewer .v-review #rv-checked label { display: inline-block; margin-right: 6px; white-space: nowrap; }
-#label-totals progress { width: 120px; }
+/* Review labels side panel (D119, Nick 2026-11-30): a left side bar beside the frame, never over it.
+   viewer.js fits the picture in the width right of it (data-inset, data-side); --side moves the
+   buttons on the image clear of it. */
+.viewer.has-side { --rv-bg: #1c1d21; --rv-line: #2e3036; --rv-ctl: #2a2c31; --rv-ctl-hi: #34373e; --rv-bd: #3c3f46;
+  --rv-text: #e8e9eb; --rv-muted: #9a9ea6; --rv-accent: #2f7cf6; --rv-danger: #f26b6b; }
+.viewer.has-side .v-prev { left: calc(var(--side, 0px) + 12px); }
+.viewer.has-side.has-legend .v-caption { left: calc(var(--side, 0px) + 12px); max-width: calc(100% - var(--side, 0px) - 320px); }
+.viewer.has-side .v-masks { top: 12px; right: 112px; font-size: 14px; padding: 6px 12px; }
+.viewer.has-side > button, .viewer.has-side .v-caption { background: rgba(28, 29, 33, .82); border: 1px solid rgba(255, 255, 255, .12); color: var(--rv-text); }
+.viewer.has-side > button:hover { background: rgba(52, 55, 62, .95); }
+.viewer .v-review { position: absolute; z-index: 3; top: 0; left: 0; bottom: 0; width: 320px; box-sizing: border-box; display: flex; flex-direction: column;
+  background: var(--rv-bg); border-right: 1px solid var(--rv-line); color: var(--rv-text); font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; user-select: none; }
+.viewer .v-review button { position: static; }
+.viewer .v-review kbd { display: inline-block; min-width: 1.4em; padding: 0 4px; border: 1px solid var(--rv-bd); border-bottom-width: 2px; border-radius: 4px;
+  background: #15161a; color: var(--rv-muted); font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; text-align: center; }
+.viewer .v-review .rv-head, .viewer .v-review .rv-foot { max-width: none; margin: 0; background: var(--rv-bg); color: inherit; font-size: inherit; }   /* not the page header / footer */
+.viewer .v-review .rv-head { display: flex; align-items: center; gap: 10px; height: 52px; flex: none; padding: 0 12px 0 20px; border-bottom: 1px solid var(--rv-line); }
+.viewer .v-review .rv-title { font-size: 14px; font-weight: 600; }
+.viewer .v-review .rv-badge { padding: 1px 8px; border-radius: 999px; background: var(--rv-ctl); color: var(--rv-muted); font-size: 12px; }
+.viewer .v-review .rv-badge.done { background: rgba(46, 160, 67, .18); color: #6fdd8b; }
+.viewer .v-review .rv-icon { margin-left: auto; width: 28px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--rv-muted); font-size: 16px; cursor: pointer; }
+.viewer .v-review .rv-icon:hover { background: var(--rv-ctl); color: var(--rv-text); }
+.viewer .v-review .rv-body { flex: 1; overflow-y: auto; }
+.viewer .v-review .rv-sec:last-child { border-bottom: 0; }
+.viewer .v-review .rv-sec { padding: 22px 20px; border-bottom: 1px solid var(--rv-line); }
+.viewer .v-review h3 { margin: 0 0 14px; color: var(--rv-muted); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.viewer .v-review .rv-sub { margin: 18px 0 8px; color: var(--rv-muted); font-size: 12px; }
+.viewer .v-review .rv-sub:first-of-type { margin-top: 0; }
+.viewer .v-review .rv-line { display: flex; align-items: center; gap: 10px; margin: 12px 0 0; }
+.viewer .v-review .rv-label { flex: none; width: 52px; color: var(--rv-muted); }
+.viewer .v-review .rv-keys { margin-left: auto; display: flex; gap: 3px; }
+.viewer .v-review .rv-closewrap { aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: #111214; border: 1px solid var(--rv-line); }
+.viewer .v-review img.rv-closeup { position: static; transform: none; display: block; width: 100%; height: 100%; object-fit: cover; cursor: default; }
 .viewer .v-review img.rv-closeup[hidden] { display: none; }   /* else display: block shows an old or broken picture */
-.viewer .v-review img.rv-closeup { position: static; transform: none; display: block; width: 100%; max-width: 100%; margin: 4px 0; border-radius: 4px; cursor: default; }
-.viewer .v-review .rv-type .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 3px; }
+.viewer .v-review .rv-noobj { display: flex; height: 100%; margin: 0; align-items: center; justify-content: center; padding: 0 16px; color: var(--rv-muted); text-align: center; }
+.viewer .v-review .rv-noobj[hidden] { display: none; }
+.viewer .v-review .rv-selected { margin: 12px 0 0; font-weight: 500; }
+.viewer .v-review .rv-selected:empty { display: none; }
+.viewer .v-review .rv-types { margin-top: 12px; }
+.viewer .v-review .rv-btn, .viewer .v-review .rv-types button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 12px;
+  border: 1px solid var(--rv-bd); border-radius: 6px; background: var(--rv-ctl); color: var(--rv-text); font: inherit; cursor: pointer; white-space: nowrap; }
+.viewer .v-review .rv-btn:hover:not(:disabled), .viewer .v-review .rv-types button:hover:not(:disabled) { background: var(--rv-ctl-hi); }
+.viewer .v-review button:disabled { opacity: .45; cursor: default; }
+.viewer .v-review .rv-wide { width: 100%; margin: 12px 0 0; }
+.viewer .v-review .rv-wide[hidden] { display: none; }
+.viewer .v-review .rv-danger { color: var(--rv-danger); }
+.viewer .v-review .rv-primary { flex: 1; height: 36px; border-color: var(--rv-accent); background: var(--rv-accent); color: #fff; font-weight: 600; }
+.viewer .v-review .rv-primary:hover:not(:disabled) { background: #4a8ff8; }
+.viewer .v-review .rv-primary kbd { border-color: rgba(255, 255, 255, .35); background: rgba(0, 0, 0, .18); color: #fff; }
+.viewer .v-review .rv-btn[hidden] { display: none; }
+.viewer .v-review .rv-add.on { border-color: #e0a526; background: rgba(224, 165, 38, .18); color: #ffd479; white-space: normal; height: auto; padding: 4px 10px; }
+.viewer .v-review .rv-types { display: grid; gap: 6px; }   /* a class list, as in Roboflow: swatch, name, key */
+.viewer .v-review .rv-types button { justify-content: flex-start; gap: 8px; }
+.viewer .v-review .rv-types kbd { margin-left: auto; }
+.viewer .v-review .rv-types:empty { display: none; }
+.viewer .v-review .rv-type .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.viewer .v-review input[type=search], .viewer .v-review select { flex: 1; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 8px;
+  border: 1px solid var(--rv-bd); border-radius: 6px; background: #15161a; color: var(--rv-text); font: inherit; }
+.viewer .v-review input[type=search]:focus, .viewer .v-review select:focus { outline: 2px solid var(--rv-accent); outline-offset: -1px; }
+.viewer .v-review input[type=range] { flex: 1; accent-color: var(--rv-accent); }
+.viewer .v-review .rv-seg { display: inline-flex; padding: 2px; border: 1px solid var(--rv-bd); border-radius: 7px; background: #15161a; }
+.viewer .v-review .rv-seg-full { display: flex; }
+.viewer .v-review .rv-seg button, .viewer .v-review .rv-seg label { flex: 1; }
+.viewer .v-review .rv-seg button, .viewer .v-review .rv-seg span { display: block; padding: 3px 9px; border: 0; border-radius: 5px; background: none; color: var(--rv-muted); font: inherit; text-align: center; cursor: pointer; white-space: nowrap; }
+.viewer .v-review .rv-seg input { position: absolute; opacity: 0; pointer-events: none; }
+.viewer .v-review .rv-seg button.on, .viewer .v-review .rv-seg input:checked + span { background: var(--rv-ctl-hi); color: var(--rv-text); box-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
+.viewer .v-review .rv-seg input:focus-visible + span { outline: 2px solid var(--rv-accent); }
+.viewer .v-review .rv-switch { position: relative; width: 34px; height: 20px; padding: 0; border: 0; border-radius: 999px; background: var(--rv-bd); cursor: pointer; }
+.viewer .v-review .rv-switch span { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .12s; }
+.viewer .v-review .rv-switch[aria-checked=true] { background: var(--rv-accent); }
+.viewer .v-review .rv-switch[aria-checked=true] span { left: 16px; }
+.viewer .v-review .rv-checks { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
+.viewer .v-review .rv-checks label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.viewer .v-review input[type=checkbox] { accent-color: var(--rv-accent); }
+.viewer .v-review .v-legend { position: static; display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 4px 12px; margin: 10px 0 0; padding: 0; background: none; color: var(--rv-muted); font-size: 12px; }
+.viewer .v-review .v-legend .lg-note { display: none; }
+.viewer .v-review .v-legend .swatch { width: 10px; height: 10px; border-radius: 2px; vertical-align: 0; }
+.viewer .v-review .rv-foot { flex: none; padding: 16px 20px 20px; border-top: 1px solid var(--rv-line); }
+.viewer .v-review .rv-actions { display: flex; gap: 10px; }
+.viewer .v-review .rv-actions .rv-btn { height: 36px; }
+.viewer .v-review .rv-msg { margin-bottom: 10px; color: #ffd479; font-size: 12px; }
+.viewer .v-review .rv-msg.ok { color: #6fdd8b; }
+.viewer .v-review .rv-msg:empty { display: none; }
+.viewer .v-review .rv-hint { margin: 8px 0 0; color: var(--rv-muted); font-size: 11px; }
+.viewer .v-review.collapsed { width: 44px; }
+.viewer .v-review.collapsed .rv-body, .viewer .v-review.collapsed .rv-foot, .viewer .v-review.collapsed .rv-title, .viewer .v-review.collapsed .rv-badge { display: none; }
+.viewer .v-review.collapsed .rv-head { padding: 0 7px; }
+#label-frames tr.current td { background: #fff7d6; }
+#label-totals progress { width: 120px; }
 /* Export page (S5 bite 6) */
 .pass { color: #1a7f37; }
 .fail { color: #b42318; }
 tr.state-failed td { background: #fde8e8; }
 .viewer .v-band { position: absolute; z-index: 2; border: 2px dashed #fff; background: rgba(255, 255, 255, .12); pointer-events: none; }
-.viewer .v-review .rv-add.on { background: #ffd479; }
 /* What runs where (S6 bite 4) */
 table.fit td, table.fit th { padding: 8px 10px; vertical-align: top; border: 1px solid #ddd; }
 table.fit-detail td, table.fit-detail th { font-size: 14px; padding: 5px 6px; vertical-align: top; }

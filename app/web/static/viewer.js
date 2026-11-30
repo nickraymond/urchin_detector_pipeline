@@ -22,8 +22,10 @@
     const m = Math.floor(t / 60), sec = t - m * 60;
     return m + ":" + (sec < 10 ? "0" : "") + sec.toFixed(1);
   }
-  // the width the picture may use: a page's side panel takes data-inset px on the right (label review)
+  // the width the picture may use: a page's side panel takes data-inset px (label review), on the
+  // left when data-side="left"; insetL shifts the picture and the pointer maths past it
   const areaW = () => viewer.clientWidth - (Number(viewer.dataset.inset) || 0);
+  const insetL = () => (viewer.dataset.side === "left" ? Number(viewer.dataset.inset) || 0 : 0);
   // s = screen pixels per image pixel; (ox, oy) = where the image's top-left corner sits
   function place() {
     const W = areaW(), H = viewer.clientHeight;
@@ -31,7 +33,7 @@
     ox = w <= W ? (W - w) / 2 : Math.min(0, Math.max(W - w, ox));
     oy = h <= H ? (H - h) / 2 : Math.min(0, Math.max(H - h, oy));
     img.style.width = w + "px";
-    img.style.transform = "translate(" + ox + "px," + oy + "px)";
+    img.style.transform = "translate(" + (ox + insetL()) + "px," + oy + "px)";
     img.classList.toggle("zoomed", s > fitS * 1.01);
   }
   function fit() {
@@ -133,12 +135,12 @@
     const r = viewer.getBoundingClientRect();
     if (drag && drag.moved && window.viewerBoxMode && window.viewerBox) {
       band.hidden = true;
-      const a = [(drag.x - r.left - ox) / s, (drag.y - r.top - oy) / s,
-                 (e.clientX - r.left - ox) / s, (e.clientY - r.top - oy) / s];
+      const a = [(drag.x - r.left - insetL() - ox) / s, (drag.y - r.top - oy) / s,
+                 (e.clientX - r.left - insetL() - ox) / s, (e.clientY - r.top - oy) / s];
       window.viewerBox(Math.min(a[0], a[2]), Math.min(a[1], a[3]), Math.max(a[0], a[2]), Math.max(a[1], a[3]), at);
     }
     if (drag && !drag.moved) {  // a click, not a drag: actual pixels here, or back to fit
-      const px = e.clientX - r.left, py = e.clientY - r.top;
+      const px = e.clientX - r.left - insetL(), py = e.clientY - r.top;
       // a page may take the click (label review selects a mask; S5): image pixel coordinates
       if (window.viewerPick && window.viewerPick((px - ox) / s, (py - oy) / s, at)) { drag = null; return; }
       s > fitS * 1.01 ? fit() : zoomAt(px, py, Math.max(1, fitS * 2));
@@ -149,7 +151,7 @@
     if (e.target instanceof Element && e.target.closest(".v-review")) return;   // the side panel scrolls
     e.preventDefault();
     const r = viewer.getBoundingClientRect();
-    zoomAt(e.clientX - r.left, e.clientY - r.top, s * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)));
+    zoomAt(e.clientX - r.left - insetL(), e.clientY - r.top, s * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)));
   }, {passive: false});
 
   document.addEventListener("keydown", e => {

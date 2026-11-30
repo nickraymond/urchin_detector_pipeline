@@ -19,8 +19,8 @@ what broke, what's next.*
 
 ## 2026-11-30 — Sprint S5 — Review labels: side bar, close-up per frame, double Enter (builder 12, D119)
 **Branch:** sprint/5-review-sidebar
-**Done:** mock from reefcheck_r1 frames 1-2 shown to Nick in this session's chat, approved (right side bar, Enter
-option B). Panel is a right side bar (viewer.js fits beside it via `data-inset`); close-up cleared on each frame and
+**Done:** mock from reefcheck_r1 frames 1-2 shown to Nick in this session's chat, approved (Enter option B); then Nick asked
+for the bar on the left, fewer words and more space (Roboflow, Edge Impulse; layout now, styling later). Panel is a left side bar (viewer.js fits beside it via `data-inset`); close-up cleared on each frame and
 set to the first object; `[` `]` close-up zoom; Space = raw frame; Enter / Enter / Enter = accept, every class fully
 checked, next to do. Self-tested on a scratch app copy (synthetic project, port 8012).
 **Broke/surprised us:** the close-up's `display: block` overrode `hidden`, which is why an old frame's mask stayed and a
