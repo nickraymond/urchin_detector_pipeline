@@ -183,6 +183,26 @@ class FakeBoard(Board):
         seed = int.from_bytes(hashlib.sha256(np.ascontiguousarray(tile).tobytes()).digest()[:8], "little")
         return [np.random.default_rng(seed).integers(-128, 128, (1, 6, 32, 32), dtype=np.int8)]
 
+    tiles_dir, run_tag = None, ""
+
+    def infer_tiles(self, name: str, tiles: list) -> list[list]:
+        """As a camera (D116a): the run's RAM tile folder is made once, logged as the real one, before the tiles."""
+        if self.kind in ("n6", "ae3") and not self.tiles_dir:
+            with riglog.change(self.data_dir, self.unit.name, "pi", f"make the RAM tile folder urchin_tiles_{self.run_tag}"
+                               " (D116a)", "delete it from the Pi's /dev/shm (or /tmp); a reboot clears it too", fake=True):
+                self.tiles_dir = f"/dev/shm/urchin_tiles_{self.run_tag}"
+        return [self.infer(name, t) for t in tiles]
+
+    def clear_tiles(self) -> dict | None:
+        """The fake camera's tile folder removed, logged as the real one (fail={"clear_tiles": ...} to make it fail)."""
+        if not self.tiles_dir:
+            return None
+        with riglog.change(self.data_dir, self.unit.name, "pi", f"remove the RAM tile folder urchin_tiles_{self.run_tag}"
+                           " (D116a)", "none needed: this removes the card's own tile folder", fake=True):
+            self._maybe_fail("clear_tiles")
+            done, self.tiles_dir = {"dir": self.tiles_dir, "removed": True, "left": False, "fake": True}, None
+        return done
+
     def _load(self, models, files) -> dict:
         self._maybe_fail("load")
         self.loaded = dict(files)
