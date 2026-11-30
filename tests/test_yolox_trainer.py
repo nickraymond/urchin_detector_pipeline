@@ -418,7 +418,8 @@ def test_a_run_on_outside_data_and_a_run_that_starts_from_it(run, tmp_path, monk
     job = {"limits": {"device": "cpu", "threads": 2}, "outside_dir": str(tmp_path)}
     pre = Trainer(pre_dir, pre_recipe, job)
     d = pre.describe()
-    assert d["outside_used"] == [{"key": "urchinbot", "licence": "CC-BY-4.0"}]
+    assert d["outside_used"] == [{"key": "urchinbot", "licence": "CC-BY-4.0",          # QE PR 90
+                                  "attribution": outside.BY_KEY["urchinbot"]["attribution"]}]
     assert d["train_frames"] == 8 and d["valid_frames"] == 4 and d["start_used"] == "scratch"
     pre.load()
     finish(pre, pre_dir, 0, 0)

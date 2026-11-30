@@ -238,7 +238,8 @@ class Trainer:
                 for r in outside.samples(Path(outside_dir), vdir, e, split):
                     got[split].append({**r, "boxes": [[0, *b] for b in r["boxes"]],
                                        "checked": [0], "ignore": [], "cache": str(cache)})
-            self.outside_used.append({"key": e["key"], "licence": e["licence"]})
+            # QE PR 90: the source's attribution text travels with the model, not only its key and licence
+            self.outside_used.append({**outside.attribution_of(e["key"]), "licence": e["licence"]})
         self.train, self.valid = got["train"], got["valid"]
         self.boxes_only, self.left_out = 0, {"train": 0, "valid": 0}
         if not self.train:

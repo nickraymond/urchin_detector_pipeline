@@ -175,7 +175,8 @@ def test_starting_weights_are_a_checked_recorded_choice():
               "m5": {"outside": [{"key": "urchinbot"}], "start": {"kind": "published"}}}
     got = starting.record({"kind": "pretrained", "model": "m1"}, models)
     assert got == {"kind": "pretrained", "model": "m1", "licences": ["CC-BY-4.0"],
-                   "sources": [{"key": "urchinbot", "licence": "CC-BY-4.0"}]}
+                   "sources": [{"key": "urchinbot", "licence": "CC-BY-4.0",      # QE PR 90: with its attribution
+                                "attribution": outside.BY_KEY["urchinbot"]["attribution"]}]}
     assert starting.record({"kind": "pretrained", "model": "m4"}, models)["licences"] == \
            ["CC-BY-4.0", "CC0-1.0"]                        # the chain's licences are kept
     for mid, msg in (("m2", "not an allowed outside source"), ("m3", "not trained on outside"),
