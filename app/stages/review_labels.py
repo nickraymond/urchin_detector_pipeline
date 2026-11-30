@@ -176,11 +176,17 @@ def picture(folder: Path, conn, frame: str, class_list: list[dict], mode: str = 
     return out.getvalue()
 
 
-_TOTALS: dict[tuple, dict] = {}   # (folder, frame) -> (version, {class id: objects}); bite 3b
+_TOTALS: dict[tuple, tuple] = {}  # (folder, frame) -> (version, ({class id: objects}, {SAM prompt: untagged})); bite 3b
 
 
 def _frame_counts(folder: Path, conn, frame: str, class_list: list[dict]) -> dict[int, int]:
     """Objects per class on one frame after review, cached until its results or review change."""
+    return _frame_tally(folder, conn, frame, class_list)[0]
+
+
+def _frame_tally(folder: Path, conn, frame: str, class_list: list[dict]) -> tuple[dict[int, int], dict[str, int]]:
+    """(objects per class, untagged objects per SAM prompt) on one frame after review, from one `state.final`,
+    cached until the frame's results or review change (QE 14, PR 200: one pass per frame, not two)."""
     p = results.raw_path(folder, frame)
     st = p.stat()
     version = (st.st_mtime_ns, st.st_size, repr(sorted(state.mask_rows(conn, frame).items())),
@@ -189,11 +195,14 @@ def _frame_counts(folder: Path, conn, frame: str, class_list: list[dict]) -> dic
     if hit and hit[0] == version:
         return hit[1]
     counts: dict[int, int] = {}
+    untagged: dict[str, int] = {}
     for o in state.final(folder, conn, frame, class_list)["objects"]:
         if o["class_id"] is not None:
             counts[o["class_id"]] = counts.get(o["class_id"], 0) + 1
-    _TOTALS[(str(folder), frame)] = (version, counts)
-    return counts
+        else:
+            untagged[o["unit"]] = untagged.get(o["unit"], 0) + 1
+    _TOTALS[(str(folder), frame)] = (version, (counts, untagged))
+    return counts, untagged
 
 
 def totals(folder: Path, conn, class_list: list[dict]) -> list[dict]:
@@ -211,24 +220,16 @@ def totals(folder: Path, conn, class_list: list[dict]) -> list[dict]:
             for c in class_list if c["kind"] == "object"]
 
 
-def _frame_units(folder: Path, conn, frame: str, class_list: list[dict]) -> dict[str, int]:
-    """Untagged objects per SAM prompt (unit) on one frame after review: urchins SAM found that no type is set on yet."""
-    out: dict[str, int] = {}
-    for o in state.final(folder, conn, frame, class_list)["objects"]:
-        if o["class_id"] is None:
-            out[o["unit"]] = out.get(o["unit"], 0) + 1
-    return out
-
-
 def sam_order(folder: Path, conn, class_list: list[dict], class_id: int) -> dict:
     """Lead 6 (S8, for Nick's review of SAM masks): the frames with the most SAM objects of `class_id` first, so the
     150-200 object target (the Datasets page's `TARGET`) is reached in the fewest frames. Read only.
 
-    A frame's count is its objects of the class after review; for an urchin type it adds the untagged urchins of
-    that type's SAM prompt, shown apart, since tagging may make them this type. `have` = the class's objects on frames
-    that already count: accepted, fully checked for the class and split check not "no" (what export and training
-    take). Each row's `running` = `have` plus the counts of the frames not yet counted, from the top through that
-    row: what checking the frames in this order would add up to. Ties go by frame name."""
+    The order: a frame's objects of the class after review, plus, for an urchin type, the untagged urchins of that
+    type's SAM prompt, since tagging may make them this type (ties by frame name). The figures count tagged objects
+    only (QE 14, PR 200: one untagged urchin is not purple and red and black at once): `have` = the class's objects
+    on frames that already count (accepted, fully checked for the class, split check not "no": what export and
+    training take); each row's `running` = `have` plus the tagged objects of the frames not yet counted, from the
+    top through that row, and `up_to` = the untagged urchins of those frames, which may add up to that many more."""
     from app.datasets.view import TARGET
     cls = next((c for c in class_list if c["id"] == class_id and c["kind"] == "object"), None)
     if cls is None:
@@ -237,21 +238,23 @@ def sam_order(folder: Path, conn, class_list: list[dict], class_id: int) -> dict
     rows = []
     for f in frame_list(folder, conn):
         st = state.frame_state(conn, f["file"])
-        tagged = _frame_counts(folder, conn, f["file"], class_list).get(class_id, 0)
-        untagged = _frame_units(folder, conn, f["file"], class_list).get(group, 0) if group else 0
+        counts, units = _frame_tally(folder, conn, f["file"], class_list)
+        tagged, untagged = counts.get(class_id, 0), units.get(group, 0) if group else 0
         counted = bool(st["accepted"] and class_id in st["checked"] and st["split_ok"] is not False)
         rows.append({**f, "tagged": tagged, "untagged": untagged, "objects": tagged + untagged, "counted": counted})
     rows.sort(key=lambda r: (-r["objects"], r["file"]))
     have = sum(r["tagged"] for r in rows if r["counted"])
-    run, reach = have, {}
+    run, more, reach = have, 0, {}
     for i, r in enumerate(rows):
-        run += 0 if r["counted"] else r["objects"]
-        r["running"] = run
+        if not r["counted"]:
+            run += r["tagged"]
+            more += r["untagged"]
+        r["running"], r["up_to"] = run, more
         for t in TARGET:
             if t not in reach and run >= t:
                 reach[t] = i
     return {"class": cls, "frames": rows, "have": have, "target": TARGET, "reach": reach,
-            "possible": rows[-1]["running"] if rows else have}
+            "possible": rows[-1]["running"] if rows else have, "up_to": rows[-1]["up_to"] if rows else 0}
 
 
 def act(folder: Path, conn, frame: str, class_list: list[dict], body: dict) -> str:

@@ -182,7 +182,7 @@ def test_add_a_missed_object_through_the_job_module(tmp_path, monkeypatch):
     assert client.get("/p/p/labels/job/99999").status_code == 404
 
 
-def test_most_sam_objects_first_with_the_running_count_toward_the_target(tmp_path):
+def test_most_sam_objects_first_with_the_running_count_toward_the_target(tmp_path, monkeypatch):
     """Lead 6 (S8): the frames with the most SAM objects of one class first, and the running count of objects toward
     the 150-200 target (the Datasets page's), so the target is reached in the fewest frames. Read only."""
     client, folder = labeled(tmp_path, n=3)
@@ -201,11 +201,21 @@ def test_most_sam_objects_first_with_the_running_count_toward_the_target(tmp_pat
     # by purple urchin: untagged urchins of its SAM prompt count, shown apart; frame 2's already count
     page = " ".join(client.get("/p/p/labels?sort=sam-1").text.split())
     assert "<b>2</b> objects already on frames that count" in page and "against the target of 150–200" in page
-    assert "All these frames hold 6 in all, short of 150." in page
+    assert ("All these frames hold 2 tagged in all, short of 150, and up to 4 more among their untagged urchins"
+            in page)
     assert "2 <span class=\"hint\">(0 tagged, 2 untagged)</span>" in page
     rows = page.split('id="label-frames"')[1].split("</table>")[0].split("<tr data-file=")[1:]
     seen = [(r.split('"')[1], r.split("<td>")[5].split("<")[0].strip(), "yes" in r.split("<td>")[4]) for r in rows]
-    assert seen == [(f0, "4", False), (f1, "6", False), (f2, "6", True)]     # file, running, counts now
+    assert seen == [(f0, "2", False), (f1, "2", False), (f2, "2", True)]     # file, running (tagged only), counts now
+    assert "2 <span class=\"hint\">(up to +2)</span>" in page and "2 <span class=\"hint\">(up to +4)</span>" in page
+    # QE 14 (PR 200): one untagged urchin is not purple and red and black at once, so a target is reached on tagged
+    # objects only. With a target of 1-2, purple has reached it; black, with the same untagged urchins, has not
+    from app.datasets import view
+    monkeypatch.setattr(view, "TARGET", (1, 2))
+    page = " ".join(client.get("/p/p/labels?sort=sam-1").text.split())
+    assert "The 1 mark is reached." in page
+    page = " ".join(client.get("/p/p/labels?sort=sam-10").text.split())
+    assert "All these frames hold 0 tagged in all, short of 1, and up to 4 more" in page and "reached" not in page
     # nothing changed: frame 2 is the only accepted frame, and the plain page keeps name order
     assert 'id="todo-count">2<' in client.get("/p/p/labels").text
     assert "Unknown sort &#39;sam-x&#39;" in client.get("/p/p/labels?sort=sam-x").text

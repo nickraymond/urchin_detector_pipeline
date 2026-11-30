@@ -1396,7 +1396,10 @@ per object class, the frames with the most of its objects first (`review_labels.
 name). The viewer's arrows follow the same order. A frame's count is its objects of the class after review.
 Builder's reading: for an urchin type, the untagged urchins of that type's SAM prompt are added, shown apart
 ("k tagged, u untagged"), since SAM finds urchins untagged and tagging may make them this type; a class with no SAM
-prompt counts its own objects only. `have` = the class's objects on frames that already count, the ones export and
+prompt counts its own objects only. QE 14 (PR 200): the order uses that sum, but every figure (have, running, the rows
+where 150 and 200 are reached) counts tagged objects only, since one untagged urchin is not purple, red and black at
+once; the untagged urchins of the frames not yet counted are shown as "up to +N". One `state.final` per frame, cached
+(`_frame_tally`): 1.59 s cold, 0.24 s warm for the 2,142 frames of reefcheck_r1 (read only). `have` = the class's objects on frames that already count, the ones export and
 training take: accepted, fully checked for the class, split check not "no". Each row's "running" adds the frames not
 yet counted from the top, and the page names the row where it reaches 150 and 200 (the Datasets page's `TARGET`).
 Read only: nothing changes a frame, and "fully checked" is set in the viewer as before.
