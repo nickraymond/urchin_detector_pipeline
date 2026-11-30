@@ -2035,6 +2035,12 @@ are one class, "urchin"; builder's call); a model with more classes gets agreeme
 stops the job. Results: `<run>/score.json`, shown under the run on the card page. The job's parameter is
 `laptop_python`, not `python`: the job runner starts a worker with a job's `python` (found in the self-test).
 
+**D116 part 2, the reference for a camera run** (lead 6, after unit 1's card 21: LiteRT cannot load the AE3's Vela file,
+"Encountered unresolved custom op: ethos-u"; builder 11): the Pi runs the plain int8 file, so that file is its own
+reference. An N6 or AE3 file is compiled from its fit folder's `int8/model_int8.tflite`; `score.reference_file` finds the
+`targets/<camera>/fit.json` above the board file and uses that int8 file, refused unless its sha256 is the one fit.json
+records (`int8.tflite_sha256`). score.json and the card page name the reference.
+
 **As built, D116a** (builder 11; `n6_board.camera_infer`, the agent's `camera_image_info` / `camera_images`,
 `IMAGE_INFO_SCRIPT`, `IMAGE_SCRIPT`; `Board.infer_tiles`, which the images stage now calls): the first image of a model
 asks the board once for ml.Model's tensors (shape, dtype, scale, zero point; one exec). Each image: the laptop makes the

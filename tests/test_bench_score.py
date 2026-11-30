@@ -190,3 +190,62 @@ def test_the_card_page_offers_scoring_and_shows_the_score(site):
     assert client.post(f"/bench/cards/{n}/runs/..%2F..%2Fx/score").status_code == 404    # never a path
     with pytest.raises(runs.JobError, match="not a run of card"):
         runs.score_params(cfg, n, "../../x")
+
+
+def _fit(tmp_path, sha=None):
+    """A fit folder as the convert job leaves it: int8/model_int8.tflite and targets/ae3/{model_int8_vela.tflite,
+    fit.json}, fit.json recording the int8 file's sha256."""
+    import hashlib
+    key = tmp_path / "models" / "m1" / "fit" / "yolox-nano-conv-64-c1"
+    (key / "int8").mkdir(parents=True)
+    (key / "targets" / "ae3" / "rom").mkdir(parents=True)
+    (key / "int8" / "model_int8.tflite").write_bytes(b"plain int8")
+    (key / "targets" / "ae3" / "model_int8_vela.tflite").write_bytes(b"ethos-u custom op")
+    (key / "targets" / "ae3" / "rom" / "model_int8_vela.tflite").write_bytes(b"ethos-u, rom")
+    (key / "targets" / "ae3" / "fit.json").write_text(json.dumps({"int8": {
+        "tflite_sha256": sha or hashlib.sha256(b"plain int8").hexdigest()}}))
+    return key
+
+
+@pytest.mark.parametrize("board, rel", [("ae3", "targets/ae3/model_int8_vela.tflite"),
+                                        ("ae3", "targets/ae3/rom/model_int8_vela.tflite")])
+def test_a_camera_runs_reference_is_the_int8_file_its_board_file_was_compiled_from(tmp_path, board, rel):
+    """Lead 6, card 21: LiteRT cannot load a Vela file ("unresolved custom op: ethos-u")."""
+    key = _fit(tmp_path)
+    ref, note = score.reference_file(board, key / rel)
+    assert ref == key / "int8" / "model_int8.tflite" and "compiled from" in note
+    assert score.reference_file("pi", key / rel) == (key / rel, "the board's own file")
+
+
+def test_a_reference_that_is_not_the_recorded_int8_file_or_has_no_fit_json_is_refused(tmp_path):
+    key = _fit(tmp_path, sha="0" * 64)
+    with pytest.raises(score.ScoreError, match="not the int8 file"):
+        score.reference_file("ae3", key / "targets" / "ae3" / "model_int8_vela.tflite")
+    loose = tmp_path / "loose.tflite"
+    loose.write_bytes(b"x")
+    with pytest.raises(score.ScoreError, match="no targets/<camera>/fit.json"):
+        score.reference_file("n6", loose)
+
+
+def test_an_ae3_run_is_scored_against_its_int8_file_never_the_vela_file(scored_run):
+    """The saved outputs stand for the AE3's; the card names a file LiteRT cannot load (made-up bytes): the score
+    comes from the plain int8 file fit.json points to, from the saved outputs, with no board."""
+    import hashlib
+    job, folder = scored_run
+    c = json.loads((folder / "card.json").read_text())
+    int8 = Path(c["models"][0]["path"])
+    key = int8.parent.parent / "fit" / "k"
+    (key / "int8").mkdir(parents=True)
+    (key / "int8" / "model_int8.tflite").write_bytes(int8.read_bytes())
+    (key / "targets" / "ae3").mkdir(parents=True)
+    vela = key / "targets" / "ae3" / "model_int8_vela.tflite"
+    vela.write_bytes(b"not a file LiteRT can load")
+    (key / "targets" / "ae3" / "fit.json").write_text(json.dumps({"int8": {
+        "tflite_sha256": hashlib.sha256(int8.read_bytes()).hexdigest()}}))
+    c["board"], c["models"][0]["path"] = "ae3", str(vela)
+    c["models"][0]["sha256"] = hashlib.sha256(vela.read_bytes()).hexdigest()
+    (folder / "card.json").write_text(json.dumps(c))
+    score.run(job, _Ctl(after=999), emitted()[1])
+    m = json.loads((folder / score.SCORE_NAME).read_text())["models"][NAME]
+    assert "fit/k/int8/model_int8.tflite" in m["reference"]
+    assert all(o["max_abs_diff"] == 0 for o in m["agreement"]["outputs"])
