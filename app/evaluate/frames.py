@@ -22,7 +22,8 @@ from app.evaluate import metrics
 from app.evaluate import run as runs
 from app.train import models
 
-KEY = re.compile(r"^v\d+-[0-9a-f]{12}(-w\d+)?(-b[0-9a-f]{8})?$")   # run.params' keys; nothing else is a folder name
+# run.params' keys (D115: o-<outside source>-test-<hash> too); nothing else is a folder name
+KEY = re.compile(r"^(v\d+|o-[a-z0-9_]+-test)-[0-9a-f]{12}(-w\d+)?(-b[0-9a-f]{8})?$")
 COLOURS = {"found": (255, 255, 255), "missed": (255, 60, 60), "hit": (255, 220, 0), "false": (0, 220, 255)}
 SORTS = {
     "count": ("largest count error first", lambda r: (-r["count_error"], -r["wrong"], r["file"])),
@@ -54,6 +55,16 @@ def load(folder: Path, model_id: str, key: str) -> dict:
         raise FramesError(f"Eval {key} is a segmenter's: its per-frame view is not built yet; its figures are on the "
                           "model list.")
     ids = [int(c) for c in ev["class_ids"]]
+    if ev.get("outside"):                             # D115: the outside source's own test split
+        o = ev["outside"]
+        frames = runs.outside_frames(o["dir"], o["key"])
+        if not frames or not key.startswith(runs.outside_key(o["key"], frames)):
+            raise FramesError(f"{o['label']} is no longer the one eval {key} scored: the boxes cannot be shown.")
+        try:
+            preds = runs.read_predictions(out, [f["file"] for f in frames])
+        except RuntimeError as e:
+            raise FramesError(str(e)) from None
+        return {"eval": ev, "frames": frames, "predictions": preds, "names": {0: "urchin"}}
     frames = runs.test_frames(folder, int(ev["version"]), ids)
     if not frames or not key.startswith(f"v{ev['version']}-{runs.test_hash(frames, ids)}"):
         raise FramesError(f"Version {ev['version']}'s test split is no longer the one eval {key} scored (it was "

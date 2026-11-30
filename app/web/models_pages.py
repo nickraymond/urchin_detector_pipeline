@@ -166,7 +166,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                                         status_code=303)
             try:
                 p = eval_runs.params(folder, model_id, sensor_width=int(sensor_width) if sensor_width else None,
-                                     test_set=test_set or None)
+                                     test_set=test_set or None, outside_dir=cfg.outside_data_dir)
                 p["tools_dir"] = str(cfg.tools_dir)
                 eval_runs.prepare(p)                  # S9 bite 6b: a missing tool environment, refused here
             except (JobError, ValueError) as e:
@@ -224,7 +224,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                 "colours": {k: "#%02x%02x%02x" % v for k, v in eval_frames.COLOURS.items()}})
         return with_project(request, name, work)
 
-    @app.get("/p/{name}/models/{model_id}/eval/{key}/frame/{file}")
+    @app.get("/p/{name}/models/{model_id}/eval/{key}/frame/{file:path}")   # D115: outside files sit in images/
     def eval_frame_image(request: Request, name: str, model_id: str, key: str, file: str):
         def work(cfg, info, conn):
             try:

@@ -75,7 +75,8 @@ def evals(mdir: Path, best_sha: str | None, version: int | None = None) -> list[
         out.append({"key": d.parent.name, "ended": ev.get("ended", ""), "frames": ev.get("frames"),
                     "sensor_width": ev.get("sensor_width"), "scores": scores, "kind": ev.get("kind", "detector"),
                     "stale": bool(best_sha and ev.get("weights_sha256") != best_sha),
-                    "own": ev.get("version") == version and "model_class_ids" not in ev})
+                    "own": ev.get("version") == version and "model_class_ids" not in ev and not ev.get("outside"),
+                    "outside": (ev.get("outside") or {}).get("label")})      # D115: never a version's test figures
     return sorted(out, key=lambda e: (e["ended"], e["key"]), reverse=True)    # a -b re-eval sorts after its base
 
 
