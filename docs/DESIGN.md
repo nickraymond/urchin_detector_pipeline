@@ -2041,6 +2041,11 @@ reference. An N6 or AE3 file is compiled from its fit folder's `int8/model_int8.
 `targets/<camera>/fit.json` above the board file and uses that int8 file, refused unless its sha256 is the one fit.json
 records (`int8.tflite_sha256`). score.json and the card page name the reference.
 
+**Scoring a stopped run** (lead 6, after unit 1's card 24, an AE3 stall after 7 of 20 images; builder 11): only the
+images whose outputs are complete are scored (their images.jsonl line, written after the outputs file, and that file);
+score.json gives `images` and `of` per model, the card page says "k of n images" with why, the job's message "k of n";
+nothing is padded. "Score the images" is offered once a run has ended (any outcome but running) with at least one image.
+
 **As built, D116a** (builder 11; `n6_board.camera_infer`, the agent's `camera_image_info` / `camera_images`,
 `IMAGE_INFO_SCRIPT`, `IMAGE_SCRIPT`; `Board.infer_tiles`, which the images stage now calls): the first image of a model
 asks the board once for ml.Model's tensors (shape, dtype, scale, zero point; one exec). Each image: the laptop makes the

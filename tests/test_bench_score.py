@@ -174,6 +174,14 @@ def test_the_card_page_offers_scoring_and_shows_the_score(site):
                         headers={"origin": "http://127.0.0.1:8000"})
     html = client.get(f"/bench/cards/{n}").text
     assert f'id="images-{p["run_id"]}"' in html and "2 of 2 saved" in html and "Score the images" in html
+    full, run_json = (folder / "images.jsonl").read_text(), json.loads((folder / "run.json").read_text())
+    (folder / "images.jsonl").write_text(full.splitlines()[0] + "\n")     # lead 6, card 24: stopped after image 1
+    for outcome, offered in (("stopped: no_answer", True), ("running", False)):
+        (folder / "run.json").write_text(json.dumps({**run_json, "outcome": outcome}))
+        part = client.get(f"/bench/cards/{n}").text
+        assert ("1 of 2 saved" in part) and (("Score the images" in part) is offered), outcome
+    (folder / "images.jsonl").write_text(full)
+    (folder / "run.json").write_text(json.dumps(run_json))
     fig = {"value": 0.5, "frames": 2, "interval": [0.1, 0.9]}
     figs = {"classes": {"0": {k: fig for k in ("precision", "recall", "ap50", "within_20")}}}
     (folder / score.SCORE_NAME).write_text(json.dumps({"label": "Urchinbot test split, not your frames", "ended": "t",
@@ -182,7 +190,12 @@ def test_the_card_page_offers_scoring_and_shows_the_score(site):
                                        "boxes": {"matched": 4, "laptop_boxes": 5, "board_only": 1, "match_rate": 0.8,
                                                  "iou": 0.5, "threshold": 0.3}}}}}))
     html = client.get(f"/bench/cards/{n}").text
-    assert "Urchinbot test split, not your frames" in html and "Score again" in html
+    assert "Urchinbot test split, not your frames" in html and "Score again" in html and "<b>2 images</b>" in html
+    sc = json.loads((folder / score.SCORE_NAME).read_text())
+    sc["models"]["m"].update(images=1, of=2)
+    (folder / score.SCORE_NAME).write_text(json.dumps(sc))
+    part = client.get(f"/bench/cards/{n}").text
+    assert "<b>1 of 2 images</b>" in part and "only the images with complete outputs are scored" in part
     assert "1 step" in html and "3 of 90 values differ" in html and "4 of 5 matched (80.0 %)" in html
     assert html.count("0.500") == 8
     r = client.post(f"/bench/cards/{n}/runs/20261129-000000-card99/score", follow_redirects=False)
@@ -249,3 +262,19 @@ def test_an_ae3_run_is_scored_against_its_int8_file_never_the_vela_file(scored_r
     m = json.loads((folder / score.SCORE_NAME).read_text())["models"][NAME]
     assert "fit/k/int8/model_int8.tflite" in m["reference"]
     assert all(o["max_abs_diff"] == 0 for o in m["agreement"]["outputs"])
+
+
+def test_a_stopped_run_scores_the_images_with_complete_outputs_only(scored_run):
+    """Lead 6 (unit 1, card 24: an AE3 stall after 7 of 20): k of n, never padded."""
+    job, folder = scored_run
+    lines = (folder / "images.jsonl").read_text().splitlines()
+    (folder / "images.jsonl").write_text(lines[0] + "\n")                 # image 2 never came back
+    seen, emit = emitted()
+    score.run(job, _Ctl(after=999), emit)
+    m = json.loads((folder / score.SCORE_NAME).read_text())["models"][NAME]
+    assert (m["images"], m["of"]) == (1, 2) and list(m["predictions"]["board"]) == ["images/im0.JPG"]
+    assert m["figures"]["board"]["frames"] == 1
+    assert seen[-1][0] == "done" and "scored 1 of 2 model × image runs" in seen[-1][1]["message"]
+    (folder / json.loads(lines[0])["outputs"]).unlink()                   # its outputs file gone too: nothing left
+    with pytest.raises(score.ScoreError, match="no image with complete outputs"):
+        score.run(job, _Ctl(after=999), emit)
