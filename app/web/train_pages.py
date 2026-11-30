@@ -155,6 +155,7 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
                     "augment": last["augment"] if same else d.get("augment"),
                     "seed": last["seed"] if same else d.get("seed"),
                     "val_every": last.get("val_every", d.get("val_every")) if same else d.get("val_every"),
+                    "mosaic": last.get("mosaic", 0.0) if same else d.get("mosaic", 0.0),
                     "class_ids": last["class_ids"] if same and last["class_ids"]
                     else loaders.default_class_ids(picked) if picked else []}
             counts, counts_error = frame_counts(folder, picked, form["class_ids"])

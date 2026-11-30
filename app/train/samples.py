@@ -19,7 +19,12 @@ Adapted from Nick's earlier trainer, `ADIN_SPI_OpenMV/ml/yolox_urchin/data.py` @
   The earlier work left haze out on purpose (it hurt YOLOX-Nano in its test); TRACKER S8 bite 4b
   asks for a preset with blur and haze, so it is a preset, and its effect is to be measured.
 
-Not here yet: mosaic (four frames quilted together; the earlier v2 recipe used it).
+- mosaic (TRACKER S8; a recipe option, off by default until measured): with probability `mosaic`, four frames
+  (this one and three drawn from `pool`, the frames of the same kind) are each band-scaled, quilted on a 2C x 2C board
+  around a jittered centre, and one C crop is cut, aimed at a box (15 % anywhere). Box sizes are kept (no shrink
+  after), so the 24-64 px band holds. Reused from the same file's `CorpusDataset._mosaic` (stage1_v2: mosaic 0.75,
+  off for the last 10 epochs), with its own random stream: a recipe without mosaic gives exactly the canvases it gave
+  before. One change: each box is cut to the part of its frame that was pasted (the earlier code kept it whole).
 
 A sample is what app/datasets/loaders.py gives: {"image": path, "boxes": [[class id, x, y, w, h]],
 "ignore": [[x, y, w, h]]}, boxes in frame pixels, x / y the top-left corner. Outside-data
@@ -225,24 +230,87 @@ def haze(img: np.ndarray, strength: float, veil=(70, 120, 110)) -> np.ndarray:
     return np.clip(out + 0.5, 0, 255).astype(np.uint8)
 
 
-def make(sample: dict, canvas: int, seed: int, epoch: int, index: int,
-         preset: str = DEFAULT_PRESET, train: bool = True) -> dict:
-    """One training (or evaluation) example. Returns {"image": canvas x canvas x 3 uint8 RGB,
-    "boxes": [[class id, cx, cy, w, h]] in canvas pixels, "ignore": [[cx, cy, w, h]],
-    "scale": the resize factor used}."""
-    steps = PRESETS[preset] if train else PRESETS["none"]
-    rng = random.Random(f"sample-{seed}-{epoch}-{index}")
-    blur_rng = random.Random(f"blur-{seed}-{epoch}-{index}")
-    haze_rng = random.Random(f"haze-{seed}-{epoch}-{index}")
+def _piece(sample: dict, canvas: int, rng: random.Random, geometry: bool):
+    """The frame resized by `_scale`, with its boxes [[class, x0, y0, w, h]] and ignore [[x0, y0, w, h]] in its pixels."""
     full = (sample["width"], sample["height"])
-    geometry = train and steps["geometry"]
     s = _scale(sample, canvas, rng, geometry, full)
     img = _load(sample["image"], (max(1, round(full[0] * s)), max(1, round(full[1] * s))), sample.get("cache"))
     th, tw = img.shape[:2]
     sx, sy = tw / full[0], th / full[1]
     boxes = [[b[0], b[1] * sx, b[2] * sy, b[3] * sx, b[4] * sy] for b in sample["boxes"]]
     ignore = [[b[0] * sx, b[1] * sy, b[2] * sx, b[3] * sy] for b in sample.get("ignore", [])]
+    return img, boxes, ignore, s
+
+
+def _mosaic(sample: dict, pool: list[dict], canvas: int, rng: random.Random):
+    """Four frames on a 2C x 2C board, then one C crop (the earlier `CorpusDataset._mosaic`, its placement and crop
+    unchanged). Returns (canvas image, boxes [[class, x0, y0, w, h]], ignore [[x0, y0, w, h]], first frame's scale)
+    in canvas pixels before clipping."""
     C = canvas
+    big = np.full((2 * C, 2 * C, 3), GREY, np.uint8)
+    xc, yc = int(rng.uniform(0.6 * C, 1.4 * C)), int(rng.uniform(0.6 * C, 1.4 * C))
+    every, ignored, first = [], [], None
+    for k, smp in enumerate([sample] + [pool[rng.randrange(len(pool))] for _ in range(3)]):
+        img, raw, ign, s = _piece(smp, C, rng, True)
+        first = s if first is None else first
+        h, w = img.shape[:2]
+        if k == 0:      # top-left: the image's bottom-right corner at the centre
+            x1, y1, x2, y2 = max(xc - w, 0), max(yc - h, 0), xc, yc
+            sx, sy = w - (x2 - x1), h - (y2 - y1)
+        elif k == 1:    # top-right: bottom-left corner at the centre
+            x1, y1, x2, y2 = xc, max(yc - h, 0), min(xc + w, 2 * C), yc
+            sx, sy = 0, h - (y2 - y1)
+        elif k == 2:    # bottom-left: top-right corner at the centre
+            x1, y1, x2, y2 = max(xc - w, 0), yc, xc, min(yc + h, 2 * C)
+            sx, sy = w - (x2 - x1), 0
+        else:           # bottom-right: top-left corner at the centre
+            x1, y1, x2, y2 = xc, yc, min(xc + w, 2 * C), min(yc + h, 2 * C)
+            sx, sy = 0, 0
+        if x2 <= x1 or y2 <= y1:
+            continue
+        big[y1:y2, x1:x2] = img[sy:sy + (y2 - y1), sx:sx + (x2 - x1)]
+        dx, dy = x1 - sx, y1 - sy
+        # each box is cut to the part of its frame that was pasted (the earlier code kept whole boxes, which then
+        # could label a neighbouring frame's pixels); one left under MIN_BOX goes at the crop's `_clip`
+        for c, bx, by, bw, bh in raw:
+            a, b = max(bx + dx, x1), max(by + dy, y1)
+            e, f = min(bx + dx + bw, x2), min(by + dy + bh, y2)
+            if e > a and f > b:
+                every.append([c, a, b, e - a, f - b])
+        ignored += [[ix + dx, iy + dy, iw, ih] for ix, iy, iw, ih in ign]     # kept whole: they only grey out more
+    seen = [b for b in every if b[1] + b[3] > 0 and b[2] + b[4] > 0 and b[1] < 2 * C and b[2] < 2 * C]
+    if seen and rng.random() > 0.15:          # the crop, aimed at a box that made it onto the board
+        _, bx, by, bw, bh = rng.choice(seen)
+        cx, cy = bx + bw / 2 + rng.uniform(-C / 3, C / 3), by + bh / 2 + rng.uniform(-C / 3, C / 3)
+    else:
+        cx, cy = xc, yc
+    ox, oy = int(round(min(max(cx - C / 2, 0), C))), int(round(min(max(cy - C / 2, 0), C)))
+    out = np.ascontiguousarray(big[oy:oy + C, ox:ox + C])
+    return (out, [[c, x - ox, y - oy, w, h] for c, x, y, w, h in every],
+            [[x - ox, y - oy, w, h] for x, y, w, h in ignored], first)
+
+
+def make(sample: dict, canvas: int, seed: int, epoch: int, index: int,
+         preset: str = DEFAULT_PRESET, train: bool = True, mosaic: float = 0.0,
+         pool: list[dict] | None = None) -> dict:
+    """One training (or evaluation) example. Returns {"image": canvas x canvas x 3 uint8 RGB,
+    "boxes": [[class id, cx, cy, w, h]] in canvas pixels, "ignore": [[cx, cy, w, h]],
+    "scale": the resize factor used, "mosaic": True when four frames were quilted}. `mosaic`: the chance of a
+    mosaic (geometry presets only), its other three frames drawn from `pool`."""
+    steps = PRESETS[preset] if train else PRESETS["none"]
+    rng = random.Random(f"sample-{seed}-{epoch}-{index}")
+    blur_rng = random.Random(f"blur-{seed}-{epoch}-{index}")
+    haze_rng = random.Random(f"haze-{seed}-{epoch}-{index}")
+    geometry = train and steps["geometry"]
+    C = canvas
+    if geometry and mosaic > 0 and pool:
+        mosaic_rng = random.Random(f"mosaic-{seed}-{epoch}-{index}")     # its own stream: off = as before
+        if mosaic_rng.random() < mosaic:
+            out, boxes, ignore, s = _mosaic(sample, pool, C, mosaic_rng)
+            return _finish(out, _clip(boxes, C, MIN_BOX), _clip(ignore, C, 1), s, C, steps, train, geometry,
+                           rng, blur_rng, haze_rng, True)
+    img, boxes, ignore, s = _piece(sample, canvas, rng, geometry)
+    th, tw = img.shape[:2]
     ox = oy = 0
     if geometry:
         if boxes and rng.random() > 0.15:
@@ -261,6 +329,11 @@ def make(sample: dict, canvas: int, seed: int, epoch: int, index: int,
         out[dy:dy + ch, dx:dx + cw] = img[y0:y0 + ch, x0:x0 + cw]
     boxes = _clip([[c, x - ox, y - oy, w, h] for c, x, y, w, h in boxes], C, MIN_BOX)
     ignore = _clip([[x - ox, y - oy, w, h] for x, y, w, h in ignore], C, 1)
+    return _finish(out, boxes, ignore, s, C, steps, train, geometry, rng, blur_rng, haze_rng, False)
+
+
+def _finish(out, boxes, ignore, s, C, steps, train, geometry, rng, blur_rng, haze_rng, quilted: bool) -> dict:
+    """Flip, colour, blur and haze, the same for a single frame and a mosaic."""
     if geometry and rng.random() < 0.5:
         out = out[:, ::-1]
         for b in boxes:
@@ -274,7 +347,7 @@ def make(sample: dict, canvas: int, seed: int, epoch: int, index: int,
         out = ndimage.gaussian_filter(out, sigma=(sigma, sigma, 0))
     if train and steps["haze"] and haze_rng.random() < steps["haze"]:
         out = haze(out, haze_rng.uniform(*HAZE_STRENGTH), haze_rng.choice(HAZE_VEILS))
-    return {"image": np.ascontiguousarray(out), "boxes": boxes, "ignore": ignore, "scale": s}
+    return {"image": np.ascontiguousarray(out), "boxes": boxes, "ignore": ignore, "scale": s, "mosaic": quilted}
 
 
 def frame_at(sample: dict, factor: float | None, canvas: int) -> dict:

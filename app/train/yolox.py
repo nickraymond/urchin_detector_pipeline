@@ -164,6 +164,10 @@ class Trainer:
         self.seed, self.canvas = int(self.t["seed"]), int(self.t["tile"])
         self.batch = int(self.t.get("batch") or 32)
         self.preset = self.t["augment"]
+        # TRACKER S8: mosaic, a recipe option (off unless the recipe says; a recipe from before it has none), off for
+        # the last `mosaic_off_last` epochs as in the earlier v2 recipe
+        self.mosaic = float(self.t.get("mosaic") or 0.0)
+        self.mosaic_off_last = int(self.t.get("mosaic_off_last") or 0)
         folder, version = self.dir.parents[1], self.t["dataset"]["version"]
         self.ids = list(self.t["class_ids"])
         self.start = self.t.get("start") or {"kind": "scratch"}
@@ -381,14 +385,23 @@ class Trainer:
     # ---- data ----
 
     def _example(self, sample: dict, epoch: int, index: int, train: bool):
+        on = train and self.mosaic > 0 and epoch < self.epochs - self.mosaic_off_last
         got = samples.make(sample, self.canvas, self.seed, epoch, index,
-                           self.preset if train else "crop only")
+                           self.preset if train else "crop only",
+                           mosaic=self.mosaic if on else 0.0, pool=self._mosaic_pool(sample) if on else None)
         img = got["image"].copy()
         for cx, cy, w, h in got["ignore"]:            # not fully checked here: no lesson from it
             img[max(0, int(cy - h / 2)):int(cy + h / 2) + 1,
                 max(0, int(cx - w / 2)):int(cx + w / 2) + 1] = GREY
         boxes = [[self.ids.index(c), cx, cy, w, h] for c, cx, cy, w, h in got["boxes"]][:MAX_BOXES]
         return img, boxes, not sample.get("boxes_only", False)
+
+    def _mosaic_pool(self, sample: dict) -> list[dict]:
+        """A mosaic's other frames are of the same kind: fully checked with fully checked, labeled-boxes-only with
+        labeled-boxes-only, so one canvas never mixes frames that may and may not teach "nothing here"."""
+        if not hasattr(self, "_pools"):
+            self._pools = {k: [s for s in self.train if bool(s.get("boxes_only")) == k] for k in (False, True)}
+        return self._pools[bool(sample.get("boxes_only"))]
 
     def _batch(self, picks: list[int], pool, epoch: int, source: list[dict], train: bool):
         made = list(pool.map(lambda i: self._example(source[i], epoch, i, train), picks))

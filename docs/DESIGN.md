@@ -669,7 +669,25 @@ came out differently:
   box is 24–64 px, a canvas-sized crop aimed at a box (15 % anywhere), flip, HSV jitter, blur and haze on
   their own random streams. Presets: "standard + blur + haze" (default), "standard", "none". Order and
   augmentation are fixed by (seed, epoch, index), which is what lets a paused run end with the same weights
-  as an unpaused one (tested on the CPU). **Mosaic is not built.**
+  as an unpaused one (tested on the CPU).
+- **Mosaic (TRACKER S8).** A recipe option, `train.mosaic` (a chance from 0 to 1, default 0: off until measured), with
+  `train.mosaic_off_last` = 10 (the earlier v2 recipe's no-aug tail), both recorded in recipe.json. A recipe from
+  before it has neither key, and the trainer reads that as off.
+  - Reused: `samples._mosaic` is the earlier `CorpusDataset._mosaic` (ADIN_SPI_OpenMV `ml/yolox_urchin/data.py`
+    :135-182 @ 994b8c2). That is four band-scaled frames on a 2C × 2C grey board around a centre drawn from
+    0.6-1.4 C, then one C crop aimed at a box (15 % at the centre). Box sizes are kept, so the 24-64 px band holds.
+    v2 ran it at 0.75; STAGE1.md credits mosaic, schedule and EMA together with +0.081 mAP50 over v1.
+  - Changed from the earlier code:
+    - each box is cut to the part of its frame that was pasted (the earlier code kept whole boxes, which could label
+      a neighbour's pixels);
+    - it has its own random stream, so a recipe without mosaic gives exactly the canvases it gave before (checked
+      against main's `make` on 320 synthetic cases);
+    - a mosaic's other three frames are drawn only from frames of the same kind: fully checked with fully checked,
+      labeled-boxes-only with labeled-boxes-only (D66). One canvas is then never half allowed to teach "nothing
+      here".
+  - Ignore regions are kept whole, which only greys out more. Flip, colour, blur and haze follow as for one frame.
+  - YOLOX types only: the Train page has a "Mosaic" field, and RF-DETR refuses it. Validation never uses it. Whether
+    it helps here is not measured: it stays off until a run with it is compared with one without (S9).
 - **Trainer (bite 4b).** YOLOX-Nano or -Tiny from `app/modeldefs/yolox.py` (S6's definition, D54), 256 or
   320 px, batch 32, the earlier loop's numbers (table below). Different from the earlier loop: warm-up is at
   least 300 steps and at most a third of the run, where the earlier rule was 3 epochs; this is a guess for

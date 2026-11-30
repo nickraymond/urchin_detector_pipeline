@@ -871,7 +871,9 @@ YOLOX detector on it as a job. Reuse first: the trainer and recipe from `ADIN_SP
       with one logged line *(builder 8: all four; DESIGN, "Shrunk copies of outside images")*
 - [x] frames where only some of the run's classes are fully checked are used for their labeled boxes only
       (Lead call D66; PR 93)
-- [ ] mosaic (four frames quilted into one canvas; in the earlier v2 recipe, not built here)
+- [~] mosaic (four frames quilted into one canvas; in the earlier v2 recipe, not built here)
+      *(builder 8: a recipe option, off by default, recorded in recipe.json, the earlier `_mosaic` reused; DESIGN
+      "Mosaic". Open: measured on a real run against one without it, then a default)*
 - [ ] measure the warm-up rule (at least 300 steps, at most a third of the run: a guess for small datasets)
 - [x] a full pre-training run on Urchinbot (hours; so far one epoch as a path check)
       *Done (2026-11-29): 120 epochs on a scratch copy of `s8_squares` v2, model `m1-yolox-nano-conv-256-c1`, val
