@@ -713,8 +713,15 @@ came out differently:
   class-score tensors (`head.cls_preds.*`) unless the two models' class lists are the same, and records what
   it loaded (`start_loaded`). What is frozen of outside data: the rows file (images, sizes, boxes) by its
   sha256 in the manifest, checked at every start of such a run; each image only by its size in bytes (the
-  first training and validation image are checked). The run record carries each source's key and licence,
-  not yet its attribution text (TRACKER). Published weights are still not loaded by anything (D62). Cost seen: about 3 s per step of 32 on Urchinbot (decoding
+  first training and validation image are checked). The run record carries each source's key, licence and
+  attribution text (QE PR 90, S8): `outside_used` and a pre-trained start's `start.sources` each hold
+  {key, licence, attribution}, and a start's sources include its parent's start's, so the whole chain is
+  carried. The text comes from `outside.SOURCES` (`attribution`), which must equal THIRD_PARTY_LICENSES
+  "Attribution to carry" for that source (a test checks it). Its parts are in the source's own capture file
+  (`attribution_source`: for Urchinbot, ADIN_SPI_OpenMV `ml/urchin_data/licenses/urchinbot.md`: title, DOI,
+  licence id). A source without it is refused, so a model can never carry only a key and licence. The model
+  list (Data column) and the Train page's model record show "Outside data, <key> (<licence>): <attribution>".
+  A model trained before this, without stored text, shows the same text, taken from SOURCES. Published weights are still not loaded by anything (D62). Cost seen: about 3 s per step of 32 on Urchinbot (decoding
   12-megapixel JPEGs), 13 min per epoch.
 - **Train page (bite 5).** New-run form from `train_job.MODEL_TYPES` (each type's sizes, presets, defaults
   and "why" texts; the fields follow the type picked), Run as a job with Start at / Stop by and Keep laptop
@@ -1407,6 +1414,28 @@ gets p50, p95, p99 (nearest rank: the time at rank ceil(q × n) of the sorted ti
 median) and `each_n`; `inferences.jsonl` holds the times, one line per window. The card page shows per model the
 median of the window p50s, the highest p95 and p99, and the slow inferences out of all those timed. A camera card with
 it on is a diagnostic ("each inference kept", D83i) until its overhead is measured on a rig card.
+
+**The Review page's "most SAM objects first" (S8, lead 6, for Nick's review of SAM masks):** the Order box offers,
+per object class, the frames with the most of its objects first (`review_labels.sam_order`, `?sort=sam-<id>`; ties by
+name). The viewer's arrows follow the same order. A frame's count is its objects of the class after review.
+Builder's reading: for an urchin type, the untagged urchins of that type's SAM prompt are added, shown apart
+("k tagged, u untagged"), since SAM finds urchins untagged and tagging may make them this type; a class with no SAM
+prompt counts its own objects only. QE 14 (PR 200): the order uses that sum, but every figure (have, running, the rows
+where 150 and 200 are reached) counts tagged objects only, since one untagged urchin is not purple, red and black at
+once; the untagged urchins of the frames not yet counted are shown as "up to +N". One `state.final` per frame, cached
+(`_frame_tally`): 1.59 s cold, 0.24 s warm for the 2,142 frames of reefcheck_r1 (read only). `have` = the class's objects on frames that already count, the ones export and
+training take: accepted, fully checked for the class, split check not "no". Each row's "running" adds the frames not
+yet counted from the top, and the page names the row where it reaches 150 and 200 (the Datasets page's `TARGET`).
+Read only: nothing changes a frame, and "fully checked" is set in the viewer as before.
+
+**After AE3 cards 36b and 36d (unit 1, lead 6):** a several-models load that did not fit the AE3's heap ended in
+ml.Model's own `ValueError: Failed to allocate tensors` (ml/model.py, line 36, on the board), which the stage did not
+catch, so the card stopped as `script_failed` and never ran one after the other. At each of the three loads (load
+together; a sequence's first load of each model alone; its load again in the timed stage) that ValueError is now no
+room as MemoryError is (`NO_ROOM_WORDS`); any other ValueError is re-raised and stays a fault. So `together`'s
+no_room switches the card to `sequence` (bite 6a), and a sequence's stage-2 no_room reads "even one alone does not
+load", which 6c counts as "one kind only" (QE 13, PR 178); the stage-3 one ("did not load again") stays out of the
+headline.
 
 **QE PR 125's carried items (S8, builder 6):** a late item event read after Cancel keeps "cancelling: ending the
 worker" (`runner.CANCELLING`), as one read after Pause keeps "finishing …". When every item is done, the pausing

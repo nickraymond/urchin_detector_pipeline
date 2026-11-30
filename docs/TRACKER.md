@@ -886,6 +886,9 @@ YOLOX detector on it as a job. Reuse first: the trainer and recipe from `ADIN_SP
       *(S9 builder 7, 2026-11-29: YOLOX's SimOTA label assignment on the Apple GPU (1.0-1.2 s of a 1.6-1.8 s step); it
       now runs on the CPU, same matches, loss and gradients: 0.6-0.7 s a step. What made most of builder 4's epochs
       about 1 s a step slower still is not measured. DESIGN §Bench results)*
+- [x] the Review page's "most SAM objects first" order for one class, with the running count of objects toward the
+      150-200 target, so the target is reached in the fewest frames (lead 6, for Nick's review of SAM masks; read only)
+      *(S7 builder 6: `review_labels.sam_order`; an urchin type counts its SAM prompt's untagged urchins too, shown apart)*
 - [x] carried from QE PR 125 (QE 10): (1) a late item after Cancel overwrites "cancelling" on the Jobs page;
       (2) the pausing message can say "finishing item n+1 of n"; (3) the focused "Stop by" box does not refresh;
       (4) PR 125's pages were not opened in a browser by QE: check them in the next browser pass
@@ -901,9 +904,11 @@ YOLOX detector on it as a job. Reuse first: the trainer and recipe from `ADIN_SP
       *(builder 8: the box's part on the canvas becomes an ignore region; `train.augment_key` beside the name;
       `view.cached_view` once per version, pick and file state; DESIGN, Samples and Datasets)*
 - [ ] measure the haze preset against "standard" on real frames (the earlier work found haze hurt Nano)
-- [ ] a model trained on, or started from, outside data carries each source's attribution text, not only its
+- [x] a model trained on, or started from, outside data carries each source's attribution text, not only its
       key and licence (`THIRD_PARTY_LICENSES` "Outside data" asks for it; needed by S9's model list and S11's
-      pick report; QE PR 90)
+      pick report; QE PR 90) *(builder 8: in `outside_used` and `start.sources`, the chain included; shown in the
+      model list and the Train page's record; DESIGN "Pre-training and starting from it". S11's pick report reads
+      `listing.model_attributions` when it is built)*
 
 **Bite 5 — Train page** (PRs 69, 87)
 - [x] pick a dataset version, model type and size, classes and recipe (defaults with a short "why"); Estimate

@@ -38,6 +38,11 @@ SOURCES = [
      "verdict": "GO for backbone (docs/urchin_datasets.md §Verification, 2026-08-21)",
      "attribution": "Urchinbot Dataset - Sea Urchin Object Detection and Classification, "
                     "Zenodo, https://doi.org/10.5281/zenodo.16060266, CC BY 4.0",
+     # QE PR 90 / TRACKER S8: where each part of the attribution is recorded (read 2026-11-29 by builder 8): the
+     # title, the DOI and licence id cc-by-4.0 in the capture file; the whole line in THIRD_PARTY_LICENSES
+     "attribution_source": "ADIN_SPI_OpenMV ml/urchin_data/licenses/urchinbot.md @994b8c2 (record title, DOI "
+                           "10.5281/zenodo.16060266, licence id cc-by-4.0); THIRD_PARTY_LICENSES \"Outside data\", "
+                           "Urchinbot, \"Attribution to carry with anything trained on it\"",
      "recorded": {"images": 9872, "boxes": 44268},
      # the source's own lists; an image in two lists goes to the more held-out one
      "split_lists": {"train": "archives/train.txt", "valid": "archives/val.txt",
@@ -82,6 +87,30 @@ SOURCES = [
      "sources."},
 ]
 BY_KEY = {s["key"]: s for s in SOURCES}
+
+
+def attribution_of(key: str) -> dict:
+    """{"key", "licence", "attribution"} for an outside source a model was trained on (QE PR 90). An allowed source
+    without its recorded attribution text is refused: a model must never carry a key and licence only."""
+    src = BY_KEY.get(key)
+    if src is None or not src.get("attribution"):
+        raise ValueError(f"outside source {key!r} has no recorded attribution text (app/datasets/outside.py "
+                         "SOURCES; THIRD_PARTY_LICENSES \"Outside data\"): a model trained on it cannot say whom it "
+                         "owes credit")
+    return {"key": key, "licence": src["licence"], "attribution": src["attribution"]}
+
+
+def attributions(train: dict) -> list[dict]:
+    """Every outside source a model owes attribution to: the ones its runs trained on (`recorded[].outside_used`)
+    and the ones behind its starting weights (`start.sources`, which carry their own chain). Once each, in order;
+    a record written before attribution was stored takes its text from SOURCES."""
+    seen: dict[str, dict] = {}
+    found = [u for r in train.get("recorded") or [] for u in r.get("outside_used") or []]
+    found += (train.get("start") or {}).get("sources") or []
+    for u in found:
+        if u.get("key") and u["key"] not in seen:
+            seen[u["key"]] = u if u.get("attribution") else {**u, **attribution_of(u["key"])}
+    return list(seen.values())
 
 
 class OutsideError(RuntimeError):
