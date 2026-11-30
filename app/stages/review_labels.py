@@ -19,7 +19,7 @@ from app.review import state, tagging
 from app.sam import classes, overlap, results
 from app.stages import extract, label
 
-MODES = ("all", "objects", "areas", "map")
+MODES = ("all", "objects", "areas", "map", "none")   # none: the raw frame (Space, Nick 2026-11-30)
 WIDTH = label.LARGE_WIDTH        # the viewer's picture; smaller frames stay as they are
 
 
@@ -86,11 +86,28 @@ def mask_at(folder: Path, conn, frame: str, class_list: list[dict], x: int, y: i
 
 
 CLOSEUP_PX = 480
+CLOSEUP_ZOOMS = (1, 2, 4, 8)     # [ and ] on the Review page (Nick, 2026-11-30)
 
 
-def closeup(folder: Path, conn, frame: str, class_list: list[dict], mask_id: int) -> bytes | None:
+def closeup_rect(box: list[int], width: int, height: int, zoom: int = 1) -> list[int]:
+    """The close-up's crop: the mask's focus rectangle, `zoom` times smaller around the mask's
+    centre (same aspect), kept inside the frame and at least 32 px wide."""
+    x0, y0, x1, y1 = tagging.focus(box, width, height)
+    if zoom <= 1:
+        return [x0, y0, x1, y1]
+    w = max(32, (x1 - x0) / zoom)
+    h = w * (y1 - y0) / (x1 - x0)
+    cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    left = min(max(cx - w / 2, 0), width - w)
+    top = min(max(cy - h / 2, 0), height - h)
+    return [round(left), round(top), round(left + w), round(top + h)]
+
+
+def closeup(folder: Path, conn, frame: str, class_list: list[dict], mask_id: int,
+            zoom: int = 1) -> bytes | None:
     """The close-up panel (bite 4b): the frame at full resolution around one mask (its focus
-    rectangle), CLOSEUP_PX wide, with only that mask's outline, so its colour is easy to judge."""
+    rectangle, `zoom` times closer), CLOSEUP_PX wide, with only that mask's outline, so its
+    colour is easy to judge."""
     path = extract.find_file(folder, frame)
     if path is None or not results.raw_path(folder, frame).is_file():
         return None
@@ -100,7 +117,7 @@ def closeup(folder: Path, conn, frame: str, class_list: list[dict], mask_id: int
         return None
     st = path.stat()
     full = label._scaled_frame(str(path), (st.st_mtime_ns, st.st_size), 100_000)  # never up: full size
-    x0, y0, x1, y1 = tagging.focus(m["box"], fin["width"], fin["height"])
+    x0, y0, x1, y1 = closeup_rect(m["box"], fin["width"], fin["height"], zoom)
     im = full.crop((x0, y0, x1, y1))
     s = CLOSEUP_PX / im.width
     im = im.resize((CLOSEUP_PX, max(1, round(im.height * s))), Image.BILINEAR).convert("RGBA")
@@ -120,7 +137,7 @@ def closeup(folder: Path, conn, frame: str, class_list: list[dict], mask_id: int
 def picture(folder: Path, conn, frame: str, class_list: list[dict], mode: str = "all",
             selected: int | None = None, width: int = WIDTH) -> bytes | None:
     """The frame scaled to `width` with its final masks: areas faint, objects on top with a
-    box; `mode` objects / areas shows one kind, map the final class map. The selected mask
+    box; `mode` objects / areas shows one kind, map the final class map, none the raw frame. The selected mask
     gets a white outline. JPEG bytes, None if the frame or its results are missing."""
     path = extract.find_file(folder, frame)
     if path is None or not results.raw_path(folder, frame).is_file():
@@ -165,7 +182,7 @@ def picture(folder: Path, conn, frame: str, class_list: list[dict], mode: str = 
                 draw.rectangle([pos[0], pos[1], pos[0] + wh[0], pos[1] + wh[1]],
                                outline=(*rgb, 255), width=line)
     sel = next((m for m in fin["objects"] + fin["areas"] if m["mask_id"] == selected), None)
-    if sel is not None:
+    if sel is not None and mode != "none":   # none: the raw frame, no outline either
         pos, wh, mk = scaled(sel)
         edge = mk.filter(ImageFilter.FIND_EDGES).filter(ImageFilter.MaxFilter(2 * line + 1))
         layer.paste(Image.new("RGBA", wh, (255, 255, 255, 255)), pos, edge)
@@ -291,6 +308,9 @@ def act(folder: Path, conn, frame: str, class_list: list[dict], body: dict) -> s
             raise state.ReviewError("Pick a class.")
         state.set_checked(conn, frame, cid, bool(body.get("checked")), class_list)
         return "fully checked: " + ("on" if body.get("checked") else "off")
+    if a == "checked_all":   # Enter on an accepted frame (Nick, 2026-11-30)
+        state.set_all_checked(conn, frame, class_list)
+        return "fully checked for every class"
     if a == "tag":
         cid = body.get("class_id")
         if not isinstance(cid, int):

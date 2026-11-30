@@ -22,19 +22,23 @@
     const m = Math.floor(t / 60), sec = t - m * 60;
     return m + ":" + (sec < 10 ? "0" : "") + sec.toFixed(1);
   }
+  // the width the picture may use: a page's side panel takes data-inset px (label review), on the
+  // left when data-side="left"; insetL shifts the picture and the pointer maths past it
+  const areaW = () => viewer.clientWidth - (Number(viewer.dataset.inset) || 0);
+  const insetL = () => (viewer.dataset.side === "left" ? Number(viewer.dataset.inset) || 0 : 0);
   // s = screen pixels per image pixel; (ox, oy) = where the image's top-left corner sits
   function place() {
-    const W = viewer.clientWidth, H = viewer.clientHeight;
+    const W = areaW(), H = viewer.clientHeight;
     const w = img.naturalWidth * s, h = img.naturalHeight * s;
     ox = w <= W ? (W - w) / 2 : Math.min(0, Math.max(W - w, ox));
     oy = h <= H ? (H - h) / 2 : Math.min(0, Math.max(H - h, oy));
     img.style.width = w + "px";
-    img.style.transform = "translate(" + ox + "px," + oy + "px)";
+    img.style.transform = "translate(" + (ox + insetL()) + "px," + oy + "px)";
     img.classList.toggle("zoomed", s > fitS * 1.01);
   }
   function fit() {
     if (!img.naturalWidth) return;
-    fitS = Math.min(viewer.clientWidth / img.naturalWidth, viewer.clientHeight / img.naturalHeight);
+    fitS = Math.min(areaW() / img.naturalWidth, viewer.clientHeight / img.naturalHeight);
     s = fitS;
     place();
   }
@@ -80,12 +84,13 @@
   window.viewerIndex = () => (viewer.hidden ? -1 : at);   // the frame shown, -1 when closed
   window.viewerShow = (i, keep) => show(i, keep);         // redraw / move (review keys)
   // zoom to `factor` × the fitted size around the middle (label review's zoom slider, S5)
-  window.viewerZoom = factor => { if (!viewer.hidden) zoomAt(viewer.clientWidth / 2, viewer.clientHeight / 2, fitS * factor); };
+  window.viewerZoom = factor => { if (!viewer.hidden) zoomAt(areaW() / 2, viewer.clientHeight / 2, fitS * factor); };
+  window.viewerFit = () => { if (!viewer.hidden) fit(); };   // after the side panel changes width
   window.viewerZoomFactor = () => s / fitS;
   // show the picture rectangle (x0, y0, x1, y1, picture pixels) as large as fits (label review's Tab, S5)
   window.viewerFocus = (x0, y0, x1, y1) => {
     if (viewer.hidden || !img.naturalWidth) return;
-    const W = viewer.clientWidth, H = viewer.clientHeight;
+    const W = areaW(), H = viewer.clientHeight;
     s = Math.max(fitS, Math.min(W / (x1 - x0), H / (y1 - y0), Math.max(4, fitS * 8)));
     ox = W / 2 - (x0 + x1) / 2 * s;
     oy = H / 2 - (y0 + y1) / 2 * s;
@@ -130,12 +135,12 @@
     const r = viewer.getBoundingClientRect();
     if (drag && drag.moved && window.viewerBoxMode && window.viewerBox) {
       band.hidden = true;
-      const a = [(drag.x - r.left - ox) / s, (drag.y - r.top - oy) / s,
-                 (e.clientX - r.left - ox) / s, (e.clientY - r.top - oy) / s];
+      const a = [(drag.x - r.left - insetL() - ox) / s, (drag.y - r.top - oy) / s,
+                 (e.clientX - r.left - insetL() - ox) / s, (e.clientY - r.top - oy) / s];
       window.viewerBox(Math.min(a[0], a[2]), Math.min(a[1], a[3]), Math.max(a[0], a[2]), Math.max(a[1], a[3]), at);
     }
     if (drag && !drag.moved) {  // a click, not a drag: actual pixels here, or back to fit
-      const px = e.clientX - r.left, py = e.clientY - r.top;
+      const px = e.clientX - r.left - insetL(), py = e.clientY - r.top;
       // a page may take the click (label review selects a mask; S5): image pixel coordinates
       if (window.viewerPick && window.viewerPick((px - ox) / s, (py - oy) / s, at)) { drag = null; return; }
       s > fitS * 1.01 ? fit() : zoomAt(px, py, Math.max(1, fitS * 2));
@@ -143,15 +148,16 @@
     drag = null;
   });
   viewer.addEventListener("wheel", e => {  // scroll wheel, or pinch on a trackpad
+    if (e.target instanceof Element && e.target.closest(".v-review")) return;   // the side panel scrolls
     e.preventDefault();
     const r = viewer.getBoundingClientRect();
-    zoomAt(e.clientX - r.left, e.clientY - r.top, s * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)));
+    zoomAt(e.clientX - r.left - insetL(), e.clientY - r.top, s * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)));
   }, {passive: false});
 
   document.addEventListener("keydown", e => {
     if (viewer.hidden || e.metaKey || e.ctrlKey) return;
     if (e.target instanceof Element && e.target.closest("input, select, textarea")) return;  // typing
-    const W = viewer.clientWidth / 2, H = viewer.clientHeight / 2;
+    const W = areaW() / 2, H = viewer.clientHeight / 2;
     if (e.key === "Escape") close();
     else if (e.key === "ArrowRight") show(at + 1);
     else if (e.key === "ArrowLeft") show(at - 1);
