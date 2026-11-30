@@ -1978,6 +1978,8 @@ Two of the 6 frames have no kelp (a dive slate, a sea lion); zero is right there
 n = 6 frames; re-check on more restoration footage when Nick has it.
 
 
+**Card 43b fix** (Lead call, lead 6; QE 13's run check of card 43; builder 11): an AE3 several-models card whose "together" load failed went on one after the other, whose stage 2 loaded each model and made its input first; in 43b the first model then did not load in stage 3 ("Failed to allocate tensors"). Stage 2 now loads nothing: stage 3 loads a model, makes its input, runs it and frees both, one model at a time. The sequence was and is its own `mpremote exec` (no `resume`), so it starts after a soft reset. Its first load failing is "even one alone does not load"; a later one "did not load after them". The agent copy's rig-log entry carries the sha256 of the agent and its pin files (QE 13's nit). The rerun of 43b tests the stage-2 change (the fresh exec was already there).
+
 **As built, D116 part 1** (S7 bench, builder 7; `card._images`, `outside.split_rows`, `Board.infer` /
 `FakeBoard.infer`, `worker._images_stage`, `app.evaluate.worker.cut`): the card form's "Real images after the windows"
 (split, count) makes an images card (refusals listed with every other card problem). The worker runs the images stage

@@ -460,21 +460,15 @@ for m in ms:""" + _IMAGE + _WINDOW + """
     gc.collect()
 print('NB:' + json.dumps({'stage': %(k)d, 'models': out, 'mem_after': low}))
 """)]
-SEQUENCE_STAGES = [STAGES[0], ("inputs, one model at a time", """
+# Lead 6 (card 43b, QE 13's run check): stage 2 no longer loads each model and makes its input before the timed
+# sequence (43b: that pre-pass held 608,256 B of inputs over three loads, then the first model's load in stage 3 failed
+# "Failed to allocate tensors", where 43a's 477,184 B did not). Nothing is loaded before stage 3, which loads a model,
+# then makes its input, runs it and frees both, one model at a time. The sequence is its own request, so its own
+# `mpremote exec`, which soft-resets the board first: after a failed "together" it starts on a fresh heap.
+SEQUENCE_STAGES = [STAGES[0], ("the paths, nothing loaded before the sequence", """
 paths = %(paths)r
-ins = []
 no_room = None
-try:
-    for p in paths:
-        m = ml.Model(p)""" + _IMAGE.replace("\n    ", "\n        ") + """
-        ins.append(one)
-        m = img = b = None
-        gc.collect()
-except (MemoryError, ValueError) as e:
-    if isinstance(e, ValueError) and %(no_room_words)r not in str(e):
-        raise
-    no_room = 'even one alone does not load (' + str(len(ins)) + ' of ' + str(len(paths)) + ' did): ' + str(e)
-print('NB:' + json.dumps({'stage': %(k)d, 'inputs': ins, 'no_room': no_room}))
+print('NB:' + json.dumps({'stage': %(k)d, 'inputs': [], 'no_room': no_room}))
 """), ("load, run and unload each, timed as a whole", """
 steps = []
 low = gc.mem_free()
@@ -488,7 +482,10 @@ for k in range(len(paths) if no_room is None else 0):
         if isinstance(e, ValueError) and %(no_room_words)r not in str(e):
             raise
         m = None
-        no_room = str(k) + ' of ' + str(len(paths)) + ' ran, then ' + paths[k] + ' did not load again: ' + str(e)
+        if k == 0:
+            no_room = 'even one alone does not load (0 of ' + str(len(paths)) + ' did): ' + str(e)
+        else:
+            no_room = str(k) + ' of ' + str(len(paths)) + ' ran, then ' + paths[k] + ' did not load after them: ' + str(e)
         break
     load_us = time.ticks_diff(time.ticks_us(), t0)
     t1 = time.ticks_us()""" + _IMAGE + """
@@ -1289,10 +1286,10 @@ class Agent:
                     "peak_bytes": before - low,
                     "models": {k: {**ms(t), **{x: t[x] for x in ("input_shape", "input_sha256", "input_bytes")}}
                                for k, t in zip(names, got["models"])}}
-        # stage 3 makes each input again after its model's load (QE 13, PR 174): the input timed is that one, D83a
+        # stage 3 makes each input after its model's load (QE 13, PR 174; card 43b): the input timed is that one, D83a
         steps = [{"model": k, "load_ms": t["load_us"] / 1000, "unload_ms": t["unload_us"] / 1000, **ms(t),
-                  **{x: t.get(x, i[x]) for x in ("input_shape", "input_sha256", "input_bytes")}}
-                 for k, t, i in zip(names, got["steps"], got["inputs"])]
+                  **{x: t[x] for x in ("input_shape", "input_sha256", "input_bytes")}}
+                 for k, t in zip(names, got["steps"])]
         return {"n": n, "warmups": WARMUPS, "one_exec": True, "ms_total": got["us_all"] / 1000, "steps": steps,
                 "mem_before": before, "mem_low": got["mem_low"], "peak_bytes": before - got["mem_low"]}
 

@@ -271,13 +271,15 @@ def test_several_models_together_then_one_after_the_other_in_one_exec(rig):
         # QE 13 (PR 174): no input is held from stage 2; each is made after its model's load, outside the whole
         ex = [c for c in calls(state) if c[0] == "mpremote" and "exec" in c][-1][-1]
         third = ex[ex.index("steps = []"):]
-        assert "imgs" not in ex and "ins.append(one)" in ex and third.index("ml.Model(paths[k])") < third.index(
+        assert "imgs" not in ex and "ins.append(one)" not in ex and third.index("ml.Model(paths[k])") < third.index(
             "img = image.Image(") and "us_all = time.ticks_diff(time.ticks_us(), t_all) - aside" in third
         assert all("equal to the laptop's" in s["input_check"] for s in q["steps"])
-        fault(state, reload_fails=1)                # loaded alone in stage 2, not again in stage 3: an answer
-        with pytest.raises(BoardError, match="did not load again") as e:
-            b.sequence(names, 300)
-        assert e.value.stop == NO_ROOM
+        # card 43b: the fault fires only when stage 2 loads models before the sequence, as the old script did; today's
+        # stage 2 loads nothing, so the sequence runs (each input made after its own model's load)
+        fault(state, prepass_frag=1)
+        assert [s["model"] for s in b.sequence(names, 300)["steps"]] == names
+        from app.bench.agent.bench_agent import SEQUENCE_STAGES
+        assert "ml.Model(" not in SEQUENCE_STAGES[1][1] and "image.Image(" not in SEQUENCE_STAGES[1][1]
         assert flash(state) == sorted(["main.py", OURS, "nb_plainseg-s-256-c6.tflite"])       # nothing put back
         fault(state, model_heap=5_000_000)
         with pytest.raises(BoardError, match="even one alone does not load") as e:

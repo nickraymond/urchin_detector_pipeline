@@ -31,10 +31,8 @@ def answer(s, code, heap, size_of):
             return {"mem_after_load": heap - sum(sizes) if fits else heap,
                     "no_room": None if fits else f"{sum(1 for i in range(len(sizes)) if sum(sizes[:i + 1]) <= heap)} "
                                                  f"of {len(paths)} loaded, then MemoryError: memory allocation failed"}
-        fits = max(sizes) <= heap                               # the inputs, one model at a time
-        return {"inputs": [input_] * len(paths) if fits else [],
-                "no_room": None if fits else f"even one alone does not load (0 of {len(paths)} did): "
-                                             "memory allocation failed"}
+        s.put("prepass", "1" if "ml.Model(" in code else "0")  # a stage 2 that loads before the sequence
+        return {"inputs": [], "no_room": None}                  # card 43b: nothing loaded before stage 3
     if "out = []" not in code and "steps = []" not in code:
         return None
     st, n = json.loads(s.get("several")), int(re.search(r"for _ in range\((\d+)\):", code).group(1))
@@ -42,10 +40,16 @@ def answer(s, code, heap, size_of):
     if "out = []" in code:
         return {"models": [{**input_, **run(i)} for i in range(1, len(st["paths"]) + 1)],
                 "mem_after": st["heap"] - sum(st["sizes"]) - 500}
-    if s.faults.get("reload_fails"):                       # loaded alone in stage 2, not again in stage 3
+    if s.faults.get("prepass_frag") and s.get("prepass") == "1":   # card 43b: a pre-pass leaves the heap too cut up
         return {"steps": [], "us_all": 0, "mem_low": st["heap"],
                 "no_room": f"0 of {len(st['paths'])} ran, then {st['paths'][0]} did not load again: "
-                           "memory allocation failed"}
+                           "Failed to allocate tensors"}
+    big = next((k for k, z in enumerate(st["sizes"]) if z > st["heap"]), None)   # one alone does not fit
+    if big is not None:
+        p = st["paths"][big]
+        return {"steps": [], "us_all": 0, "mem_low": st["heap"], "no_room": (
+            f"even one alone does not load (0 of {len(st['paths'])} did): memory allocation failed" if big == 0 else
+            f"{big} of {len(st['paths'])} ran, then {p} did not load after them: memory allocation failed")}
     steps = [{**input_, **run(i), "load_us": 30_000, "unload_us": 1_000} for i in range(1, len(st["paths"]) + 1)]
     return {"steps": steps, "us_all": sum(t["load_us"] + t["unload_us"] + t["us_total"] * (n + 2) // n for t in steps),
             "mem_low": st["heap"] - max(st["sizes"])}
