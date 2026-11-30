@@ -1,6 +1,6 @@
 """PyTorch -> ONNX -> 8-bit TFLite for one recipe. Runs INSIDE a tool environment (D51), started by the
 convert worker as `<tools_dir>/<env>/bin/python -m app.fit.to_int8 <recipe.json> <int8 dir>` with the repo
-on PYTHONPATH. Imports only `app.modeldefs` and `app.sidecars` from this repo.
+on PYTHONPATH. Imports only `app.modeldefs`, `app.sidecars` and `app.fit.fold_clamp` from this repo.
 
 The route is the earlier work's (`ADIN_SPI_OpenMV/ml/yolox_urchin/export.py`): classic ONNX exporter,
 then `onnx2tf -oiqt` with a calibration file. Changes: seeded weights and seeded noise calibration for
@@ -193,7 +193,12 @@ def main(argv: list[str]) -> None:
     # (Cancel ends the whole process group) leaves no model_int8.tflite, and the step runs again (QE PR 76).
     tflite = out / "model_int8.tflite"
     part = out / "model_int8.tflite.part"
-    part.write_bytes(quant[0].read_bytes())
+    if clamp:                    # D118: the clamps become the int8 ranges of the tensors they clamp (app/fit/fold_clamp.py)
+        from app.fit import fold_clamp
+        clamp.update(fold_clamp.fold(str(quant[0]), str(part)))
+        print(f"[to_int8] clamps folded into the int8 ranges: {clamp['folded']} ({clamp['left_in_place']} left)", flush=True)
+    else:
+        part.write_bytes(quant[0].read_bytes())
     (out / "int8.json").write_text(json.dumps({
         "arch_key": modeldefs.arch_key(arch), "input": [h, w], "outputs": names,
         "weights": "trained" if weights else "untrained, seeded", "seed": None if weights else SEED,

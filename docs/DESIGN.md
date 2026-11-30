@@ -1024,6 +1024,25 @@ waiting.
   and only the tile changes; YOLOX detectors on outside data only, a model trained on Nick's frames refused for now.
 - Not yet: evaluating the 8-bit files on the laptop, and "what converting cost" on Compare.
 
+**As built, D118 part 1: the activation clamp** (builder 9; `app/modeldefs/yolox.clamp_activations`,
+`app/fit/fold_clamp.py`). A trained model's 8-bit step puts an upper clamp after each conv block (YOLOX's BaseConv:
+conv, BN, activation; 104 in Nano), each at the 99.9th percentile of that block's outputs on the model's calibration tiles
+(the training split; up to 20,000 values per block and tile, seed 0). The clamps are forward hooks, so the ONNX file
+carries them, and onnx2tf calibrates on the clamped graph.
+- **Folded after the 8-bit conversion.** Each TFLite MINIMUM with a constant is removed; the tensor it clamped takes
+  its scale and zero point, so int8 saturation does the clamp. With the ops left in, the N6 ran 334 of 471 epochs in
+  software (m1, 256 px); folded, 117 + 2 + 0 of 119 and the AE3's 28.07 ms, as without the clamp. Outputs on the 40
+  check tiles were the same (13 of 18 tiles at 0.3 against 12 unfolded). A clamp whose input is also read elsewhere, or
+  is a model output, stays (none in Nano).
+- int8.json, and fit.json at the top: `clamp` (percentile, layers, bound median and max, `int8/clamp.json` per
+  block, folded and left in place).
+- m1 (test split, 983 images, AP50 / recall / precision): float 0.605 / 0.671 / 0.384; full int8 min/max 0.030 /
+  0.043 / 0.136; full int8 clamped at p99.9 (prototype, unfolded) 0.467 / 0.497 / 0.460; int8 weights with int16
+  activations 0.605 / 0.673 / 0.385 (compiles for the AE3 only: 394 operators on the NPU, 29.94 ms estimate; the N6's
+  4.0.0 stops with "Oauto did not find valid compile options"; on the laptop's LiteRT 67.1 ms against 2.06 ms). Tighter
+  clamps break the float model itself (p99.5: 4 of 18 tiles).
+- Known cost: at 192 px the N6 places 2 of m1's Swish layers in float software (6 of 125 epochs); not at 256 to 416.
+
 ### Planned for S7 (what runs where, on the boards) — Build 2 lead 2's plan, 2026-11-27 (CLAUDE.md rule 7); becomes as-built as bites land
 
 **What is reused** from `ADIN_SPI_OpenMV` (Nick's earlier work; read 2026-11-27 by a research helper for the lead,
