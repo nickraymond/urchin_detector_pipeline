@@ -768,6 +768,9 @@ against the fake board only; the rig test session runs each board's first card a
       measured" / "not validated" on the card page; DESIGN, As built, bite 7a. Open: 7b, the chart, the known-load
       check and energy on What runs where)* *(7b, builder 8: the chart, the known-load check card and energy on What runs
       where; DESIGN, As built, bite 7b. Open: a real meter kind, once Nick gives unit 2's monitor chip and channel)*
+      *(7c, builder 8: the "ina3221" kind (lead 6: unit 2 has the earlier rig's INA3221), read by the bench agent,
+      probe 0x5449 first, the Pi's clock put on the laptop's; DESIGN, As built, bite 7c. Open: unit 2's channel per
+      board in its config (its wiring), smbus2 on its Pi, a known-load check card, then metered cards)*
 
 **Bite 9 — Tile-size sweep** (D96; Nick, 2026-11-28: "We should be cutting to tiles, the urchin are too small to shrink the scene")
 - [ ] YOLOX Nano made by S6's fit job at 192, 256, 320 and 416 px input (5 classes, untrained is enough for speed), each

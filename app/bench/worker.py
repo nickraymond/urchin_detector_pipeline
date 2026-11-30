@@ -195,7 +195,7 @@ def _end_restore(board, run: dict):
         run["restores"] = list(getattr(board, "restores", []))
 
 
-def _start_meter(job, cfg, unit, c, folder, run):
+def _start_meter(job, cfg, unit, c, folder, run, board=None):
     """S7 bite 7 (D86): the unit's meter on the card's board, writing power.jsonl while the windows run; None (and
     why, in run.json) when it is not measured. A several-models card is not metered yet."""
     from app.bench import meter as meters
@@ -208,10 +208,16 @@ def _start_meter(job, cfg, unit, c, folder, run):
         raise RuntimeError(f"the meter for {unit.name} changed since this run started ({run['meter']} then, "
                            f"{mc.record(c['board'])} now): not resumed, so its power.jsonl keeps one setting. Run the "
                            "card again as a new run.")
+    try:                                  # a meter that cannot start is "not measured", never a failed card (D86)
+        m = meters.open_meter(mc, board=board, **job.get("fake_meter", {}))
+        m.start(folder / "power.jsonl", c["board"], mc.channels[c["board"]])
+    except (BoardError, ValueError) as e:
+        run["meter_why"] = f"the {mc.kind} meter did not start: {e}"
+        run.pop("meter", None)
+        _write(folder / "run.json", run)
+        return None
     run["meter"] = mc.record(c["board"])
     _write(folder / "run.json", run)
-    m = meters.open_meter(mc, **job.get("fake_meter", {}))
-    m.start(folder / "power.jsonl", c["board"], mc.channels[c["board"]])
     return m
 
 
@@ -368,7 +374,7 @@ def main() -> None:
             total, i = n_windows, len(runs.several_done(folder))
         if c.get("probe_sessions") and c.get("probe_when") == "before" and not done:
             _sessions(board, c, folder, "before")      # Q0: after the copy, before any model work
-        meter = _start_meter(job, cfg, unit, c, folder, run)      # S7 bite 7 (D86): None = "not measured"
+        meter = _start_meter(job, cfg, unit, c, folder, run, board)   # S7 bite 7 (D86): None = "not measured"
         for window in range(1, n_windows + 1):
             if ctl.pause_requested():                     # Pause after a window (D84)
                 _stop_meter(meter)

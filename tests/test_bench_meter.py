@@ -27,7 +27,7 @@ def test_meter_config_and_refusals():
     assert b.meters["fake"].channels == {"n6": 1, "ae3": 2} and not b.problems
     assert bench("").meters == {}
     cases = {
-        '[bench.meters.bench-a]\nkind = "ina3221"\naddress = "0x40"\nchannels = { n6 = 1 }\n': "not built yet",
+        '[bench.meters.bench-a]\nkind = "ina219"\naddress = "0x40"\nchannels = { n6 = 1 }\n': "not built yet",
         '[bench.meters.bench-a]\nkind = "fake"\naddress = "x"\nchannels = { n6 = 1 }\n': "fake unit only",
         '[bench.meters.nope]\nkind = "fake"\naddress = "x"\n': "not a unit listed",
         '[bench.meters.fake]\nkind = "fake"\naddress = "x"\nchannels = { gpu = 1 }\n': "channels must be",

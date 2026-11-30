@@ -15,8 +15,9 @@ so a metered run waits IDLE_S + 1 s before each window. The figures say "not val
 that unit, kind, address and channel has passed and was saved before the run started (`meter_checks.jsonl`).
 
 A kind is a class with `start(path, board, channel)` and `stop()`; `Polled` kinds give `read(channel) -> (V, mA)`
-and the thread here does the rest. Only the fake kind is built: no meter is on the rig yet, and the chip on unit 2's
-N6 and its channel are not known here (D86: channels are never guessed)."""
+and the thread here does the rest. Built: the fake kind, and "ina3221" (lead 6: unit 2 has the earlier rig's Adafruit
+INA3221; class INA3221 below, read by the bench agent on the Pi). Channels come from the config only (D86: never
+guessed)."""
 
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 IDLE_S, GAP_S = 10.0, 1.0       # power_calc.py --idle-s 10, ending 1 s before the window
-KEYS = {"kind", "address", "channels", "hz", "idle_s"}
+KEYS = {"kind", "address", "channels", "hz", "idle_s", "bus"}
 BOARDS = ("pi", "n6", "ae3")
 NOT_MEASURED = "not measured"
 
@@ -42,6 +43,7 @@ class MeterConfig:
     channels: dict = field(default_factory=dict)      # board -> channel
     hz: float = 10.0
     idle_s: float = IDLE_S                            # the fake kind only may shorten it (tests)
+    bus: int = 1                                      # the INA3221's I2C bus on the Pi (POWER_RIG.md: bus 1)
 
     def record(self, board: str) -> dict:
         """What run.json keeps: the meter as it was when the run started."""
@@ -94,7 +96,60 @@ class FakeMeter(Polled):
         return self.volts, mw / self.volts
 
 
-KINDS = {"fake": FakeMeter}      # a real kind joins here once its chip and channels are known (Nick)
+class INA3221:
+    """The Adafruit INA3221 on the unit's Pi (lead 6: unit 2 has the earlier rig's, ADIN_SPI_OpenMV
+    pi/workbench/POWER_RIG.md: three channels, 0.05 ohm shunts, I2C 0x40). Read by the bench agent on the Pi (its
+    `power_start` / `power_stop` ops, reused from power_log.py) through the card's own board session; the agent's
+    probe must see manufacturer id 0x5449 before any row is kept. The Pi's clock is put on the laptop's by `clock`
+    round trips before and after (the offset at the midpoint, the round trip recorded); rows are stamped
+    ts_laptop = ts_pi - offset and written to power.jsonl at stop, with power_meter.json saying how."""
+
+    def __init__(self, mc: MeterConfig, board=None, clock=time.time):
+        if board is None or not hasattr(board, "transport"):
+            raise ValueError("the INA3221 is read through the unit's bench agent: a real unit's board is needed")
+        self.mc, self.t, self.clock, self.path, self.board, self.probe, self.before = mc, board.transport, clock, \
+            None, None, None, None
+
+    def _offset(self, tries: int = 3) -> dict:
+        """The Pi's clock minus the laptop's, from the shortest of `tries` round trips."""
+        best = None
+        for _ in range(tries):
+            t0 = self.clock()
+            pi = float(self.t.request("clock")["time"])
+            t1 = self.clock()
+            if best is None or t1 - t0 < best["rtt_s"]:
+                best = {"offset_s": pi - (t0 + t1) / 2, "rtt_s": t1 - t0}
+        return {k: round(v, 4) for k, v in best.items()}
+
+    def start(self, path: Path, board: str, channel) -> None:
+        self.path, self.board = Path(path), board
+        self.before = self._offset()
+        self.probe = self.t.request("power_start", address=self.mc.address, bus=self.mc.bus, channel=int(channel),
+                                    hz=self.mc.hz)
+
+    def stop(self) -> None:
+        """Never raises: a meter that fails at the end leaves the card's timing as it is, and says why."""
+        try:
+            got = self.t.request("power_stop")
+            after = self._offset()
+        except Exception as e:                       # the board's own stop rules are the worker's, not the meter's
+            (self.path.parent / "power_meter.json").write_text(json.dumps({
+                "kind": "ina3221", "probe": self.probe, "clock": {"before": self.before}, "rows": 0,
+                "error": f"the rows could not be fetched: {type(e).__name__}: {e}"}, indent=1))
+            return
+        offset = (self.before["offset_s"] + after["offset_s"]) / 2
+        with open(self.path, "a", encoding="utf-8") as f:
+            for r in got.get("rows") or []:
+                f.write(json.dumps({"ts": round(r["ts"] - offset, 3), "board": self.board, "ch": r["ch"],
+                                    "V": r["V"], "mA": r["mA"], "mW": r["mW"]}) + "\n")
+        (self.path.parent / "power_meter.json").write_text(json.dumps({
+            "kind": "ina3221", "probe": self.probe, "clock": {"before": self.before, "after": after,
+                                                              "offset_used_s": round(offset, 4)},
+            "rows": len(got.get("rows") or []), "error": got.get("error")}, indent=1))
+
+
+KINDS = {"fake": FakeMeter, "ina3221": INA3221}       # a kind is added once its chip is known (lead 6: unit 2's)
+INA3221_ADDRESSES = ("0x40", "0x41", "0x42", "0x43")   # the INA3221's own address range (its A0 pin)
 
 
 def parse(raw, unit_names, fake_name: str) -> tuple[dict[str, MeterConfig], list[str]]:
@@ -110,8 +165,9 @@ def parse(raw, unit_names, fake_name: str) -> tuple[dict[str, MeterConfig], list
         if why:
             problems.append(f"Meter for {unit!r} left out (its runs say \"{NOT_MEASURED}\"): {why}")
             continue
-        meters[unit] = MeterConfig(unit, body["kind"], str(body["address"]).strip(), dict(body.get("channels", {})),
-                                   float(body.get("hz", 10.0)), float(body.get("idle_s", IDLE_S)))
+        meters[unit] = MeterConfig(unit, body["kind"], str(body["address"]).strip().lower(),
+                                   dict(body.get("channels", {})), float(body.get("hz", 10.0)),
+                                   float(body.get("idle_s", IDLE_S)), int(body.get("bus", 1)))
     return meters, problems
 
 
@@ -137,6 +193,15 @@ def _problem(unit, body, unit_names, fake_name) -> str:
         return f"channels must be a table of board = channel number, boards from {', '.join(BOARDS)}."
     if len(set(chans.values())) != len(chans):
         return "two boards share one channel."
+    if kind == "ina3221":
+        if str(body.get("address", "")).strip().lower() not in INA3221_ADDRESSES:
+            return f"an INA3221's address is one of {', '.join(INA3221_ADDRESSES)} (its A0 pin), as wired."
+        if any(c not in (1, 2, 3) for c in chans.values()):
+            return "an INA3221's channels are 1, 2 or 3."
+        if not isinstance(body.get("bus", 1), int) or isinstance(body.get("bus", 1), bool) or body.get("bus", 1) < 0:
+            return "bus must be the Pi's I2C bus number (1 on the Pi's header)."
+    elif "bus" in body:
+        return "bus is for an I2C meter (ina3221) only."
     hz = body.get("hz", 10.0)
     if not isinstance(hz, (int, float)) or isinstance(hz, bool) or not 1 <= hz <= 1000:
         return "hz must be a number from 1 to 1000."
@@ -157,8 +222,10 @@ def why_not(mc: MeterConfig | None, unit: str, board: str) -> str | None:
     return None
 
 
-def open_meter(mc: MeterConfig, **fake):
-    return KINDS[mc.kind](mc, **fake) if mc.kind == "fake" else KINDS[mc.kind](mc)
+def open_meter(mc: MeterConfig, board=None, **fake):
+    if mc.kind == "fake":
+        return KINDS["fake"](mc, **fake)
+    return KINDS[mc.kind](mc, board=board)
 
 
 # -- reading the rows back (the summary; no meter needed) --

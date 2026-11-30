@@ -4,7 +4,8 @@ the app (it is copied alone). numpy and the runtime are imported only when a mod
 
 Protocol: JSON lines. The laptop writes one request per line, {"id": n, "op": ..., ...}; the agent answers each
 with one line, {"id": n, "ok": true, ...} or {"id": n, "ok": false, "stop": <stop rule>, "error": <words>}.
-Ops: hello, info, load, time, reset, bye, install_status, install (D89); restore (n6). Model files are copied into <folder>/models/ by the laptop before
+Ops: hello, info, load, time, reset, bye, install_status, install (D89); restore (n6); clock, power_start, power_stop
+(the INA3221, S7 bite 7). Model files are copied into <folder>/models/ by the laptop before
 "load"; the agent only checks their sha256 (a mismatch is the "readback_differs" stop rule, D84).
 
 Timing (D83): one seeded synthetic input at the model's input size; 2 warm-ups; time.perf_counter_ns() around
@@ -878,6 +879,138 @@ def check_memory(what):
     return free
 
 
+# --- the INA3221 power monitor (S7 bite 7, D86; lead 6: unit 2 has the earlier rig's Adafruit INA3221) ---
+# Reused from ADIN_SPI_OpenMV pi/workbench/power_log.py @ 994b8c2 (read at its source): the register map and scaling
+# (verified there against Adafruit_CircuitPython_INA3221, 2026-08-23), read16 / write16's byte swap, to_signed,
+# read_channel, the probe (manufacturer id 0xFE must read 0x5449, "TI", before any reading is believed) and the
+# config 0x7527 with its read-back. Changed: the config is written only when it differs (and both values are
+# reported); rows go to memory, not a file; a channel comes from the request only (the laptop's config), never a
+# default.
+INA_REG_CONFIG, INA_REG_MANUF_ID, INA_REG_DIE_ID = 0x00, 0xFE, 0xFF
+INA_REG_SHUNT, INA_REG_BUS = {1: 0x01, 2: 0x03, 3: 0x05}, {1: 0x02, 2: 0x04, 3: 0x06}
+INA_MANUF = 0x5449              # "TI"
+INA_SHUNT_OHMS = 0.05           # Adafruit board: built-in 0.05 ohm 1 %
+INA_SHUNT_V_PER_LSB, INA_BUS_V_PER_LSB = 40e-6, 8e-3      # after >> 3
+INA_CONFIG = 0x7527             # ch1-3 on, average of 16, 1.1 ms conversions, continuous shunt + bus
+METER_FAILED = "meter_failed"
+
+
+def ina_read16(bus, addr, reg):
+    raw = bus.read_word_data(addr, reg)              # little-endian word
+    return ((raw & 0xFF) << 8) | (raw >> 8)          # the chip is big-endian
+
+
+def ina_write16(bus, addr, reg, value):
+    bus.write_word_data(addr, reg, ((value & 0xFF) << 8) | (value >> 8))
+
+
+def ina_signed(v):
+    return v - 0x10000 if v & 0x8000 else v
+
+
+def ina_channel(bus, addr, ch):
+    """(volts, mA) of one channel."""
+    sh = ina_signed(ina_read16(bus, addr, INA_REG_SHUNT[ch])) >> 3
+    bu = ina_signed(ina_read16(bus, addr, INA_REG_BUS[ch])) >> 3
+    return bu * INA_BUS_V_PER_LSB, sh * INA_SHUNT_V_PER_LSB / INA_SHUNT_OHMS * 1000.0
+
+
+class FakeSMBus:
+    """Tests only (`--fake-i2c <manuf id>`): an INA3221's registers; the channels read `FakeSMBus.mw` at 5.0 V."""
+    manuf, mw = INA_MANUF, {1: 200.0, 2: 1000.0, 3: 0.0}
+
+    def __init__(self, busnum):
+        self.config = 0x7127                          # the chip's power-on value
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def read_word_data(self, addr, reg):
+        if reg == INA_REG_MANUF_ID:
+            v = self.manuf
+        elif reg == INA_REG_DIE_ID:
+            v = 0x3220
+        elif reg == INA_REG_CONFIG:
+            v = self.config
+        else:
+            ch = 1 + (reg - 1) // 2
+            v = (round(5.0 / INA_BUS_V_PER_LSB) << 3 if reg in INA_REG_BUS.values() else
+                 round(self.mw[ch] / 5.0 / 1000.0 * INA_SHUNT_OHMS / INA_SHUNT_V_PER_LSB) << 3) & 0xFFFF
+        return ((v & 0xFF) << 8) | (v >> 8)
+
+    def write_word_data(self, addr, reg, value):
+        if reg == INA_REG_CONFIG:
+            self.config = ((value & 0xFF) << 8) | (value >> 8)
+
+
+class PowerMonitor:
+    """The INA3221 on the Pi's I2C, read in a thread at `hz` while a card runs; rows kept until `stop`."""
+    smbus = None                                      # FakeSMBus in tests; smbus2.SMBus on the Pi
+
+    def __init__(self):
+        self.thread, self.rows, self.halt, self.error = None, [], threading.Event(), None
+
+    def start(self, req):
+        addr, busnum, ch, hz = int(req["address"], 0), int(req.get("bus", 1)), int(req["channel"]), float(req["hz"])
+        if ch not in INA_REG_SHUNT:
+            raise Stop(METER_FAILED, f"INA3221 channel must be 1, 2 or 3, not {ch}: nothing was read")
+        if self.thread and self.thread.is_alive():
+            raise Stop(METER_FAILED, "the power monitor is already logging; stop it first")
+        cls = self.smbus
+        if cls is None:
+            try:
+                from smbus2 import SMBus as cls
+            except ImportError:
+                raise Stop(METER_FAILED, "python3 smbus2 is not installed on the Pi (installing it is a rig change, "
+                                         "on a reviewed card): nothing was read") from None
+        bus = cls(busnum)
+        try:
+            manuf, die = ina_read16(bus, addr, INA_REG_MANUF_ID), ina_read16(bus, addr, INA_REG_DIE_ID)
+        except OSError as e:
+            raise Stop(METER_FAILED, f"no answer from I2C bus {busnum} address {addr:#04x} ({e}): wiring, or I2C "
+                                     "not enabled; nothing was read") from None
+        if manuf != INA_MANUF:
+            raise Stop(METER_FAILED, f"{addr:#04x} on bus {busnum} gives manufacturer id {manuf:#06x}, not "
+                                     f"{INA_MANUF:#06x} (TI): it is not an INA3221, so no reading is believed")
+        before = ina_read16(bus, addr, INA_REG_CONFIG)
+        if before != INA_CONFIG:
+            ina_write16(bus, addr, INA_REG_CONFIG, INA_CONFIG)
+        after = ina_read16(bus, addr, INA_REG_CONFIG)
+        if after != INA_CONFIG:
+            raise Stop(METER_FAILED, f"the INA3221's config reads {after:#06x} after writing {INA_CONFIG:#06x}: a "
+                                     "wiring or chip fault; nothing was logged")
+        self.rows, self.error = [], None
+        self.halt.clear()
+
+        def loop():
+            period = 1.0 / hz
+            while not self.halt.is_set():
+                ts = time.time()
+                try:
+                    v, ma = ina_channel(bus, addr, ch)
+                except OSError as e:          # kept, and said at stop: the rows so far stay
+                    self.error = f"reading channel {ch} failed after {len(self.rows)} rows: {e}"
+                    return
+                self.rows.append({"ts": round(ts, 4), "ch": ch, "V": round(v, 3), "mA": round(ma, 2),
+                                  "mW": round(v * ma, 2)})
+                self.halt.wait(max(0.0, period - (time.time() - ts)))
+
+        self.thread = threading.Thread(target=loop, name="ina3221", daemon=True)
+        self.thread.start()
+        return {"manuf": f"{manuf:#06x}", "die": f"{die:#06x}", "config_before": f"{before:#06x}",
+                "config_after": f"{after:#06x}", "address": f"{addr:#04x}", "bus": busnum, "channel": ch, "hz": hz}
+
+    def stop(self, req):
+        self.halt.set()
+        if self.thread:
+            self.thread.join(timeout=5)
+        rows, self.rows = self.rows, []
+        return {"rows": rows, "error": self.error}
+
+
 class Agent:
     def __init__(self, folder, runtime="litert", mpremote="mpremote", dfu_util="dfu-util", ports_glob=N6_PORTS):
         self.folder = os.path.abspath(folder)
@@ -888,6 +1021,7 @@ class Agent:
         self.alive = lambda done: None
         self.n6 = N6(self.folder, mpremote, dfu_util, ports_glob, lambda done: self.alive(done))
         self.ae3 = AE3(self.folder, mpremote, dfu_util, ports_glob, lambda done: self.alive(done))
+        self.power = PowerMonitor()                   # S7 bite 7: the INA3221, when a card's meter is one
 
     def handle(self, req):
         op = req.get("op")
@@ -1200,6 +1334,16 @@ class Agent:
             raise Stop(NO_ANSWER, f"the AE3 did not take a hard reset (exit {rc}): {out.strip()[-300:]}")
         return {"hard_reset": True, "port": os.path.basename(self.ae3.port or "")}
 
+    def op_clock(self, req):
+        """The Pi's clock, so the laptop can put the power rows on its own clock (QE 13, PR 176, nit 4)."""
+        return {"time": time.time()}
+
+    def op_power_start(self, req):
+        return self.power.start(req)
+
+    def op_power_stop(self, req):
+        return self.power.stop(req)
+
     def op_hello(self, req):
         return {"agent": VERSION, "python": platform.python_version(), "machine": platform.machine(),
                 "system": platform.platform(), "folder": self.folder, "runtime": self.runtime.name}
@@ -1399,6 +1543,9 @@ def main(argv):
     runtime = opt("--runtime", "litert")
     ALIVE_S = float(opt("--alive-s", ALIVE_S))
     FakeRuntime.ms = float(opt("--fake-ms", 0))          # tests only: how long one fake inference takes
+    if "--fake-i2c" in argv:                             # tests only: a fake INA3221 with this manufacturer id
+        FakeSMBus.manuf = int(opt("--fake-i2c", hex(INA_MANUF)), 0)
+        PowerMonitor.smbus = FakeSMBus
     global FAKE_INSTALL
     FAKE_INSTALL = "--fake-install" in argv
     os.makedirs(os.path.join(folder, "models"), exist_ok=True)
