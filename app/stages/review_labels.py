@@ -339,6 +339,8 @@ def act(folder: Path, conn, frame: str, class_list: list[dict], body: dict) -> s
         state.set_checked(conn, frame, cid, bool(body.get("checked")), class_list)
         return "fully checked: " + ("on" if body.get("checked") else "off")
     if a == "checked_all":   # Enter on an accepted frame (Nick, 2026-11-30)
+        if not state.frame_state(conn, frame)["accepted"]:
+            raise state.ReviewError("Accept the frame first (Enter): fully checked for every class comes after.")
         state.set_all_checked(conn, frame, class_list)
         return "fully checked for every class"
     if a == "tag":

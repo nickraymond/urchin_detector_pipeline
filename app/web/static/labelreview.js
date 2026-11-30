@@ -289,7 +289,7 @@
     const st = view.state;
     if (!st.accepted) {
       await act({action: "accept"});
-      if (view.state.accepted) msg("Accepted · Enter: fully checked", true);
+      if (view.state.accepted) msg("Accepted · Enter again only if the whole frame is checked: ticks every class, areas too", true);
     } else if (data.class_info.some(c => !st.checked.includes(c.id))) {
       await act({action: "checked_all"});
       msg("Fully checked · Enter: next frame", true);

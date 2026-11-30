@@ -252,6 +252,8 @@ def test_side_panel_raw_frame_closeup_zoom_and_enter_again(tmp_path):
     # Enter again: every class fully checked in one step; Z takes it back
     for mid in v["untagged"]:
         client.post(f"/p/p/labels/act/{F}", json={"action": "class", "mask_ids": [mid], "class_id": 1})
+    r = client.post(f"/p/p/labels/act/{F}", json={"action": "checked_all"})
+    assert r.status_code == 400 and "Accept the frame first" in r.json()["error"]   # QE 14, PR 215
     before = client.post(f"/p/p/labels/act/{F}", json={"action": "accept"}).json()["state"]["checked"]
     r = client.post(f"/p/p/labels/act/{F}", json={"action": "checked_all"}).json()
     ids = sorted(c["id"] for c in json.loads(page.split('id="review-data">')[1].split("</script>")[0])["class_info"])
