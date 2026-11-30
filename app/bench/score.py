@@ -199,6 +199,27 @@ def score_model(folder: Path, c: dict, m: dict, lines: list[dict], board, io: di
     return out
 
 
+def reference_file(board: str, model_path) -> tuple[Path, str]:
+    """The laptop's int8 reference for a board's model file (lead 6, after unit 1's card 21 on the AE3: LiteRT cannot
+    run a Vela file, "unresolved custom op: ethos-u"). The Pi runs the plain int8 file itself, so that file is the
+    reference. An N6 or AE3 file is compiled from the plain int8 file of its fit folder: the reference is that
+    file, `<fit folder>/int8/model_int8.tflite`, found by the `targets/<camera>/fit.json` above the board file and
+    checked against the sha256 that fit.json records for it (`int8.tflite_sha256`)."""
+    path = Path(model_path)
+    if board == "pi":
+        return path, "the board's own file"
+    fit = next((d / "fit.json" for d in path.parents if (d / "fit.json").is_file() and d.parent.name == "targets"), None)
+    if fit is None:
+        raise ScoreError(f"{path.name} on the {board} has no targets/<camera>/fit.json above it: the plain int8 file it "
+                         "was compiled from cannot be found, so there is no laptop reference")
+    want = (json.loads(fit.read_text()).get("int8") or {}).get("tflite_sha256")
+    ref = fit.parent.parent.parent / "int8" / "model_int8.tflite"
+    if not ref.is_file() or not want or cards.sha256_file(ref) != want:
+        raise ScoreError(f"{ref} is missing or not the int8 file {fit} records (sha256 {str(want)[:16]}…): the "
+                         "laptop reference would not be what the board file was compiled from")
+    return ref, f"{ref.relative_to(fit.parents[4])} (the int8 file the {fit.parent.name.upper()} file was compiled from)"
+
+
 def run(job: dict, ctl, emit) -> None:
     folder, data_dir = Path(job["folder"]), Path(job["data_dir"])
     c = json.loads((folder / "card.json").read_text())
@@ -218,8 +239,9 @@ def run(job: dict, ctl, emit) -> None:
         if cards.sha256_file(m["path"]) != m["sha256"]:
             raise ScoreError(f"{m['name']} changed since card {c['number']} was written: its laptop reference "
                              "would not be the file the board ran")
+        ref, ref_note = reference_file(c["board"], m["path"])
         with tempfile.TemporaryDirectory(prefix="bench-score-") as work:
-            board, io = laptop_board(data_dir, python, Path(m["path"]), m["name"], Path(work))
+            board, io = laptop_board(data_dir, python, ref, m["name"], Path(work))
             try:
                 got = score_model(folder, c, m, lines, board, io, emit, done, ctl)
             finally:
@@ -227,7 +249,7 @@ def run(job: dict, ctl, emit) -> None:
         if got is None:
             emit("paused")
             return
-        result["models"][m["name"]] = {**got, "runtime": io.get("runtime")}
+        result["models"][m["name"]] = {**got, "runtime": io.get("runtime"), "reference": ref_note}
     result["ended"] = time.strftime("%Y-%m-%dT%H:%M:%S")
     tmp = folder / f".{SCORE_NAME}.tmp"
     tmp.write_text(json.dumps(result, indent=1))
