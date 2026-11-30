@@ -122,6 +122,7 @@ def test_three_epochs_learn_the_classes_and_a_pause_resumes_where_it_stopped(pro
     rows, _ = _epochs(t2, mdir)
     d = t2.describe()
     assert d["train_frames_partly_checked"] >= 0 and d["partly_checked"] == "ignore other"
+    assert d["other_holds"] == ["unknown", "sea star"]            # D114: what "other" holds, for the pages
     assert [x["epoch"] for x in rows] == [0, 1, 2] and rows[-1]["loss"] < rows[0]["loss"]
     last = rows[-1]
     assert 0 <= last["val_miou"] <= 1 and {"val_iou_other", "val_iou_kelp", "val_cover_within_10_kelp"} <= set(last)

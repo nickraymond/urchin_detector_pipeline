@@ -9,8 +9,7 @@ both fixed by (seed, epoch, index), so a paused run continues with exactly the s
 0-255, as YOLOX's.
 
 Frames on which only some of the run's classes are fully checked (`frame_metrics.csv`, the manifest's
-`checked_classes`): `PARTLY_CHECKED` says what their pixels teach. "ignore other" (the builder's REC for S10's Lead
-call): pixels of an unchecked run class and "other" pixels are left out of the loss (an unlabeled animal of the
+`checked_classes`): `PARTLY_CHECKED` says what their pixels teach. "ignore other" (D114, Lead call, lead 6): pixels of an unchecked run class and "other" pixels are left out of the loss (an unlabeled animal of the
 unchecked class may sit there); pixels of the checked classes count. Validation uses fully checked frames only.
 
 Loss: cross-entropy of the scores (1/4 of the input, upsampled bilinear to the input) against the label map, padding
@@ -97,6 +96,9 @@ class Trainer:
                                "checked.")
         loaders.need_validation(self.valid)
         self.partly = sum(1 for s in self.train if not s["full"])
+        manifest = loaders.load(folder, version)[0]
+        # D114: what this run's "other" holds (unknown and every class it does not learn), for the pages
+        self.other_holds = [c["name"] for c in manifest["classes"] if c["id"] not in self.ids]
         self.epochs, self.val_every = int(self.t["epochs"]), max(1, int(self.t.get("val_every") or 1))
         self.steps = max(1, len(self.train) // self.batch)
         self.lr = float(self.t.get("lr") or 0.01 / 16 * self.batch)
@@ -107,7 +109,7 @@ class Trainer:
         return {"device": self.device, "threads": self.threads, "warning": self.warning, "gpu_check": self.gpu_check,
                 "batch": self.batch, "steps_per_epoch": self.steps, "train_frames": len(self.train),
                 "valid_frames": len(self.valid), "train_frames_partly_checked": self.partly,
-                "partly_checked": PARTLY_CHECKED, "start_used": "scratch",
+                "partly_checked": PARTLY_CHECKED, "other_holds": self.other_holds, "start_used": "scratch",
                 "libraries": {"torch": torch.__version__, "numpy": np.__version__, "plainseg": plainseg.CODE["commit"]}}
 
     # ---- model ----
