@@ -113,7 +113,6 @@ def camera_infer(board, name: str, tiles: list) -> list[list]:
     the Pi's mounted folder; each tile's sha256 is checked on the board (input_differs); the raw outputs come back. A
     failure runs the board's built-in way back first, as a window's does."""
     import base64
-    import tempfile
 
     import numpy as np
 
@@ -131,15 +130,18 @@ def camera_infer(board, name: str, tiles: list) -> list[list]:
                                           f"{info['input_shape']} {info['input_dtype']}")
         blobs = [tile_input(np, np.ascontiguousarray(t, np.uint8), shape, dtype,
                             (info["input_scale"][0], info["input_zero_point"][0])).tobytes() for t in tiles]
-        with tempfile.TemporaryDirectory(prefix="bench-tiles-") as tmp:
-            local = Path(tmp) / "tiles.bin"
-            local.write_bytes(b"".join(blobs))
-            board.transport.put(local, TILES_NAME)
-            got = board.transport.request(
-                "images", kind=board.kind, path=path, tiles=len(blobs), tile_bytes=len(blobs[0]),
-                tiles_file=TILES_NAME, tiles_sha256=hashlib.sha256(local.read_bytes()).hexdigest(),
-                tile_sha256=[hashlib.sha256(b).hexdigest() for b in blobs], output_shape=info["output_shape"],
-                output_dtype=info["output_dtype"], **serial)
+        name = tiles_dir_name(board)
+        if not board.tiles_dir:
+            with riglog.change(board.data_dir, board.unit.name, "pi", f"make the RAM tile folder {name} (D116a)",
+                               f"delete {name} from the Pi's /dev/shm (or /tmp); a reboot clears it too",
+                               fake=board.unit.fake):
+                board.tiles_dir = board.transport.request("tiles_dir", dir=name)["dir"]
+        shas = [hashlib.sha256(b).hexdigest() for b in blobs]
+        for k, (b, sha) in enumerate(zip(blobs, shas)):          # only the card's (Urchinbot) tiles go in it
+            board.transport.request("tile_put", dir=name, k=k, sha256=sha, b64=base64.b64encode(b).decode("ascii"))
+        got = board.transport.request(
+            "images", kind=board.kind, path=path, dir=name, tiles=len(blobs), tile_bytes=len(blobs[0]),
+            tile_sha256=shas, output_shape=info["output_shape"], output_dtype=info["output_dtype"], **serial)
     except BoardError as e:
         board._restore_after(e)
         raise
@@ -147,7 +149,24 @@ def camera_infer(board, name: str, tiles: list) -> list[list]:
             for row in got["tiles"]]
 
 
-TILES_NAME = "image_tiles.bin"         # D116a: one image's int8 tiles, copied to the agent's models/ and removed there
+def tiles_dir_name(board) -> str:
+    """The run's RAM tile folder on the Pi (lead 6): urchin_tiles_<run folder name>."""
+    import re
+    return "urchin_tiles_" + re.sub(r"[^A-Za-z0-9_-]", "_", board.run_tag or "run")[:80]
+
+
+def clear_tiles(board) -> dict | None:
+    """The card's end step (lead 6): the run's RAM tile folder removed, logged as a rig change. None when none was made."""
+    if not board.tiles_dir:
+        return None
+    name = tiles_dir_name(board)
+    with riglog.change(board.data_dir, board.unit.name, "pi", f"remove the RAM tile folder {name} (D116a)",
+                       "none needed: this removes the card's own tile folder", fake=board.unit.fake):
+        done = board.transport.request("tiles_clear", dir=name)
+    if done["left"]:
+        raise BoardError(RESTORE_FAILED, f"the RAM tile folder {done['dir']} is still on the Pi after its removal")
+    board.tiles_dir = None
+    return done
 
 
 class Backup:
@@ -210,6 +229,7 @@ class N6Board(PiBoard):
         self.one_exec = one_exec                     # the hang probe (Lead call): every stage in one exec
         self.work_dir = Path(work_dir or data_dir)
         self.image_io: dict = {}                  # D116a: each model path's tensors, asked once
+        self.tiles_dir, self.run_tag = None, ""   # D116a: the run's RAM tile folder on the Pi, once made
         self.backup_path, self.backup_sha256, self.partition = Path(backup), backup_sha256, partition
         self.base_label = base_label             # a unit's own base (n6_base): its name and firmware in every message
         self.base_firmware = base_firmware       # set only for a unit's own base (D82i): the undo texts then name it
@@ -350,6 +370,9 @@ class N6Board(PiBoard):
 
     def infer_tiles(self, name: str, tiles: list) -> list[list]:
         return camera_infer(self, name, tiles)
+
+    def clear_tiles(self) -> dict | None:
+        return clear_tiles(self)
 
     def sequence(self, names: list[str], n: int) -> dict:
         return camera_several(self, "sequence", self._paths(names), n)
