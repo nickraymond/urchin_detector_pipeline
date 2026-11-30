@@ -224,12 +224,12 @@ def test_on_the_apple_gpu_simota_runs_on_the_cpu_with_the_same_loss_and_gradient
     (app/train/yolox_mps.py); YOLOX's own assignment on the GPU gives the same loss and gradients."""
     import torch
     from concurrent.futures import ThreadPoolExecutor
-    from yolox.models.yolo_head import YOLOXHead
     from app.train.yolox import Trainer
     mdir, recipe = run("a")
     t = Trainer(mdir, recipe, {"limits": {"device": "mps", "threads": 2}})
     t.load()
     t.load()                                              # apply() twice: wrapped once, not twice
+    from yolox.models.yolo_head import YOLOXHead          # importable once a model is built (QE PR 188 nit)
     assert YOLOXHead.get_assignments is not YOLOXHead._gpu_get_assignments
     with ThreadPoolExecutor(2) as pool:
         imgs, targets, made = t._batch([0, 1, 2, 3], pool, 0, t.train, True)
