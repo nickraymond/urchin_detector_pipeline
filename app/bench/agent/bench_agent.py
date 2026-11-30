@@ -505,6 +505,22 @@ us_all = time.ticks_diff(time.ticks_us(), t_all) - aside
 print('NB:' + json.dumps({'stage': %(k)d, 'steps': steps, 'us_all': us_all, 'mem_low': low, 'no_room': no_room}))
 """)]
 
+# QE 14 (PR 208 nit; D108): when a later model of the sequence does not load after the others, it is asked alone in a
+# fresh exec (soft reset first): failing there too, it is "even one alone does not load" (the answer one kind only), as
+# stage 2's pre-pass used to show; loading there, the sequence's failure stays "did not load after them".
+ALONE_STAGES = [STAGES[0], ("load alone", """
+alone = None
+try:
+    m = ml.Model(%(path)r)
+except (MemoryError, ValueError) as e:
+    if isinstance(e, ValueError) and %(no_room_words)r not in str(e):
+        raise
+    alone = str(e)
+m = None
+gc.collect()
+print('NB:' + json.dumps({'stage': %(k)d, 'alone': alone}))
+""")]
+AFTER_THEM = re.compile(r"^\d+ of \d+ ran, then (\S+) did not load after them: ")
 
 
 def board_json(out):
@@ -1276,7 +1292,16 @@ class Agent:
         got = board.one_exec([(name, code % {**fill, "k": k}) for k, (name, code) in enumerate(stages, 1)],
                              TOOL_S * len(paths) + 2.0 * (n + 1) * len(paths), board.find())
         if got.get("no_room"):
-            raise Stop(NO_ROOM, f"{board.NAME}: {got['no_room']}", mem_before=got["mem_before_load"])
+            no_room = got["no_room"]
+            later = AFTER_THEM.match(no_room) if how == "sequence" else None
+            if later:                                     # QE 14 (PR 208 nit): that model asked alone, fresh
+                path = later.group(1)
+                alone = board.one_exec([(name, code % {"path": path, "no_room_words": NO_ROOM_WORDS, "k": k})
+                                        for k, (name, code) in enumerate(ALONE_STAGES, 1)], TOOL_S, board.find())
+                no_room = (f"even one alone does not load ({path} alone, in a fresh exec: {alone['alone']}); "
+                           f"the sequence: {no_room}" if alone.get("alone") else
+                           f"{no_room} (it loads alone in a fresh exec)")
+            raise Stop(NO_ROOM, f"{board.NAME}: {no_room}", mem_before=got["mem_before_load"])
         ms = lambda t: {"ms_mean": t["us_total"] / n / 1000, "ms_min": t["us_min"] / 1000,   # noqa: E731
                         "ms_max": t["us_max"] / 1000}
         before = got["mem_before_load"]

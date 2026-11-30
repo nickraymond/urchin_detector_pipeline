@@ -95,3 +95,23 @@ def test_any_other_value_error_stays_a_fault():
                       (ag.SEQUENCE_STAGES[2][1], {"paths": PATHS, "no_room": None})):
         with pytest.raises(ValueError, match="bad model"):
             run(code, 1, ValueError("bad model"), env)
+
+
+def test_the_alone_check_loads_one_model_in_its_own_exec():
+    """QE 14 (PR 208 nit, D108): the model that failed after the others, asked alone."""
+    code = ag.ALONE_STAGES[1][1] % {"path": PATHS[1], "no_room_words": ag.NO_ROOM_WORDS, "k": 2}
+    calls, out = [], []
+
+    def model(path, fail):
+        calls.append(path)
+        if fail:
+            raise fail
+        return object()
+    for fail, want in ((None, None), (ALLOC, "Failed to allocate tensors")):
+        g = {"ml": types.SimpleNamespace(Model=lambda p, f=fail: model(p, f)), "json": json, "print": out.append,
+             "gc": types.SimpleNamespace(collect=lambda: None)}
+        exec(code, g)
+        assert json.loads(out[-1][3:]) == {"stage": 2, "alone": want}
+    assert calls == [PATHS[1], PATHS[1]]
+    with pytest.raises(ValueError, match="bad model"):
+        exec(code, {**g, "ml": types.SimpleNamespace(Model=lambda p: model(p, ValueError("bad model")))})
