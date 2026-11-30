@@ -347,6 +347,56 @@ the P2 rows beside plain Nano (browser). Suite: 802 passed, 3 skipped.
 **Broke/surprised us:** nothing. The N6's compiler memory grows 2.4-3.4× (4.3 MiB at 416 px).
 **Next:** QE PR 171; then the lead's rig cards for P2 beside plain Nano.
 
+## 2026-11-28 — Sprint SC — Bite 4: Re-screen and a threshold from accepts (SC builder)
+**Branch:** sprint/sc-bite4-rescreen (on PR 165's head)
+**Done:** job kind `rescreen` (`app/screen/rescreen_worker.py`): every screened still missing one of the classes'
+prompts gets it from its stored top-32 patch features through OWLv2's class head (`Owl.rescore`), with no decode and no
+image pass; filled prompts are listed in the still's `rescored`; stills.jsonl rewritten atomically per video. The
+threshold offer (D103, `suggest.offer`): the one keeping 90 % of the stills inside accepted spans of the class, shown
+only after at least 5 accepted stills and one reject, with how many rejected stills it would still keep; Apply sets it.
+Re-screen button and job box on Pick clips. 3 tests. Browser self-test on the scratch app with the stand-in model.
+**Broke/surprised us:** my scratch index from an early bite-1 build had `.npy` features (before the `.npz` change), and
+Re-screen stopped on it with a plain error; merged code never wrote `.npy`, so I rebuilt the scratch index rather than
+add a reader for it.
+From QE PR 165's notes: a suggestion counts as decided once decisions of its class cover half of it, measured on the
+suggestion each decision was made on (`of_start_s` / `of_end_s`, recorded when it was trimmed), so a small earlier
+reject no longer hides a much larger later suggestion, while a trimmed accept still settles its own. Rebased on the
+QE fixes of PRs 164 and 165.
+**Next:** QE; the real-OWLv2 run after SAM job 111 ends (D105), with acceptance (a)-(c) timed on the real model.
+
+---
+
+## 2026-11-28 — Sprint SC — Bite 3: review and accept suggestions (SC builder)
+**Branch:** sprint/sc-bite3-accept (on PR 164's head)
+**Done:** `app/screen/accept.py`: accept adds only the parts of a suggestion outside every clip already in clips.json
+(hand-marked or accepted earlier), drops parts under 0.5 s, notes them `auto: <class> <score>`, and never changes a
+clip; reject adds nothing; every decision in `<project>/screen_decisions.json`, so a decided suggestion is not offered
+again (bite 4 reads them, D103). On Pick clips: click a blue suggestion, `I` / `O` trim it, `A` accepts, `X` rejects,
+Esc lets go; "Accept all" per class over every video; one lane per class on the timeline so overlapping classes can
+each be clicked. 6 tests. Browser self-test on the scratch app with the stand-in model (trim + A, X, Accept all).
+**Broke/surprised us:** two classes' bands on one strip hid each other; they have a lane each now.
+QE PR 165 fix: `screen_decisions.json` goes through the same helper as the class list (`app/screen/jsonfile.py`): an
+unreadable file stops A, X and Accept all with its message, is never saved over, and "Set it aside" keeps it as
+`.bad-<time>`; rebased on PR 164's fix.
+**Next:** QE; the real-OWLv2 run after SAM job 111 ends (D105); bite 4.
+
+---
+
+## 2026-11-28 — Sprint SC — Bite 2: suggested clips on the timeline (SC builder)
+**Branch:** sprint/sc-bite2-suggest (on PR 163's head)
+**Done:** `app/screen/suggest.py`: D102's rule (hits at the threshold, default 0.24; joined under 6 s; padded 2 s; at
+least 4 s; inside the video; clips that touch once padded become one); a class scores the best of its prompts; a
+near-duplicate takes the scores of the screened still before it (QE PR 163). The screen's classes in
+`<project>/screen_classes.json` (default: the object classes, one per prompt set, so one "urchin"). The panel on Pick
+clips: name, prompts and a threshold slider per class, "N clips, M min" live, add / remove; Suggest screens the
+classes' prompts; suggestions drawn blue under the hand-marked bands; a Re-screen hint for classes with no scores; the
+last job's wall time with the model load. 8 tests. Browser self-test on the scratch app with the stand-in model.
+**Broke/surprised us:** nothing.
+QE PR 164 fix: an unreadable `screen_classes.json` is shown on the page, never saved over, and kept as `.bad-<time>`
+by "Set it aside" (`app/screen/jsonfile.py`); a broken classes.yaml answers GET /clips/suggest with its message; the
+slider goes to 1.0; TRACKER boxes ticked.
+**Next:** QE; bite 2 merges only after the real-OWLv2 run (D105), first thing after SAM job 111 ends.
+
 ---
 
 ## 2026-11-28 — Sprint SC — Bite 1: the screen job and its index (SC builder)

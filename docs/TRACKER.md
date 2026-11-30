@@ -389,11 +389,12 @@ Design: D100–D103; the proof of concept and its numbers are in `~/NereusData/u
 beside S5's close-out and Build 2. One draft PR per bite, about 300 lines each.
 
 **Bite 1 — Screen job and index** (D100, D101; PR 163; merges on the stand-in model, D105)
-- [~] OWLv2 (`google/owlv2-base-patch16-ensemble`, Apache-2.0) runs in the app or in a tool environment under
+- [x] OWLv2 (`google/owlv2-base-patch16-ensemble`, Apache-2.0) runs in the app or in a tool environment under
       `tools_dir` (D51), whichever works with the app's torch pin (D7); the builder records which and why, and re-times
       0.63 s per still there (the PoC ran on torch 2.14 / transformers 5.19, not the app's environment)
-      *In the app (D104). Re-time still open (D105): the real-OWLv2 run on ≥ 2 Reef Check videos happens first thing
-      after SAM job 111 ends, before bite 2 merges.*
+      *In the app (D104). Re-timed (D105), 2026-11-29 4:30 AM, real OWLv2 on 4 Reef Check videos: 0.46 s per still in
+      the model, 0.51 s with decode; 0.205× footage time (0.22× with the model load). PR 164's comment
+      issuecomment-7255899098.*
 - [x] weights load from the local Hugging Face cache, offline (no download at screen time, no network); a missing
       cache fails loudly with the one-line fetch the lead runs (constraint 7)
 - [x] `THIRD_PARTY_LICENSES`: OWLv2 weights (Apache-2.0, model card) and transformers if the app now depends on it
@@ -404,13 +405,13 @@ beside S5's close-out and Build 2. One draft PR per bite, about 300 lines each.
 - [x] saved under `<project>/screen/`: per still its video, time, score per class, and the top-32 patch features
       and pooled embedding (D101); a re-run skips stills already done; synthetic tests (a made-up video, a stubbed model)
 
-**Bite 2 — Suggested clips on the timeline** (D102)
-- [ ] per class: stills at or above the class's threshold (default 0.24 for every class, D102) are hits; hits closer than 6 s are joined; each clip is
+**Bite 2 — Suggested clips on the timeline** (D102; PR 164)
+- [x] per class: stills at or above the class's threshold (default 0.24 for every class, D102) are hits; hits closer than 6 s are joined; each clip is
       padded by 2 s, at least 4 s long, inside the video
-- [ ] the Pick clips page shows a "Suggest clips" panel: classes (default: the project's object classes and their
+- [x] the Pick clips page shows a "Suggest clips" panel: classes (default: the project's object classes and their
       prompts; add, remove, reword), Suggest button (the job), a threshold slider per class showing "N clips, M min"
       live; suggestions drawn on the existing timeline in their own color
-- [ ] from QE PR 163 (not blocking there): a duplicate window takes the scores of the screened still before it, so a
+- [x] from QE PR 163 (not blocking there): a duplicate window takes the scores of the screened still before it, so a
       long still scene stays one stretch of hits; a one-line hint that new classes on screened videos come with
       Re-screen (bite 4); the screen's job wall time (with model load) shown beside the per-video sum (acceptance (b))
 

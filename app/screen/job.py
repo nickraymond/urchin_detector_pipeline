@@ -12,18 +12,6 @@ from app.screen import index
 MODEL_HOOK: str | None = None   # tests: "module:Class", a stand-in for OWLv2
 
 
-def default_prompts(folder: Path) -> list[str]:
-    """The project's object classes' prompts, each once, in class order (TRACKER SC bite 2:
-    the default classes are the project's object classes and their prompts)."""
-    from app.sam import classes
-    cfg = classes.ensure(Path(folder))
-    out: list[str] = []
-    for c in cfg["classes"]:
-        if c.get("kind") == "object":
-            out += [p for p in c.get("prompts") or [] if p not in out]
-    return out
-
-
 def params(folder: Path, videos: list[dict], prompts: list[str], every_s: float = index.EVERY_S,
            duplicate_distance: int = 4) -> dict:
     prompts = [p.strip() for p in prompts if p and p.strip()]
@@ -56,6 +44,27 @@ def progress(p: dict) -> tuple[int, int]:
     if idx is not None and idx.get("key") != index.settings_key(p["settings"]):
         return 0, sum(index.windows(v["duration_s"], p["settings"]["every_s"]) for v in p["videos"])
     return index.progress(folder, p["videos"], p["settings"]["every_s"])
+
+
+def rescreen_params(folder: Path, videos: list[dict], prompts: list[str]) -> dict:
+    """Bite 4: score these prompts on every saved still from the index (no decode)."""
+    p = params(folder, videos, prompts)
+    return {k: p[k] for k in ("folder", "videos", "prompts", "settings", "model_hook")}
+
+
+def rescreen_progress(p: dict) -> tuple[int, int]:
+    folder = Path(p["folder"])
+    vids = [v for v in p["videos"] if index.read_stills(folder, v["path_code"])]
+    done = sum(all(all(q in (r.get("scores") or {}) for q in p["prompts"])
+                   for r in index.read_stills(folder, v["path_code"]) if r["status"] == "screened")
+               for v in vids)
+    return done, len(vids)
+
+
+def rescreen_kind() -> Kind:
+    return Kind("rescreen", module="app.screen.rescreen_worker", prepare=build_job,
+                progress=rescreen_progress, env={"PYTORCH_ENABLE_MPS_FALLBACK": "1", "HF_HUB_OFFLINE": "1"},
+                item="video")
 
 
 def screen_kind() -> Kind:
