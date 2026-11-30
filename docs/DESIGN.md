@@ -1336,6 +1336,17 @@ loaded alone in stage 2 but not again) is `no_room` too, with how many ran. A `t
 memory while each image is still held. The Pi's VmHWM is the process's high-water since it started, so it is kept as
 `process_hwm_bytes` and shown apart on the card page, never as `peak_bytes` (D83i).
 
+**Each inference kept (lead 6, after QE 13's card 40 checks):** at 256 px and up a few inferences per N6 window
+took 57-78 ms against a 10.5-21 ms minimum, and only the mean, min and max were saved. A card may tick "Each
+inference kept" (`each_inference`, off by default, refused with several models, restore only, a power cycle or a
+known-load check). On the N6 and AE3 the last stage becomes `EACH_STAGE`: each inference's `ticks_diff` goes in a list
+made before the loop (`[0] * n`, small ints), printed with the totals; the Pi's agent returns the times it already
+keeps; the fake board takes `slow` ({every, ms}). The worker takes the list off the window's line: `timing.jsonl`
+gets p50, p95, p99 (nearest rank: the time at rank ceil(q × n) of the sorted times), `slow` (over 2 × that window's
+median) and `each_n`; `inferences.jsonl` holds the times, one line per window. The card page shows per model the
+median of the window p50s, the highest p95 and p99, and the slow inferences out of all those timed. A camera card with
+it on is a diagnostic ("each inference kept", D83i) until its overhead is measured on a rig card.
+
 **After card 37a (QE 13's run check, lead 6):** when dfu-util sees a bootloader but the OS refuses it to the agent's
 user (`LIBUSB_ERROR_ACCESS`, no udev rule on the Pi for 37c5:9206), the agent stops at the first refusal with that line
 and the recovery (a udev rule for the board's DFU id giving the agent's user access, by a reviewed card; then the card

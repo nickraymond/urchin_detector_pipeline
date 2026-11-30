@@ -49,6 +49,7 @@ BOARD_RESET, SCRIPT_FAILED = "board_reset", "script_failed"
 
 
 class BoardError(Exception):
+
     def __init__(self, stop: str, message: str, detail: dict | None = None):
         super().__init__(message)
         self.stop, self.detail = stop, dict(detail or {})
@@ -69,6 +70,7 @@ class Board:
     kind: str
     unit: Unit
     data_dir: Path
+    each_inference = False      # lead 6: each inference's time kept and returned (`ms_each`); set by open_board
 
     def info(self) -> dict:
         raise NotImplementedError
@@ -116,12 +118,13 @@ class FakeBoard(Board):
     heap:    bytes of memory the models may take (S7 bite 6); None: any number fit together
     no_room_at: the together() call number (1, 2, ...) from which they no longer fit together, when set (QE 13)
     load_ms, unload_ms: what one model's load and unload take in a sequence (S7 bite 6)
+    slow:    {every: k, ms: x}: every k-th inference of a window takes x ms (QE 13's card 40: a few slow inferences)
     """
 
     def __init__(self, unit: Unit, kind: str, data_dir, ms: dict | None = None, jitter: float = 0.05,
                  mem_free: int = 4_090_000, model_bytes: int = 1_000_000, fail: dict | None = None, seed: int = 0,
                  fail_at: int = 0, delay_s: float = 0.0, heap: int | None = None, load_ms: float = 40.0,
-                 unload_ms: float = 2.0, no_room_at: int = 0):
+                 unload_ms: float = 2.0, no_room_at: int = 0, slow: dict | None = None):
         if not unit.fake:
             raise ValueError("FakeBoard runs only on the fake unit")
         if kind not in unit.kinds:
@@ -132,6 +135,7 @@ class FakeBoard(Board):
         self.fail_at, self.delay_s, self.timed = fail_at, delay_s, 0
         self.heap, self.load_ms, self.unload_ms, self.no_room_at, self.togethers = heap, load_ms, unload_ms, no_room_at, 0
         self.loaded: dict[str, str] = {}
+        self.slow = dict(slow or {})
         self.calls: list[str] = []
         self.image_on_board, self.restores = False, []    # the N6's model area (bite 4b), pretended
         self.reached = False                               # the board answered once (as N6Board)
@@ -171,9 +175,12 @@ class FakeBoard(Board):
             time.sleep(self.delay_s)
         base = float(self.ms.get(name, 10.0))
         each = [base * (1 + self.rng.uniform(-self.jitter, self.jitter)) for _ in range(n)]
+        if self.slow:
+            each = [float(self.slow["ms"]) if (i + 1) % int(self.slow["every"]) == 0 else x for i, x in enumerate(each)]
         after_load = self.mem_free - self.model_bytes * len(self.loaded)
         return {"n": n, "warmups": WARMUPS, "ms_mean": sum(each) / n, "ms_min": min(each), "ms_max": max(each),
-                "mem_before_load": self.mem_free, "mem_after_load": after_load, "mem_after": after_load}
+                "mem_before_load": self.mem_free, "mem_after_load": after_load, "mem_after": after_load,
+                **({"ms_each": each} if self.each_inference else {})}
 
     def reset(self) -> None:
         self._maybe_fail("reset")
@@ -272,7 +279,14 @@ class FakeBoard(Board):
         return done
 
 
-def open_board(unit: Unit, kind: str, data_dir, bench=None, log_dir=None, threads: int = 1, runtime: str = "litert",
+def open_board(unit: Unit, kind: str, data_dir, bench=None, log_dir=None, each_inference: bool = False, **options) -> Board:
+    """The board to run on (`_open_board`), set to keep each inference's time when the card asks (lead 6)."""
+    board = _open_board(unit, kind, data_dir, bench=bench, log_dir=log_dir, **options)
+    board.each_inference = bool(each_inference)
+    return board
+
+
+def _open_board(unit: Unit, kind: str, data_dir, bench=None, log_dir=None, threads: int = 1, runtime: str = "litert",
                csi_first: bool = False, restore_to: str = "stock", one_exec: bool = False, end_in_exec: bool = False,
                free_first: bool = False, ae3_route: str = "flash",
                **fake) -> Board:

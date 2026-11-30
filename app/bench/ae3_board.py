@@ -231,7 +231,7 @@ class AE3Board(PiBoard):
                            "machine.reset()", REMOVE_UNDO, fake=self.unit.fake):
             try:
                 t = self.transport.request("time", kind="ae3", flash_name=self.flash_names[name], n=n,
-                                           one_exec=True, end_in_exec=True, remove=names)
+                                           one_exec=True, end_in_exec=True, remove=names, **({"each": True} if self.each_inference else {}))
                 check_input(t)
             except BoardError as e:
                 gone = e.detail.get("removed_in_exec") and not set(names) & set(e.detail.get("flash") or {})
@@ -279,7 +279,7 @@ class AE3Board(PiBoard):
         if name in self.rom_names:                       # bite 5b: from /rom (ours in ROMFS0, or already there)
             try:
                 t = self.transport.request("time", kind="ae3", rom_name=self.rom_names[name], n=n,
-                                           one_exec=self.one_exec)
+                                           one_exec=self.one_exec, **({"each": True} if self.each_inference else {}))
                 check_input(t)
                 return t
             except BoardError as e:
@@ -291,7 +291,8 @@ class AE3Board(PiBoard):
             return self._time_and_end(name, n)
         try:
             t = self.transport.request("time", kind="ae3", flash_name=self.flash_names[name], n=n,
-                                       one_exec=self.one_exec, **({"free_first": True} if self.free_first else {}))
+                                       one_exec=self.one_exec, **({"free_first": True} if self.free_first else {}),
+                                       **({"each": True} if self.each_inference else {}))
             check_input(t)                               # D83a on every camera
             return t
         except BoardError as e:
