@@ -211,6 +211,49 @@ def totals(folder: Path, conn, class_list: list[dict]) -> list[dict]:
             for c in class_list if c["kind"] == "object"]
 
 
+def _frame_units(folder: Path, conn, frame: str, class_list: list[dict]) -> dict[str, int]:
+    """Untagged objects per SAM prompt (unit) on one frame after review: urchins SAM found that no type is set on yet."""
+    out: dict[str, int] = {}
+    for o in state.final(folder, conn, frame, class_list)["objects"]:
+        if o["class_id"] is None:
+            out[o["unit"]] = out.get(o["unit"], 0) + 1
+    return out
+
+
+def sam_order(folder: Path, conn, class_list: list[dict], class_id: int) -> dict:
+    """Lead 6 (S8, for Nick's review of SAM masks): the frames with the most SAM objects of `class_id` first, so the
+    150-200 object target (the Datasets page's `TARGET`) is reached in the fewest frames. Read only.
+
+    A frame's count is its objects of the class after review; for an urchin type it adds the untagged urchins of
+    that type's SAM prompt, shown apart, since tagging may make them this type. `have` = the class's objects on frames
+    that already count: accepted, fully checked for the class and split check not "no" (what export and training
+    take). Each row's `running` = `have` plus the counts of the frames not yet counted, from the top through that
+    row: what checking the frames in this order would add up to. Ties go by frame name."""
+    from app.datasets.view import TARGET
+    cls = next((c for c in class_list if c["id"] == class_id and c["kind"] == "object"), None)
+    if cls is None:
+        raise state.ReviewError(f"No object class with id {class_id} in this project.")
+    group = cls.get("sam_group")
+    rows = []
+    for f in frame_list(folder, conn):
+        st = state.frame_state(conn, f["file"])
+        tagged = _frame_counts(folder, conn, f["file"], class_list).get(class_id, 0)
+        untagged = _frame_units(folder, conn, f["file"], class_list).get(group, 0) if group else 0
+        counted = bool(st["accepted"] and class_id in st["checked"] and st["split_ok"] is not False)
+        rows.append({**f, "tagged": tagged, "untagged": untagged, "objects": tagged + untagged, "counted": counted})
+    rows.sort(key=lambda r: (-r["objects"], r["file"]))
+    have = sum(r["tagged"] for r in rows if r["counted"])
+    run, reach = have, {}
+    for i, r in enumerate(rows):
+        run += 0 if r["counted"] else r["objects"]
+        r["running"] = run
+        for t in TARGET:
+            if t not in reach and run >= t:
+                reach[t] = i
+    return {"class": cls, "frames": rows, "have": have, "target": TARGET, "reach": reach,
+            "possible": rows[-1]["running"] if rows else have}
+
+
 def act(folder: Path, conn, frame: str, class_list: list[dict], body: dict) -> str:
     """One review action from the page; returns a short note. Raises state.ReviewError."""
     a = body.get("action")

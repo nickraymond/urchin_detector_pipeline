@@ -1391,6 +1391,16 @@ median) and `each_n`; `inferences.jsonl` holds the times, one line per window. T
 median of the window p50s, the highest p95 and p99, and the slow inferences out of all those timed. A camera card with
 it on is a diagnostic ("each inference kept", D83i) until its overhead is measured on a rig card.
 
+**The Review page's "most SAM objects first" (S8, lead 6, for Nick's review of SAM masks):** the Order box offers,
+per object class, the frames with the most of its objects first (`review_labels.sam_order`, `?sort=sam-<id>`; ties by
+name). The viewer's arrows follow the same order. A frame's count is its objects of the class after review.
+Builder's reading: for an urchin type, the untagged urchins of that type's SAM prompt are added, shown apart
+("k tagged, u untagged"), since SAM finds urchins untagged and tagging may make them this type; a class with no SAM
+prompt counts its own objects only. `have` = the class's objects on frames that already count, the ones export and
+training take: accepted, fully checked for the class, split check not "no". Each row's "running" adds the frames not
+yet counted from the top, and the page names the row where it reaches 150 and 200 (the Datasets page's `TARGET`).
+Read only: nothing changes a frame, and "fully checked" is set in the viewer as before.
+
 **After card 37a (QE 13's run check, lead 6):** when dfu-util sees a bootloader but the OS refuses it to the agent's
 user (`LIBUSB_ERROR_ACCESS`, no udev rule on the Pi for 37c5:9206), the agent stops at the first refusal with that line
 and the recovery (a udev rule for the board's DFU id giving the agent's user access, by a reviewed card; then the card

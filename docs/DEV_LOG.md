@@ -17,6 +17,15 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-29 — Sprint S8 — Review: most SAM objects first (S7 builder 6)
+**Branch:** sprint/8-review-sam-sort
+**Done:** the Review page orders frames by their SAM objects of one class, most first, with the objects that already
+count and a running count toward the 150-200 target, and the row where it reaches each. Read only. Tested on a
+synthetic project (fake SAM) through the page.
+**Broke/surprised us:** SAM's urchins start untagged, so an urchin type's own count is 0 before review; its SAM
+prompt's untagged urchins are counted beside it.
+**Next:** lead 6's next item.
+
 ## 2026-11-29 — Sprint S7 — Each inference kept, and builder 6's session end (S7 builder 6)
 **Branch:** sprint/7-per-inference
 **Done:** a card option keeps each inference's time on the board (N6, AE3, Pi, fake): p50, p95, p99 and the slow ones

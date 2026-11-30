@@ -180,3 +180,34 @@ def test_add_a_missed_object_through_the_job_module(tmp_path, monkeypatch):
     added = [m for m in v["masks"] if m.get("added")]
     assert [(m["name"], m["box"]) for m in added] == [("sunflower sea star", [2000, 500, 2101, 601])]
     assert client.get("/p/p/labels/job/99999").status_code == 404
+
+
+def test_most_sam_objects_first_with_the_running_count_toward_the_target(tmp_path):
+    """Lead 6 (S8): the frames with the most SAM objects of one class first, and the running count of objects toward
+    the 150-200 target (the Datasets page's), so the target is reached in the fewest frames. Read only."""
+    client, folder = labeled(tmp_path, n=3)
+    f0, f1, f2 = (f"v_aaaaaa_{i}.png" for i in range(3))
+    v = client.get(f"/p/p/labels/frame/{f1}").json()
+    star = next(m for m in v["masks"] if m["name"] == "sea star")
+    assert client.post(f"/p/p/labels/act/{f1}", json={"action": "delete", "mask_ids": [star["id"]]}).status_code == 200
+    v2 = client.get(f"/p/p/labels/frame/{f2}").json()
+    for mid in v2["untagged"]:                                    # frame 2: both urchins purple, then accepted
+        client.post(f"/p/p/labels/act/{f2}", json={"action": "class", "mask_ids": [mid], "class_id": 1})
+    assert client.post(f"/p/p/labels/act/{f2}", json={"action": "accept"}).status_code == 200
+    # by sea star: frames 0 and 2 hold one, frame 1 none (its was deleted); ties by name
+    page = " ".join(client.get(f"/p/p/labels?sort=sam-{star['class_id']}").text.split())
+    rows = page.split('id="label-frames"')[1]
+    assert rows.index(f0) < rows.index(f2) < rows.index(f1)
+    # by purple urchin: untagged urchins of its SAM prompt count, shown apart; frame 2's already count
+    page = " ".join(client.get("/p/p/labels?sort=sam-1").text.split())
+    assert "<b>2</b> objects already on frames that count" in page and "against the target of 150–200" in page
+    assert "All these frames hold 6 in all, short of 150." in page
+    assert "2 <span class=\"hint\">(0 tagged, 2 untagged)</span>" in page
+    rows = page.split('id="label-frames"')[1].split("</table>")[0].split("<tr data-file=")[1:]
+    seen = [(r.split('"')[1], r.split("<td>")[5].split("<")[0].strip(), "yes" in r.split("<td>")[4]) for r in rows]
+    assert seen == [(f0, "4", False), (f1, "6", False), (f2, "6", True)]     # file, running, counts now
+    # nothing changed: frame 2 is the only accepted frame, and the plain page keeps name order
+    assert 'id="todo-count">2<' in client.get("/p/p/labels").text
+    assert "Unknown sort &#39;sam-x&#39;" in client.get("/p/p/labels?sort=sam-x").text
+    assert "No object class with id 9" in client.get("/p/p/labels?sort=sam-9").text      # kelp is an area
+
