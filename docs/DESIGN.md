@@ -1435,9 +1435,8 @@ mW also covers the session's load and warm-ups, so the page says "window mean, i
 QE 13's nits (PR 176): a check's `at` and a run's `started` are both the worker's `_now()` (local time with its offset,
 to the second), so they compare as strings; a resume whose meter setting differs from the run's (`run.json` `meter`) is
 refused, so rows of two settings never share one `power.jsonl`; Pause is taken after a window, so a metered run's
-Pause can wait up to the 11 s idle wait more. Open (a real kind's own bite): rows and `t0`/`t1` share the laptop's
-clock only because the fake meter runs on the laptop; a meter read on the Pi needs its rows stamped on the laptop's
-clock or the offset measured (the earlier work stamped `PWR_MARK` lines by host time).
+Pause can wait up to the 11 s idle wait more. Rows and `t0`/`t1` share the laptop's
+clock: the fake meter runs on the laptop, and the INA3221's rows are put on it by a measured offset (bite 7c).
 
 **As built, bite 7b** (`meter.chart`, `meter.known_load`, `card.py`, `worker.py`, `bench_card.html`,
 `bench_cards.html`, `app/fit/measured.py`, `fit.html`; `tests/test_bench_meter_check.py`):
@@ -1455,6 +1454,35 @@ clock or the offset measured (the earlier work stamped `PWR_MARK` lines by host 
   ("window mean, includes session overhead", D86a; "k of n runs metered") and **not validated** unless every one of
   them was. A figure with no metered run says "energy not measured". The combined view's bench summaries read each
   data folder's own checks.
+
+
+**As built, bite 7c: the INA3221 meter kind** (lead 6: unit 2 has the earlier rig's Adafruit INA3221, three channels,
+0.05 Ω shunts, I2C 0x40, ADIN_SPI_OpenMV `pi/workbench/POWER_RIG.md`; `app/bench/meter.py` `INA3221`,
+`bench_agent.py` `PowerMonitor`; `tests/test_bench_ina3221.py`).
+- **Config:** `kind = "ina3221"`, `address` one of 0x40-0x43, channels 1-3 from the config only (never guessed), `bus`
+  (default 1).
+- **Reused from `power_log.py` @ 994b8c2**, read at its source: the register map and scaling, the byte swap, the
+  probe and the config 0x7527 with its read-back. `power_calc.py`'s formula was already reused in 7a.
+- **Where it is read:** in the bench agent on the Pi, the process the card's board already talks to, by a thread at
+  `hz` (ops `power_start`, `power_stop`).
+- **The probe:** before any row is kept, the agent reads the manufacturer id (0xFE) and stops the meter unless it is
+  0x5449 (TI). It writes the config only if it differs, and stops if the read-back differs; both values are reported.
+  A meter that does not start leaves the run "not measured" with why (`meter_why`), never a failed card.
+- **The clock (QE 13's open point):** the laptop asks the agent's `clock` three times before and three times after,
+  takes the shortest round trip each time, and puts the Pi's rows on the laptop's clock with the mean offset.
+  `power_meter.json` keeps the probe, both offsets with their round trips, the row count and any error.
+- **Not built:** installing `smbus2` on a Pi without it (a rig change, on a reviewed card; the agent says so). Its
+  licence is read and recorded in THIRD_PARTY_LICENSES on that card (QE 14 nit, PR 194). The agent runs a camera card
+  with the Pi's system Python, but a Pi card with its runtime's environment: smbus2 must be importable from the one in use.
+- **What a card needs:** the first card on a unit with the new agent copies it (a logged rig change).
+- **The config write is a hardware write (QE 14 nit):** writing 0x7527 changes the chip's live, volatile config
+  register on the unit, as the earlier routine did. A card that starts the meter names it, with its undo: the chip's
+  own value is in `power_meter.json` `probe.config_before`, and a power cycle restores the power-on value. Nothing on
+  a board changes.
+- **The known-load check (QE 14 FAIL, PR 194):** a check card on an INA3221 opens the unit's agent alone
+  (`worker._agent_session`: the agent copied if it changed, no runtime install, no board work) and reads the meter
+  through it, so a real meter can be validated. A meter that does not start saves no check and stops the card
+  ("stopped: meter_failed").
 
 **Folders:**
 
