@@ -889,9 +889,11 @@ YOLOX detector on it as a job. Reuse first: the trainer and recipe from `ADIN_SP
 - [x] the Review page's "most SAM objects first" order for one class, with the running count of objects toward the
       150-200 target, so the target is reached in the fewest frames (lead 6, for Nick's review of SAM masks; read only)
       *(S7 builder 6: `review_labels.sam_order`; an urchin type counts its SAM prompt's untagged urchins too, shown apart)*
-- [ ] carried from QE PR 125 (QE 10): (1) a late item after Cancel overwrites "cancelling" on the Jobs page;
+- [x] carried from QE PR 125 (QE 10): (1) a late item after Cancel overwrites "cancelling" on the Jobs page;
       (2) the pausing message can say "finishing item n+1 of n"; (3) the focused "Stop by" box does not refresh;
       (4) PR 125's pages were not opened in a browser by QE: check them in the next browser pass
+      *(S7 builder 6: (1) and (2) in `jobctl/runner.py`, (3) in `live.js` (the box follows the job around the
+      focused field's form); (4) opened on a scratch copy with a running training job, seen as in the PR)*
 - [ ] the first run on Nick's real frames (needs frames with classes marked fully checked, D64)
 - [x] the Train page's frame counts (in full / boxes only / validation) follow the class checkboxes; today they
       are for the classes ticked when the page opened (QE PR 93)
@@ -1031,6 +1033,8 @@ the same test frames, and which frames each one gets wrong.
       *(bite 1, S10 builder 7: the trainer (plainseg S / M, a train job on synthetic masks), IoU and cover within 10
       points at validation; DESIGN §S10 "As built, bite 1". Next: the Train page's area classes, evaluate and Compare)*
       *(bite 2a: the Train page's area classes, the segmenter's frame counts and what "other" holds; DESIGN §S10)*
+      *(bite 2b: evaluated as a job: IoU, cover error and cover within 10 points per class, largest object % error,
+      with intervals; on the model list. Next 2c: Compare and its per-frame view)*
 - [ ] instance segmenter from the COCO outlines: on the laptop, and for the N6 if `yoloxproto` or RTMDet-Ins-tiny
       runs there in S7 (Nick, build2 spec answer 16: own permissive instance segmenters for the N6); its counts
       and cover scored like the other two

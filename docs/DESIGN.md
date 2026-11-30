@@ -981,6 +981,17 @@ partly checked and fully checked validation frames; a note says what "other" hol
 classes for the camera; and the model's line says what its run's "other" holds and how many partly checked frames
 taught their checked classes only.
 
+**As built, bite 2b** (`app/evaluate/segment.py`; `run.params` and the evaluate worker hand a segmenter to it): the
+evaluate job scores a segmenter's best.pt on its version's test frames with every run class fully checked (D114), each
+whole frame as it trained. Per class ("other" and the run's, by name): IoU pooled over the frames, mean |cover error|
+in percentage points and the share of frames within 10 points, each with D92's bootstrap interval; once per eval, the
+mean |error| of the largest object % (D41: the largest connected region of one object class). One `frames.jsonl` line
+per scored frame (Pause / Resume skip them), then `metrics.json` and `eval.json` (`kind: segmenter`, what "other"
+holds). Builder's reading: the test set's key is `v<version>-<12 hex>` hashed with the class marker -1, so a
+segmenter's set is never taken for a detector's of the same frames. The model list shows IoU, cover within 10 and
+cover error per class. Not yet (bite 2c): the segmenter on Compare (its sets are left out of Compare until then), its
+per-frame view (the link says so), and sensor widths or another model's test set (refused).
+
 ### Planned for S7 (what runs where, on the boards) — Build 2 lead 2's plan, 2026-11-27 (CLAUDE.md rule 7); becomes as-built as bites land
 
 **What is reused** from `ADIN_SPI_OpenMV` (Nick's earlier work; read 2026-11-27 by a research helper for the lead,
@@ -1409,6 +1420,14 @@ once; the untagged urchins of the frames not yet counted are shown as "up to +N"
 training take: accepted, fully checked for the class, split check not "no". Each row's "running" adds the frames not
 yet counted from the top, and the page names the row where it reaches 150 and 200 (the Datasets page's `TARGET`).
 Read only: nothing changes a frame, and "fully checked" is set in the viewer as before.
+
+**QE PR 125's carried items (S8, builder 6):** a late item event read after Cancel keeps "cancelling: ending the
+worker" (`runner.CANCELLING`), as one read after Pause keeps "finishing …". When every item is done, the pausing
+message says "finishing up after item n of n", not "item n+1 of n". In `live.js` a box with a field being filled in
+(an input, textarea or select; a focused button no longer counts, clicks are the `pressed` guard's) still follows the
+job: every part is swapped except the form holding the field, which keeps its value and focus. Where the new
+fragment's shape differs (another state, a sign appears or goes; whitespace-only text is not part of the shape),
+nothing is swapped until the field loses focus, as before.
 
 **After card 37a (QE 13's run check, lead 6):** when dfu-util sees a bootloader but the OS refuses it to the agent's
 user (`LIBUSB_ERROR_ACCESS`, no udev rule on the Pi for 37c5:9206), the agent stops at the first refusal with that line
