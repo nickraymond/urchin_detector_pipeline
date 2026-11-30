@@ -93,7 +93,8 @@ def test_qe_pr177_nits_chart_cap_and_fake_switch(tmp_path, monkeypatch):
     assert len(meter.chart(tmp_path, [])["points"].split()) <= 600            # ceiling step: 1,199 rows -> 600 points
 
     class Chip(meter.FakeMeter):                                            # a later real kind that has a `busy` too
-        pass
+        def __init__(self, mc, board=None):                                  # real kinds are given the board
+            super().__init__(mc)
     monkeypatch.setitem(meter.KINDS, "chip", Chip)
     mc = meter.MeterConfig("unitx", "chip", "0x40", {"n6": 1}, hz=50)
     seen = []
