@@ -644,6 +644,20 @@ came out differently:
   decodes the original and stores a JPEG copy (quality 95) at twice that size, unless that would be the original's
   own size. A copy is named by the original's path, byte size and modification time, so a changed original gets new
   copies; whole files only (written under a temporary name). Measured on 64 Urchinbot photos (§Bench results).
+  QE PR 120's four points:
+  - Each process lists the folder once and keeps an index of the copies; copies it writes are added. A copy another
+    process wrote later is not seen until a new process starts, which then reads it.
+  - What it costs on disk, measured: the pre-training run's cache held 9,644 copies in 5.2 GB (`du`; §Bench results,
+    S8 bite 4b's run). An estimate, not a measurement: QE 10 scaled the 64-photo check (63 copies, 61.2 MB) to about
+    10 GB for all 9,872 Urchinbot photos. Copies of an original that has since changed are never removed: they keep
+    the old key and are simply not read. Delete the folder to reclaim the space.
+  - Pixels: the load that makes a copy (cold) returns the original's own decoded pixels, and later loads return the
+    copy's (a JPEG at quality 95, then resized). So an image's first epoch differs slightly from later ones, by about
+    JPEG noise (the cache test's mean difference is under 3 of 255). D90's validation reads the copies too.
+  - A copy that cannot be read, or a write that fails (e.g. a full disk), never ends the run. The original is read
+    instead, with one line in the job's log. An unreadable copy is removed and made again from the original; if it
+    cannot be removed, that process never uses it again (QE 14, PR 187). After a failed write, that process writes no
+    more copies.
 - **Train job (bite 4a).** `python -m app.train.worker`: one item per epoch; the metrics line is written
   first, then the checkpoint, and on every start `train.jsonl` is cut back to the epochs before the
   checkpoint's, so a crash between the two writes repeats a line instead of losing or doubling it. Pause

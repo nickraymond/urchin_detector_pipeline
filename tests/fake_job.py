@@ -1,7 +1,7 @@
 """A fake job kind for app/jobctl tests: `python -m tests.fake_job <job.json>` writes one file
 per item into params["out"] (item_<i>.txt, written under a temporary name, then renamed) and
 skips items already on disk, like the real workers. Every write is also appended to
-writes.log, so a test can prove no item was written twice or left out.
+writes.log (item, pid, wall time, monotonic time), so a test can prove no item was written twice or left out.
 
 Params: out, n, delay (s per item), ignore_pause, crash_at (item number), first_delay,
 hang_at (item number: the first worker to reach it hangs there for 120 s, a stuck item).
@@ -48,7 +48,9 @@ def main() -> None:
         tmp.write_text(f"{os.getpid()}\n")
         os.replace(tmp, target)
         with open(out / "writes.log", "a") as f:
-            f.write(f"{i} {os.getpid()} {time.time():.3f}\n")
+            # wall time (ms), then the monotonic clock at full precision: gaps are measured on the second, since
+            # ms-rounded epoch stamps can make an exact 0.300 s gap read 0.29999995 s (the test_limits flake)
+            f.write(f"{i} {os.getpid()} {time.time():.3f} {time.monotonic()!r}\n")
         worker.emit("item", i=i, n=n, name=target.name,
                     seconds=round(time.perf_counter() - t, 3), counts={"thing": 1})
         worker.rest(ctl, job)

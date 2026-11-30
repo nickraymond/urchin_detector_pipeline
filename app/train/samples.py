@@ -29,6 +29,7 @@ index) always gives the same canvas and boxes, so a run resumed mid-epoch contin
 
 from __future__ import annotations
 
+import os
 import random
 
 import numpy as np
@@ -67,18 +68,34 @@ def _load(path: str, size: tuple[int, int], cache: str | None = None) -> np.ndar
     if cache:
         hit = _cached(path, size, cache)
         if hit is not None:
-            with Image.open(hit) as im:
-                im = im.convert("RGB")
-                return np.asarray(im if im.size == size else im.resize(size, Image.BOX))
+            try:
+                with Image.open(hit) as im:
+                    im = im.convert("RGB")
+                    return np.asarray(im if im.size == size else im.resize(size, Image.BOX))
+            except OSError as e:                 # QE PR 120 (4): an unreadable copy never ends the run
+                _forget(cache, hit)
+                try:
+                    os.unlink(hit)               # our own copy (the cache is safe to delete): made again below
+                    again = "it is made again"
+                except OSError:
+                    _BAD.add(str(hit))           # QE 14 (PR 187): never indexed again in this process
+                    again = "it could not be removed, so it is not used again in this process"
+                _note(f"shrunk copy {hit} could not be read ({type(e).__name__}: {e}); using the original {path}; "
+                      + again)
     with Image.open(path) as im:
         stored = im.size                                     # the original's own size, before any draft
         if im.format == "JPEG":
             im.draft("RGB", (size[0] * 2, size[1] * 2))   # never below twice the target
         drafted = im.size
         im = images.upright(im).convert("RGB")
-        if cache:
+        if cache and cache not in _NO_WRITES:
             turned = im.size != drafted                        # upright() swapped the sides
-            _store(path, im, size, cache, stored[::-1] if turned else stored)
+            try:
+                _store(path, im, size, cache, stored[::-1] if turned else stored)
+            except OSError as e:                 # QE PR 120 (4): e.g. a full disk; the run goes on without copies
+                _NO_WRITES.add(cache)
+                _note(f"no more shrunk copies are written to {cache} in this process: writing one for {path} failed "
+                      f"({type(e).__name__}: {e}); originals are read instead")
         if im.size != size:
             im = im.resize(size, Image.BOX if size[0] < im.size[0] else Image.BILINEAR)
         return np.asarray(im)
@@ -96,16 +113,56 @@ def cache_key(path: str) -> str:
     return hashlib.sha1(f"{os.path.abspath(path)}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest()[:20]
 
 
+# QE PR 120 (1): the cache folder is listed once per process, not globbed on every load (7 ms per call with names for
+# all 9,872 Urchinbot photos, more than a warm read). cache folder -> key -> [(w, h, path)]; copies this process writes
+# are added; a copy another process wrote meanwhile is found the next time this one lists the folder (a new process).
+_INDEX: dict[str, dict[str, list[tuple[int, int, object]]]] = {}
+_NO_WRITES: set[str] = set()      # cache folders whose writes failed in this process (QE PR 120 (4))
+_BAD: set[str] = set()            # copies that could not be read nor removed (QE 14, PR 187)
+# Two loader threads that start at once may both list a folder and build its index; harmless (the same listing, the
+# last one kept), so there is no lock (QE 14 nit, PR 187).
+
+
+def _note(line: str) -> None:
+    """One line in the job's log (the worker's stderr)."""
+    import sys
+    print(f"cache: {line}", file=sys.stderr, flush=True)
+
+
+def _index(cache: str) -> dict:
+    if cache not in _INDEX:
+        import os
+        from pathlib import Path
+        from app import sidecars
+        found: dict[str, list] = {}
+        names = os.listdir(cache) if os.path.isdir(cache) else []
+        for p in sidecars.real(Path(cache) / n for n in names if n.endswith(".jpg")):
+            _add(found, p)
+        _INDEX[cache] = found
+    return _INDEX[cache]
+
+
+def _add(found: dict, p) -> None:
+    if str(p) in _BAD:
+        return
+    try:
+        key, wh = p.stem.rsplit("_", 1)
+        w, h = (int(v) for v in wh.split("x"))
+    except ValueError:
+        return
+    if (w, h, p) not in found.get(key, []):
+        found.setdefault(key, []).append((w, h, p))
+
+
+def _forget(cache: str, p) -> None:
+    for copies in _INDEX.get(cache, {}).values():
+        copies[:] = [c for c in copies if c[2] != p]
+
+
 def _cached(path: str, size: tuple[int, int], cache: str):
     """The smallest stored copy of `path` that is at least `size` on both sides, or None."""
-    from pathlib import Path
-    from app import sidecars
     best = None
-    for p in sidecars.real(Path(cache).glob(cache_key(path) + "_*.jpg")):
-        try:
-            w, h = (int(v) for v in p.stem.rsplit("_", 1)[1].split("x"))
-        except ValueError:
-            continue
+    for w, h, p in _index(cache).get(cache_key(path), []):
         if w >= size[0] and h >= size[1] and (best is None or w < best[0]):
             best = (w, p)
     return best[1] if best else None
@@ -123,11 +180,15 @@ def _store(path: str, im: Image.Image, size: tuple[int, int], cache: str, origin
     folder = Path(cache)
     folder.mkdir(parents=True, exist_ok=True)
     out = folder / f"{cache_key(path)}_{w}x{h}.jpg"
-    if out.exists():
-        return
-    tmp = folder / f".{out.name}.{os.getpid()}.{id(im)}.tmp"
-    im.resize((w, h), Image.BOX).save(tmp, format="JPEG", quality=CACHE_QUALITY)
-    os.replace(tmp, out)            # whole files only: threads and a second worker may race
+    if not out.exists():
+        tmp = folder / f".{out.name}.{os.getpid()}.{id(im)}.tmp"
+        try:
+            im.resize((w, h), Image.BOX).save(tmp, format="JPEG", quality=CACHE_QUALITY)
+            os.replace(tmp, out)        # whole files only: threads and a second worker may race
+        finally:
+            if tmp.exists():
+                tmp.unlink()            # a failed write leaves no part file behind
+    _add(_index(cache), out)
 
 
 def _scale(sample: dict, canvas: int, rng: random.Random, train: bool, full: tuple[int, int]) -> float:

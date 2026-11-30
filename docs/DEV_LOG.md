@@ -17,6 +17,20 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-29 — Sprint S8 — QE PR 120's cache points and the test_limits flake (builder 8)
+**Branch:** sprint/8-qe-carried
+**Done:**
+- The outside-image cache lists its folder once per process: an index, with no glob per load.
+- An unreadable copy or a failed write falls back to the original with one line in the job log, and after a failed
+  write that process writes no more copies.
+- DESIGN says what the cache costs on disk (9,644 copies = 5.2 GB, measured), that stale copies are never removed,
+  and that a cold load gives the original's pixels.
+- The flake in `test_a_job_runs_with_and_records_its_limits` is found and fixed: ms-rounded epoch stamps (see TRACKER).
+**Broke/surprised us:** the flake was the test's own clock arithmetic: the worker's rest was never short.
+**Next:** lead 6's next item.
+
+---
+
 ## 2026-11-29 — Sprint S7 — A refused bootloader said as it is (S7 builder 6)
 **Branch:** sprint/7-dfu-access
 **Done:** after QE 13's card 37a check, `LIBUSB_ERROR_ACCESS` from dfu-util stops the card at the first refusal with

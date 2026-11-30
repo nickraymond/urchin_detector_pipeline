@@ -856,13 +856,13 @@ YOLOX detector on it as a job. Reuse first: the trainer and recipe from `ADIN_SP
 - [x] pre-training is slow to feed: about 3 s per step of 32 on Urchinbot's 12-megapixel photos against 0.9 s
       on small frames (decoding, not the GPU); keep shrunk copies of outside images in the data folder
       *(`<data_dir>/cache/outside_images/`; 0.093 → 0.023-0.030 s per image once made, DESIGN §Bench results)*
-- [ ] carried from QE PR 120 (QE 10): (1) `samples._cached` globs the whole cache folder on every load: 7 ms per
+- [x] carried from QE PR 120 (QE 10): (1) `samples._cached` globs the whole cache folder on every load: 7 ms per
       call with names for all 9,872 Urchinbot photos, more than the warm read (2 ms); a sub-folder per key or a dict
       filled once per run; (2) DESIGN to say what the cache costs on disk (about 10 GB for all of Urchinbot from the
       PR's 61.2 MB for 63 copies) and that stale copies of changed originals are never removed; (3) a cold load
       gives the original's pixels, later loads the copy's: one sentence in DESIGN (the D90 validation reads copies
       too); (4) a failed cache write or unreadable copy ends the run with a bare OSError: fall back to the original
-      with one logged line
+      with one logged line *(builder 8: all four; DESIGN, "Shrunk copies of outside images")*
 - [x] frames where only some of the run's classes are fully checked are used for their labeled boxes only
       (Lead call D66; PR 93)
 - [ ] mosaic (four frames quilted into one canvas; in the earlier v2 recipe, not built here)
@@ -908,7 +908,11 @@ YOLOX detector on it as a job. Reuse first: the trainer and recipe from `ADIN_SP
       in the live block (a click meant for Pause landed on Cancel); the model's line and the model list on the Train
       page follow the run (they said "next: after epoch 5" and "0 / 120" at epoch 28 until a reload); Stop by can be
       set, changed or cleared on a job that is waiting, running or paused (before: only when the job was made)
-- [ ] flaky: `tests/test_limits.py::test_a_job_runs_with_and_records_its_limits` (lead, 2026-11-27)
+- [x] flaky: `tests/test_limits.py::test_a_job_runs_with_and_records_its_limits` (lead, 2026-11-27)
+      *(builder 8: the fake job stamped writes.log in ms-rounded epoch seconds; at that size an exact 0.300 s gap
+      reads 0.29999995 s, and 80 % of such gaps failed `>= 0.3` (measured on 100,000 random stamps). `Event.wait`
+      never woke early in 100 tries. The fake job now adds a monotonic stamp at full precision, and the test
+      measures gaps on it)*
 - [x] race (QE 10, main): an item event the runner read after Pause wrote "item 1 of 3" over "finishing item 2 of 3…"
       (`runner._on_event`), failing `test_cancel_while_pausing_ends_the_worker_at_once` under load; it now keeps the
       finishing message while the job pauses, and the test waits for the runner to have read item 1
