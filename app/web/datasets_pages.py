@@ -28,7 +28,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             found = versions.list_versions(info["folder"])
             for v in found:     # bite 2b: what a detector run would get from this version
                 try:
-                    v["view"] = view.training_view(info["folder"], v["number"], classes or None)
+                    v["view"] = view.cached_view(info["folder"], v, classes or None)     # QE PR 65: once per version
                 except loaders.DatasetError as e:
                     v["view"], v["view_error"] = None, str(e)
             return templates.TemplateResponse(request, "datasets.html", {

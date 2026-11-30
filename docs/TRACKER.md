@@ -896,9 +896,11 @@ YOLOX detector on it as a job. Reuse first: the trainer and recipe from `ADIN_SP
 - [x] the Train page's frame counts (in full / boxes only / validation) follow the class checkboxes; today they
       are for the classes ticked when the page opened (QE PR 93)
       *(`GET /p/<name>/train/counts` renders the same span, `_frame_counts.html`; train.js swaps it on each tick)*
-- [ ] carried from QE: a box cut by the canvas edge and left under 8 px is dropped, not made an ignore region
+- [x] carried from QE: a box cut by the canvas edge and left under 8 px is dropped, not made an ignore region
       (`samples._clip`, PR 71); the preset is recorded by its display name "standard + blur + haze" (PR 71);
       the Datasets page builds "what training will see" for every version on each load (PR 65)
+      *(builder 8: the box's part on the canvas becomes an ignore region; `train.augment_key` beside the name;
+      `view.cached_view` once per version, pick and file state; DESIGN, Samples and Datasets)*
 - [ ] measure the haze preset against "standard" on real frames (the earlier work found haze hurt Nano)
 - [ ] a model trained on, or started from, outside data carries each source's attribution text, not only its
       key and licence (`THIRD_PARTY_LICENSES` "Outside data" asks for it; needed by S9's model list and S11's
