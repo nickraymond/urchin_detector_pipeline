@@ -888,9 +888,11 @@ YOLOX detector on it as a job. Reuse first: the trainer and recipe from `ADIN_SP
       (`samples._clip`, PR 71); the preset is recorded by its display name "standard + blur + haze" (PR 71);
       the Datasets page builds "what training will see" for every version on each load (PR 65)
 - [ ] measure the haze preset against "standard" on real frames (the earlier work found haze hurt Nano)
-- [ ] a model trained on, or started from, outside data carries each source's attribution text, not only its
+- [x] a model trained on, or started from, outside data carries each source's attribution text, not only its
       key and licence (`THIRD_PARTY_LICENSES` "Outside data" asks for it; needed by S9's model list and S11's
-      pick report; QE PR 90)
+      pick report; QE PR 90) *(builder 8: in `outside_used` and `start.sources`, the chain included; shown in the
+      model list and the Train page's record; DESIGN "Pre-training and starting from it". S11's pick report reads
+      `listing.model_attributions` when it is built)*
 
 **Bite 5 — Train page** (PRs 69, 87)
 - [x] pick a dataset version, model type and size, classes and recipe (defaults with a short "why"); Estimate

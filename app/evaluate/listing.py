@@ -125,7 +125,16 @@ def row(folder: Path, mid: str, data_dir=None) -> dict:
             "epochs": t.get("epochs"), "done": len(models.read_metrics(mdir)),
             "bytes": best.stat().st_size if best_sha else None, "status": status, "evals": ev,
             "stale": stale_sets(ev), "converted": converted, "bench_runs": benched,
-            "notes": notes(mdir), "archived": archived(mdir)}
+            "notes": notes(mdir), "archived": archived(mdir), "attributions": model_attributions(t)}
+
+
+def model_attributions(t: dict) -> list[dict]:
+    """QE PR 90: the outside sources the model owes attribution to; an unknown one says so instead of failing."""
+    from app.datasets import outside
+    try:
+        return outside.attributions(t)
+    except ValueError as e:
+        return [{"key": "?", "licence": "?", "attribution": str(e)}]
 
 
 def rows(folder: Path, data_dir=None, show_archived: bool = False) -> list[dict]:

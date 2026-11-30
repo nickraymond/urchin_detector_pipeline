@@ -17,6 +17,18 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-29 — Sprint S8 — Outside data's attribution text travels with each model (builder 8)
+**Branch:** sprint/8-attribution
+**Done:** `outside.attribution_of` / `attributions`. The trainer's `outside_used` and a pre-trained start's
+`sources` (with the parent's chain) carry {key, licence, attribution}. The model list and the Train page's model
+record show it; older records get the text from SOURCES. A test ties SOURCES' text to THIRD_PARTY_LICENSES.
+**Broke/surprised us:** the recorded verdict files hold no ready attribution sentence, only its parts (title, DOI,
+licence id). The sentence in SOURCES and THIRD_PARTY_LICENSES is built from them, and `attribution_source` says
+where each part is.
+**Next:** lead 6's next item.
+
+---
+
 ## 2026-11-29 — Sprint S8 — Mosaic as a recipe option, off by default (builder 8)
 **Branch:** sprint/8-mosaic
 **Done:** `samples.make` can quilt four frames (the earlier v2 `_mosaic`, reused), on its own random stream; the

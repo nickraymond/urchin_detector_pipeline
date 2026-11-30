@@ -12,6 +12,7 @@ from fastapi import Form, Query, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 
 from app.datasets import loaders, versions
+from app.evaluate import listing
 from app.train import job as train_job
 from app.train import models, starting
 
@@ -39,6 +40,7 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
                          # QE PR 111: best.pt comes only from validated epochs, so a run stopped before
                          # its first one has none (S9's evaluate refuses such a model)
                          "has_best": (mdir / "checkpoints" / "best.pt").is_file(),
+                         "attributions": listing.model_attributions(t),          # QE PR 90
                          "job": job_view(jobs.get(str(mdir)))})
         return rows
 

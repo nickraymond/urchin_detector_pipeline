@@ -707,8 +707,15 @@ came out differently:
   class-score tensors (`head.cls_preds.*`) unless the two models' class lists are the same, and records what
   it loaded (`start_loaded`). What is frozen of outside data: the rows file (images, sizes, boxes) by its
   sha256 in the manifest, checked at every start of such a run; each image only by its size in bytes (the
-  first training and validation image are checked). The run record carries each source's key and licence,
-  not yet its attribution text (TRACKER). Published weights are still not loaded by anything (D62). Cost seen: about 3 s per step of 32 on Urchinbot (decoding
+  first training and validation image are checked). The run record carries each source's key, licence and
+  attribution text (QE PR 90, S8): `outside_used` and a pre-trained start's `start.sources` each hold
+  {key, licence, attribution}, and a start's sources include its parent's start's, so the whole chain is
+  carried. The text comes from `outside.SOURCES` (`attribution`), which must equal THIRD_PARTY_LICENSES
+  "Attribution to carry" for that source (a test checks it). Its parts are in the source's own capture file
+  (`attribution_source`: for Urchinbot, ADIN_SPI_OpenMV `ml/urchin_data/licenses/urchinbot.md`: title, DOI,
+  licence id). A source without it is refused, so a model can never carry only a key and licence. The model
+  list (Data column) and the Train page's model record show "Outside data, <key> (<licence>): <attribution>".
+  A model trained before this, without stored text, shows the same text, taken from SOURCES. Published weights are still not loaded by anything (D62). Cost seen: about 3 s per step of 32 on Urchinbot (decoding
   12-megapixel JPEGs), 13 min per epoch.
 - **Train page (bite 5).** New-run form from `train_job.MODEL_TYPES` (each type's sizes, presets, defaults
   and "why" texts; the fields follow the type picked), Run as a job with Start at / Stop by and Keep laptop
