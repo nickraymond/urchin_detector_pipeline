@@ -20,6 +20,11 @@
     form.elements.seed.value = t.defaults.seed;
     if (form.elements.val_every && t.defaults.val_every) form.elements.val_every.value = t.defaults.val_every;
     form.querySelectorAll("[data-why]").forEach(td => { td.textContent = (t.why || {})[td.dataset.why] || ""; });
+    const seg = t.kind === "segmenter";      // S10 bite 2a: area classes are a segmenter's only
+    form.querySelectorAll('input[name="classes"][data-kind="area"]').forEach(box => {
+      box.disabled = !seg; if (!seg) box.checked = false;
+    });
+    form.querySelectorAll(".seg-only").forEach(p => { p.hidden = !seg; });
   });
 })();
 (function () {
@@ -95,6 +100,8 @@
   async function refresh() {
     const n = ++asked, url = new URL(span().dataset.src, location.href);
     boxes.filter(b => b.checked).forEach(b => url.searchParams.append("classes", b.value));
+    const type = document.getElementById("model-type");          // S10 bite 2a: a segmenter counts its own frames
+    if (type) url.searchParams.set("model_type", type.value);
     try {
       const r = await fetch(url, {headers: {"Accept": "text/html"}});
       if (!r.ok || n !== asked) return;                // an older answer arriving late is ignored
@@ -104,4 +111,6 @@
     } catch (e) { /* the counts stay as they were; Run still checks on the server */ }
   }
   boxes.forEach(b => b.addEventListener("change", refresh));
+  const type = document.getElementById("model-type");
+  if (type) type.addEventListener("change", refresh);
 })();

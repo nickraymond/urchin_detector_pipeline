@@ -970,8 +970,17 @@ their longer side and padded (padding never scored); left-right flip and brightn
 cross-entropy on the 1/4 scores upsampled to the input; SGD + Nesterov with cosine decay; each validated epoch gives
 mean IoU, IoU per class and the share of frames within 10 points of cover per class; best.pt by mean IoU. The
 Apple GPU is used after YOLOX's gradient check (limit 0.05; measured 0.0039). Measured on synthetic frames (42
-training frames, 64 px, 80 epochs, 17 s on the Apple GPU): mean IoU 0.98, urchin 0.93, kelp 1.0. Each run records what its "other" holds (`other_holds`, D114). Not yet: its Train
-page row (the page's class list still shows object classes only), evaluation and Compare (S10 bite 2).
+training frames, 64 px, 80 epochs, 17 s on the Apple GPU): mean IoU 0.98, urchin 0.93, kelp 1.0. Each run records what its "other" holds (`other_holds`, D114). Not yet: evaluation and Compare
+(S10 bites 2b, 2c).
+
+**As built, bite 2a** (`train_pages.py`, `train.html`, `train.js`, `_frame_counts.html`, `_train_model.html`): the
+Train page lists the version's area classes beside its object classes, each marked "(area: segmenter only)" and
+greyed out unless the model type is a segmenter (a detector run refuses one on the server too). For a segmenter, the
+plan checks its frames from `seg_masks/` (some training frame, a fully checked validation frame) instead of the
+detector's boxes; the frame counts (on load and on each tick or model type change) are the segmenter's: fully checked,
+partly checked and fully checked validation frames; a note says what "other" holds (D114) and to tick all six packet
+classes for the camera; and the model's line says what its run's "other" holds and how many partly checked frames
+taught their checked classes only.
 
 ### Planned for S7 (what runs where, on the boards) — Build 2 lead 2's plan, 2026-11-27 (CLAUDE.md rule 7); becomes as-built as bites land
 
