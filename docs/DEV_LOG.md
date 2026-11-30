@@ -28,6 +28,22 @@ where each part is.
 
 ---
 
+## 2026-11-29 — Sprint S8 — Review: most SAM objects first (S7 builder 6)
+**Branch:** sprint/8-review-sam-sort
+**Done:** the Review page orders frames by their SAM objects of one class, most first, with the objects that already
+count and a running count toward the 150-200 target, and the row where it reaches each. Read only. Tested on a
+synthetic project (fake SAM) through the page.
+**Broke/surprised us:** SAM's urchins start untagged, so an urchin type's own count is 0 before review; its SAM
+prompt's untagged urchins are counted beside it.
+
+## 2026-11-29 — Sprint S7 — The AE3's "Failed to allocate tensors" is no room (S7 builder 6)
+**Branch:** sprint/7-ae3-allocate-no-room
+**Done:** a several-models load that hits the AE3's heap with ml.Model's "ValueError: Failed to allocate tensors" is
+no room at each of the three loads, so a together card falls back to one after the other; any other ValueError is
+still a fault. The stage scripts run in CPython with a stub ml, gc and time in the tests.
+**Broke/surprised us:** on the AE3 a load that does not fit can raise ValueError, not MemoryError (cards 36b, 36d).
+**Next:** a rig card to rerun 36b / 36d (the lead).
+
 ## 2026-11-29 — Sprint S8 — QE PR 125's carried items (S7 builder 6)
 **Branch:** sprint/8-jobs-pr125-nits
 **Done:** a late item after Cancel keeps "cancelling"; the pausing message never says "item n+1 of n"; a focused
@@ -37,6 +53,7 @@ run without a reload; Cancel asked first and "no" kept it running; Pause read "f
 while pausing ended it at once.
 **Broke/surprised us:** live.js counted a focused button as a field being filled in, so a box froze after a Pause
 or Cancel button took focus; now only fields count.
+
 **Next:** lead 6's next item.
 
 ## 2026-11-29 — Sprint S8 — Carried QE items from PRs 65 and 71 (builder 8)

@@ -1415,6 +1415,28 @@ median) and `each_n`; `inferences.jsonl` holds the times, one line per window. T
 median of the window p50s, the highest p95 and p99, and the slow inferences out of all those timed. A camera card with
 it on is a diagnostic ("each inference kept", D83i) until its overhead is measured on a rig card.
 
+**The Review page's "most SAM objects first" (S8, lead 6, for Nick's review of SAM masks):** the Order box offers,
+per object class, the frames with the most of its objects first (`review_labels.sam_order`, `?sort=sam-<id>`; ties by
+name). The viewer's arrows follow the same order. A frame's count is its objects of the class after review.
+Builder's reading: for an urchin type, the untagged urchins of that type's SAM prompt are added, shown apart
+("k tagged, u untagged"), since SAM finds urchins untagged and tagging may make them this type; a class with no SAM
+prompt counts its own objects only. QE 14 (PR 200): the order uses that sum, but every figure (have, running, the rows
+where 150 and 200 are reached) counts tagged objects only, since one untagged urchin is not purple, red and black at
+once; the untagged urchins of the frames not yet counted are shown as "up to +N". One `state.final` per frame, cached
+(`_frame_tally`): 1.59 s cold, 0.24 s warm for the 2,142 frames of reefcheck_r1 (read only). `have` = the class's objects on frames that already count, the ones export and
+training take: accepted, fully checked for the class, split check not "no". Each row's "running" adds the frames not
+yet counted from the top, and the page names the row where it reaches 150 and 200 (the Datasets page's `TARGET`).
+Read only: nothing changes a frame, and "fully checked" is set in the viewer as before.
+
+**After AE3 cards 36b and 36d (unit 1, lead 6):** a several-models load that did not fit the AE3's heap ended in
+ml.Model's own `ValueError: Failed to allocate tensors` (ml/model.py, line 36, on the board), which the stage did not
+catch, so the card stopped as `script_failed` and never ran one after the other. At each of the three loads (load
+together; a sequence's first load of each model alone; its load again in the timed stage) that ValueError is now no
+room as MemoryError is (`NO_ROOM_WORDS`); any other ValueError is re-raised and stays a fault. So `together`'s
+no_room switches the card to `sequence` (bite 6a), and a sequence's stage-2 no_room reads "even one alone does not
+load", which 6c counts as "one kind only" (QE 13, PR 178); the stage-3 one ("did not load again") stays out of the
+headline.
+
 **QE PR 125's carried items (S8, builder 6):** a late item event read after Cancel keeps "cancelling: ending the
 worker" (`runner.CANCELLING`), as one read after Pause keeps "finishing …". When every item is done, the pausing
 message says "finishing up after item n of n", not "item n+1 of n". In `live.js` a box with a field being filled in

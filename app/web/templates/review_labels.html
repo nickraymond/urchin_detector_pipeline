@@ -40,12 +40,31 @@
   </tbody>
 </table>
 <h2>Frames</h2>
+<form method="get" action="/p/{{ info.name }}/labels" class="inline" id="label-sort">
+  <label>Order <select name="sort">
+    <option value=""{% if not sort %} selected{% endif %}>by name</option>
+    {% for c in class_list if c.kind == "object" %}<option value="sam-{{ c.id }}"{% if sort == "sam-" ~ c.id %} selected{% endif %}>most SAM objects first: {{ c.name }}</option>{% endfor %}
+  </select></label> <button class="small">Show</button></form>
+{% if by_sam %}{% set b = by_sam %}
+<p id="sam-sort-note"><b>{{ b.class.name }}</b>: <b>{{ b.have }}</b> objects already on frames that count (accepted, fully
+  checked for {{ b.class.name }}, split check not "no"), against the target of {{ b.target[0] }}–{{ b.target[1] }}.
+  {% set lo, hi = b.target %}{% if b.have >= lo %}The {{ lo }} mark is reached.
+  {% elif lo in b.reach %}Checking the frames in this order reaches {{ lo }} at row {{ b.reach[lo] + 1 }}{% if hi in b.reach %} and {{ hi }} at row {{ b.reach[hi] + 1 }}{% endif %}.
+  {% else %}All these frames hold {{ b.possible }} tagged in all, short of {{ lo }}{% if b.up_to %}, and up to {{ b.up_to }} more among their untagged urchins (once tagged, some may be {{ b.class.name }}){% endif %}.{% endif %}</p>
+<p class="hint">A frame's count is its {{ b.class.name }} objects after review{% if b.class.sam_group %}, plus the untagged
+  urchins SAM found with the "{{ b.class.sam_group }}" prompt (shown apart: tagging may make them {{ b.class.name }}){% endif %}.
+  "Running" adds each frame's tagged {{ b.class.name }} not counted yet, from the top: what checking them in this
+  order would give{% if b.class.sam_group %}; "up to +N" is the untagged urchins of those frames, which tagging may add{% endif %}. Nothing here
+  changes a frame; "fully checked" is set in the viewer as before.</p>{% endif %}
 <table class="stages" id="label-frames">
-  <thead><tr><th>#</th><th>Frame</th><th>Status</th><th></th></tr></thead>
+  <thead><tr><th>#</th><th>Frame</th><th>Status</th>{% if by_sam %}<th>{{ by_sam.class.name }} objects</th><th>Counts now</th><th>Running</th>{% endif %}<th></th></tr></thead>
   <tbody>
   {% for f in frames %}
-  <tr data-file="{{ f.file }}"><td>{{ loop.index }}</td><td>{{ f.file }}</td>
+  <tr data-file="{{ f.file }}"{% if by_sam and by_sam.reach.get(by_sam.target[0]) == loop.index0 %} class="sam-reach"{% endif %}><td>{{ loop.index }}</td><td>{{ f.file }}</td>
     <td class="st">{% if f.accepted %}accepted{% else %}to do{% endif %}</td>
+    {% if by_sam %}<td>{{ f.objects }}{% if f.untagged %} <span class="hint">({{ f.tagged }} tagged, {{ f.untagged }} untagged)</span>{% endif %}</td>
+    <td>{% if f.counted %}yes{% else %}<span class="hint">no</span>{% endif %}</td>
+    <td>{{ f.running }}{% if f.up_to %} <span class="hint">(up to +{{ f.up_to }})</span>{% endif %}{% if by_sam.reach.get(by_sam.target[0]) == loop.index0 %} <b>· {{ by_sam.target[0] }} reached</b>{% endif %}{% if by_sam.reach.get(by_sam.target[1]) == loop.index0 %} <b>· {{ by_sam.target[1] }} reached</b>{% endif %}</td>{% endif %}
     <td><button type="button" class="small" data-i="{{ loop.index0 }}">Open</button></td></tr>
   {% endfor %}
   </tbody>
