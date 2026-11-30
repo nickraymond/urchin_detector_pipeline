@@ -1058,7 +1058,7 @@ and the same frames with each model's masks.
       1a". Next: m2 and m3 when they finish; evaluate the 8-bit files on the laptop; what converting cost on Compare)*
 - [~] full-int8 accuracy (D118): the 8-bit file lost almost all of m1's AP50 (0.605 float, 0.030 int8 min/max on the
       test split); a p99.9 clamp per conv as the default (0.467); YOLOX-Nano with ReLU6 trained to compare
-      *(builder 9: the ReLU6 model type, PR below; the clamp default next)*
+      *(builder 9: the ReLU6 model type, PR 209; the clamp default folded into the int8 ranges, PR 210; ReLU6 Nano to train)*
 - [ ] accuracy run on S7's bench runner: send the test frames, read back raw outputs, score as in S9 / S10; the
       gap to the laptop's 8-bit result is shown (a gap means a runtime bug)
       *(D116, part 1, builder 7: a card's models run on Urchinbot's public images after the windows, prepared as the
