@@ -616,9 +616,25 @@ class N6:
         named ROMFS0 (the N6: 37c5:9206, alt 3; the AE3: 37c5:96e3, alt 6)."""
         return self.pinned_dfu()
 
+    def refused(self, out):
+        """QE 13's card 37a check: dfu-util saw the bootloader but the OS refused it to the agent's user
+        (`Cannot open DFU device 37c5:9206 found on devnum 8 (LIBUSB_ERROR_ACCESS)`). That is said as it is, at the
+        first refusal, never as "did not appear"."""
+        line = next((l.strip() for l in out.splitlines() if "LIBUSB_ERROR_ACCESS" in l), None)
+        if line:
+            raise Stop(NO_ANSWER, f"the {self.NAME}'s bootloader ({self.DFU_ID}) is on the USB, but dfu-util was "
+                                  f"refused access to it: {line}. dfu-util wrote nothing in this step. Recovery: the Pi "
+                                  f"needs a udev rule for {self.DFU_ID} that gives the agent's user access to it (the "
+                                  "ADIN_SPI_OpenMV repo's pi/ae3_flash/99-openmv-dfu.rules gives every 37c5 device "
+                                  "mode 0664, group plugdev), then a udev reload; that is a write under /etc, so a "
+                                  "reviewed card of its own. Then run the card "
+                                  f"again as a new card. The {self.NAME} stays in its bootloader until then: a "
+                                  "restore-only card boots it once access works")
+
     def pinned_dfu(self):
         DFU = self.DFU_ID
         rc, out = self.run([self.dfu_util, "-d", DFU, "-l"], TOOL_S)
+        self.refused(out)
         lines = [l for l in out.splitlines() if l.startswith("Found DFU") and DFU in l.lower()]
         if rc != 0 or not lines:
             return False
@@ -816,6 +832,7 @@ class AE3(N6):
         if self.serial:
             return self.pinned_dfu()
         rc, out = self.run([self.dfu_util, "-d", AE3_DFU, "-l"], TOOL_S)
+        self.refused(out)
         return rc == 0 and any(l.startswith("Found DFU") and AE3_DFU in l.lower() for l in out.splitlines())
 
     def dfu(self, *args):

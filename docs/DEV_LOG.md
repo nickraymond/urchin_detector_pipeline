@@ -17,6 +17,14 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-29 — Sprint S7 — A refused bootloader said as it is (S7 builder 6)
+**Branch:** sprint/7-dfu-access
+**Done:** after QE 13's card 37a check, `LIBUSB_ERROR_ACCESS` from dfu-util stops the card at the first refusal with
+dfu-util's line and the udev-rule recovery, not "did not appear within 60 s". Fake N6 test (`dfu_access`).
+**Broke/surprised us:** card 37a's agent.log held 58 refusals before the 60 s limit; the old words said the device
+never appeared.
+**Next:** the udev rule card (lead 6), then 37a again as a new card.
+
 ## 2026-11-29 — Sprint S7 — Bite 6c: the several-models headline per camera (S7 builder 6)
 **Branch:** sprint/7-bite6c-headline
 **Done:** "What runs where" and `/fit/report` read every real several-models run. Each combination lists its runs on
