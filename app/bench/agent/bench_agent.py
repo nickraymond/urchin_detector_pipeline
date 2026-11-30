@@ -371,6 +371,10 @@ _WINDOW = """
         hi = d if hi is None or d > hi else hi
     one.update({'us_total': total, 'us_min': lo, 'us_max': hi})
 """
+# Lead 6 (AE3 cards 36b and 36d on unit 1): a load that does not fit the AE3's heap can also end in ml.Model's own
+# "ValueError: Failed to allocate tensors" (ml/model.py, line 36, on the board). That is no room as MemoryError is;
+# any other ValueError stays a fault (re-raised, so the stage does not answer).
+NO_ROOM_WORDS = "Failed to allocate tensors"
 TOGETHER_STAGES = [STAGES[0], ("load together", """
 paths = %(paths)r
 ms = []
@@ -379,8 +383,10 @@ try:
     for p in paths:
         ms.append(ml.Model(p))
         gc.collect()
-except MemoryError as e:
-    no_room = str(len(ms)) + ' of ' + str(len(paths)) + ' loaded, then MemoryError: ' + str(e)
+except (MemoryError, ValueError) as e:
+    if isinstance(e, ValueError) and %(no_room_words)r not in str(e):
+        raise
+    no_room = str(len(ms)) + ' of ' + str(len(paths)) + ' loaded, then ' + type(e).__name__ + ': ' + str(e)
     ms = []
 gc.collect()
 print('NB:' + json.dumps({'stage': %(k)d, 'mem_after_load': gc.mem_free(), 'no_room': no_room}))
@@ -404,7 +410,9 @@ try:
         ins.append(one)
         m = img = b = None
         gc.collect()
-except MemoryError as e:
+except (MemoryError, ValueError) as e:
+    if isinstance(e, ValueError) and %(no_room_words)r not in str(e):
+        raise
     no_room = 'even one alone does not load (' + str(len(ins)) + ' of ' + str(len(paths)) + ' did): ' + str(e)
 print('NB:' + json.dumps({'stage': %(k)d, 'inputs': ins, 'no_room': no_room}))
 """), ("load, run and unload each, timed as a whole", """
@@ -416,7 +424,9 @@ for k in range(len(paths) if no_room is None else 0):
     t0 = time.ticks_us()
     try:
         m = ml.Model(paths[k])
-    except MemoryError as e:
+    except (MemoryError, ValueError) as e:
+        if isinstance(e, ValueError) and %(no_room_words)r not in str(e):
+            raise
         m = None
         no_room = str(k) + ' of ' + str(len(paths)) + ' ran, then ' + paths[k] + ' did not load again: ' + str(e)
         break
@@ -1204,7 +1214,8 @@ class Agent:
             raise Stop(LOAD_FAILED, f"refused: several models are 2 or 3 /rom names or our /flash files, n at least 1 "
                                     f"({', '.join(bad) or len(paths)})")
         stages = TOGETHER_STAGES if how == "together" else SEQUENCE_STAGES
-        fill = {"paths": paths, "n": n, "seed": SEED, "a": LCG_A, "c": LCG_C, "m": LCG_M}
+        fill = {"paths": paths, "n": n, "seed": SEED, "a": LCG_A, "c": LCG_C, "m": LCG_M,
+                "no_room_words": NO_ROOM_WORDS}
         got = board.one_exec([(name, code % {**fill, "k": k}) for k, (name, code) in enumerate(stages, 1)],
                              TOOL_S * len(paths) + 2.0 * (n + 1) * len(paths), board.find())
         if got.get("no_room"):

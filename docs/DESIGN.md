@@ -1408,6 +1408,15 @@ median) and `each_n`; `inferences.jsonl` holds the times, one line per window. T
 median of the window p50s, the highest p95 and p99, and the slow inferences out of all those timed. A camera card with
 it on is a diagnostic ("each inference kept", D83i) until its overhead is measured on a rig card.
 
+**After AE3 cards 36b and 36d (unit 1, lead 6):** a several-models load that did not fit the AE3's heap ended in
+ml.Model's own `ValueError: Failed to allocate tensors` (ml/model.py, line 36, on the board), which the stage did not
+catch, so the card stopped as `script_failed` and never ran one after the other. At each of the three loads (load
+together; a sequence's first load of each model alone; its load again in the timed stage) that ValueError is now no
+room as MemoryError is (`NO_ROOM_WORDS`); any other ValueError is re-raised and stays a fault. So `together`'s
+no_room switches the card to `sequence` (bite 6a), and a sequence's stage-2 no_room reads "even one alone does not
+load", which 6c counts as "one kind only" (QE 13, PR 178); the stage-3 one ("did not load again") stays out of the
+headline.
+
 **After card 37a (QE 13's run check, lead 6):** when dfu-util sees a bootloader but the OS refuses it to the agent's
 user (`LIBUSB_ERROR_ACCESS`, no udev rule on the Pi for 37c5:9206), the agent stops at the first refusal with that line
 and the recovery (a udev rule for the board's DFU id giving the agent's user access, by a reviewed card; then the card

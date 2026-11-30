@@ -17,6 +17,14 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-29 — Sprint S7 — The AE3's "Failed to allocate tensors" is no room (S7 builder 6)
+**Branch:** sprint/7-ae3-allocate-no-room
+**Done:** a several-models load that hits the AE3's heap with ml.Model's "ValueError: Failed to allocate tensors" is
+no room at each of the three loads, so a together card falls back to one after the other; any other ValueError is
+still a fault. The stage scripts run in CPython with a stub ml, gc and time in the tests.
+**Broke/surprised us:** on the AE3 a load that does not fit can raise ValueError, not MemoryError (cards 36b, 36d).
+**Next:** a rig card to rerun 36b / 36d (the lead).
+
 ## 2026-11-29 — Sprint S8 — Carried QE items from PRs 65 and 71 (builder 8)
 **Branch:** sprint/8-qe-carried-2
 **Done:**
