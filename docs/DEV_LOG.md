@@ -17,6 +17,18 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-29 — Sprint S7 — Bite 7c: the INA3221 meter kind (builder 8)
+**Branch:** sprint/7-ina3221
+**Done:** kind "ina3221" (address 0x40-0x43, channels 1-3, bus), read by the bench agent's new PowerMonitor (reused
+from the earlier power_log.py: probe 0x5449 first, config 0x7527 with read-back). The laptop measures the Pi's clock
+offset before and after and writes power.jsonl on its own clock, with power_meter.json. A meter that does not start
+leaves the run "not measured". Tested with a fake I2C bus.
+**Broke/surprised us:** nothing; the clock question QE 13 left open for a real kind is answered by the round trips.
+**Next:** unit 2's config (channels from its wiring), smbus2 on its Pi, and a known-load check card (lead and rig
+session). Then the attribution PR (branch sprint/8-attribution, ready).
+
+---
+
 ## 2026-11-29 — Sprint S7 — Each inference kept, and builder 6's session end (S7 builder 6)
 **Branch:** sprint/7-per-inference
 **Done:** a card option keeps each inference's time on the board (N6, AE3, Pi, fake): p50, p95, p99 and the slow ones

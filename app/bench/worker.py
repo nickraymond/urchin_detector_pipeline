@@ -195,7 +195,7 @@ def _end_restore(board, run: dict):
         run["restores"] = list(getattr(board, "restores", []))
 
 
-def _start_meter(job, cfg, unit, c, folder, run):
+def _start_meter(job, cfg, unit, c, folder, run, board=None):
     """S7 bite 7 (D86): the unit's meter on the card's board, writing power.jsonl while the windows run; None (and
     why, in run.json) when it is not measured. A several-models card is not metered yet."""
     from app.bench import meter as meters
@@ -208,10 +208,16 @@ def _start_meter(job, cfg, unit, c, folder, run):
         raise RuntimeError(f"the meter for {unit.name} changed since this run started ({run['meter']} then, "
                            f"{mc.record(c['board'])} now): not resumed, so its power.jsonl keeps one setting. Run the "
                            "card again as a new run.")
+    try:                                  # a meter that cannot start is "not measured", never a failed card (D86)
+        m = meters.open_meter(mc, board=board, **job.get("fake_meter", {}))
+        m.start(folder / "power.jsonl", c["board"], mc.channels[c["board"]])
+    except (BoardError, ValueError) as e:
+        run["meter_why"] = f"the {mc.kind} meter did not start: {e}"
+        run.pop("meter", None)
+        _write(folder / "run.json", run)
+        return None
     run["meter"] = mc.record(c["board"])
     _write(folder / "run.json", run)
-    m = meters.open_meter(mc, **job.get("fake_meter", {}))
-    m.start(folder / "power.jsonl", c["board"], mc.channels[c["board"]])
     return m
 
 
@@ -266,8 +272,17 @@ def _meter_check(job, cfg, unit, c, folder, run) -> None:
         _write(folder / "run.json", run)
         raise RuntimeError(f"the known-load check was not run: {why}. Write a new card.")
     jw.emit("progress", message=f"reading the meter for {want['seconds']:g} s with {want['load_what']}")
-    result = meters.known_load(mc, c["board"], want["expected_mW"], want["tolerance_pct"], want["seconds"], folder,
-                               **job.get("fake_meter", {}))
+    session = None if mc.kind == "fake" else _agent_session(cfg, unit, folder)    # QE 14 (PR 194): the INA3221's
+    try:
+        result = meters.known_load(mc, c["board"], want["expected_mW"], want["tolerance_pct"], want["seconds"],
+                                   folder, session=session, **job.get("fake_meter", {}))
+    except (BoardError, ValueError) as e:
+        run.update(outcome="stopped: meter_failed", ended=_now(), error=f"the {mc.kind} meter did not start: {e}")
+        _write(folder / "run.json", run)
+        raise RuntimeError(f"the known-load check did not run: the {mc.kind} meter did not start: {e}. Nothing was "
+                           "saved as a check.") from None
+    finally:
+        _close(session)
     result.update(at=_now(), load_what=want["load_what"], load_source=want.get("load_source"), card=c["number"],
                   run_id=folder.name)
     meters.save_check(cfg.data_dir, result)
@@ -276,6 +291,18 @@ def _meter_check(job, cfg, unit, c, folder, run) -> None:
     mean = "no rows" if result["mean_mW"] is None else f"{result['mean_mW']:.1f} mW"
     jw.emit("done", message=f"known-load check {'PASS' if result['passed'] else 'FAIL'}: mean {mean} against "
                             f"{want['expected_mW']:g} mW ± {want['tolerance_pct']:g} %")
+
+
+def _agent_session(cfg, unit, folder):
+    """The unit's bench agent alone (no board work, no runtime install), for a meter read on its Pi: a known-load
+    check card. The agent is copied first if it changed (its own logged rig change, as on any card)."""
+    from app.bench.pi_board import PiBoard
+    from app.bench.transport import SshTransport
+    session = PiBoard(unit, cfg.data_dir, SshTransport(unit, cfg.bench.field_units, log=folder / "agent.log"))
+    if not session.transport.agent_current():
+        session.install_agent()
+    session.hello = session.transport.start()
+    return session
 
 
 def _power_cycle(job, cfg, unit, folder, run) -> None:
@@ -369,7 +396,7 @@ def main() -> None:
             total, i = n_windows, len(runs.several_done(folder))
         if c.get("probe_sessions") and c.get("probe_when") == "before" and not done:
             _sessions(board, c, folder, "before")      # Q0: after the copy, before any model work
-        meter = _start_meter(job, cfg, unit, c, folder, run)      # S7 bite 7 (D86): None = "not measured"
+        meter = _start_meter(job, cfg, unit, c, folder, run, board)   # S7 bite 7 (D86): None = "not measured"
         for window in range(1, n_windows + 1):
             if ctl.pause_requested():                     # Pause after a window (D84)
                 _stop_meter(meter)

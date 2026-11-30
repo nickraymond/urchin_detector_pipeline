@@ -40,12 +40,14 @@ data_dir = "/Volumes/Nick_R_SSD/NereusData/urchin_detector_pipeline"
 # sha256 = "<that file's sha256, as recorded with it>"
 # firmware = "<the N6 firmware it goes with, e.g. v5.0.0>"
 # Optional (S7 bite 7; DESIGN D86): a power meter on a unit. Without one every run says "not measured".
-# Only built kinds are taken (today: "fake", for the fake unit); a board with no channel listed is not measured.
+# Only built kinds are taken ("fake", for the fake unit; "ina3221", an Adafruit INA3221 on the unit's Pi, read by the
+# bench agent); a board with no channel listed is not measured.
 # [bench.meters.<bench unit name>]
-# kind = "<a built meter kind>"
-# address = "<the meter's address, e.g. its I2C address>"
-# channels = { n6 = 1 }             # the meter channel on each board's supply: from the rig's wiring, never guessed
+# kind = "ina3221"
+# address = "0x40"                  # the INA3221's I2C address (0x40-0x43, its A0 pin), as wired
+# channels = { n6 = 2 }             # the shunt channel (1-3) on each board's supply: from the rig's wiring, never guessed
 # hz = 10
+# bus = 1                           # the Pi's I2C bus
 
 # Build 2 only, optional (S9 bite 7b; DESIGN D99): the data folders whose bench runs give the combined view its
 # ms per tile (read only). Leave it out and the view reads the app's own data folder. A list replaces that default,
