@@ -184,3 +184,41 @@ def test_the_train_page_offers_area_classes_to_a_segmenter_and_says_what_other_h
     models.write_json(models.root(folder) / mid / "recipe.json", rec)
     line = client.get(f"/p/p/train?model={mid}").text
     assert '"other" holds: unknown, sea star (D114).' in line and "2 training frames with only some" in line
+
+
+def test_a_trained_segmenter_is_evaluated_through_the_job_with_its_figures(proj, tmp_path):
+    """S10 bite 2b: the evaluate job scores a segmenter on its version's fully checked test frames: IoU, cover error
+    and cover within 10 points per class with intervals, and the largest object's % error; the model list shows it."""
+    from app.evaluate import listing, segment
+    from app.evaluate import run as runs
+    folder, frames = proj
+    key, r = recipe(epochs=30)
+    r["train"]["val_every"] = 30
+    mdir = models.create(folder, key, r)
+    _epochs(segmenter.Trainer(mdir, r, {"limits": {"device": "auto", "threads": 2}}), mdir)
+    p = runs.params(folder, mdir.name)
+    assert p["kind"] == "segmenter" and p["frames"] == len(segment.test_frames(folder, 1, [URCHIN, KELP]))
+    det_key = f"v1-{runs.test_hash(segment.test_frames(folder, 1, [URCHIN, KELP]), [URCHIN, KELP])}"
+    assert p["key"] != det_key                                         # never taken for a detector's test set
+    with pytest.raises(runs.JobError, match="sensor widths and another model's test set"):
+        runs.params(folder, mdir.name, sensor_width=32)
+    jc = JobControl(tmp_path / "jobs")
+    jc.register(runs.evaluate_kind())
+    try:
+        job = wait(jc, jc.submit("evaluate", p), "done", "error", timeout=300)
+        assert job["state"] == "done", (tmp_path / "jobs" / "1.log").read_text()[-2000:]
+    finally:
+        jc.close()
+    out = runs.eval_dir(folder, mdir.name, p["key"])
+    figs = json.loads((out / "metrics.json").read_text())
+    assert set(figs["classes"]) == {"other", "purple urchin", "kelp"} and figs["frames"] == p["frames"]
+    kelp = figs["classes"]["kelp"]
+    assert kelp["iou"]["value"] > 0.5 and kelp["iou"]["interval"] and 0 <= kelp["cover_within_10"]["value"] <= 1
+    assert figs["largest_object_error_mean_abs"]["value"] is not None
+    ev = json.loads((out / "eval.json").read_text())
+    assert ev["kind"] == "segmenter" and ev["other_holds"] == ["unknown", "sea star"]
+    assert len((out / "frames.jsonl").read_text().splitlines()) == p["frames"]
+    row = listing.row(folder, mdir.name)
+    assert row["status"] == "evaluated" and set(row["evals"][0]["scores"]["kelp"]) == set(listing.SEG_SCORES)
+    from app.evaluate import compare
+    assert compare.test_sets(folder) == []                             # Compare takes segmenters in bite 2c
