@@ -85,15 +85,20 @@ def main() -> None:
     folder, mid = Path(job["folder"]), job["model_id"]
     mdir = models.root(folder) / mid
     recipe = models.read_recipe(mdir)
-    ids, version = list(job["class_ids"]), int(job["version"])
+    ids, outside = list(job["class_ids"]), job.get("outside")      # D115: an outside source's own test split
+    version = None if outside else int(job["version"])
     # S9 bite 5b: on another model's test set, its frames and classes; scored on the ones this model has
     test_ids, scored = list(job.get("test_class_ids") or ids), list(job.get("scored_class_ids") or ids)
-    frames = runs.test_frames(folder, version, test_ids)
     width = job.get("sensor_width")           # D96: a simulated sensor's eval keys as -w<width>
-    base = f"v{version}-{runs.test_hash(frames, test_ids)}" + (f"-w{width}" if width else "")
+    if outside:
+        frames = runs.outside_frames(outside["dir"], outside["key"])
+        base = runs.outside_key(outside["key"], frames)
+    else:
+        frames = runs.test_frames(folder, version, test_ids)
+        base = f"v{version}-{runs.test_hash(frames, test_ids)}" + (f"-w{width}" if width else "")
     if job["key"] != base and not job["key"].startswith(base + "-b"):    # -b<sha>: a re-eval of newer weights
-        raise RuntimeError(f"The test set of version {version} is no longer the one this job was made for "
-                           "(the version was changed by hand). Start the evaluation again.")
+        raise RuntimeError(f"The test set ({outside['label'] if outside else f'version {version}'}) is no longer the "
+                           "one this job was made for (it was changed by hand). Start the evaluation again.")
     out = runs.eval_dir(folder, mid, job["key"])
     out.mkdir(parents=True, exist_ok=True)
     best = mdir / "checkpoints" / "best.pt"
@@ -130,7 +135,8 @@ def main() -> None:
         jw.emit("item", i=i, n=n, name=s["file"], seconds=line["seconds"])
     preds = runs.read_predictions(out, [f["file"] for f in frames])    # every test frame once, or no eval.json
     scale = {f["file"]: runs.sensor_factor(f, width) for f in frames} if width else factor
-    figs = metrics.figures(frames, preds, scored, scale, runs.THRESHOLD, runs.test_groups(folder, version))  # D91, D92
+    figs = metrics.figures(frames, preds, scored, scale, runs.THRESHOLD,
+                           None if outside else runs.test_groups(folder, version))  # D91, D92
     if width:                                  # D96: recall by urchin size in pixels at this width
         figs["by_size"] = metrics.recall_by_size(frames, preds, scored, scale, runs.THRESHOLD)
     tmp = out / ".metrics.json.tmp"
@@ -146,6 +152,8 @@ def main() -> None:
         body["network_attempts"] = len(predictor.network_attempts)
     if test_ids != ids:                         # S9 bite 5b: class_ids are the test set's (they key its frames)
         body["model_class_ids"], body["scored_class_ids"] = ids, scored
+    if outside:                                 # D115: labeled everywhere; never a dataset version's test figures
+        body["outside"] = {k: outside[k] for k in ("key", "split", "label", "dir")}
     if width:
         body["sensor_width"] = width
         body["frames_at_native"] = sum(1 for f in frames if f["width"] <= width)   # narrower than the sensor
@@ -153,7 +161,8 @@ def main() -> None:
     tmp = out / ".eval.json.tmp"
     tmp.write_text(json.dumps(body, indent=1, sort_keys=True))
     os.replace(tmp, out / "eval.json")
-    jw.emit("done", message=f"evaluated {n} test frames of version {version}; results in {out}")
+    on = outside["label"] if outside else f"version {version}"
+    jw.emit("done", message=f"evaluated {n} test frames ({on}); results in {out}")
 
 
 if __name__ == "__main__":

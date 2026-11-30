@@ -42,8 +42,16 @@ def strides(a: dict) -> tuple[int, ...]:
     return P2_STRIDES if is_p2(a) else STRIDES
 
 
-def arch(size: str, input_px: int, classes: list[str], p2: bool = False) -> dict:
-    variant = {"stem": "conv", **({"strides": "p2"} if p2 else {})}    # key: yolox-nano-conv-p2-256-c5
+ACTS = ("relu6",)     # D118: a bounded activation in place of YOLOX's SiLU, for 8-bit activations on the cameras
+
+
+def is_relu6(a: dict) -> bool:
+    return (a.get("variant") or {}).get("act") == "relu6"
+
+
+def arch(size: str, input_px: int, classes: list[str], p2: bool = False, act: str | None = None) -> dict:
+    variant = {"stem": "conv", **({"strides": "p2"} if p2 else {}),    # key: yolox-nano-conv-p2-256-c5
+               **({"act": act} if act else {})}                         # key: yolox-nano-relu6-conv-256-c1
     names, steps = (P2_OUTPUT_NAMES, P2_STRIDES) if p2 else (OUTPUT_NAMES, STRIDES)
     return {
         "kind": "detector", "family": "yolox", "size": size, "variant": variant,
@@ -76,7 +84,7 @@ def check(a: dict) -> list[str]:
     if (a.get("variant") or {}).get("stem") != "conv":
         problems.append('only the plain first layer (variant stem "conv") is offered: the stock one '
                         "cannot run on the AE3's NPU")
-    extra = set(a.get("variant") or {}) - {"stem", "strides"}
+    extra = set(a.get("variant") or {}) - {"stem", "strides", "act"}
     if extra:
         problems.append(f"YOLOX variant has unknown settings: {', '.join(sorted(extra))}")
     if "strides" in (a.get("variant") or {}):
@@ -84,6 +92,8 @@ def check(a: dict) -> list[str]:
             problems.append('YOLOX variant strides must be "p2" (D97) or left out')
         elif a["size"] not in P2_SIZES:
             problems.append("the stride-4 head (P2) is offered on YOLOX Nano only (D97)")
+    if "act" in (a.get("variant") or {}) and a["variant"]["act"] not in ACTS:
+        problems.append(f'YOLOX variant act must be one of {", ".join(ACTS)} (D118) or left out (SiLU)')
     if any(v % 32 for v in a["input"] if isinstance(v, int)):
         problems.append("YOLOX input height and width must be multiples of 32")
     return problems
@@ -102,7 +112,19 @@ def build_model(a: dict):
     model = _p2_model(exp) if is_p2(a) else exp.get_model()
     stem_out = model.backbone.backbone.stem.conv.conv.out_channels
     model.backbone.backbone.stem = BaseConv(3, stem_out, ksize=3, stride=2, act="silu")
+    if is_relu6(a):
+        _relu6(model)
     return model
+
+
+def _relu6(model) -> None:
+    """D118: every SiLU in the model (YOLOX's own class or torch's) becomes ReLU6, a bounded activation whose output
+    range is fixed at 0-6, so 8-bit activation ranges are not set by a few outlier tiles (builder 9's m1 check)."""
+    from torch import nn
+    for parent in list(model.modules()):
+        for name, child in parent.named_children():
+            if isinstance(child, nn.SiLU) or type(child).__name__ == "SiLU":
+                setattr(parent, name, nn.ReLU6(inplace=True))
 
 
 def _p2_model(exp):

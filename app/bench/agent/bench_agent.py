@@ -5,7 +5,7 @@ the app (it is copied alone). numpy and the runtime are imported only when a mod
 Protocol: JSON lines. The laptop writes one request per line, {"id": n, "op": ..., ...}; the agent answers each
 with one line, {"id": n, "ok": true, ...} or {"id": n, "ok": false, "stop": <stop rule>, "error": <words>}.
 Ops: hello, info, load, time, reset, bye, install_status, install (D89); restore (n6); clock, power_start, power_stop
-(the INA3221, S7 bite 7). Model files are copied into <folder>/models/ by the laptop before
+(the INA3221, S7 bite 7); infer (D116: one prepared tile in, the raw outputs back, both base64 in the JSON line). Model files are copied into <folder>/models/ by the laptop before
 "load"; the agent only checks their sha256 (a mismatch is the "readback_differs" stop rule, D84).
 
 Timing (D83): one seeded synthetic input at the model's input size; 2 warm-ups; time.perf_counter_ns() around
@@ -22,6 +22,7 @@ The AE3 (bite 5a, kind "ae3"): load copies one file of ours (nb_*.tflite) to /fl
 checks its size and sha256 on the board; time runs the same STAGES on it; remove takes it off again.
 """
 
+import base64
 import glob
 import hashlib
 import json
@@ -44,6 +45,7 @@ NO_ANSWER, READBACK, LOAD_FAILED, NOT_LOADED, NOT_BUILT, LOW_MEMORY = (
     "no_answer", "readback_differs", "load_failed", "not_loaded", "not_built", "low_memory")
 INSTALL_FAILED = "install_failed"
 NO_ROOM = "no_room"            # S7 bite 6: the models do not fit in memory together (an answer, not a fault)
+INPUT_DIFFERS = "input_differs"  # D83a / D116: the input the board got is not the one the laptop sent
 MEM_FLOOR = 50 * 1024 * 1024   # D89: no load and no window when MemAvailable is under 50 MB
 
 
@@ -79,6 +81,42 @@ def sha256(path):
     return h.hexdigest()
 
 
+def tile_input(np, tile, shape, dtype, quant=None):
+    """D116: one prepared tile (H x W x 3 uint8 RGB, D90) as the model's input tensor: NHWC or NCHW as the input's
+    shape says, raw 0-255 RGB as calibrated (D55), and for an integer input quantised by its own scale and zero point
+    (q = round(x / scale) + zero point, clipped). The laptop's int8 reference (D116 part 2) calls this same function.
+    numpy rounds halves to even where TFLite's own quantize rounds them away from zero (QE PR 203): harmless while
+    board and laptop both use this function; with our nano (scale ~1, whole-number pixels) no value lies on a half."""
+    shape, dtype = [int(v) for v in shape], np.dtype(dtype)
+    h, w = tile.shape[:2]
+    if len(shape) != 4 or tile.shape != (h, w, 3):
+        raise Stop(LOAD_FAILED, f"a tile is H x W x 3 and the model's input 4 dimensions; got {list(tile.shape)} "
+                                f"for input {shape}")
+    if shape[1:] == [h, w, 3]:
+        x = tile[None].astype(np.float32)
+    elif shape[1:] == [3, h, w]:
+        x = tile.transpose(2, 0, 1)[None].astype(np.float32)
+    else:
+        raise Stop(LOAD_FAILED, f"the tile is {h} x {w} x 3, the model's input is {shape}: prepared for another model")
+    if dtype.kind in "iu":
+        scale, zero = quant or (0.0, 0)
+        if not scale:
+            raise Stop(LOAD_FAILED, f"the model's {dtype.name} input has no quantisation scale")
+        info = np.iinfo(dtype)
+        return np.clip(np.round(x / float(scale)) + int(zero), info.min, info.max).astype(dtype)
+    return x.astype(dtype)
+
+
+def fake_outputs(raw):
+    """The fake runtime's answer to a tile, with no numpy: 96 int8 values (shape 1 x 4 x 4 x 6) from the tile's
+    sha256, so the same tile always gives the same output."""
+    out, block = b"", hashlib.sha256(raw).digest()
+    while len(out) < 96:
+        out += block
+        block = hashlib.sha256(block).digest()
+    return [([1, 4, 4, 6], "int8", out[:96])]
+
+
 class FakeRuntime:
     """No runtime and no numpy: invoke does nothing (or sleeps `ms`). For the laptop's tests of the protocol."""
     name = "fake"
@@ -93,6 +131,9 @@ class FakeRuntime:
 
     def describe(self, model):
         return {"input": None, "outputs": []}
+
+    def infer(self, model, raw, hwc):
+        return fake_outputs(raw)
 
 
 class LiteRT:
@@ -113,15 +154,27 @@ class LiteRT:
         else:
             data = rng.uniform(0.0, 1.0, size=inp["shape"]).astype(dtype)
         it.set_tensor(inp["index"], data)
-        return {"it": it, "inp": inp, "np": np}
+        return {"it": it, "inp": inp, "np": np, "data": data}
 
     def invoke(self, model):
         model["it"].invoke()
 
     def describe(self, model):
         np = model["np"]
-        shape = lambda d: {"shape": [int(v) for v in d["shape"]], "dtype": np.dtype(d["dtype"]).name}
+        shape = lambda d: {"shape": [int(v) for v in d["shape"]], "dtype": np.dtype(d["dtype"]).name,   # noqa: E731
+                           "quant": [float(d["quantization"][0]), int(d["quantization"][1])]}       # D116 part 2
         return {"input": shape(model["inp"]), "outputs": [shape(o) for o in model["it"].get_output_details()]}
+
+    def infer(self, model, raw, hwc):
+        """D116: the tile in, every output tensor out (in the interpreter's output order), then the seeded input put
+        back, so a later window times the same input as before."""
+        np, it, inp = model["np"], model["it"], model["inp"]
+        tile = np.frombuffer(raw, np.uint8).reshape(hwc)
+        it.set_tensor(inp["index"], tile_input(np, tile, inp["shape"], inp["dtype"], inp.get("quantization")))
+        it.invoke()
+        outs = [it.get_tensor(o["index"]).copy() for o in it.get_output_details()]
+        it.set_tensor(inp["index"], model["data"])
+        return [([int(v) for v in o.shape], o.dtype.name, o.tobytes()) for o in outs]
 
     def version(self):
         from importlib import metadata
@@ -155,6 +208,13 @@ class OnnxRuntime:
 
     def invoke(self, model):
         model["sess"].run(None, model["feed"])
+
+    def infer(self, model, raw, hwc):
+        import numpy as np
+        tile = np.frombuffer(raw, np.uint8).reshape(hwc)
+        x = tile_input(np, tile, model["shape"], model["dtype"])        # QDQ: a float input, 0-255 (D55)
+        outs = [np.asarray(o) for o in model["sess"].run(None, {model["inp"].name: x})]
+        return [([int(v) for v in o.shape], o.dtype.name, o.tobytes()) for o in outs]
 
     def describe(self, model):
         return {"input": {"shape": model["shape"], "dtype": model["dtype"]},
@@ -1073,7 +1133,7 @@ class Agent:
         fn = getattr(self, "op_" + str(op), None)
         if fn is None:
             raise Stop(LOAD_FAILED, f"unknown op {op!r}")
-        if op in ("info", "load", "time", "reset", "together", "sequence") and kind != "pi":
+        if op in ("info", "load", "time", "reset", "together", "sequence", "infer") and kind != "pi":
             raise Stop(NOT_BUILT, f"no {kind} route in this agent; it runs the Pi, the N6 and the AE3")
         return fn(req)
 
@@ -1431,6 +1491,34 @@ class Agent:
                 "ms_max": max(each), "mem_before_load": self.mem_before_load, "mem_after_load": self.mem_after_load,
                 "mem_after": proc_kib("/proc/meminfo", "MemAvailable"), "vm_hwm": proc_kib("/proc/self/status", "VmHWM"),
                 **({"ms_each": each} if req.get("each") else {})}     # the Pi keeps them anyway: no other script
+
+    def op_infer(self, req):
+        """D116: one prepared tile through a loaded model. The tile comes base64 in the request with its shape and
+        sha256 (checked here first: input_differs); the raw output tensors go back base64 with shape and dtype, as
+        the runtime returned them. Nothing is written on the Pi. Line sizes (QE PR 203): a 256 px tile is 196,608
+        bytes, about 262 KB of base64 in its request line (416 px: about 692 KB); the nano's three outputs at 256 px
+        come back as about 18 KB. The rig card times one tile."""
+        name = req["name"]
+        if name not in self.loaded:
+            raise Stop(NOT_LOADED, f"{name} is not loaded on the Pi")
+        hwc = [int(v) for v in req["tile_shape"]]
+        raw = base64.b64decode(req["tile_b64"])
+        have = hashlib.sha256(raw).hexdigest()
+        if len(hwc) != 3 or hwc[2] != 3 or len(raw) != hwc[0] * hwc[1] * 3 or have != req["tile_sha256"]:
+            raise Stop(INPUT_DIFFERS, f"the tile the Pi got ({len(raw):,} bytes, sha256 {have[:16]}…) is not the "
+                                      f"{hwc} tile the laptop sent (sha256 {str(req['tile_sha256'])[:16]}…)")
+        check_memory("an inference")
+        model, _ = self.loaded[name]
+        t = time.perf_counter_ns()
+        try:
+            outs = self.runtime.infer(model, raw, hwc)
+        except Stop:
+            raise
+        except Exception as e:                     # the runtime's own words go back to the laptop
+            raise Stop(LOAD_FAILED, f"{self.runtime.name} could not run {name} on the tile: {type(e).__name__}: {e}")
+        return {"ms": (time.perf_counter_ns() - t) / 1e6, "input_sha256": have,
+                "outputs": [{"shape": shape, "dtype": dtype, "b64": base64.b64encode(data).decode("ascii")}
+                            for shape, dtype, data in outs]}
 
     def op_together(self, req):
         """S7 bite 6b: the Pi holds every loaded model in this one process at once (op_load opened them all); each is

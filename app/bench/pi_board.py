@@ -98,6 +98,22 @@ class PiBoard(Board):
         self.connect()
         return self.transport.request("sequence", kind="pi", names=names, n=n)
 
+    def infer(self, name: str, tile) -> list:
+        """D116: one prepared tile (canvas x canvas x 3 uint8 RGB) through a loaded model on the Pi; the agent checks
+        the tile's sha256, makes the model's input from it (`bench_agent.tile_input`) and sends back every output
+        tensor as the runtime returned it. Nothing is written on the Pi, so this is no rig change."""
+        import base64
+        import hashlib
+
+        import numpy as np
+        self.connect()
+        t = np.ascontiguousarray(tile, dtype=np.uint8)
+        raw = t.tobytes()
+        got = self.transport.request("infer", kind="pi", name=name, tile_shape=list(t.shape),
+                                     tile_sha256=hashlib.sha256(raw).hexdigest(),
+                                     tile_b64=base64.b64encode(raw).decode("ascii"))
+        return [np.frombuffer(base64.b64decode(o["b64"]), dtype=o["dtype"]).reshape(o["shape"]) for o in got["outputs"]]
+
     def close(self) -> None:
         self.transport.close()
         self.hello = None

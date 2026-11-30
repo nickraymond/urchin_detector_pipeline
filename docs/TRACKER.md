@@ -998,6 +998,11 @@ this test set" for a model of another version, 5c the page)
       *(5c: the page `/p/<name>/compare`, linked from the model list; the model list and the combined view now load
       `live.js` (their job box never followed an evaluation); DESIGN, As built, bite 5c)*
 
+**D115 — a model trained on outside data, scored on its source's own test split** (Lead call, lead 6; Nick: "Yes,
+you can test split Urchinbot.")
+- [x] Evaluate on Urchinbot's test split from the model list, labeled "Urchinbot test split, not your frames", never
+      among a dataset version's test figures *(builder 11; DESIGN, As built, D115)*
+
 **Bite 6 — RF-DETR Nano as a laptop reference** (D94; time-boxed to one day)
 - [ ] a second trainable detector type, laptop only; starting weights only with their licence recorded
       *(6a, S9 builder 7: RF-DETR Nano on the Train page, trained in its tool environment on the CPU, from scratch;
@@ -1051,11 +1056,16 @@ and the same frames with each model's masks.
       *(1a, builder 9, PR 202: "Fit to cameras" on the model list; a trained YOLOX detector at 192 / 256 / 320 / 416 px,
       calibrated on 100 tiles of its own training split; m1 converted for Pi, N6 and AE3; DESIGN §S11 "As built, item
       1a". Next: m2 and m3 when they finish; evaluate the 8-bit files on the laptop; what converting cost on Compare)*
+- [~] full-int8 accuracy (D118): the 8-bit file lost almost all of m1's AP50 (0.605 float, 0.030 int8 min/max on the
+      test split); a p99.9 clamp per conv as the default (0.467); YOLOX-Nano with ReLU6 trained to compare
+      *(builder 9: the ReLU6 model type, PR below; the clamp default next)*
 - [ ] accuracy run on S7's bench runner: send the test frames, read back raw outputs, score as in S9 / S10; the
       gap to the laptop's 8-bit result is shown (a gap means a runtime bug)
       *(D116, part 1, builder 7: a card's models run on Urchinbot's public images after the windows, prepared as the
       evaluate job does; raw outputs saved; fake board only. Next: the Pi / N6 / AE3 routes (part 3); scoring waits
       for Nick's answer on outside data)*
+      *(D116 part 3, the Pi, builder 11: a tile through the bench agent, raw outputs back. Next: part 2's scoring,
+      then the N6 / AE3 route (D116a))*
 - [ ] before any frame or trained weight goes through RF-DETR's own export (`app/fit/to_int8_rfdetr.py`), its
       network refusal covers the step's child processes too (today it is in-process; onnx2tf starts onnxsim as a
       child), so "0 attempts" counts all of them (QE PR 92 nit 3)
