@@ -32,6 +32,19 @@ truncates instead of rounding, hence the callable. m1's int8 file (builder 9's) 
 the same tiles.
 **Next:** a 1-image card per camera (lead 6); the int8 gap to builder 9.
 
+## 2026-11-30 — Sprint S11 — 8-bit accuracy of trained models (D118) and the GPU check for ReLU6 (D65a) (builder 9)
+**Branches:** sprint/11-yolox-relu6 (PR 209), sprint/11-int8-clamp (PR 210), sprint/11-relu6-mps (this PR)
+**Done:** m1's full-int8 file scored AP50 0.030 against float's 0.605 on Urchinbot's test split. The cause: SiLU
+activations 30-50x larger on a few calibration tiles set the 8-bit ranges. A clamp per conv block at p99.9, folded into
+the int8 ranges, gives 0.465 with the N6 and AE3 placing it as before (m2 Tiny: 0.656 against 0.710). Int16 activations
+match float (0.605) but compile for the AE3 only. ReLU6 Nano is a model type (PR 209). m3 (ReLU6) failed the trainer's GPU
+check: ReLU6's gradients swing with rounding on any device (CPU float32 vs float64 0.33), the GPU is closer to float64
+than the CPU; the check now measures both against float64 (D65a).
+**Broke/surprised us:** with the clamp ops left in, the N6 ran 334 of 471 epochs in software (fixed by the fold). At 192 px
+m1 still has 2 Swish layers in software on the N6. The scorer for 8-bit files is a scratch script (the evaluate job
+does not load a TFLite file yet).
+**Next:** m3 on the GPU (lead), then convert and score it; the evaluate job scoring a TFLite file.
+
 ## 2026-11-29 — Sprint S11 — A trained model converted for Pi / N6 / AE3 (builder 9)
 **Branch:** sprint/11-trained-fit (PR 202)
 **Done:** "Fit to cameras" on the model list: a trained YOLOX detector's best.pt is exported at 192 / 256 / 320 / 416

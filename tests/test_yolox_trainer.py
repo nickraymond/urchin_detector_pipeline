@@ -201,6 +201,21 @@ def test_the_apple_gpu_is_used_when_its_gradients_match_the_cpu(run):
 
 
 @pytest.mark.skipif(not _mps(), reason="needs the Apple GPU")
+def test_d65a_a_relu6_model_whose_gradients_swing_with_rounding_still_trains_on_the_apple_gpu(run):
+    """m3 (D118's ReLU6 Nano) fell back to the CPU under the old fixed limit, although the Apple GPU was closer to an
+    exact float64 pass than the CPU's own float32 (builder 9, 2026-11-30). D65a measures both against float64."""
+    from app.train.yolox import Trainer
+    mdir, recipe = run("a")
+    recipe = {**recipe, "arch": ydef.arch("nano", 96, ["purple urchin", "sea star"], act="relu6")}
+    t = Trainer(mdir, recipe, {"limits": {"device": "auto", "threads": 2}})
+    t.load()
+    d = t.describe()
+    g = d["gpu_check"]
+    assert d["device"] == "mps" and d["warning"] == "", g
+    assert g["gpu_vs_float64"] <= g["limit"] == round(2 * g["cpu_vs_float64"] + 0.05, 5) and "D65a" in g["rule"]
+
+
+@pytest.mark.skipif(not _mps(), reason="needs the Apple GPU")
 def test_wrong_apple_gpu_gradients_send_the_run_to_the_cpu_with_a_warning(run, monkeypatch):
     """The fault of PR 72, brought back on purpose: a channels-last batch. load() must see it."""
     from app.train.yolox import Trainer
