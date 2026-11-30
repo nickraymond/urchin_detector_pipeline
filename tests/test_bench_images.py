@@ -52,8 +52,8 @@ def test_an_images_card_freezes_its_public_images_and_each_models_preparation(si
     assert all(len(i["sha256"]) == 64 and i["bytes"] > 0 for i in imgs["images"])
     assert imgs["prep"][NAME] == {"canvas": 16, "factor": 0.5, "overlap": 4,
                                           "recipe": str((data / MODEL / "recipe.json").resolve())}
-    valid = card.build(data, cfg.bench, form(images_split=""), outside_dir=out)["images"]
-    assert valid["split"] == "valid" and [i["file"] for i in valid["images"]] == ["images/im2.JPG"]   # the default
+    test = card.build(data, cfg.bench, form(images_split=""), outside_dir=out)["images"]
+    assert test["split"] == "test" and [i["file"] for i in test["images"]] == ["images/im3.JPG"]   # the default (Nick)
     assert "input" not in card.build(data, cfg.bench, form(input=""), outside_dir=out)    # seeded only, as before
 
 
@@ -62,7 +62,7 @@ def test_an_images_card_freezes_its_public_images_and_each_models_preparation(si
     ({}, False, "outside_data_dir is not set"),
     ({"models": "fit/plain/int8/model_int8.tflite"}, True, "not a model trained in this app"),
     ({"images_n": "0"}, True, "from 1 to 200"),
-    ({"images_split": "test"}, True, "until Nick answers"),              # lead 6: training data only for now
+    ({"images_split": "holdout"}, True, "the split is test, valid, train"),
     ({"several": "on", "models": f"{MODEL}/int8/model_int8.tflite\nfit/plain/int8/model_int8.tflite"}, True,
      "one at a time"),
 ])

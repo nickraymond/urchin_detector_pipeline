@@ -1996,6 +1996,22 @@ D55 calibrates, an integer input quantised by its own scale and zero point, roun
 and every output goes back base64 with shape and dtype, in the runtime's output order; LiteRT's seeded input is put
 back afterwards; LiteRT's load answer (`io`) gives each tensor's scale and zero point, for part 2. Nothing is written on the Pi (no rig change). Checked on the laptop with real LiteRT: the agent's
 outputs equal the same interpreter's fed `tile_input`, byte for byte. The cameras: D116a.
+
+**As built, D116 part 2** (builder 11; `app/bench/score.py`, job kind `bench_score`, "Score the images" on the card
+page): Nick, in lead 6's chat (2026-11-29, 8:50 PM): "Yes, you can test split Urchinbot." So a card's split may be
+test, valid or train, test by default; every figure is labeled "Urchinbot test split, not your frames" and is never
+mixed into a dataset version's test figures. The job reads each image's saved outputs, dequantises them with the model
+file's own output scale and zero point (LiteRT's `io` from the load now carries them), puts them in the trainer's NCHW
+order by map size and decodes them with the trainer's `decode`; tiles are merged as the evaluate job does
+(`app.evaluate.worker.frame` fed the decoded tiles). The laptop's int8 reference is the bench agent itself on the
+laptop (fake unit, local transport, the conversion environment's LiteRT or ONNX Runtime) on the same tiles, so it runs
+the same input code as the Pi. Agreement: per output, the largest |board - laptop| in the file's integer steps and the
+values that differ; boxes: the laptop's boxes at the figures' threshold (0.3) matched by a board box of the same class
+at IoU 0.5, and the board's boxes with no laptop match. S9's figures (`metrics.figures`, no groups: Urchinbot has no
+site-and-date groups) for the board and the laptop int8 side by side, only for a one-class model (the outside labels
+are one class, "urchin"; builder's call); a model with more classes gets agreement only. A changed image or model file
+stops the job. Results: `<run>/score.json`, shown under the run on the card page. The job's parameter is
+`laptop_python`, not `python`: the job runner starts a worker with a job's `python` (found in the self-test).
 ### S5 bite 7 (D45): areas on the whole frame vs tiles; anemone prompts (2026-11-25)
 
 Real SAM 3 on the Apple GPU, 10 frames from 4 videos (Caspar South 2025, Fullers 2022, Mendocino 2025 at

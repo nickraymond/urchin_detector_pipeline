@@ -123,6 +123,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             jc.register(screen_job.screen_kind())     # sprint SC: Suggest clips (D100)
             jc.register(fit_convert.convert_kind())   # Build 2 (S6): one model x one camera
             jc.register(bench_run.bench_kind())       # Build 2 (S7): one test card on one board
+            jc.register(bench_run.score_kind())       # D116 part 2: the laptop scores an images run
             jc.register(evaluate_run.evaluate_kind())  # Build 2 (S9): one model x one test set
             jc.register(fit_setup.setup_kind())       # Build 2 (S6): the tool environments
             jc.start()
