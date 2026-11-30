@@ -163,7 +163,7 @@ def main(argv: list[str]) -> None:
     np.save(out / "calib.npy", calib)
     # onnx2tf fetches a sample-data file from the internet unless it finds it in its working folder
     # (`ml/compile_gate_report.md`, "potholes"); nothing is downloaded here.
-    np.save(out / "calibration_image_sample_data_20x128x128x3_float32.npy", calib[:, :128, :128] / 255.0)
+    np.save(out / "calibration_image_sample_data_20x128x128x3_float32.npy", calib[:CALIB_IMAGES, :128, :128] / 255.0)
 
     tf_dir = out / "tf"
     cmd = [str(Path(sys.executable).parent / "onnx2tf"), "-i", str(source), "-o", str(tf_dir), "-oiqt",

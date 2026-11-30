@@ -999,6 +999,32 @@ segmenter's set is never taken for a detector's of the same frames. The model li
 cover error per class. Not yet (bite 2c): the segmenter on Compare (its sets are left out of Compare until then), its
 per-frame view (the link says so), and sensor widths or another model's test set (refused).
 
+### S11 (trained models on the cameras) — as built bite by bite
+
+**As built, item 1a: a trained model through the convert job** (builder 9, PR 202; `app/fit/trained.py`). A trained
+YOLOX detector's `checkpoints/best.pt` (the EMA validation kept) is exported at 192, 256, 320 and 416 px. YOLOX is
+fully convolutional, so one set of weights exports at any multiple of 32, and the training size is recorded beside
+each export. Each size has its own S6-layout folder, `<project>/models/<model id>/fit/<arch key at that size>/`
+(`recipe.json`, `int8/`, `targets/<camera>/fit.json`), so two models with one arch key (m1, m3) never share one. The
+Models page's "Fit to cameras" queues the 4 sizes × Pi / N6 / AE3, skipping cells that already have a result or are
+waiting.
+- **Calibration** (in place of D55's noise for a trained model): `CALIB_TILES` = 100 tiles from 100 training-split
+  images, picked with seed 0, one tile from each. Each is cut as the evaluate job cuts a frame (D90: the model's eval
+  factor, then tiles of the export size, the overlap worked out for that size). The images come from the trainer's
+  own list (`app/train/yolox.outside_samples`), so no valid or test image goes in.
+  - `int8/calibration.npy` (uint8 RGB 0-255, as in training) is kept, so the Pi's QDQ file (`to_qdq.py`, D85a) is
+    calibrated on the same tiles.
+  - `int8/calibration.json` records each tile's image, size in bytes and origin, and the file's sha256.
+- `to_int8.load_trained` checks best.pt against the sha256 the job was queued with. `int8.json` and `fit.json` say
+  `weights: "trained"`, `model` (id, file, sha256, trained and export px) and `calibration`.
+- The fit folder's `recipe.json` has `train.tile` = the export size, `trained_tile`, the eval factor and that size's
+  overlap. These are what D116's images stage reads, so a card naming the folder's `int8/model_int8.tflite` cuts
+  tiles at the file's own input size.
+- Builder's calls (for lead 6): (1) 100 tiles, one per image, seed 0; (2) at another export size the factor stays the
+  trained one (urchins at the scale learned) and only the tile changes; (3) YOLOX detectors on outside data only, and
+  a model trained on Nick's frames refused until the first one exists.
+- Not yet: evaluating the 8-bit files on the laptop, and "what converting cost" on Compare.
+
 ### Planned for S7 (what runs where, on the boards) — Build 2 lead 2's plan, 2026-11-27 (CLAUDE.md rule 7); becomes as-built as bites land
 
 **What is reused** from `ADIN_SPI_OpenMV` (Nick's earlier work; read 2026-11-27 by a research helper for the lead,
