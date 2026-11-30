@@ -97,6 +97,11 @@ class Board:
     def sequence(self, names: list[str], n: int) -> dict:
         raise BoardError(NOT_BUILT, f"this {self.kind} board has no script for several models one after the other")
 
+    def infer(self, name: str, tile) -> list:
+        """D116: one prepared tile (canvas x canvas x 3 uint8 RGB) through a loaded model; the raw output tensors as
+        the board returns them (numpy arrays). Each board's route comes with its own bite."""
+        raise BoardError(NOT_BUILT, f"this {self.kind} board cannot run real images yet (D116)")
+
     def _undo(self) -> str:
         return {"pi": "delete the model files from the agent's folder on the Pi",
                 "n6": "write the backup's ROMFS0 partition back (DFU alt 3: the job's own restore, or RESTORE.md "
@@ -124,7 +129,7 @@ class FakeBoard(Board):
     def __init__(self, unit: Unit, kind: str, data_dir, ms: dict | None = None, jitter: float = 0.05,
                  mem_free: int = 4_090_000, model_bytes: int = 1_000_000, fail: dict | None = None, seed: int = 0,
                  fail_at: int = 0, delay_s: float = 0.0, heap: int | None = None, load_ms: float = 40.0,
-                 unload_ms: float = 2.0, no_room_at: int = 0, slow: dict | None = None):
+                 unload_ms: float = 2.0, no_room_at: int = 0, slow: dict | None = None, outputs=None):
         if not unit.fake:
             raise ValueError("FakeBoard runs only on the fake unit")
         if kind not in unit.kinds:
@@ -139,6 +144,8 @@ class FakeBoard(Board):
         self.calls: list[str] = []
         self.image_on_board, self.restores = False, []    # the N6's model area (bite 4b), pretended
         self.reached = False                               # the board answered once (as N6Board)
+        # D116: infer() gives `outputs(name, tile)` when a test sets it (e.g. a laptop interpreter), else seeded arrays
+        self.outputs = outputs
 
     def _maybe_fail(self, op: str) -> None:
         self.calls.append(op)
@@ -158,6 +165,18 @@ class FakeBoard(Board):
         self.reached = True
         return {"kind": self.kind, "firmware": "fake 1.0", "mem_free": self.mem_free,
                 "model_area_bytes": 0 if self.kind == "pi" else 0x01800000, "fake": True}
+
+    def infer(self, name: str, tile) -> list:
+        import hashlib
+
+        import numpy as np
+        self._maybe_fail("infer")
+        if name not in self.loaded:
+            raise BoardError(NOT_LOADED, f"fake {self.kind} board: {name} is not loaded")
+        if self.outputs:
+            return [np.asarray(o) for o in self.outputs(name, tile)]
+        seed = int.from_bytes(hashlib.sha256(np.ascontiguousarray(tile).tobytes()).digest()[:8], "little")
+        return [np.random.default_rng(seed).integers(-128, 128, (1, 6, 32, 32), dtype=np.int8)]
 
     def _load(self, models, files) -> dict:
         self._maybe_fail("load")

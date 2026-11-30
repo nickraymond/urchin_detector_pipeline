@@ -233,6 +233,52 @@ def _fake_settings(job, cfg, unit, c) -> dict:
 FAKE_WINDOW_S = 0.5
 
 
+def _images_stage(board, c: dict, folder: Path, ctl) -> bool:
+    """D116: after the seeded windows, each card image prepared for each model as the evaluate job does (D90:
+    `app.evaluate.worker.cut`, the model's eval factor and overlap, its canvas), every tile through the board, the raw
+    outputs saved on the laptop: outputs/<model>/<n>.npz (one array per output, tiles stacked) and a line in
+    images.jsonl. An image already on disk is skipped (Resume); the image file must still be the card's (sha256).
+    Returns True when Pause was asked (between images)."""
+    import time
+
+    import numpy as np
+
+    from app.evaluate.worker import cut
+    spec = c["images"]
+    done = {(x.get("model"), x.get("n")) for x in runs.windows_done(folder, "images.jsonl")}
+    total, i = len(spec["images"]) * len(c["models"]), len(done)
+    for m in c["models"]:
+        prep = spec["prep"][m["name"]]
+        (folder / "outputs" / m["name"]).mkdir(parents=True, exist_ok=True)
+        for n, im in enumerate(spec["images"]):
+            if (m["name"], n) in done:
+                continue
+            if ctl.pause_requested():
+                return True
+            if cards.sha256_file(im["path"]) != im["sha256"]:
+                raise RuntimeError(f"image {im['path']} changed since card {c['number']} was written; write a new card")
+            t0 = time.perf_counter()
+            sample = {"image": im["path"], "width": im["width"], "height": im["height"],
+                      "boxes": [[0, *b] for b in im["boxes"]]}
+            got, size, tiles_ = cut(sample, prep["factor"], prep["canvas"], prep["overlap"])
+            outs = [board.infer(m["name"], tile) for _, _, tile in tiles_]
+            arrays = {f"out{k}": np.stack([o[k] for o in outs]) for k in range(len(outs[0]))}
+            rel = f"outputs/{m['name']}/{n}.npz"
+            tmp = folder / f"{rel}.tmp.npz"
+            np.savez(tmp, **arrays)
+            os.replace(tmp, folder / rel)
+            line = {"model": m["name"], "n": n, "file": im["file"], "sha256": im["sha256"], "scale": got["scale"],
+                    "resized": list(size), "tiles": [[ox, oy] for ox, oy, _ in tiles_], "outputs": rel,
+                    "shapes": {k: list(v.shape) for k, v in arrays.items()}, "dtypes": {k: str(v.dtype) for k, v in
+                                                                                   arrays.items()},
+                    "seconds": round(time.perf_counter() - t0, 3), "at": _now()}
+            with open(folder / "images.jsonl", "a", encoding="utf-8") as f:
+                f.write(json.dumps(line) + "\n")
+            i += 1
+            jw.emit("item", i=i, n=total, name=f"image {n + 1}, {m['name']}", seconds=line["seconds"])
+    return False
+
+
 def _idle_then_busy(meter) -> dict:
     """Metered: wait for the idle baseline (10 s ending 1 s before the window), then stamp t0."""
     if meter is None:
@@ -436,6 +482,16 @@ def main() -> None:
                         seconds=round(t["ms_mean"] * t["n"] / 1000, 3))
         if c.get("probe_sessions") and c.get("probe_when") == "after":
             _sessions(board, c, folder, "after")       # Q1/Q2: after the windows, before the end step
+        if c.get("images") and _images_stage(board, c, folder, ctl):     # D116: a stage of its own, after the windows
+            _stop_meter(meter)
+            failed = _end_restore(board, run)
+            if failed:
+                raise failed
+            run["outcome"] = "paused"
+            _write(folder / "run.json", run)
+            _close(board)
+            jw.emit("paused")
+            return
         _stop_meter(locals().get("meter"))
     except BoardError as e:
         _stop_meter(locals().get("meter"))

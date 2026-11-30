@@ -56,7 +56,66 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def build(data_dir, bench: units.Bench, form: dict) -> dict:
+IMAGE_SOURCES = ("urchinbot",)     # D116: public outside images only; Nick's own frames never leave the laptop
+DEFAULT_IMAGES_N, IMAGES_MAX = 20, 200
+# Lead 6 (D116): training data only until Nick answers whether the outside test split may be scored (the spec keeps
+# outside data for training); his yes adds "test" here
+IMAGE_SPLITS, DEFAULT_IMAGE_SPLIT = ("train", "valid"), "valid"
+
+
+def _images(data_dir, outside_dir, form: dict, models: list[dict], problems: list) -> dict | None:
+    """D116: the card's images from an outside source's split (its own labels; a dataset version never holds the
+    test split), the first `images_n` in the labels' order, each frozen by path, size and sha256; and each model's
+    preparation as the evaluate job does it (D90): its canvas, eval factor and overlap, from its recipe."""
+    from app.datasets import outside
+    source = str(form.get("images_source", "") or "urchinbot").strip()
+    split = str(form.get("images_split", "") or DEFAULT_IMAGE_SPLIT).strip()
+    n = _int(form.get("images_n"), DEFAULT_IMAGES_N)
+    if source not in IMAGE_SOURCES:
+        problems.append(f"images come from {', '.join(IMAGE_SOURCES)} only (D116), not {source!r}")
+    if split == "test" and split not in IMAGE_SPLITS:
+        problems.append("the test split is not used until Nick answers whether an outside source's test split may "
+                        "be scored (the spec keeps outside data for training only); use valid or train")
+    elif split not in IMAGE_SPLITS:
+        problems.append(f"the split is {' or '.join(IMAGE_SPLITS)}, not {split!r}")
+    if n is None or not 1 <= n <= IMAGES_MAX:
+        problems.append(f"the number of images is a whole number from 1 to {IMAGES_MAX}")
+    if not outside_dir:
+        problems.append("outside_data_dir is not set in config.local.toml: images need it")
+    if not models:
+        problems.append("an images card sends them through model files: list at least one")
+    if problems:
+        return None
+    root = Path(outside_dir).expanduser().resolve()
+    try:
+        rows = outside.split_rows(root, source, split)[:n]
+    except outside.OutsideError as e:
+        problems.append(str(e))
+        return None
+    if not rows:
+        problems.append(f"{source}'s {split} split has no image")
+    images = []
+    for r in rows:
+        p = Path(r["image"]).resolve()
+        if not p.is_relative_to(root) or not p.is_file():      # SPEC constraint 1: only the outside folder's images
+            problems.append(f"{r['image']} is not a file inside outside_data_dir ({root}): not sent")
+            continue
+        images.append({"file": r["file"], "path": str(p), "bytes": p.stat().st_size, "sha256": sha256_file(p),
+                       "width": r["w"], "height": r["h"], "boxes": r["boxes"]})
+    prep = {}
+    for m in models:
+        recipe = next((d / "recipe.json" for d in Path(m["path"]).parents if (d / "recipe.json").is_file()), None)
+        t = json.loads(recipe.read_text()).get("train", {}) if recipe else {}
+        if not t.get("eval_scale") or not t.get("tile"):
+            problems.append(f"{m['name']}: not a model trained in this app (no recipe with an eval scale above its "
+                            "file), so its images cannot be prepared as the evaluate job does (D90)")
+            continue
+        prep[m["name"]] = {"canvas": int(t["tile"]), "factor": t["eval_scale"]["factor"],
+                           "overlap": int(t.get("eval_overlap", 0)), "recipe": str(recipe)}
+    return {"source": source, "split": split, "n": len(images), "images": images, "prep": prep}
+
+
+def build(data_dir, bench: units.Bench, form: dict, outside_dir=None) -> dict:
     """A card from the page's form, checked; raises CardError with every problem at once."""
     problems = []
     text = {k: " ".join(str(form.get(k, "")).split()) for k in ("question", "pass_bar", "written_by", "metric")}
@@ -227,6 +286,18 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
                         "restore only, a power cycle or a known-load check)")
     if not end_raw:                                     # the default: in the last exec wherever it can be
         end_in_exec = flash_card and not free_first and not (probe and probe_when == "after") and not several
+    # D116 (Lead call, lead 6): after the seeded windows (unchanged, D83i), the card's models also run on real public
+    # images, prepared as the evaluate job does, and their raw outputs come back to the laptop
+    input_kind = str(form.get("input", "") or "seeded").strip()
+    if input_kind not in ("seeded", "images"):
+        problems.append(f"the input is seeded or images, not {input_kind!r}")
+    images = None
+    if input_kind == "images":
+        if several or restore_only or power_cycle or meter_check or rom_models or given:
+            problems.append("images go through the card's own model files, one at a time (not several models, /rom "
+                            "models, an image, a restore, a power cycle or a known-load check)")
+        else:
+            images = _images(data_dir, outside_dir, form, models, problems)
     rules = [" ".join(r.split()) for r in str(form.get("stop_rules", "")).splitlines() if r.strip()]
     if not rules:
         problems.append("a card needs at least one stop rule")
@@ -268,7 +339,8 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
             **({"power_cycle": True} if power_cycle else {}),
             **({"n6_base": n6_base.record()} if n6_base else {}),     # reviewed with the card; checked again at Run
             **({"meter_check": check} if meter_check else {}),
-            **({"romfs_image": romfs_image} if romfs_image else {})}
+            **({"romfs_image": romfs_image} if romfs_image else {}),
+            **({"input": "images", "images": images} if images else {})}
 
 
 def _meter_check(form, unit_name, board, bench, problems) -> dict | None:

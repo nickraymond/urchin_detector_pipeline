@@ -234,3 +234,28 @@ def samples(outside_dir: Path, version_dir: Path, entry: dict, split: str) -> li
                             "bytes": r["bytes"], "width": r["w"], "height": r["h"],
                             "boxes": r["boxes"]})
     return out
+
+
+def split_rows(outside_dir: Path, key: str, split: str) -> list[dict]:
+    """One split's rows of an allowed source, read from its own labels and split lists (S7 / D116: the bench's images
+    stage; a dataset version never holds the test split): [{"file", "image" (path), "w", "h", "boxes": [[x, y, w,
+    h]]}] in the labels file's order."""
+    src = BY_KEY.get(key)
+    if src is None or not src["allowed"]:
+        raise OutsideError(f"{key!r} is not an allowed outside source.")
+    if split not in ("train", "valid", "test"):
+        raise OutsideError(f"split {split!r} is train, valid or test.")
+    root = Path(outside_dir) / src["folder"]
+    labels = root / "labels.jsonl"
+    if not labels.is_file():
+        raise OutsideError(f"{src['name']}: {labels} not found. Check outside_data_dir in config.local.toml.")
+    split_of = _split_of(src, root)
+    out = []
+    for line in labels.read_text().splitlines():
+        if line.strip():
+            r = json.loads(line)
+            if split_of(r["file"]) == split:
+                out.append({"file": r["file"], "image": str(root / r["file"]), "w": r["w"], "h": r["h"],
+                            "boxes": [[b[1], b[2], b[3], b[4]] for b in r["boxes"]]})
+    return out
+
