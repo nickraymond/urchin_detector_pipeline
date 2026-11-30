@@ -27,6 +27,7 @@ checked, next to do. Self-tested on a scratch app copy (synthetic project, port 
 broken icon showed. Enter ticked nothing on reefcheck_r1: its class is plain "urchin", outside D64a.
 Then Tab / Shift+Tab through every object (PR 215) and, stacked on it, the frame list filter by class with
 most / fewest first (D120, sprint/5-review-filter).
+Then Tab keeps its place after X (sprint/5-review-tab-place): Nick lost his place on every delete.
 **Next:** QE 14; Nick re-checks on reefcheck_r1 after merge.
 
 ## 2026-11-29 — Sprints S7 and S9 — D116 parts 2-4, D116a and D115: real images on the boards, scored (builder 11)

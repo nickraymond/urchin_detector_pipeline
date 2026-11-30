@@ -12,7 +12,10 @@
   const $ = id => document.getElementById(id);
   const frames = data.frames.map(f => ({file: f.file, accepted: f.accepted, src: "", caption: f.file}));
   let at = -1, view = null, sel = null, mode = "all", version = 0;
-  let masksOff = false, cz = 0;   // Space: the raw frame; [ ]: close-up zoom (Nick, 2026-11-30)
+  let masksOff = false, cz = 0;
+  // where Tab goes on from when nothing is selected because the selected mask was deleted: its old
+  // place in reading order, so Tab moves on instead of back to the start (Nick, 2026-11-30)
+  let place = null;   // Space: the raw frame; [ ]: close-up zoom (Nick, 2026-11-30)
   const ZOOMS = [1, 2, 4, 8];
 
   function el(tag, cls, text) {
@@ -35,7 +38,7 @@
   function nextUntagged() {
     if (!view || !view.untagged.length) return null;
     const order = view.order;
-    const start = sel == null ? -1 : order.indexOf(sel);
+    const start = sel != null ? order.indexOf(sel) : place != null ? place - 1 : -1;
     for (let k = 1; k <= order.length; k++) {
       const id = order[(start + k + order.length) % order.length];
       if (view.untagged.includes(id)) return id;
@@ -56,11 +59,14 @@
   function goNext(back) {
     if (!view) return;
     const untagged = back ? null : nextUntagged();
-    if (untagged != null) { sel = untagged; render(); focusOn(untagged); redraw(); return; }
+    if (untagged != null) { sel = untagged; place = null; render(); focusOn(untagged); redraw(); return; }
     const order = view.order;
     if (!order.length) { msg("No objects on this frame.", true); return; }
-    const k = order.indexOf(sel);
-    sel = order[k < 0 ? (back ? order.length - 1 : 0) : (k + (back ? -1 : 1) + order.length) % order.length];
+    const k = order.indexOf(sel), n = order.length;
+    if (k >= 0) sel = order[(k + (back ? -1 : 1) + n) % n];
+    else if (place != null) sel = order[((back ? place - 1 : place) % n + n) % n];   // the masks after it moved up one
+    else sel = order[back ? n - 1 : 0];
+    place = null;
     render();
     if (window.viewerZoomFactor && window.viewerZoomFactor() > 1.01) focusOn(sel);
     redraw();
@@ -156,7 +162,7 @@
   }
   async function load(i, keepSel) {
     at = i;
-    if (!keepSel) { sel = null; view = null; clearCloseup(" "); }
+    if (!keepSel) { sel = null; place = null; view = null; clearCloseup(" "); }
     const file = frames[i].file;
     document.querySelectorAll("#label-frames tr").forEach(r =>
       r.classList.toggle("current", r.dataset.file === file));
@@ -184,12 +190,13 @@
   }
   async function act(body, advance) {
     if (at < 0) return;
+    const was = view && sel != null ? view.order.indexOf(sel) : -1;
     const r = await fetch(data.project + "/act/" + encodeURIComponent(frames[at].file), {
       method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(body)});
     const d = await r.json();
     if (!r.ok) { msg(d.error || "not done"); return; }
     view = d;
-    if (!selected()) sel = null;
+    if (!selected()) { if (was >= 0) place = was; sel = null; }
     msg(d.note, true);
     showTotals(d.totals);
     if (advance && view.untagged.length) { sel = nextUntagged(); render(); focusOn(sel); redraw(); return; }
@@ -266,6 +273,7 @@
     fetch(data.project + "/at/" + encodeURIComponent(frames[at].file) + "?x=" + fx + "&y=" + fy, {cache: "no-store"})
       .then(r => r.json()).then(d => {
         sel = d.mask_id == null ? null : d.mask_id;
+        place = null;
         render();
         redraw();
       });
