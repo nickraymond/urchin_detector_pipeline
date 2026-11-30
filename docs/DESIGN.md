@@ -1382,6 +1382,14 @@ median) and `each_n`; `inferences.jsonl` holds the times, one line per window. T
 median of the window p50s, the highest p95 and p99, and the slow inferences out of all those timed. A camera card with
 it on is a diagnostic ("each inference kept", D83i) until its overhead is measured on a rig card.
 
+**QE PR 125's carried items (S8, builder 6):** a late item event read after Cancel keeps "cancelling: ending the
+worker" (`runner.CANCELLING`), as one read after Pause keeps "finishing …". When every item is done, the pausing
+message says "finishing up after item n of n", not "item n+1 of n". In `live.js` a box with a field being filled in
+(an input, textarea or select; a focused button no longer counts, clicks are the `pressed` guard's) still follows the
+job: every part is swapped except the form holding the field, which keeps its value and focus. Where the new
+fragment's shape differs (another state, a sign appears or goes; whitespace-only text is not part of the shape),
+nothing is swapped until the field loses focus, as before.
+
 **After card 37a (QE 13's run check, lead 6):** when dfu-util sees a bootloader but the OS refuses it to the agent's
 user (`LIBUSB_ERROR_ACCESS`, no udev rule on the Pi for 37c5:9206), the agent stops at the first refusal with that line
 and the recovery (a udev rule for the board's DFU id giving the agent's user access, by a reviewed card; then the card

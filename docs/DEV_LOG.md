@@ -17,6 +17,17 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-29 — Sprint S8 — QE PR 125's carried items (S7 builder 6)
+**Branch:** sprint/8-jobs-pr125-nits
+**Done:** a late item after Cancel keeps "cancelling"; the pausing message never says "item n+1 of n"; a focused
+Stop by field no longer freezes its job box (the box follows the job around the field's form). PR 125's pages opened
+on a scratch copy with a running CPU training job: the job panel, the model line and the Models table followed the
+run without a reload; Cancel asked first and "no" kept it running; Pause read "finishing epoch 20 of 40"; Cancel
+while pausing ended it at once.
+**Broke/surprised us:** live.js counted a focused button as a field being filled in, so a box froze after a Pause
+or Cancel button took focus; now only fields count.
+**Next:** lead 6's next item.
+
 ## 2026-11-29 — Sprint S7 — Each inference kept, and builder 6's session end (S7 builder 6)
 **Branch:** sprint/7-per-inference
 **Done:** a card option keeps each inference's time on the board (N6, AE3, Pi, fake): p50, p95, p99 and the slow ones
