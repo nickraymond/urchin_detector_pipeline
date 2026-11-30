@@ -28,16 +28,17 @@
 
 <h2>Several models on one camera</h2>
 <table class="fit-detail">
-  <tr><th>Camera</th><th>Headline</th><th>Best of each kind that runs</th><th>Stored together (laptop)</th></tr>
+  <tr><th>Camera</th><th>Headline</th><th>Best of each kind that runs</th><th>Stored together (laptop)</th><th>On the board</th></tr>
   {% for c, label in cameras %}{% set s = several[c] %}<tr><td>{{ label }}</td>
-    <td><b>{{ s.headline }}</b><br><span class="hint">{{ s.why }}</span></td>
+    <td><b>{{ s.headline }}</b><br><span class="hint">{{ s.why }}{% if s.source %}; from {% if s.source.href %}<a href="{{ s.source.href }}">card {{ s.source.card }}, run {{ s.source.run }}</a>{% else %}card {{ s.source.card }}, run {{ s.source.run }} in {{ s.source.folder }}{% endif %}{% endif %}</span></td>
     <td>{% for kind, b in s.best.items() %}{{ kind }}: {{ b.key }} <span class="hint">{{ mib(b.bytes) }}</span><br>{% else %}<span class="hint">none</span>{% endfor %}</td>
-    <td>{% if s.combos %}{{ s.stored }}{% for combo in s.combos %}<br><span class="hint">{{ combo.labels | join(" + ") }}: {% if combo.fits is none %}limit not known{% elif combo.fits %}fit, {{ mib(combo.left) }} left{% else %}do not fit, {{ mib(-combo.left) }} too much{% endif %}</span>{% endfor %}<br><span class="hint">{{ s.note }}</span>{% else %}<span class="hint">fewer than two kinds: nothing to store together</span>{% endif %}</td></tr>
+    <td>{% if s.combos %}{{ s.stored }}{% for combo in s.combos %}<br><span class="hint">{{ combo.labels | join(" + ") }}: {% if combo.fits is none %}limit not known{% elif combo.fits %}fit, {{ mib(combo.left) }} left{% else %}do not fit, {{ mib(-combo.left) }} too much{% endif %}</span>{% endfor %}<br><span class="hint">{{ s.note }}</span>{% else %}<span class="hint">fewer than two kinds: nothing to store together</span>{% endif %}</td>
+    <td>{% if s.combos %}{% for combo in s.combos %}{{ combo.labels | join(" + ") }}: {% include "_several_runs.html" %}<br>{% endfor %}{% else %}<span class="hint">nothing to run together</span>{% endif %}</td></tr>
   {% endfor %}
 </table>
-<p class="hint">The spec's headline per camera is "both at once", "one after the other" or "one kind only". The first two
-  need the board half (loaded together with peak memory, or run in one wake-up), which is not measured yet; the
-  report says "not decided yet" rather than guess. In the earlier work ({{ earlier_source }}, as the build 2 spec quotes it) two YOLOX
+<p class="hint">The spec's headline per camera is "both at once", "one after the other" or "one kind only". Where two or
+  more kinds run, it comes from the board (S7 bite 6): the better answer of the run of all the camera's best models
+  together and the detector + segmenter pair's (D108); until such a run exists the report says "not decided yet" rather than guess. In the earlier work ({{ earlier_source }}, as the build 2 spec quotes it) two YOLOX
   detectors were stored together on the N6 (one model image, with the vendor's models) and on the AE3 (its file
   flash); nothing there measured two models in memory at once.</p>
 {% endblock %}

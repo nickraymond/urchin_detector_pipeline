@@ -38,6 +38,6 @@ def test_the_report_says_which_kinds_run_where_why_not_and_several_models_per_ca
     pi, n6, ae3 = rows.split("<tr><td>")[1:4]
     assert "<b>no kind runs</b>" in pi
     assert "<b>one kind only</b>" in n6 and "only Detector has a candidate that runs here" in n6
-    assert "<b>not decided yet</b>" in ae3 and "S7 bite 6, not built yet" in ae3
+    assert "<b>not decided yet</b>" in ae3 and "no several-models run of these on the board yet" in ae3
     assert "1 of 1 combinations fit side by side" in ae3 and "Detector + Segmenter: fit" in ae3
     assert "<button" not in html          # a report: nothing to press
