@@ -87,7 +87,11 @@ _YOLOX_WHY = {
                  "take as long as an epoch; the last epoch is always validated, and best.pt is picked "
                  "from validated epochs only (Lead call, D90). 1 = every epoch.",
     "augment": "Blur and haze stand in for turbid water; haze is new and not yet measured "
-               "(the earlier work found it hurt Nano), so compare a run without it."}
+               "(the earlier work found it hurt Nano), so compare a run without it.",
+    "mosaic": "Four frames quilted into one tile, as the earlier v2 recipe did (0.75 there, off for its last 10 "
+              "epochs, part of +0.081 mAP50 over v1 with its schedule and EMA). Not measured here yet, so off "
+              "(0) by default."}
+MOSAIC_OFF_LAST = 10        # epochs at the end with mosaic off (the earlier v2 recipe; YOLOX's own no-aug tail)
 for _size, _note in (("nano", "smallest; 10.6 ms on the N6 and 26.4 ms on the AE3 in the earlier "
                               "work."),
                      ("tiny", "more accurate in the earlier work (mAP50 0.73 against 0.65), about "
@@ -98,8 +102,8 @@ for _size, _note in (("nano", "smallest; 10.6 ms on the N6 and 26.4 ms on the AE
         "variant": "conv", "inputs": [256, 320],
         "presets": ["standard + blur + haze", "standard", "none"],
         "defaults": {"epochs": 120, "input": 256, "augment": "standard + blur + haze", "seed": 0,
-                     "val_every": 5},
-        "starts": ("scratch", "pretrained"), "outside": True,
+                     "val_every": 5, "mosaic": 0.0},
+        "starts": ("scratch", "pretrained"), "outside": True, "mosaic": True,
         "why": {"type": _note, **_YOLOX_WHY}, "licence": "Apache-2.0"}
 
 
@@ -160,6 +164,16 @@ def build_recipe(mtype_key: str, form: dict, manifest: dict, class_ids: list[int
     if not 1 <= val_every <= 1000:
         raise ValueError("Validate every: between 1 and 1000 epochs.")
     augment = form.get("augment") or d["augment"]
+    try:
+        mosaic = float(form.get("mosaic") or d.get("mosaic", 0.0))
+    except ValueError:
+        raise ValueError("Mosaic is a chance from 0 to 1.") from None
+    if not 0.0 <= mosaic <= 1.0:
+        raise ValueError("Mosaic is a chance from 0 to 1.")
+    if mosaic and not mtype.get("mosaic"):
+        raise ValueError(f"{mtype['name']} has no mosaic option.")
+    if mosaic and augment == "none":
+        raise ValueError("Mosaic needs an augmentation preset with geometry (not \"none\").")
     if not 1 <= epochs <= 1000:
         raise ValueError("Epochs must be between 1 and 1000.")
     if input_px not in mtype["inputs"]:
@@ -187,5 +201,6 @@ def build_recipe(mtype_key: str, form: dict, manifest: dict, class_ids: list[int
                          "outside": [{"key": o["key"], "licence": o["licence"]}
                                      for o in manifest.get("outside", [])]},
              "class_ids": class_ids, "tile": input_px, "epochs": epochs, "augment": augment,
-             "seed": seed, "start": start, "val_every": val_every}
+             "seed": seed, "start": start, "val_every": val_every,
+             **({"mosaic": mosaic, "mosaic_off_last": MOSAIC_OFF_LAST} if mtype.get("mosaic") else {})}
     return key, {"arch": arch, "train": train}
