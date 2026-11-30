@@ -17,6 +17,21 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-29 — Sprints S10 and S7 — Segmenter (bites 1-2b) and D116 part 1 (S9 builder 7, rotating)
+**Branches:** sprint/10-segmenter (PR 191, merged), sprint/10-segmenter-page (PR 193, merged), sprint/10-segmenter-eval
+(PR 196), sprint/8-gpu-test-import (PR 189), sprint/7-bench-images (PR 199)
+**Done:** the per-pixel segmenter (plainseg S / M) trains from `seg_masks/` with "other" (D114), on the Train page with
+area classes and its own frame counts, and is evaluated as a job (IoU, cover error per class, largest object % error).
+D116 part 1: a bench card's models also run on public outside images (Urchinbot's train or valid split; test waits for
+Nick) after the seeded windows, prepared as the evaluate job does, raw outputs saved; fake board only.
+**Broke/surprised us:** a frozen dataset version holds no outside test rows (my first REC assumed it did; corrected).
+I gave QE a placeholder sha once (corrected at once). The 0.001 GPU-check limit I first picked for the segmenter was
+wrong (agreeing devices differ by about 0.004); it uses YOLOX's 0.05.
+**Next:** builder 6 takes over (handoff `builder7_handoff.md` in lead 6's notes folder): D116 part 3 (the Pi / N6 /
+AE3 `infer` routes), part 2 when Nick answers, then S10 bite 2c (segmenter on Compare).
+
+---
+
 ## 2026-11-29 — Sprint S7 — Each inference kept, and builder 6's session end (S7 builder 6)
 **Branch:** sprint/7-per-inference
 **Done:** a card option keeps each inference's time on the board (N6, AE3, Pi, fake): p50, p95, p99 and the slow ones

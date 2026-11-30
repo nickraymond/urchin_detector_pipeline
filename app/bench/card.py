@@ -58,6 +58,9 @@ def sha256_file(path: Path) -> str:
 
 IMAGE_SOURCES = ("urchinbot",)     # D116: public outside images only; Nick's own frames never leave the laptop
 DEFAULT_IMAGES_N, IMAGES_MAX = 20, 200
+# Lead 6 (D116): training data only until Nick answers whether the outside test split may be scored (the spec keeps
+# outside data for training); his yes adds "test" here
+IMAGE_SPLITS, DEFAULT_IMAGE_SPLIT = ("train", "valid"), "valid"
 
 
 def _images(data_dir, outside_dir, form: dict, models: list[dict], problems: list) -> dict | None:
@@ -66,10 +69,15 @@ def _images(data_dir, outside_dir, form: dict, models: list[dict], problems: lis
     preparation as the evaluate job does it (D90): its canvas, eval factor and overlap, from its recipe."""
     from app.datasets import outside
     source = str(form.get("images_source", "") or "urchinbot").strip()
-    split = str(form.get("images_split", "") or "test").strip()
+    split = str(form.get("images_split", "") or DEFAULT_IMAGE_SPLIT).strip()
     n = _int(form.get("images_n"), DEFAULT_IMAGES_N)
     if source not in IMAGE_SOURCES:
         problems.append(f"images come from {', '.join(IMAGE_SOURCES)} only (D116), not {source!r}")
+    if split == "test" and split not in IMAGE_SPLITS:
+        problems.append("the test split is not used until Nick answers whether an outside source's test split may "
+                        "be scored (the spec keeps outside data for training only); use valid or train")
+    elif split not in IMAGE_SPLITS:
+        problems.append(f"the split is {' or '.join(IMAGE_SPLITS)}, not {split!r}")
     if n is None or not 1 <= n <= IMAGES_MAX:
         problems.append(f"the number of images is a whole number from 1 to {IMAGES_MAX}")
     if not outside_dir:

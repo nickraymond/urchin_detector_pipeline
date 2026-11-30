@@ -73,9 +73,9 @@
     2 × its median. Off by default; on a camera it is a diagnostic until its overhead is measured on a rig card</label></p>
   <p><label><input type="checkbox" name="input" value="images"{% if f.input == "images" %} checked{% endif %}> Real images
     after the windows (D116): Urchinbot's
-    <select name="images_split">{% for sp in ("test", "valid", "train") %}<option{% if f.images_split == sp %} selected{% endif %}>{{ sp }}</option>{% endfor %}</select>
+    <select name="images_split">{% for sp in ("valid", "train") %}<option{% if f.images_split == sp %} selected{% endif %}>{{ sp }}</option>{% endfor %}</select>
     split, the first <input name="images_n" type="number" min="1" max="200" value="{{ f.images_n or 20 }}"> images,
-    each prepared as the evaluate job does (its model's eval scale and tiles) and sent through each model file; the raw
+    (the test split waits for Nick's answer), each prepared as the evaluate job does (its model's eval scale and tiles) and sent through each model file; the raw
     outputs come back to the laptop. Public images only: nothing outside <code>outside_data_dir</code> is sent, and the
     model files must be models trained here.</label></p>
   <p><label><input type="checkbox" name="free_first"{% if f.free_first %} checked{% endif %}> Free the model first (the
