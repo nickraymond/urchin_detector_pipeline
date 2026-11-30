@@ -237,6 +237,36 @@ def totals(folder: Path, conn, class_list: list[dict]) -> list[dict]:
             for c in class_list if c["kind"] == "object"]
 
 
+ORDERS = ("most", "fewest")
+
+
+def filter_order(folder: Path, conn, class_list: list[dict], has: list[int], order: str = "") -> list[dict]:
+    """Nick, 2026-11-30: the frames that hold every class in `has` (none: all frames), each with `count` = its
+    objects of those classes (none: of every object class) after review, as the viewer shows them; an urchin
+    type also counts its SAM prompt's untagged urchins (tagging may make them that type), once per prompt.
+    `order` most / fewest sorts by count (ties by name); otherwise name order. Read only; follows every edit
+    (the per-frame tally is cached until the frame's results or review change)."""
+    obj = {c["id"]: c for c in class_list if c["kind"] == "object"}
+    bad = [i for i in has if i not in obj]
+    if bad:
+        raise state.ReviewError(f"No object class with id {bad[0]} in this project.")
+    want = list(dict.fromkeys(has)) or list(obj)
+    rows = []
+    for f in frame_list(folder, conn):
+        counts, units = _frame_tally(folder, conn, f["file"], class_list)
+
+        def n(i):
+            g = obj[i].get("sam_group")
+            return counts.get(i, 0) + (units.get(g, 0) if g else 0)
+        if not all(n(i) for i in has):
+            continue
+        groups = {obj[i]["sam_group"] for i in want if obj[i].get("sam_group")}
+        rows.append({**f, "count": sum(counts.get(i, 0) for i in want) + sum(units.get(g, 0) for g in groups)})
+    if order in ORDERS:
+        rows.sort(key=lambda r: (r["count"] if order == "fewest" else -r["count"], r["file"]))
+    return rows
+
+
 def sam_order(folder: Path, conn, class_list: list[dict], class_id: int) -> dict:
     """Lead 6 (S8, for Nick's review of SAM masks): the frames with the most SAM objects of `class_id` first, so the
     150-200 object target (the Datasets page's `TARGET`) is reached in the fewest frames. Read only.
@@ -309,6 +339,8 @@ def act(folder: Path, conn, frame: str, class_list: list[dict], body: dict) -> s
         state.set_checked(conn, frame, cid, bool(body.get("checked")), class_list)
         return "fully checked: " + ("on" if body.get("checked") else "off")
     if a == "checked_all":   # Enter on an accepted frame (Nick, 2026-11-30)
+        if not state.frame_state(conn, frame)["accepted"]:
+            raise state.ReviewError("Accept the frame first (Enter): fully checked for every class comes after.")
         state.set_all_checked(conn, frame, class_list)
         return "fully checked for every class"
     if a == "tag":

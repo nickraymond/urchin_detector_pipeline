@@ -134,7 +134,8 @@
     const row = document.querySelector('#label-frames tr[data-file="' + CSS.escape(view.frame) + '"]');
     if (row) row.querySelector(".st").textContent = st.accepted ? "accepted" : "to do";
     frames[at].accepted = st.accepted;
-    $("todo-count").textContent = frames.filter(f => !f.accepted).length;
+    if (!document.getElementById("filter-note"))   // a filtered list holds only some frames
+      $("todo-count").textContent = frames.filter(f => !f.accepted).length;
   }
   // never show a mask of another frame (Nick, 2026-11-30): the close-up is emptied first
   function clearCloseup(text) {
@@ -288,7 +289,7 @@
     const st = view.state;
     if (!st.accepted) {
       await act({action: "accept"});
-      if (view.state.accepted) msg("Accepted · Enter: fully checked", true);
+      if (view.state.accepted) msg("Accepted · Enter again only if the whole frame is checked: ticks every class, areas too", true);
     } else if (data.class_info.some(c => !st.checked.includes(c.id))) {
       await act({action: "checked_all"});
       msg("Fully checked · Enter: next frame", true);

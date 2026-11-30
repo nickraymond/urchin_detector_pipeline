@@ -16,12 +16,12 @@
 {% if classes_broken %}
 <section class="problem"><p>classes.yaml has problems: fix them on the <a href="/p/{{ info.name }}/labeling">Labeling
   page</a> first.</p></section>
-{% elif not frames %}
+{% elif not any_frames %}
 <p>No labeled frames yet: run SAM on the <a href="/p/{{ info.name }}/labeling">Labeling page</a> first.</p>
 {% else %}
 <p class="hint">Open a frame to review it in the large viewer. Click a mask to select it (white outline); pick its
   class in the box, <b>X</b> deletes it, <b>Enter</b> accepts the frame (and ticks "fully checked" for the urchin types and sea star unless you unticked one),
-  <b>Enter</b> again ticks "fully checked" for every class, and once more opens the next frame to do, <b>Z</b> undoes the last step on this
+  <b>Enter</b> again ticks "fully checked" for every class, areas included (only for a frame you checked in full), and once more opens the next frame to do, <b>Z</b> undoes the last step on this
   frame, <b>`</b> hides the side panel, <b>Space</b> hides all masks (the raw frame), <b>[</b> <b>]</b> zoom the close-up, <b>Tab</b> jumps to the next untagged urchin and zooms on it (with none left: the next object; <b>Shift+Tab</b> the previous), the urchin
   type keys (<b>P</b> purple, <b>R</b> red, <b>B</b> black: the first letter of each type) tag the selected urchin and
   move on, "Tag all remaining" tags the rest at once, <b>F</b> full screen, &larr; &rarr; the other frames. A frame with an untagged urchin (grey) cannot be
@@ -42,10 +42,17 @@
 </table>
 <h2>Frames</h2>
 <form method="get" action="/p/{{ info.name }}/labels" class="inline" id="label-sort">
-  <label>Order <select name="sort">
+  <p id="label-has">Frames with {% for c in class_list if c.kind == "object" %}<label><input type="checkbox" name="has" value="{{ c.id }}"{% if c.id in has %} checked{% endif %}> {{ c.name }}</label>&nbsp; {% endfor %}</p>
+  <p><label>Order <select name="sort">
     <option value=""{% if not sort %} selected{% endif %}>by name</option>
+    <option value="most"{% if sort == "most" %} selected{% endif %}>most objects first</option>
+    <option value="fewest"{% if sort == "fewest" %} selected{% endif %}>fewest objects first</option>
     {% for c in class_list if c.kind == "object" %}<option value="sam-{{ c.id }}"{% if sort == "sam-" ~ c.id %} selected{% endif %}>most SAM objects first: {{ c.name }}</option>{% endfor %}
-  </select></label> <button class="small">Show</button></form>
+  </select></label> <button class="small">Show</button></p></form>
+{% if listed %}
+<p id="filter-note"><b>{{ frames | length }}</b> frames{% if has %} with {% for c in class_list if c.id in has %}{{ c.name }}{% if not loop.last %} and {% endif %}{% endfor %}{% endif %}.
+  <span class="hint">Objects = {% if has %}the ticked classes{% else %}every object class{% endif %} after review (an urchin type also counts untagged urchins); reload to re-sort after edits.</span></p>
+{% endif %}
 {% if by_sam %}{% set b = by_sam %}
 <p id="sam-sort-note"><b>{{ b.class.name }}</b>: <b>{{ b.have }}</b> objects already on frames that count (accepted, fully
   checked for {{ b.class.name }}, split check not "no"), against the target of {{ b.target[0] }}–{{ b.target[1] }}.
@@ -58,11 +65,12 @@
   order would give{% if b.class.sam_group %}; "up to +N" is the untagged urchins of those frames, which tagging may add{% endif %}. Nothing here
   changes a frame; "fully checked" is set in the viewer as before.</p>{% endif %}
 <table class="stages" id="label-frames">
-  <thead><tr><th>#</th><th>Frame</th><th>Status</th>{% if by_sam %}<th>{{ by_sam.class.name }} objects</th><th>Counts now</th><th>Running</th>{% endif %}<th></th></tr></thead>
+  <thead><tr><th>#</th><th>Frame</th><th>Status</th>{% if listed %}<th>Objects</th>{% endif %}{% if by_sam %}<th>{{ by_sam.class.name }} objects</th><th>Counts now</th><th>Running</th>{% endif %}<th></th></tr></thead>
   <tbody>
   {% for f in frames %}
   <tr data-file="{{ f.file }}"{% if by_sam and by_sam.reach.get(by_sam.target[0]) == loop.index0 %} class="sam-reach"{% endif %}><td>{{ loop.index }}</td><td>{{ f.file }}</td>
     <td class="st">{% if f.accepted %}accepted{% else %}to do{% endif %}</td>
+    {% if listed %}<td class="n-count">{{ f.count }}</td>{% endif %}
     {% if by_sam %}<td>{{ f.objects }}{% if f.untagged %} <span class="hint">({{ f.tagged }} tagged, {{ f.untagged }} untagged)</span>{% endif %}</td>
     <td>{% if f.counted %}yes{% else %}<span class="hint">no</span>{% endif %}</td>
     <td>{{ f.running }}{% if f.up_to %} <span class="hint">(up to +{{ f.up_to }})</span>{% endif %}{% if by_sam.reach.get(by_sam.target[0]) == loop.index0 %} <b>· {{ by_sam.target[0] }} reached</b>{% endif %}{% if by_sam.reach.get(by_sam.target[1]) == loop.index0 %} <b>· {{ by_sam.target[1] }} reached</b>{% endif %}</td>{% endif %}
@@ -141,7 +149,7 @@
     <footer class="rv-foot">
       <div class="rv-msg" id="rv-msg" role="status"></div>
       <div class="rv-actions">
-        <button type="button" class="rv-btn rv-primary" data-rv="accept" title="Enter: accept · Enter again: fully checked · again: next to do">Accept <kbd>Enter</kbd></button>
+        <button type="button" class="rv-btn rv-primary" data-rv="accept" title="Enter: accept · Enter again: fully checked for every class, areas too (only for a frame checked in full) · again: next frame">Accept <kbd>Enter</kbd></button>
         <button type="button" class="rv-btn" data-rv="reopen" hidden>Back to do</button>
         <button type="button" class="rv-btn" data-rv="undo" title="Undo the last step on this frame (Z)">Undo <kbd>Z</kbd></button>
       </div>

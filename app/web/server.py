@@ -1136,13 +1136,24 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         return with_project(request, name, work)
 
     @app.get("/p/{name}/labels", response_class=HTMLResponse)
-    def labels_page(request: Request, name: str, error: str = "", sort: str = ""):
+    def labels_page(request: Request, name: str, error: str = "", sort: str = "",
+                    has: list[int] = Query([])):
         def work(cfg, info, conn):
             cl = review_classes(info)
             frames = review_labels.frame_list(info["folder"], conn) if cl else []
+            todo = sum(1 for f in frames if not f["accepted"])
+            any_frames = bool(frames)   # a filter may list none of them
+            # Nick 2026-11-30: only frames holding every ticked class; most / fewest of them first
+            listed, filter_error = None, ""
+            if cl and (has or sort in review_labels.ORDERS):
+                try:
+                    listed = review_labels.filter_order(info["folder"], conn, cl, has, sort)
+                    frames = listed
+                except review_state.ReviewError as e:
+                    filter_error = str(e)
             # Lead 6 (S8): "most SAM objects first" for one class, with the running count toward the target
             by_sam, sort_error = None, ""
-            if cl and sort.startswith("sam-"):
+            if cl and sort.startswith("sam-") and listed is None:
                 try:
                     by_sam = review_labels.sam_order(info["folder"], conn, cl, int(sort[4:]))
                     frames = by_sam["frames"]
@@ -1150,10 +1161,11 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                     sort_error = str(e) if isinstance(e, review_state.ReviewError) else f"Unknown sort {sort!r}."
             return templates.TemplateResponse(request, "review_labels.html", {
                 "cfg": cfg, "info": info, "frames": frames, "class_list": cl or [],
-                "classes_broken": cl is None, "error": error or sort_error, "sort": sort if by_sam else "",
-                "by_sam": by_sam,
+                "classes_broken": cl is None, "error": error or sort_error or filter_error,
+                "sort": sort if by_sam or listed is not None else "", "by_sam": by_sam,
+                "listed": listed is not None, "has": has if listed is not None else [],
                 "missing_types": classes.missing_types(info["folder"], cl) if cl else [],
-                "todo": sum(1 for f in frames if not f["accepted"]),
+                "todo": todo, "any_frames": any_frames,
                 "totals": review_labels.totals(info["folder"], conn, cl) if cl else [],
                 "colours": {c["id"]: classes.colour(c["id"]) for c in cl or []}})
         return with_project(request, name, work)
