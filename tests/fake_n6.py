@@ -19,9 +19,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import hashlib  # noqa: E402
 
 from app.bench import romfs  # noqa: E402
-from tests import fake_several  # noqa: E402
+from tests import fake_images, fake_several  # noqa: E402
 from app.bench.agent.bench_agent import synthetic_bytes  # noqa: E402
 
+NAME = "N6"
 SERIAL = "FAKE0N6SERIAL"
 
 
@@ -68,6 +69,10 @@ Path(port).touch()
 
 def mpremote(s, args):
     port = args[1]
+    if s.get("mode", "app") == "app" and ("Pyboard" in port) == (NAME == "N6"):   # D116a: the image scripts, run
+        done = fake_images.answer(s, args)
+        if done is not None:
+            return done
     code = args[-1] if args[-2:-1] == ["exec"] else ""
     if code.count("'stage': ") > 1:                    # one exec (D83e): every stage in one script, run in turn
         ends = [code.index("\n", m.end()) + 1 if "\n" in code[m.end():] else len(code)

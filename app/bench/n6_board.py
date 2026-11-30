@@ -102,6 +102,54 @@ def camera_several(board, how: str, paths: dict, n: int) -> dict:
         raise
 
 
+# D116a: OpenMV's dtype letters (py_ml.c) as numpy dtypes
+OMV_NP = {"b": "int8", "B": "uint8", "h": "int16", "H": "uint16", "f": "float32"}
+
+
+def camera_infer(board, name: str, tiles: list) -> list[list]:
+    """D116a (Lead call, lead 6): one image's tiles through one model on a camera, in one exec. The model's input and
+    output tensors are asked once (ml.Model's own shape, dtype, scale and zero point); each tile becomes that input's
+    bytes on the laptop with the Pi's `tile_input`; the tiles go to the Pi as one file and are read by the board from
+    the Pi's mounted folder; each tile's sha256 is checked on the board (input_differs); the raw outputs come back. A
+    failure runs the board's built-in way back first, as a window's does."""
+    import base64
+    import tempfile
+
+    import numpy as np
+
+    from app.bench.agent.bench_agent import tile_input
+    board.connect()
+    path = board._paths([name])[name]
+    serial = {"dfu_serial": board.dfu_serial} if board.dfu_serial else {}
+    try:
+        info = board.image_io.get(path)
+        if info is None:
+            info = board.image_io[path] = board.transport.request("image_info", kind=board.kind, path=path, **serial)
+        shape, dtype = info["input_shape"][0], OMV_NP.get(info["input_dtype"][0])
+        if dtype is None or len(info["input_shape"]) != 1:
+            raise BoardError(LOAD_FAILED, f"{name} on the {board.kind}: one input of a known dtype is needed, it has "
+                                          f"{info['input_shape']} {info['input_dtype']}")
+        blobs = [tile_input(np, np.ascontiguousarray(t, np.uint8), shape, dtype,
+                            (info["input_scale"][0], info["input_zero_point"][0])).tobytes() for t in tiles]
+        with tempfile.TemporaryDirectory(prefix="bench-tiles-") as tmp:
+            local = Path(tmp) / "tiles.bin"
+            local.write_bytes(b"".join(blobs))
+            board.transport.put(local, TILES_NAME)
+            got = board.transport.request(
+                "images", kind=board.kind, path=path, tiles=len(blobs), tile_bytes=len(blobs[0]),
+                tiles_file=TILES_NAME, tiles_sha256=hashlib.sha256(local.read_bytes()).hexdigest(),
+                tile_sha256=[hashlib.sha256(b).hexdigest() for b in blobs], output_shape=info["output_shape"],
+                output_dtype=info["output_dtype"], **serial)
+    except BoardError as e:
+        board._restore_after(e)
+        raise
+    return [[np.frombuffer(base64.b64decode(o["b64"]), o["dtype"]).reshape(o["shape"]) for o in row]
+            for row in got["tiles"]]
+
+
+TILES_NAME = "image_tiles.bin"         # D116a: one image's int8 tiles, copied to the agent's models/ and removed there
+
+
 class Backup:
     """The backup's partition, checked before anything is built or sent (the N6's; the AE3's with `board` "AE3" and
     its model alignment 16, S7 bite 5b)."""
@@ -161,6 +209,7 @@ class N6Board(PiBoard):
         self.dfu_serial, self.csi_first = dfu_serial, csi_first         # D83c: the CSI snapshot before ml.Model
         self.one_exec = one_exec                     # the hang probe (Lead call): every stage in one exec
         self.work_dir = Path(work_dir or data_dir)
+        self.image_io: dict = {}                  # D116a: each model path's tensors, asked once
         self.backup_path, self.backup_sha256, self.partition = Path(backup), backup_sha256, partition
         self.base_label = base_label             # a unit's own base (n6_base): its name and firmware in every message
         self.base_firmware = base_firmware       # set only for a unit's own base (D82i): the undo texts then name it
@@ -295,6 +344,12 @@ class N6Board(PiBoard):
 
     def together(self, names: list[str], n: int) -> dict:
         return camera_several(self, "together", self._paths(names), n)
+
+    def infer(self, name: str, tile) -> list:
+        return camera_infer(self, name, [tile])[0]
+
+    def infer_tiles(self, name: str, tiles: list) -> list[list]:
+        return camera_infer(self, name, tiles)
 
     def sequence(self, names: list[str], n: int) -> dict:
         return camera_several(self, "sequence", self._paths(names), n)

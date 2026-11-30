@@ -261,7 +261,7 @@ def _images_stage(board, c: dict, folder: Path, ctl) -> bool:
             sample = {"image": im["path"], "width": im["width"], "height": im["height"],
                       "boxes": [[0, *b] for b in im["boxes"]]}
             got, size, tiles_ = cut(sample, prep["factor"], prep["canvas"], prep["overlap"])
-            outs = [board.infer(m["name"], tile) for _, _, tile in tiles_]
+            outs = board.infer_tiles(m["name"], [tile for _, _, tile in tiles_])
             arrays = {f"out{k}": np.stack([o[k] for o in outs]) for k in range(len(outs[0]))}
             rel = f"outputs/{m['name']}/{n}.npz"
             tmp = folder / f"{rel}.tmp.npz"
