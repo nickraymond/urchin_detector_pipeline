@@ -304,6 +304,28 @@ gc.collect()
 print('NB:' + json.dumps({'stage': %(k)d, 'us_total': total, 'us_min': lo, 'us_max': hi, 'mem_after': gc.mem_free()}))
 """),
 ]
+# Lead 6 (after QE 13's card 40 checks): "each inference kept" swaps the last stage for this one. Each inference's
+# time goes in a list made before the loop ([0] * n: small ints, no allocation per inference); the list is printed
+# with the totals. Its overhead is measured on a rig card before its numbers are compared (a diagnostic until then).
+EACH_STAGE = ("N windows, each inference kept", """
+m.predict([img])
+total = 0
+lo = hi = None
+us = [0] * %(n)d
+j = 0
+for _ in range(%(n)d):
+    t = time.ticks_us()
+    m.predict([img])
+    d = time.ticks_diff(time.ticks_us(), t)
+    us[j] = d
+    j += 1
+    total += d
+    lo = d if lo is None or d < lo else lo
+    hi = d if hi is None or d > hi else hi
+gc.collect()
+print('NB:' + json.dumps({'stage': %(k)d, 'us_total': total, 'us_min': lo, 'us_max': hi, 'mem_after': gc.mem_free(),
+                          'us_each': us}))
+""")
 # Lead call D83c (lead 2): an N6 card's "csi first" adds this stage between the imports and ml.Model, as the earlier
 # work's ml/deploy_probe.py did (its csi0 lines). The snapshot is only taken; the input stays the seeded image (D83a).
 CSI_STAGES = [("csi start", """
@@ -1121,6 +1143,8 @@ class Agent:
             raise Stop(LOAD_FAILED, "a window needs at least one inference")
         fill = {"path": path, "n": n, "seed": SEED, "a": LCG_A, "c": LCG_C, "m": LCG_M}
         stages = STAGES[:1] + (CSI_STAGES if csi_first else []) + STAGES[1:]      # D83c (the N6 only)
+        if req.get("each"):                          # each inference kept (lead 6): the last stage swapped
+            stages = stages[:-1] + [EACH_STAGE]
         end = req.get("end_in_exec")
         if end:                                      # Q3: only an AE3 /flash timing in one exec, only our own files
             remove = list(req.get("remove") or [])
@@ -1147,6 +1171,7 @@ class Agent:
                 "mem_after_load": got["mem_after_load"], "mem_after": got["mem_after"], "input_shape": got["input_shape"],
                 "input_sha256": got.get("input_sha256"), "input_bytes": got.get("input_bytes"),
                 "stages": [name for name, _ in stages], "one_exec": bool(req.get("one_exec")),
+                **({"ms_each": [u / 1000 for u in got["us_each"]]} if req.get("each") else {}),
                 **({"end": self._end_after_reset(got)} if end else {})}
 
     def _end_after_reset(self, got):
@@ -1393,7 +1418,8 @@ class Agent:
                 last = time.monotonic()
         return {"n": n, "warmups": WARMUPS, "threads": threads, "ms_mean": sum(each) / n, "ms_min": min(each),
                 "ms_max": max(each), "mem_before_load": self.mem_before_load, "mem_after_load": self.mem_after_load,
-                "mem_after": proc_kib("/proc/meminfo", "MemAvailable"), "vm_hwm": proc_kib("/proc/self/status", "VmHWM")}
+                "mem_after": proc_kib("/proc/meminfo", "MemAvailable"), "vm_hwm": proc_kib("/proc/self/status", "VmHWM"),
+                **({"ms_each": each} if req.get("each") else {})}     # the Pi keeps them anyway: no other script
 
     def op_together(self, req):
         """S7 bite 6b: the Pi holds every loaded model in this one process at once (op_load opened them all); each is

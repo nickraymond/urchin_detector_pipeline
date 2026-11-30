@@ -761,6 +761,12 @@ against the fake board only; the rig test session runs each board's first card a
 - [ ] before any N6 write, the board's alt 3 is read and checked equal to the base (unit's own or the rig's); a
       difference stops the card with nothing written (QE 13, card 37 pre-review; needs an agent read of alt 3)
 
+**Each inference kept** (lead 6, after QE 13's card 40 checks: a few 57-78 ms inferences per window at 256 px and up)
+- [x] a card option, off by default (D83i): each inference's time kept on the board; p50, p95, p99 and the count over
+      2 × the window median in `timing.jsonl`, the times in `inferences.jsonl`, the figures on the card page; a
+      camera card with it on is a diagnostic *(S7 builder 6)*
+- [ ] its overhead measured on a rig card (the lead) before its numbers are compared
+
 **Bite 7 — Power add-on** (D86)
 - [~] without a meter every run shows "not measured"; a meter listed for a unit adds `power.jsonl`, gross and net
       energy per inference and a power-over-time chart; "not validated" until a saved known-load check; fake meter
@@ -1017,6 +1023,8 @@ the same test frames, and which frames each one gets wrong.
       classes not fully checked on a frame (`seg_masks/` cannot show them; the flags are in `frame_metrics.csv`)
 - [ ] per-pixel segmenter from `seg_masks/`, classes as in S8 with every other pixel as "other";
       cover error in percentage points per class (share within 10 points), IoU per class, largest object % error
+      *(bite 1, S10 builder 7: the trainer (plainseg S / M, a train job on synthetic masks), IoU and cover within 10
+      points at validation; DESIGN §S10 "As built, bite 1". Next: the Train page's area classes, evaluate and Compare)*
 - [ ] instance segmenter from the COCO outlines: on the laptop, and for the N6 if `yoloxproto` or RTMDet-Ins-tiny
       runs there in S7 (Nick, build2 spec answer 16: own permissive instance segmenters for the N6); its counts
       and cover scored like the other two
