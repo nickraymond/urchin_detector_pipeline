@@ -87,6 +87,23 @@ def test_a_board_that_resets_mid_image_says_how_far_it_got(cam):
     assert e.value.stop == (BOARD_RESET if b.kind == "n6" else RESTORE_FAILED)
 
 
+def test_cut_output_lines_are_asked_again_by_index(cam):
+    """Lead 6 (unit 1, card 16): output lines cut mid-line over serial while the exec ends with exit 0. Each line has
+    its tile, output, chunk and a hash; the tiles with a missing or bad line run again, printing only those lines."""
+    b, state, ts = cam["board"], cam["state"], tiles()
+    fault(state, cut_lines=1)
+    got = b.infer_tiles(cam["model"].name, ts)
+    for row, t in zip(got, ts):
+        assert all((a == e).all() for a, e in zip(row, want(t)[0]))
+    assert json.loads((state / "image_runs").read_text())[-2:] == [3, 1]   # all three, then only the cut one's tile
+    again = [c for c in calls(state) if "mount" in c][-1][-1]
+    assert "for k, only in [[1, [[1, 0]]]]:" in again                      # tile 2's second output, chunk 0
+    fault(state, cut_lines=9, cut_all=1)
+    with pytest.raises(BoardError, match="output lines still missing or cut after 3 execs") as e:
+        b.infer_tiles(cam["model"].name, ts)
+    assert e.value.stop == "script_failed"
+
+
 def test_the_tile_folder_is_only_a_runs_folder_in_ram(tmp_path, monkeypatch):
     agent = ag.Agent(tmp_path / "agent", "fake")
     monkeypatch.setattr(ag, "RAM_ROOT", "")

@@ -2029,6 +2029,14 @@ whole and runs the card's way back, as a window's does (on the AE3 /flash route 
 restore_failed). Each tile is given 30 s (a guess until the first card). Tests run the board script itself in CPython
 (`tests/fake_images.py`, stand-ins for ml, gc and ulab); that ulab yields Python ints when an int8 array is iterated is
 assumed there, not read: the first 1-image card shows it.
+
+**D116a, output lines** (lead 6, after unit 1's card 16 on the AE3: 96 of about 1,730 output lines arrived cut mid-line
+while the exec ended with exit 0; builder 11): each output line is `NV:<tile>,<output>,<chunk>,<8 hex of the payload's
+sha256>,<JSON list of 48 values>` (about 200 characters). The agent keeps only lines whose hash and length check, and runs
+the tiles with a missing or bad line again in a new exec over the same mounted tiles, printing only those chunks (at
+most 2 more execs; then script_failed with the count). An exit 0 whose last marker was cut is a missing line, not a
+fault. A tile whose sha256 differs on the board prints `NX:` and stops the exec (input_differs). Same on the N6; still no
+`tobytes` + base64.
 ### S5 bite 7 (D45): areas on the whole frame vs tiles; anemone prompts (2026-11-25)
 
 Real SAM 3 on the Apple GPU, 10 frames from 4 videos (Caspar South 2025, Fullers 2022, Mendocino 2025 at
