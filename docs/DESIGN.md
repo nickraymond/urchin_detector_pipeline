@@ -931,6 +931,24 @@ environment with the fix. The predictor uses the trainer's normalisation and RF-
 the job's floor, never the extra logit, and no NMS inside a tile (a DETR gives one box per object; the job merges the
 seams as for YOLOX). As the trainer does (QE PR 181), it refuses the network before `rfdetr` is imported and forces both
 offline variables; eval.json records `network_attempts` (0).
+### S10 (segmenter and instance segmenter) — as built bite by bite
+
+**As built, bite 1** (S10 builder 7; `app/train/segmenter.py`, `loaders.segmenter_samples`, `plainseg.train_arch`,
+`MODEL_TYPES["plainseg-s"/"plainseg-m"]`): the per-pixel segmenter, our plain conv net (D57; the one segmenter that
+placed whole on both NPUs in S6's compile table; no segmenter has been timed on a real board yet). It learns from the
+version's `seg_masks/` (pixel = export class id, 0 = unknown, D22 / D41): index 0 is **"other"** (unknown and every
+class the run does not pick), then the run's classes (objects and areas: the Train page takes area classes for a
+segmenter). Frames with split check "no" are kept (they count for cover, D41); frames with none of the run's classes
+fully checked are left out. **Partly checked frames** (`PARTLY_CHECKED = "ignore other"`, the builder's REC for S10's
+Lead call on "unknown", with lead 6): pixels of an unchecked run class and "other" pixels are left out of the loss;
+the checked classes' pixels count; validation uses fully checked frames only. Whole frames, shrunk to the canvas on
+their longer side and padded (padding never scored); left-right flip and brightness 0.8-1.2 by (seed, epoch, index);
+cross-entropy on the 1/4 scores upsampled to the input; SGD + Nesterov with cosine decay; each validated epoch gives
+mean IoU, IoU per class and the share of frames within 10 points of cover per class; best.pt by mean IoU. The
+Apple GPU is used after YOLOX's gradient check (limit 0.05; measured 0.0039). Measured on synthetic frames (42
+training frames, 64 px, 80 epochs, 17 s on the Apple GPU): mean IoU 0.98, urchin 0.93, kelp 1.0. Not yet: its Train
+page row (the page's class list still shows object classes only), evaluation and Compare (S10 bite 2).
+
 ### Planned for S7 (what runs where, on the boards) — Build 2 lead 2's plan, 2026-11-27 (CLAUDE.md rule 7); becomes as-built as bites land
 
 **What is reused** from `ADIN_SPI_OpenMV` (Nick's earlier work; read 2026-11-27 by a research helper for the lead,

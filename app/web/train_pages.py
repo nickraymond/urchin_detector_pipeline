@@ -66,7 +66,9 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
         with a message for the page when the run cannot be made."""
         manifest, _ = loaders.load(folder, version)
         on_outside = form.get("data") == "outside"      # pre-training: one class, no class pick
-        ids = [] if on_outside else loaders.check_classes(manifest, form.getlist("classes"))
+        segmenter = train_job.MODEL_TYPES.get(model_type, {}).get("kind") == "segmenter"   # S10: areas too
+        check = loaders.check_seg_classes if segmenter else loaders.check_classes
+        ids = [] if on_outside else check(manifest, form.getlist("classes"))
         records = start_records(folder)
         began = starting.record({"kind": start_kind, "model": start_model}, records)
         key, recipe = train_job.build_recipe(model_type, dict(form), manifest, ids, began)

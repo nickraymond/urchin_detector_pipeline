@@ -22,6 +22,14 @@ NOTE = ("our own untrained design: it shows whether this kind of model can place
         "published model with a known accuracy")
 
 
+OTHER = "other"          # S10: index 0 of a trained segmenter: unknown (id 0) and every class the run does not learn
+
+
+def train_arch(size: str, input_px: int, classes: list[str]) -> dict:
+    """The Train page's form (app/train/job.py build_recipe; S10 bite 1): "other" first, then the run's classes."""
+    return arch(size, input_px, [OTHER, *classes])
+
+
 def arch(size: str, input_px: int, classes: list[str]) -> dict:
     return {
         "kind": "segmenter", "family": "plainseg", "size": size, "variant": {},
