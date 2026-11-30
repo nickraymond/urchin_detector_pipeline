@@ -4,7 +4,7 @@ for ulab's), and /remote read from the folder `mpremote mount` names: so the boa
 The fake model: one input (1, 8, 8, 3) int8 (scale 1.0, zero point -128, as the trained nano's); two int8 outputs,
 (1, 2, 2, 6) and (1, 1, 1, 6), made from the sha256 of the input bytes (`outputs_for`). Faults: image_flip (the board's
 buffer differs from the file: a byte flipped after the read), image_reset_at (the board drops into its bootloader at
-tile k, from 0)."""
+tile k, from 0), cut_lines (n execs whose every 7th output line is cut mid-line; with cut_all, every one)."""
 
 import hashlib
 import io
@@ -102,6 +102,15 @@ def answer(s, args):
                 sys.modules.pop(k, None)
             else:
                 sys.modules[k] = v
-    print(out.getvalue(), end="")
+    text = out.getvalue()
+    lines = text.split("\n")
+    nv = [i for i, line in enumerate(lines) if line.startswith("NV:")]
+    if nv and s.take("cut_lines"):               # lead 6, card 16: every 7th output line arrives cut mid-line
+        for i in (nv if s.faults.get("cut_all") else nv[3::7]):
+            lines[i] = lines[i][:len(lines[i]) // 2]
+        text = "\n".join(lines)
+    print(text, end="")
+    runs = json.loads(s.get("image_runs", "[]"))
+    s.put("image_runs", json.dumps(runs + [len(seen)]))
     s.put("image_tiles", json.dumps([hashlib.sha256(b).hexdigest() for b in seen]))
     return 0

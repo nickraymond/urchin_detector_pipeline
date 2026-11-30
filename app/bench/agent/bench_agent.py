@@ -452,6 +452,11 @@ print('NB:' + json.dumps({'input_shape': [list(s) for s in m.input_shape], 'inpu
                           'output_scale': list(m.output_scale), 'output_zero_point': list(m.output_zero_point),
                           'mem_free': gc.mem_free()}))
 """
+# Lead 6 (unit 1, card 16 on :8023): over the AE3's serial link 96 of about 1,730 output lines arrived cut mid-line
+# while the exec ended with exit 0. So each line is short and fixed in size (IMAGE_CHUNK values), says which tile,
+# output and chunk it is, and carries the first 8 hex of its payload's sha256; the agent re-runs, in a new exec over the
+# same mounted tiles, only the tiles whose chunks are missing or bad, printing only those chunks (IMAGE_RETRIES times
+# at most). Same on the N6. Still no `tobytes` + base64 (it faulted the stock N6).
 IMAGE_SCRIPT = """
 import gc, json, ml, hashlib, binascii
 m = ml.Model(%(path)r)
@@ -460,21 +465,24 @@ buf = bytearray(%(nbytes)d)
 print('NB:' + json.dumps({'stage': 1, 'mem_after_load': gc.mem_free()}))
 def fill(b, shape, dtype):
     b[:] = buf
+C = %(chunk)d
 def raw(model, inputs, outputs):
     for i, o in enumerate(outputs):
         f = o.flatten()
-        n = len(f)
-        print('NO:' + json.dumps({'t': k, 'o': i, 'n': n}))
-        for j in range(0, n, %(chunk)d):
-            print('NV:' + json.dumps([v for v in f[j:j + %(chunk)d]]))
+        for j in range(0, len(f), C):
+            if only is not None and [i, j // C] not in only:
+                continue
+            p = json.dumps([v for v in f[j:j + C]])
+            h = binascii.hexlify(hashlib.sha256(p.encode()).digest()).decode()[:8]
+            print('NV:%%d,%%d,%%d,%%s,%%s' %% (k, i, j // C, h, p))
 want = %(want)r
 ok = True
-for k in range(%(tiles)d):
+for k, only in %(todo)r:
     with open('%(base)s/%%d.bin' %% k, 'rb') as fh:
         got = fh.readinto(buf)
     sha = binascii.hexlify(hashlib.sha256(buf).digest()).decode()
-    print('NT:' + json.dumps({'t': k, 'bytes': got, 'sha256': sha}))
     if sha != want[k]:
+        print('NX:' + json.dumps({'t': k, 'bytes': got, 'sha256': sha}))
         ok = False
         break
     m.predict([fill], callback=raw)
@@ -482,7 +490,8 @@ for k in range(%(tiles)d):
 if ok:
     print('NB:' + json.dumps({'stage': 2, 'mem_after': gc.mem_free()}))
 """
-IMAGE_CHUNK = 256                # values per printed line
+IMAGE_CHUNK = 48                 # values per printed line (about 200 characters)
+IMAGE_RETRIES = 2                # new execs for missing or bad lines, at most
 TILES_DIR = re.compile(r"^urchin_tiles_[A-Za-z0-9_-]{1,80}$")    # the run's tile folder in RAM (lead 6)
 RAM_ROOT = ""                    # tests only (--ram-root): where the RAM folder is made
 IMAGE_TILE_S = 30.0              # per tile in an image's exec (a 256 px int8 tile read over the mount, one predict, its
@@ -1441,69 +1450,99 @@ class Agent:
 
     def camera_images(self, board, req):
         """One image's tiles through one model in ONE exec: the tiles the laptop put in the run's RAM folder
-        (<k>.bin, op_tile_put) are mounted as /remote; each is read into the input buffer, its sha256 printed
-        (input_differs when it is not the laptop's, checked before its outputs are used), run, and its raw outputs
-        printed. The image's tile files are removed afterwards; the folder stays until the card's end step."""
+        (<k>.bin, op_tile_put) are mounted as /remote; the board checks each tile's sha256 against the laptop's before
+        its predict (input_differs: it stops) and prints its raw outputs in short numbered lines with a hash each. Tiles
+        with missing or bad lines are run again, in a new exec, printing only those lines (IMAGE_RETRIES at most). The
+        image's tile files are removed afterwards; the folder stays until the card's end step."""
         path, n, size = self._camera_path(req), int(req["tiles"]), int(req["tile_bytes"])
         tdir = self._tiles_dir(req)
         have = [os.path.getsize(os.path.join(tdir, f"{k}.bin")) if os.path.isfile(os.path.join(tdir, f"{k}.bin")) else None
                 for k in range(n)]
         if n < 1 or size < 1 or have != [size] * n:
             raise Stop(LOAD_FAILED, f"the tile folder holds {have}, not {n} tiles of {size:,} bytes")
+        shapes = req["output_shape"]
+        sizes = [1] * len(shapes)
+        for o, sh in enumerate(shapes):
+            for v in sh:
+                sizes[o] *= int(v)
+        chunks = {}                                   # (tile, output, chunk) -> values
+        expect = {(t, o, c) for t in range(n) for o in range(len(shapes))
+                  for c in range((sizes[o] + IMAGE_CHUNK - 1) // IMAGE_CHUNK)}
+        todo, bad_total, runs, marks = [[k, None] for k in range(n)], 0, 0, {}
         try:
             port = board.find()
-            script = IMAGE_SCRIPT % {"path": path, "nbytes": size, "chunk": IMAGE_CHUNK, "tiles": n, "base": "/remote",
-                                     "want": [str(w) for w in req["tile_sha256"]]}     # checked ON the board, before predict
-            rc, out = board.run([board.mpremote, "connect", port, "mount", tdir, "exec", script],
-                                TOOL_S + IMAGE_TILE_S * n, tail=1 << 30)
+            while todo:
+                script = IMAGE_SCRIPT % {"path": path, "nbytes": size, "chunk": IMAGE_CHUNK, "base": "/remote",
+                                         "want": [str(w) for w in req["tile_sha256"]], "todo": todo}
+                rc, out = board.run([board.mpremote, "connect", port, "mount", tdir, "exec", script],
+                                    TOOL_S + IMAGE_TILE_S * len(todo), tail=1 << 30)
+                runs += 1
+                bad, marks = self._image_lines(board, out, chunks, sizes, req)
+                bad_total += bad
+                missing = sorted(expect - set(chunks))
+                if rc != 0:                           # an exit 0 whose last marker was cut is a missing line, not a fault
+                    self._image_fault(board, port, rc, out, n, missing)
+                if not missing:
+                    break
+                if runs > IMAGE_RETRIES:
+                    raise Stop(SCRIPT_FAILED, f"the {board.NAME}'s image exec: {len(missing)} output lines still missing "
+                                              f"or cut after {runs} execs ({bad_total} bad lines in all)",
+                               tiles_done=n - len({t for t, _, _ in missing}))
+                per = {}
+                for t, o, c in missing:
+                    per.setdefault(t, []).append([o, c])
+                todo = [[t, oc] for t, oc in sorted(per.items())]
         finally:
             for k in range(n):
                 p = os.path.join(tdir, f"{k}.bin")
                 if os.path.exists(p):
                     os.remove(p)
-        return self._image_outputs(board, port, rc, out, req)
+        dtypes, tiles = req["output_dtype"], []
+        for t in range(n):
+            row = []
+            for o in range(len(shapes)):
+                code, np_name = OMV_DTYPES[dtypes[o]]
+                vals = [v for c in range((sizes[o] + IMAGE_CHUNK - 1) // IMAGE_CHUNK) for v in chunks[(t, o, c)]]
+                row.append({"shape": shapes[o], "dtype": np_name,
+                            "b64": base64.b64encode(array.array(code, vals).tobytes()).decode("ascii")})
+            tiles.append(row)
+        return {"tiles": tiles, "mem_after_load": marks.get("mem_after_load"), "mem_after": marks.get("mem_after"),
+                "lines": {"execs": runs, "bad": bad_total}}
 
-    def _image_outputs(self, board, port, rc, out, req):
-        n, want = int(req["tiles"]), list(req["tile_sha256"])
-        shapes, dtypes = req["output_shape"], req["output_dtype"]
-        tiles, vals, head, marks = [[None] * len(shapes) for _ in range(n)], [], None, {}
-        sha_seen = {}
-
-        def close():
-            if head is not None:
-                code, np_name = OMV_DTYPES[dtypes[head["o"]]]
-                tiles[head["t"]][head["o"]] = {"shape": shapes[head["o"]], "dtype": np_name, "n": head["n"], "got": len(vals),
-                                               "b64": base64.b64encode(array.array(code, vals).tobytes()).decode("ascii")}
+    def _image_lines(self, board, out, chunks, sizes, req):
+        """Each good NV line into `chunks`; returns (lines cut or bad, the NB markers). An NX line is input_differs."""
+        n, want, bad, marks = int(req["tiles"]), list(req["tile_sha256"]), 0, {}
         for line in out.splitlines():
             if line.startswith("NV:"):
-                vals.extend(json.loads(line[3:]))
-            elif line.startswith("NO:"):
-                close()
-                head, vals = json.loads(line[3:]), []
-            elif line.startswith("NT:"):
-                close()
-                head = None
-                t = json.loads(line[3:])
-                sha_seen[t["t"]] = t
+                try:
+                    t, o, c, h, p = line[3:].split(",", 4)
+                    t, o, c = int(t), int(o), int(c)
+                    vals = json.loads(p)
+                    whole = min(IMAGE_CHUNK, sizes[o] - c * IMAGE_CHUNK)
+                    if hashlib.sha256(p.encode()).hexdigest()[:8] != h or len(vals) != whole or not 0 <= t < n:
+                        raise ValueError
+                except (ValueError, IndexError):
+                    bad += 1
+                    continue
+                chunks[(t, o, c)] = vals
+            elif line.startswith("NX:"):
+                try:
+                    x = json.loads(line[3:])
+                except ValueError:
+                    x = {"t": -1, "sha256": "?", "bytes": "?"}
+                k = int(x.get("t", -1))
+                raise Stop(INPUT_DIFFERS, f"tile {k + 1} of {n} on the {board.NAME} has sha256 {str(x.get('sha256'))[:16]}… "
+                                          f"({x.get('bytes')} bytes read), the laptop sent "
+                                          f"{want[k][:16] if 0 <= k < n else '?'}…: the board did not run it")
             elif line.startswith(MARK):
-                close()
-                head = None
                 try:
                     marks.update(json.loads(line[len(MARK):]))
                 except ValueError:
                     pass
-        close()
-        for k, t in sorted(sha_seen.items()):
-            if t["sha256"] != want[k]:
-                raise Stop(INPUT_DIFFERS, f"tile {k + 1} of {n} on the {board.NAME} has sha256 {t['sha256'][:16]}… "
-                                          f"({t['bytes']} bytes read), the laptop sent {want[k][:16]}…")
-        complete = all(o is not None and o["got"] == o["n"] for row in tiles for o in row)
-        if rc == 0 and complete and marks.get("stage") == 2:
-            for row in tiles:
-                for o in row:
-                    o.pop("got")
-            return {"tiles": tiles, "mem_after_load": marks.get("mem_after_load"), "mem_after": marks.get("mem_after")}
-        done = sum(1 for row in tiles if all(o is not None and o["got"] == o["n"] for o in row))
+        return bad, marks
+
+    def _image_fault(self, board, port, rc, out, n, missing):
+        done = n - len({t for t, _, _ in missing})
         where = f"the {board.NAME}'s image exec: {done} of {n} tiles came back whole"
         words = out.strip()[-600:]
         if rc is None:
