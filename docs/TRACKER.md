@@ -1022,6 +1022,7 @@ the same test frames, and which frames each one gets wrong.
       cover error in percentage points per class (share within 10 points), IoU per class, largest object % error
       *(bite 1, S10 builder 7: the trainer (plainseg S / M, a train job on synthetic masks), IoU and cover within 10
       points at validation; DESIGN §S10 "As built, bite 1". Next: the Train page's area classes, evaluate and Compare)*
+      *(bite 2a: the Train page's area classes, the segmenter's frame counts and what "other" holds; DESIGN §S10)*
 - [ ] instance segmenter from the COCO outlines: on the laptop, and for the N6 if `yoloxproto` or RTMDet-Ins-tiny
       runs there in S7 (Nick, build2 spec answer 16: own permissive instance segmenters for the N6); its counts
       and cover scored like the other two

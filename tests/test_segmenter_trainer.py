@@ -155,3 +155,32 @@ def test_the_apple_gpu_is_used_when_its_gradients_match_the_cpu(proj):
     t.load()
     d = t.describe()
     assert d["device"] == "mps" and d["warning"] == "" and d["gpu_check"]["worst_relative_difference"] < 0.01
+
+
+def test_the_train_page_offers_area_classes_to_a_segmenter_and_says_what_other_holds(tmp_path):
+    """S10 bite 2a: kelp (an area class) is on the form, greyed out for a detector; a segmenter run takes it; the
+    model line says what its "other" holds (D114)."""
+    from tests.test_preview import make_project
+    client, folder = make_project(tmp_path, 1)
+    paint(fake_export(folder, [f for k, s in enumerate(SITES) for f in dive(s, k + 1, 6, urchins=3, checked=(1, 3, 9))]))
+    assert versions.freeze(folder)["new"]
+    html = client.get("/p/p/train").text
+    kelp = html.split('value="9"')[1].split(">")[0]
+    assert 'data-kind="area"' in kelp and "disabled" in kelp and "(area: segmenter only)" in html
+    counts = client.get("/p/p/train/counts?version=1&classes=1&classes=9&model_type=plainseg-s").text
+    assert "a segmenter, D114" in counts and "validation frames" in counts
+    form = {"version": 1, "model_type": "plainseg-s", "classes": ["1", "9"], "epochs": "1", "input": "256",
+            "augment": "flip + brightness", "seed": "0", "val_every": "1", "start_kind": "scratch"}
+    where = client.post("/p/p/train/run", data=form, follow_redirects=False).headers["location"]
+    assert "error" not in where, where
+    mid = where.split("model=")[1]
+    rec = models.read_recipe(models.root(folder) / mid)
+    assert rec["arch"]["classes"] == ["other", "purple urchin", "kelp"] and rec["train"]["class_ids"] == [URCHIN, KELP]
+    bad = client.post("/p/p/train/run", data={**form, "model_type": next(k for k, t in train_job.MODEL_TYPES.items()
+                                                                          if t["kind"] == "detector")},
+                      follow_redirects=False).headers["location"]
+    assert "error=" in bad                                             # a detector refuses an area class
+    rec["train"]["recorded"] = [{"other_holds": ["unknown", "sea star"], "train_frames_partly_checked": 2}]
+    models.write_json(models.root(folder) / mid / "recipe.json", rec)
+    line = client.get(f"/p/p/train?model={mid}").text
+    assert '"other" holds: unknown, sea star (D114).' in line and "2 training frames with only some" in line
