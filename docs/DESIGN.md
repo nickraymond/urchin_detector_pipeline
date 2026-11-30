@@ -1421,6 +1421,15 @@ training take: accepted, fully checked for the class, split check not "no". Each
 yet counted from the top, and the page names the row where it reaches 150 and 200 (the Datasets page's `TARGET`).
 Read only: nothing changes a frame, and "fully checked" is set in the viewer as before.
 
+**After AE3 cards 36b and 36d (unit 1, lead 6):** a several-models load that did not fit the AE3's heap ended in
+ml.Model's own `ValueError: Failed to allocate tensors` (ml/model.py, line 36, on the board), which the stage did not
+catch, so the card stopped as `script_failed` and never ran one after the other. At each of the three loads (load
+together; a sequence's first load of each model alone; its load again in the timed stage) that ValueError is now no
+room as MemoryError is (`NO_ROOM_WORDS`); any other ValueError is re-raised and stays a fault. So `together`'s
+no_room switches the card to `sequence` (bite 6a), and a sequence's stage-2 no_room reads "even one alone does not
+load", which 6c counts as "one kind only" (QE 13, PR 178); the stage-3 one ("did not load again") stays out of the
+headline.
+
 **QE PR 125's carried items (S8, builder 6):** a late item event read after Cancel keeps "cancelling: ending the
 worker" (`runner.CANCELLING`), as one read after Pause keeps "finishing …". When every item is done, the pausing
 message says "finishing up after item n of n", not "item n+1 of n". In `live.js` a box with a field being filled in
