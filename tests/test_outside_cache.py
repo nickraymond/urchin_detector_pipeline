@@ -70,3 +70,35 @@ def test_make_uses_the_cache_named_by_the_sample(tmp_path):
          "cache": str(tmp_path / "cache")}
     samples.make(s, 128, 0, 0, 0)
     assert len(list((tmp_path / "cache").iterdir())) == 1
+
+
+def test_qe_pr120_the_folder_is_listed_once_not_globbed_per_load(tmp_path, monkeypatch):
+    src, cache = photo(tmp_path / "big.JPG"), tmp_path / "cache"
+    cache.mkdir()
+    listed = []
+    real = os.listdir
+    monkeypatch.setattr(os, "listdir", lambda p: listed.append(p) or real(p))
+    for _ in range(3):
+        samples._load(src, (300, 225), str(cache))
+    assert listed == [str(cache)] and samples._cached(src, (300, 225), str(cache)) is not None
+
+
+def test_qe_pr120_an_unreadable_copy_falls_back_to_the_original_with_one_line(tmp_path, monkeypatch, capsys):
+    src, cache = photo(tmp_path / "big.JPG"), tmp_path / "cache"
+    samples._load(src, (300, 225), str(cache))
+    copy = next(cache.iterdir())
+    copy.write_bytes(b"not a jpeg")
+    seen = opened(monkeypatch)
+    assert samples._load(src, (300, 225), str(cache)).shape == (225, 300, 3)
+    assert seen == [copy.name, "big.JPG"]                                    # the copy failed, the original was read
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1 and "could not be read" in err and str(copy) in err
+
+
+def test_qe_pr120_a_failed_cache_write_falls_back_and_stops_writing_with_one_line(tmp_path, capsys):
+    src, cache = photo(tmp_path / "big.JPG"), tmp_path / "cache"
+    cache.write_text("a file where the cache folder should be")             # mkdir fails: an OSError
+    for size in ((300, 225), (200, 150)):
+        assert samples._load(src, size, str(cache)).shape == (size[1], size[0], 3)
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1 and "no more shrunk copies are written" in err and str(cache) in err
