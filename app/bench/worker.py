@@ -334,6 +334,7 @@ def main() -> None:
         return _meter_check(job, cfg, unit, c, folder, run)
     try:
         board = open_board(unit, c["board"], data_dir, bench=cfg.bench, log_dir=folder,
+                           each_inference=bool(c.get("each_inference")),
                            **board_settings(c, unit), **_fake_settings(job, cfg, unit, c))
         run["board_info"] = board.info()
         if c.get("restore_only"):                         # the rehearsal card (N6; AE3, bite 5b-ii-b): the restore only
@@ -395,6 +396,11 @@ def main() -> None:
                 t = (board.time(m["name"], c["n"], last=True) if last and getattr(board, "end_in_exec", False)
                      else board.time(m["name"], c["n"]))       # Q3: the AE3's last timing also ends the card
                 stamps = _end_busy(meter, stamps)
+                each = t.pop("ms_each", None)                 # lead 6: the list apart, its figures in the line
+                if each is not None:
+                    t.update(runs.each_figures(each))
+                    with open(folder / "inferences.jsonl", "a", encoding="utf-8") as f:
+                        f.write(json.dumps({"window": window, "model": m["name"], "ms_each": each}) + "\n")
                 with open(folder / "timing.jsonl", "a", encoding="utf-8") as f:
                     f.write(json.dumps({"window": window, "model": m["name"], "at": _now(), **t, **stamps,
                                         **({"end_window": True} if window > c["windows"] else {})}) + "\n")

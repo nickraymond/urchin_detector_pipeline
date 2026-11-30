@@ -280,7 +280,7 @@ class N6Board(PiBoard):
             raise BoardError(NOT_LOADED, f"{name} is not in the N6's model area: load it first")
         try:
             t = self.transport.request("time", kind="n6", rom_name=self.rom_names[name], n=n, csi_first=self.csi_first,
-                                       one_exec=self.one_exec)
+                                       one_exec=self.one_exec, **({"each": True} if self.each_inference else {}))
             check_input(t)
             return t
         except BoardError as e:

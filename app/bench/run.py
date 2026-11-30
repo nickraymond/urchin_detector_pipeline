@@ -11,6 +11,7 @@ The worker is app/bench/worker.py."""
 from __future__ import annotations
 
 import json
+import math
 import statistics
 from datetime import datetime
 from pathlib import Path
@@ -160,7 +161,30 @@ def diagnostic(card: dict) -> str | None:
         return "short sessions (the probe)"
     if card.get("csi_first"):                  # QE PR 161: two stages before ml.Model on the N6 (D83c)
         return "CSI first"
+    if card.get("each_inference"):             # lead 6: another last stage, its overhead not measured yet
+        return "each inference kept"
     return None
+
+
+def each_figures(each: list[float]) -> dict:
+    """Lead 6 (after QE 13's card 40 checks): a window's inference times as p50, p95 and p99 (nearest rank: the
+    value at rank ceil(q × n) of the sorted times) and how many took more than 2 × that window's median."""
+    xs = sorted(each)
+    rank = lambda q: xs[max(math.ceil(q * len(xs)), 1) - 1]          # noqa: E731
+    med = statistics.median(xs)
+    return {"p50_ms": rank(0.50), "p95_ms": rank(0.95), "p99_ms": rank(0.99),
+            "slow": sum(1 for x in xs if x > 2 * med), "each_n": len(xs)}
+
+
+def _each(ws: list[dict]) -> dict:
+    """Per model, over its windows with each inference kept: the median of the window p50s, the highest p95 and p99,
+    and the slow inferences (over 2 × the window's median) out of all the inferences timed."""
+    kept = [w for w in ws if w.get("p50_ms") is not None]
+    if not kept:
+        return {}
+    return {"each": {"windows": len(kept), "p50_ms": statistics.median(w["p50_ms"] for w in kept),
+                     "p95_ms": max(w["p95_ms"] for w in kept), "p99_ms": max(w["p99_ms"] for w in kept),
+                     "slow": sum(w["slow"] for w in kept), "n": sum(w["each_n"] for w in kept)}}
 
 
 def summary(folder: Path, data_dir=None) -> dict:
@@ -192,6 +216,7 @@ def summary(folder: Path, data_dir=None) -> dict:
                         # S7 bite 8: what the load took (free before minus free after, bytes), the lowest free
                         # memory after a window, and the Pi's peak (its process's VmHWM, bytes)
                         **_memory(ws),
+                        **_each(ws),                     # lead 6: each inference kept (p50, p95, p99, slow ones)
                         # S7 bite 7 (D86): gross and net mJ per inference, or "not measured" and why
                         "energy": meter.energy(folder, run, ws, data_dir),
                         **({"end_window_ms": end[0]} if end else {})}

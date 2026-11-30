@@ -761,6 +761,12 @@ against the fake board only; the rig test session runs each board's first card a
 - [ ] before any N6 write, the board's alt 3 is read and checked equal to the base (unit's own or the rig's); a
       difference stops the card with nothing written (QE 13, card 37 pre-review; needs an agent read of alt 3)
 
+**Each inference kept** (lead 6, after QE 13's card 40 checks: a few 57-78 ms inferences per window at 256 px and up)
+- [x] a card option, off by default (D83i): each inference's time kept on the board; p50, p95, p99 and the count over
+      2 × the window median in `timing.jsonl`, the times in `inferences.jsonl`, the figures on the card page; a
+      camera card with it on is a diagnostic *(S7 builder 6)*
+- [ ] its overhead measured on a rig card (the lead) before its numbers are compared
+
 **Bite 7 — Power add-on** (D86)
 - [~] without a meter every run shows "not measured"; a meter listed for a unit adds `power.jsonl`, gross and net
       energy per inference and a power-over-time chart; "not validated" until a saved known-load check; fake meter

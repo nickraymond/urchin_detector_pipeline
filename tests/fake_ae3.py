@@ -133,6 +133,9 @@ def stage(s, k, code):
     if kind == "windows":
         n = int(re.search(r"for _ in range\((\d+)\):\n    t = time", code).group(1))
         answers["windows"] = {"us_total": 26_400 * n, "us_min": 26_300, "us_max": 26_500, "mem_after": 3_000_000}
+        if "us_each" in code:                        # each inference kept (lead 6)
+            each = [26_400] * n
+            answers["windows"] = {**answers["windows"], "us_total": sum(each), "us_each": each}
     s.put("session", str(k))
     print("NB:" + json.dumps({"stage": k, **answers[kind]}))
     return 0
