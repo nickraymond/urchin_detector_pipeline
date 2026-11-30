@@ -424,5 +424,15 @@ def test_an_item_read_after_pause_keeps_the_finishing_message(jc, tmp_path):
         jc.runner._want[jid] = "pause"                            # as pause() leaves it
     jc.runner._on_event(jid, {"event": "item", "i": 1, "n": 3})  # the late event
     assert jc.status(jid)["message"].startswith("finishing item 2 of 3; Resume appears in")
+    # QE PR 125 (2): an item event for the last item, read while pausing, says nothing is left in progress
+    jc.runner._on_event(jid, {"event": "item", "i": 3, "n": 3})
+    assert jc.status(jid)["message"] == "finishing up after item 3 of 3; Resume appears in a moment"
+    # QE PR 125 (1): after Cancel, a late item keeps "cancelling", never the plain count
+    with jc.runner._lock:
+        jc.runner._want[f"kill-{jid}"] = "kill"                   # as request(kill=True) leaves it
+    jc.runner._on_event(jid, {"event": "item", "i": 2, "n": 3})
+    assert jc.status(jid)["message"] == "cancelling: ending the worker"
+    with jc.runner._lock:
+        jc.runner._want.pop(f"kill-{jid}")
     jc.cancel(jid)
     wait_state(jc, jid, "cancelled", timeout=10)
