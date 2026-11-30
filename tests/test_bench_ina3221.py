@@ -129,3 +129,36 @@ def test_a_meter_that_does_not_start_leaves_the_run_not_measured(tmp_path):
     assert got is None and "meter" not in run
     assert run["meter_why"].startswith("the ina3221 meter did not start: ") and "no reading is believed" in run["meter_why"]
     assert json.loads((tmp_path / "run.json").read_text())["meter_why"] == run["meter_why"]
+
+
+def check_card(seconds="0.6", expected=1000.0):
+    return {"board": "n6", "number": 7, "meter_check": {"load_what": "a fake 1 W load", "load_source": "the fake bus",
+                                                        "expected_mW": expected, "tolerance_pct": 5.0,
+                                                        "seconds": float(seconds), "channel": 2}}
+
+
+def test_qe14_a_known_load_check_card_reads_the_ina3221_through_the_units_agent(agent, tmp_path, monkeypatch):
+    class Cfg:
+        bench, data_dir = bench(INA), tmp_path
+    opened = []
+    monkeypatch.setattr(worker, "_agent_session", lambda cfg, unit, folder: opened.append(Board(agent())) or opened[-1])
+    folder = tmp_path / "bench" / "r1"
+    folder.mkdir(parents=True)
+    run = {"started": "2026-11-29T00:00:00-08:00"}
+    worker._meter_check({}, Cfg, Cfg.bench.unit("unit-2"), check_card(), folder, run)
+    saved = meter.checks(tmp_path)
+    assert len(opened) == 1 and len(saved) == 1 and saved[0]["passed"] is True and saved[0]["kind"] == "ina3221"
+    assert saved[0]["mean_mW"] == pytest.approx(1000.0, rel=0.01) and saved[0]["rows"] >= 2
+    assert run["outcome"] == "done" and json.loads((folder / "power_meter.json").read_text())["probe"]["manuf"] == "0x5449"
+
+
+def test_qe14_a_check_card_whose_ina3221_does_not_probe_saves_no_check(agent, tmp_path, monkeypatch):
+    class Cfg:
+        bench, data_dir = bench(INA), tmp_path
+    monkeypatch.setattr(worker, "_agent_session", lambda cfg, unit, folder: Board(agent("0x1234")))
+    folder = tmp_path / "bench" / "r2"
+    folder.mkdir(parents=True)
+    run = {}
+    with pytest.raises(RuntimeError, match="did not start: .*no reading is believed"):
+        worker._meter_check({}, Cfg, Cfg.bench.unit("unit-2"), check_card(), folder, run)
+    assert run["outcome"] == "stopped: meter_failed" and meter.checks(tmp_path) == []

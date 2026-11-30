@@ -1434,10 +1434,18 @@ clock: the fake meter runs on the laptop, and the INA3221's rows are put on it b
 - **The clock (QE 13's open point):** the laptop asks the agent's `clock` three times before and three times after,
   takes the shortest round trip each time, and puts the Pi's rows on the laptop's clock with the mean offset.
   `power_meter.json` keeps the probe, both offsets with their round trips, the row count and any error.
-- **Not built:** installing `smbus2` on a Pi without it (a rig change, on a reviewed card; the agent says so).
+- **Not built:** installing `smbus2` on a Pi without it (a rig change, on a reviewed card; the agent says so). Its
+  licence is read and recorded in THIRD_PARTY_LICENSES on that card (QE 14 nit, PR 194). The agent runs a camera card
+  with the Pi's system Python, but a Pi card with its runtime's environment: smbus2 must be importable from the one in use.
 - **What a card needs:** the first card on a unit with the new agent copies it (a logged rig change).
-- **The config write:** writing 0x7527 sets the chip's volatile config register, as the earlier routine did; nothing on
+- **The config write is a hardware write (QE 14 nit):** writing 0x7527 changes the chip's live, volatile config
+  register on the unit, as the earlier routine did. A card that starts the meter names it, with its undo: the chip's
+  own value is in `power_meter.json` `probe.config_before`, and a power cycle restores the power-on value. Nothing on
   a board changes.
+- **The known-load check (QE 14 FAIL, PR 194):** a check card on an INA3221 opens the unit's agent alone
+  (`worker._agent_session`: the agent copied if it changed, no runtime install, no board work) and reads the meter
+  through it, so a real meter can be validated. A meter that does not start saves no check and stops the card
+  ("stopped: meter_failed").
 
 **Folders:**
 

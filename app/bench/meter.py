@@ -107,8 +107,9 @@ class INA3221:
     def __init__(self, mc: MeterConfig, board=None, clock=time.time):
         if board is None or not hasattr(board, "transport"):
             raise ValueError("the INA3221 is read through the unit's bench agent: a real unit's board is needed")
-        self.mc, self.t, self.clock, self.path, self.board, self.probe, self.before = mc, board.transport, clock, \
-            None, None, None, None
+        # QE 14 nit (PR 194): `board` is the session object here; the board's name is `board_name`
+        self.mc, self.t, self.clock, self.path, self.board_name, self.probe, self.before = mc, board.transport, \
+            clock, None, None, None, None
 
     def _offset(self, tries: int = 3) -> dict:
         """The Pi's clock minus the laptop's, from the shortest of `tries` round trips."""
@@ -122,7 +123,7 @@ class INA3221:
         return {k: round(v, 4) for k, v in best.items()}
 
     def start(self, path: Path, board: str, channel) -> None:
-        self.path, self.board = Path(path), board
+        self.path, self.board_name = Path(path), board
         self.before = self._offset()
         self.probe = self.t.request("power_start", address=self.mc.address, bus=self.mc.bus, channel=int(channel),
                                     hz=self.mc.hz)
@@ -140,7 +141,7 @@ class INA3221:
         offset = (self.before["offset_s"] + after["offset_s"]) / 2
         with open(self.path, "a", encoding="utf-8") as f:
             for r in got.get("rows") or []:
-                f.write(json.dumps({"ts": round(r["ts"] - offset, 3), "board": self.board, "ch": r["ch"],
+                f.write(json.dumps({"ts": round(r["ts"] - offset, 3), "board": self.board_name, "ch": r["ch"],
                                     "V": r["V"], "mA": r["mA"], "mW": r["mW"]}) + "\n")
         (self.path.parent / "power_meter.json").write_text(json.dumps({
             "kind": "ina3221", "probe": self.probe, "clock": {"before": self.before, "after": after,
@@ -334,10 +335,10 @@ CHECK_S = 10.0
 
 
 def known_load(mc: MeterConfig, board: str, expected_mW: float, tolerance_pct: float, seconds: float,
-               folder: Path, sleep=time.sleep, **fake) -> dict:
+               folder: Path, sleep=time.sleep, session=None, **fake) -> dict:
     """Run the meter on `board`'s channel for `seconds` with the known load attached, and compare its mean with the
     expected mW. Rows go to the run's power.jsonl like any run's."""
-    m = open_meter(mc, **fake)
+    m = open_meter(mc, board=session, **fake)     # a real kind reads through the unit's agent session
     if mc.kind == "fake":                    # QE 14 (PR 177): only the fake meter has this switch
         m.busy = True                        # the fake meter: the known load is on
     t0 = time.time()
