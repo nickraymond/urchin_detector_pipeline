@@ -25,12 +25,16 @@
   <td>{% set plain = m.evals | selectattr("own") | selectattr("sensor_width", "none") | list %}{% if plain %}{% set e = plain[0] %}
     {% for c, s in e.scores.items() %}<div>{{ m.class_names.get(c, "class " ~ c) }}: {% for k, v in s.items() %}{{ k }} {{ "—" if v is none else v | round(3) }}{% if not loop.last %}, {% endif %}{% endfor %}</div>{% endfor %}
     <div class="hint">{{ e.key }}, {{ e.frames }} test frames{% if m.evals | length > 1 %}; {{ m.evals | length }} evals in all{% endif %}</div>
+    {% elif m.data == "outside" and m.evals | selectattr("outside") | list %}{% set e = (m.evals | selectattr("outside") | list)[0] %}
+    <div><b>{{ e.outside }}</b></div>
+    {% for c, s in e.scores.items() %}<div>urchin: {% for k, v in s.items() %}{{ k }} {{ "—" if v is none else v | round(3) }}{% if not loop.last %}, {% endif %}{% endfor %}</div>{% endfor %}
+    <div class="hint">{{ e.key }}, {{ e.frames }} images (D115: scored apart, never with a dataset version's test frames)</div>
     {% elif m.evals %}<div class="hint">No eval on its own test set yet: {{ m.evals | length }} other eval{{ "s" if m.evals | length != 1 }} (sensor widths or another model's test set)</div>{% else %}—{% endif %}
     {% if m.evals %}<div class="eval-links">Test frames, worst first: {% for e in m.evals %}<a href="/p/{{ info.name }}/models/{{ m.id }}/eval/{{ e.key }}">{{ e.key }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
     {% if m.stale %}<p class="problem stale">Stale: {{ m.stale | join(", ") }} scored other weights than today's <code>best.pt</code> (the run went on after it was evaluated). Evaluate again: the new eval is kept beside it.</p>{% endif %}</td>
   <td>{% if m.bytes %}{{ (m.bytes / 1e6) | round(1) }} MB{% else %}—{% endif %}</td>
   <td>{{ m.status }}{% if m.status == "training" %} ({{ m.done }} / {{ m.epochs }} epochs){% endif %}</td>
-  <td>{% if m.status != "training" and m.data != "outside" %}<form method="post" action="/p/{{ info.name }}/models/{{ m.id }}/evaluate" class="inline"><button>Evaluate</button></form>{% endif %}
+  <td>{% if m.status != "training" %}<form method="post" action="/p/{{ info.name }}/models/{{ m.id }}/evaluate" class="inline"><button>{{ "Evaluate on its source's test split" if m.data == "outside" else "Evaluate" }}</button></form>{% endif %}
     <form method="post" action="/p/{{ info.name }}/models/{{ m.id }}/archive" class="inline"><input type="hidden" name="archive" value="{{ 0 if m.archived else 1 }}"><button>{{ "Unarchive" if m.archived else "Archive" }}</button></form></td>
   {% endif %}</tr>
 <tr class="notes"><td></td><td colspan="7"><form method="post" action="/p/{{ info.name }}/models/{{ m.id }}/notes" class="inline">

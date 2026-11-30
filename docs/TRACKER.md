@@ -998,6 +998,11 @@ this test set" for a model of another version, 5c the page)
       *(5c: the page `/p/<name>/compare`, linked from the model list; the model list and the combined view now load
       `live.js` (their job box never followed an evaluation); DESIGN, As built, bite 5c)*
 
+**D115 — a model trained on outside data, scored on its source's own test split** (Lead call, lead 6; Nick: "Yes,
+you can test split Urchinbot.")
+- [x] Evaluate on Urchinbot's test split from the model list, labeled "Urchinbot test split, not your frames", never
+      among a dataset version's test figures *(builder 11; DESIGN, As built, D115)*
+
 **Bite 6 — RF-DETR Nano as a laptop reference** (D94; time-boxed to one day)
 - [ ] a second trainable detector type, laptop only; starting weights only with their licence recorded
       *(6a, S9 builder 7: RF-DETR Nano on the Train page, trained in its tool environment on the CPU, from scratch;

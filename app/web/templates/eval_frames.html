@@ -3,7 +3,7 @@
 {% block content %}
 <p><a href="/p/{{ info.name }}/models#{{ model_id }}">&larr; Models</a> · <a href="/p/{{ info.name }}">Project {{ info.name }}</a></p>
 <h1>{{ model_id }}: test frames of {{ key }}</h1>
-<p class="hint">Every test frame of this eval ({{ ev.frames }} frames of version {{ ev.version }}{% if ev.sensor_width %},
+<p class="hint">Every test frame of this eval ({% if ev.outside %}{{ ev.frames }} images: <b>{{ ev.outside.label }}</b>, scored apart from any dataset version (D115){% else %}{{ ev.frames }} frames of version {{ ev.version }}{% endif %}{% if ev.sensor_width %},
   simulated {{ ev.sensor_width }} px sensor{% endif %}), at score {{ ev.threshold }} and IoU 0.5, as the figures count
   them (D91). Click a frame to open it large; &larr; &rarr; move through the frames in this order.</p>
 <p class="legend">

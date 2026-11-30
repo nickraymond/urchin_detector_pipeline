@@ -962,6 +962,16 @@ environment with the fix. The predictor uses the trainer's normalisation and RF-
 the job's floor, never the extra logit, and no NMS inside a tile (a DETR gives one box per object; the job merges the
 seams as for YOLOX). As the trainer does (QE PR 181), it refuses the network before `rfdetr` is imported and forces both
 offline variables; eval.json records `network_attempts` (0).
+
+**As built, D115** (builder 11; `run._outside_params`, `run.outside_frames`, the worker's `outside` branch): Nick, in
+lead 6's chat (2026-11-29, 8:50 PM): "Yes, you can test split Urchinbot." A model trained on outside data (one source)
+is evaluated on that source's own test split (`outside.split_rows(..., "test")`; Urchinbot: 983 images), one class
+(index 0, "urchin"), at the model's own eval scale, with no site-and-date groups (frame bootstrap). Its eval is keyed
+`o-<source>-test-<hash of the file names>`, has `version: null` and an `outside` block (key, split, label, the folder)
+in eval.json, and is never "own" on the model list, so it never joins a dataset version's test figures; Compare
+already leaves outside models out. The model list offers "Evaluate on its source's test split" for such a model and
+shows the eval as "Urchinbot test split, not your frames"; the per-frame view reads the same rows and says so. A model
+of two outside sources, a sensor width or another model's test set is refused.
 ### S10 (segmenter and instance segmenter) — as built bite by bite
 
 **As built, bite 1** (S10 builder 7; `app/train/segmenter.py`, `loaders.segmenter_samples`, `plainseg.train_arch`,
