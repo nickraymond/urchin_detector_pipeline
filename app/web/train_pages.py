@@ -82,6 +82,12 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
                 raise ValueError("outside_data_dir is not set in config.local.toml (or the "
                                  "folder is missing): a run on outside data needs it.")
             return key, recipe
+        if segmenter:                       # S10: a segmenter's frames come from seg_masks/ (D114)
+            if not loaders.segmenter_samples(folder, version, "train", ids)["samples"]:
+                raise ValueError(f"Version {version} has no training frame with any of these classes fully checked.")
+            loaders.need_validation([s for s in loaders.segmenter_samples(folder, version, "valid", ids)["samples"]
+                                     if s["full"]])
+            return key, recipe
         full, boxes_only = loaders.run_frames(
             loaders.detector_samples(folder, version, "train", ids)["samples"], ids)
         loaders.need_validation(loaders.usable(
@@ -94,11 +100,21 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
                 "export and freeze again (the Datasets page shows what is skipped).")
         return key, recipe
 
-    def frame_counts(folder: Path, picked, class_ids) -> tuple[dict | None, str]:
+    def frame_counts(folder: Path, picked, class_ids, segmenter=False) -> tuple[dict | None, str]:
         """Frames a run of these classes would get on this version (D66): in full, boxes only, validation.
-        (None, "") with no class ticked; (None, why) when the version cannot be read."""
+        (None, "") with no class ticked; (None, why) when the version cannot be read. A segmenter's (D114): fully
+        checked, partly checked, fully checked validation frames, from its seg_masks/ frames."""
         if not picked or not class_ids:
             return None, ""
+        if segmenter:
+            try:
+                got = {s: loaders.segmenter_samples(folder, picked["number"], s, class_ids)["samples"]
+                       for s in ("train", "valid")}
+            except loaders.DatasetError as e:
+                return None, str(e)
+            return {"seg": True, "full": sum(s["full"] for s in got["train"]),
+                    "boxes_only": sum(not s["full"] for s in got["train"]),
+                    "valid": sum(s["full"] for s in got["valid"])}, ""
         try:
             kinds = {s: loaders.run_frames(loaders.detector_samples(
                 folder, picked["number"], s, class_ids)["samples"], class_ids) for s in ("train", "valid")}
@@ -108,7 +124,8 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
                 "valid": len(kinds["valid"][0])}, ""
 
     @app.get("/p/{name}/train/counts", response_class=HTMLResponse)
-    def train_counts(request: Request, name: str, version: int = 0, classes: list[str] = Query(default=[])):
+    def train_counts(request: Request, name: str, version: int = 0, classes: list[str] = Query(default=[]),
+                     model_type: str = ""):
         """The frame counts for the classes ticked now (QE PR 93): the same span the page renders."""
         def work(cfg, info, conn):
             found = versions.list_versions(info["folder"])
@@ -117,10 +134,12 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
                 return HTMLResponse(f"No dataset version {version}.", status_code=404)
             ids, error = [], ""
             try:
-                ids = loaders.check_classes(loaders.load(info["folder"], version)[0], classes) if classes else []
+                seg = train_job.MODEL_TYPES.get(model_type, {}).get("kind") == "segmenter"
+                check = loaders.check_seg_classes if seg else loaders.check_classes
+                ids = check(loaders.load(info["folder"], version)[0], classes) if classes else []
             except (ValueError, loaders.DatasetError) as e:
                 error = str(e)
-            counts, counts_error = frame_counts(info["folder"], picked, ids) if not error else (None, error)
+            counts, counts_error = frame_counts(info["folder"], picked, ids, seg) if not error else (None, error)
             return templates.TemplateResponse(request, "_frame_counts.html", {
                 "info": info, "picked": picked, "frame_counts": counts, "counts_error": counts_error})
         return with_project(request, name, work)
@@ -160,7 +179,8 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
                     "mosaic": last.get("mosaic", 0.0) if same else d.get("mosaic", 0.0),
                     "class_ids": last["class_ids"] if same and last["class_ids"]
                     else loaders.default_class_ids(picked) if picked else []}
-            counts, counts_error = frame_counts(folder, picked, form["class_ids"])
+            counts, counts_error = frame_counts(folder, picked, form["class_ids"],
+                                                train_job.MODEL_TYPES.get(form["model_type"], {}).get("kind") == "segmenter")
             no_background = ""      # for the model shown: was it ever taught "no object"? (D66)
             if shown and not shown.get("error") and shown["train"].get("data") != "outside":
                 try:
@@ -173,7 +193,8 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
             return templates.TemplateResponse(request, "train.html", {
                 "frame_counts": counts, "counts_error": counts_error, "no_background": no_background,
                 "cfg": cfg, "info": info, "error": error, "versions": found, "picked": picked,
-                "classes": loaders.object_classes(picked) if picked else [],
+                # S10 bite 2a: area classes too, for a segmenter (train.js greys them out for a detector)
+                "classes": loaders.seg_classes(picked) if picked else [],
                 "form": form, "estimate": est, "estimate_steps": train_job.ESTIMATE_STEPS,
                 "types": train_job.MODEL_TYPES, "models": rows, "shown": shown,
                 "pretrained": pre, "not_offered": starting.NOT_OFFERED,

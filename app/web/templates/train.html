@@ -26,7 +26,8 @@
     <label><input type="radio" name="data" value="outside"{% if on_outside %} checked{% endif %}{% if not picked.outside %} disabled{% endif %}> the version's outside data (pre-training)</label></td>
     <td class="hint">{% if picked.outside %}Outside data in this version: {% for o in picked.outside %}{{ o.name }} ({{ o.licence }}; {{ "{:,}".format(o.counts.train.images) }} training images){% if not loop.last %}, {% endif %}{% endfor %}.
       A pre-training run learns one class, "urchin", from it and ignores the class boxes below; a later run on this project's frames can start from that model.{% else %}This version holds no outside data (add a source on the Datasets page and freeze again). Pre-training on it gives a model that later runs can start from.{% endif %}</td></tr>
-  <tr><th>Classes</th><td>{% for c in classes %}<label><input type="checkbox" name="classes" value="{{ c.id }}"{% if c.id in form.class_ids %} checked{% endif %}> {{ c.name }}</label> {% endfor %}</td>
+  <tr><th>Classes</th><td>{% for c in classes %}<label{% if c.kind == "area" %} class="area-class"{% endif %}><input type="checkbox" name="classes" value="{{ c.id }}"{% if c.id in form.class_ids %} checked{% endif %} data-kind="{{ c.kind }}"{% if c.kind == "area" and t0.kind != "segmenter" %} disabled{% endif %}> {{ c.name }}{% if c.kind == "area" %} <span class="hint">(area: segmenter only)</span>{% endif %}</label> {% endfor %}
+    <p class="hint seg-only"{% if t0.kind != "segmenter" %} hidden{% endif %}>A segmenter learns a class for every pixel: the ticked classes, and "other" for unknown and every class left unticked (D114). For the camera, tick all six packet classes.</p></td>
     <td class="hint">Default: sea stars and urchins (Nick, 2026-11-27). A class counts only on frames where it is fully checked.
       {% if picked %}{% include "_frame_counts.html" %}{% endif %}
       Other choices: <a href="/p/{{ info.name }}/datasets">Datasets</a>.</td></tr>
