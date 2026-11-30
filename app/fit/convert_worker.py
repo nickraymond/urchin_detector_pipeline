@@ -100,7 +100,7 @@ def report(job: dict, folder: Path, body: dict) -> dict:
             "when": datetime.now().isoformat(timespec="seconds"), "int8": int8, "made_with": made,
             # S11: what weights and calibration made the 8-bit file, at the top so a card's writer sees them
             "weights": (int8 or {}).get("weights"), "model": (int8 or {}).get("model"),
-            "calibration": (int8 or {}).get("calibration"), **body}
+            "calibration": (int8 or {}).get("calibration"), "clamp": (int8 or {}).get("clamp"), **body}
 
 
 def main() -> None:

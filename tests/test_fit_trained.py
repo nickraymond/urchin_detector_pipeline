@@ -116,6 +116,7 @@ def test_the_job_calibrates_on_training_tiles_and_fit_json_names_weights_and_cal
     fit = convert.read_fit(fdir, "fakecam")
     assert fit["converts"] and fit["weights"] == "trained" and fit["model"]["sha256"] == p["trained"]["sha256"]
     assert fit["calibration"]["tiles"] == 2 and fit["calibration"]["split"] == "train"
+    assert fit["clamp"]["percentile"] == 99.9                     # D118: carried from int8.json to the top of fit.json
     # the same seed picks the same tiles again
     again = trained.prepare({**p, "trained": p["trained"]}, tmp_path / "again")
     assert again["from"] == cal["from"] and again["sha256"] == cal["sha256"]
@@ -182,3 +183,76 @@ def test_the_real_step_loads_best_pt_into_the_export_at_another_size(tmp_path):
     assert all(torch.allclose(a, b) for a, b in zip(want, got)) and got[0].shape[-2:] == (24, 24)
     with pytest.raises(SystemExit, match="sha256 differs"):
         to_int8.load_trained(arch, {**w, "sha256": "0" * 64})
+
+
+@pytest.mark.skipif(not (modeldefs.tools_dir() / "third_party" / "YOLOX" / "yolox" / "__init__.py").is_file(),
+                    reason="YOLOX checkout not found under tools_dir/third_party (set the tools up)")
+def test_d118_clamps_each_conv_block_at_its_percentile_and_the_export_carries_them():
+    import torch
+    from app.fit import to_int8
+    a = yolox.arch("nano", 64, ["urchin"])
+    tiles = np.random.default_rng(1).integers(0, 255, (4, 64, 64, 3)).astype(np.uint8)
+    x = torch.from_numpy(tiles[:1].astype(np.float32).transpose(0, 3, 1, 2).copy())
+    plain = yolox.build(a)
+    with torch.no_grad():
+        want = plain(x)
+    full = yolox.clamp_activations(plain, tiles, 100.0)           # at the 100th percentile nothing seen is cut
+    with torch.no_grad():
+        assert all(torch.allclose(p, q) for p, q in zip(want, plain(x)))
+    model = yolox.build(a)
+    model.load_state_dict(plain.state_dict())
+    bounds = yolox.clamp_activations(model, tiles, 50.0)
+    assert len(bounds) == len(full) > 50 and all(b["bound"] <= f["bound"] for b, f in zip(bounds, full))
+    with torch.no_grad():
+        cut = model(x)
+    assert any(not torch.allclose(p, q) for p, q in zip(want, cut))   # a median clamp changes the outputs
+    assert to_int8.CLAMP_PCT == 99.9
+
+
+CONVERT_PY = modeldefs.tools_dir() / "convert-venv" / "bin" / "python"
+FOLD_CHECK = r"""
+import json, sys, numpy as np, tensorflow as tf
+from app.fit.fold_clamp import fold
+rng = np.random.default_rng(0)
+w1 = tf.constant(rng.normal(0, 1, (3, 3, 3, 4)).astype(np.float32))
+w2 = tf.constant(rng.normal(0, 1, (1, 1, 4, 2)).astype(np.float32))
+@tf.function(input_signature=[tf.TensorSpec((1, 8, 8, 3), tf.float32)])
+def f(x):
+    y = tf.nn.conv2d(x, w1, 1, "SAME")
+    y = tf.minimum(y, 0.5)                               # the clamp
+    return tf.nn.conv2d(y, w2, 1, "VALID")
+def rep():
+    for _ in range(20): yield [rng.uniform(0, 1, (1, 8, 8, 3)).astype(np.float32)]
+c = tf.lite.TFLiteConverter.from_concrete_functions([f.get_concrete_function()], f)
+c.optimizations = [tf.lite.Optimize.DEFAULT]; c.representative_dataset = rep
+c.target_spec.supported_ops = [tf.lite.OpsSet.TFLITE_BUILTINS_INT8]
+c.inference_input_type = c.inference_output_type = tf.int8
+d = sys.argv[1]
+open(d + "/a.tflite", "wb").write(c.convert())
+res = fold(d + "/a.tflite", d + "/b.tflite")
+def ops(p):
+    from tensorflow.lite.tools import flatbuffer_utils as fu
+    md = fu.read_model(p)
+    return sorted({max(md.operatorCodes[o.opcodeIndex].builtinCode, md.operatorCodes[o.opcodeIndex].deprecatedBuiltinCode) for o in md.subgraphs[0].operators})
+def run(p, x):
+    it = tf.lite.Interpreter(p); it.allocate_tensors()
+    i, o = it.get_input_details()[0], it.get_output_details()[0]
+    it.set_tensor(i["index"], x); it.invoke(); return it.get_tensor(o["index"]).astype(int)
+x = rng.integers(-128, 127, (1, 8, 8, 3)).astype(np.int8)
+from tensorflow.lite.python import schema_py_generated as schema
+MIN = schema.BuiltinOperator.MINIMUM
+print(json.dumps({**res, "min_before": MIN in ops(d + "/a.tflite"), "min_after": MIN in ops(d + "/b.tflite"),
+                  "max_step_diff": int(np.abs(run(d + "/a.tflite", x) - run(d + "/b.tflite", x)).max())}))
+"""
+
+
+@pytest.mark.skipif(not CONVERT_PY.is_file(), reason="the conversion environment is not set up")
+def test_d118_folds_each_clamp_into_the_int8_range_of_the_tensor_it_clamps(tmp_path):
+    import subprocess
+    repo = Path(__file__).resolve().parents[1]
+    done = subprocess.run([str(CONVERT_PY), "-c", FOLD_CHECK, str(tmp_path)], capture_output=True, text=True,
+                          env={"PYTHONPATH": str(repo), "PATH": "/usr/bin:/bin"}, cwd=tmp_path, timeout=300)
+    got = json.loads(done.stdout.strip().splitlines()[-1])
+    assert got["folded"] == 1 and got["left_in_place"] == 0
+    assert got["min_before"] and not got["min_after"]          # the MINIMUM op is gone
+    assert got["max_step_diff"] <= 1                           # same outputs to within one int8 step

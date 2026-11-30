@@ -198,3 +198,34 @@ def export_module(model):
 
 def build(a: dict):
     return export_module(build_model(a).eval())
+
+
+def clamp_activations(model, tiles, pct: float, per_tile: int = 20000, seed: int = 0) -> list[dict]:
+    """D118: an upper clamp after each conv block (YOLOX's BaseConv: conv, BN, activation) at the `pct` percentile of its
+    outputs on `tiles` (N x H x W x 3, 0-255 RGB: a trained model's calibration tiles from its training split), so the
+    8-bit ranges are not set by a few outlier tiles. Up to `per_tile` values per block and tile are sampled (seeded).
+    The clamps are forward hooks, so the ONNX export carries them. Returns [{"layer", "bound"}] in model order."""
+    import numpy as np
+    import torch
+    from yolox.models.network_blocks import BaseConv
+    blocks = [(n, m) for n, m in model.named_modules() if isinstance(m, BaseConv)]
+    rng = np.random.default_rng(seed)
+    seen = {n: [] for n, _ in blocks}
+
+    def grab(name):
+        def hook(_m, _i, o):
+            v = o.detach().flatten().cpu().numpy()
+            seen[name].append(v[rng.integers(0, v.size, min(v.size, per_tile))])
+        return hook
+    handles = [m.register_forward_hook(grab(n)) for n, m in blocks]
+    with torch.no_grad():
+        for t in tiles:
+            model(torch.from_numpy(np.ascontiguousarray(np.asarray(t, np.float32).transpose(2, 0, 1)[None])))
+    for h in handles:
+        h.remove()
+    out = []
+    for n, m in blocks:
+        bound = float(np.percentile(np.concatenate(seen[n]), pct))
+        m.register_forward_hook(lambda _m, _i, o, b=bound: torch.clamp(o, max=b))
+        out.append({"layer": n, "bound": round(bound, 6)})
+    return out

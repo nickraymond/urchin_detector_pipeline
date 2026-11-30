@@ -1,6 +1,6 @@
 """PyTorch -> ONNX -> 8-bit TFLite for one recipe. Runs INSIDE a tool environment (D51), started by the
 convert worker as `<tools_dir>/<env>/bin/python -m app.fit.to_int8 <recipe.json> <int8 dir>` with the repo
-on PYTHONPATH. Imports only `app.modeldefs` and `app.sidecars` from this repo.
+on PYTHONPATH. Imports only `app.modeldefs`, `app.sidecars` and `app.fit.fold_clamp` from this repo.
 
 The route is the earlier work's (`ADIN_SPI_OpenMV/ml/yolox_urchin/export.py`): classic ONNX exporter,
 then `onnx2tf -oiqt` with a calibration file. Changes: seeded weights and seeded noise calibration for
@@ -30,6 +30,7 @@ from app import sidecars
 CALIB_IMAGES = 20
 SEED = 0
 TILES_FILE, TILES_RECORD = "calibration.npy", "calibration.json"     # a trained model's (app/fit/trained.py)
+CLAMP_PCT, CLAMP_FILE = 99.9, "clamp.json"      # D118 (Lead call, lead 6): a trained model's activation clamp
 
 
 def quantised_files(tf_dir: Path) -> list[Path]:
@@ -132,6 +133,18 @@ def main(argv: list[str]) -> None:
     version = code_version(arch)
     h, w = arch["input"]
     names = arch["outputs"]["names"]
+    clamp = None
+    if weights:                  # D118: full int8 with a clamp per conv block at CLAMP_PCT of the training tiles
+        import importlib
+        tiles = np.load(out / TILES_FILE)
+        bounds = importlib.import_module(modeldefs.FAMILIES[arch["family"]]).clamp_activations(model, tiles, CLAMP_PCT)
+        (out / CLAMP_FILE).write_text(json.dumps(bounds, indent=1))
+        b = [x["bound"] for x in bounds]
+        clamp = {"percentile": CLAMP_PCT, "where": "after each conv block (conv, BN, activation)",
+                 "from": f"the calibration tiles (int8/{TILES_FILE}, the training split)", "layers": len(b),
+                 "bound_median": float(np.median(b)), "bound_max": max(b), "file": f"int8/{CLAMP_FILE}",
+                 "why": "D118: 8-bit ranges set by a few outlier tiles left ordinary tiles one or two steps"}
+        print(f"[to_int8] clamp at p{CLAMP_PCT} after {len(b)} conv blocks", flush=True)
 
     onnx_path = out / "model.onnx"
     print(f"[to_int8] ONNX export, opset {settings['opset']}", flush=True)
@@ -180,11 +193,16 @@ def main(argv: list[str]) -> None:
     # (Cancel ends the whole process group) leaves no model_int8.tflite, and the step runs again (QE PR 76).
     tflite = out / "model_int8.tflite"
     part = out / "model_int8.tflite.part"
-    part.write_bytes(quant[0].read_bytes())
+    if clamp:                    # D118: the clamps become the int8 ranges of the tensors they clamp (app/fit/fold_clamp.py)
+        from app.fit import fold_clamp
+        clamp.update(fold_clamp.fold(str(quant[0]), str(part)))
+        print(f"[to_int8] clamps folded into the int8 ranges: {clamp['folded']} ({clamp['left_in_place']} left)", flush=True)
+    else:
+        part.write_bytes(quant[0].read_bytes())
     (out / "int8.json").write_text(json.dumps({
         "arch_key": modeldefs.arch_key(arch), "input": [h, w], "outputs": names,
         "weights": "trained" if weights else "untrained, seeded", "seed": None if weights else SEED,
-        "model": weights or None,
+        "model": weights or None, "clamp": clamp,
         "calibration": calib_record or f"{CALIB_IMAGES} seeded noise images, 0-255 RGB (D55)",
         "export": settings, "code": version, "repo": repo_version(),
         "onnx_bytes": onnx_path.stat().st_size, "tflite_bytes": part.stat().st_size,
