@@ -19,6 +19,8 @@ from app.evaluate import compare as cmp
 from app.evaluate import frames as eval_frames
 from app.evaluate import listing
 from app.evaluate import run as eval_runs
+from app.fit import convert as fit_convert
+from app.fit import trained as fit_trained
 from app.jobctl import JobError
 from app.train import models
 
@@ -30,12 +32,12 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
         return f"/p/{name}/models" + ("?" + urlencode({k: v for k, v in query.items() if v}) if query else "")
 
     @app.get("/p/{name}/models", response_class=HTMLResponse)
-    def models_page(request: Request, name: str, error: str = "", archived: int = 0):
+    def models_page(request: Request, name: str, error: str = "", archived: int = 0, note: str = ""):
         def work(cfg, info, conn):
             rows = listing.rows(info["folder"], cfg.data_dir, show_archived=bool(archived))
             hidden = sum(1 for _ in models.list_ids(info["folder"])) - len(rows) if not archived else 0
             return templates.TemplateResponse(request, "models.html", {
-                "cfg": cfg, "info": info, "error": error, "models": rows, "show_archived": bool(archived),
+                "cfg": cfg, "info": info, "error": error, "note": note, "models": rows, "show_archived": bool(archived),
                 "hidden": hidden, "notes_max": listing.NOTES_MAX, "key_scores": listing.KEY_SCORES,
                 "job": job_view(jobctl(cfg).latest("evaluate", str(info["folder"])))})
         return with_project(request, name, work)
@@ -172,6 +174,34 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             jc.submit("evaluate", p, project=str(folder))
             return RedirectResponse(to() + ("" if sizes or back_to.startswith("/p/") else f"#{model_id}"),
                                     status_code=303)
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/models/{model_id}/fit")
+    def models_fit(request: Request, name: str, model_id: str):
+        """S11: the trained model through the convert job at every export size, for the Pi, N6 and AE3; only the
+        cells with no result and none waiting are queued (as /fit's Run all)."""
+        def work(cfg, info, conn):
+            folder, jc = info["folder"], jobctl(cfg)
+            _, back = model_or_back(name, folder, model_id)
+            if back:
+                return back
+            waiting = {(j["params"].get("folder"), j["params"].get("camera")) for j in jc.list()
+                       if j["kind"] == "convert" and j["state"] in BUSY}
+            queued = 0
+            try:
+                for px in fit_trained.SIZES:
+                    for camera in fit_convert.CAMERA_ORDER:
+                        p = fit_trained.params(folder, model_id, px, camera, cfg.tools_dir, cfg.outside_data_dir,
+                                               fit=cfg.fit)
+                        if (p["folder"], camera) in waiting or fit_convert.read_fit(p["folder"], camera):
+                            continue
+                        jc.submit("convert", p)
+                        queued += 1
+            except (JobError, models.ModelError) as e:
+                return RedirectResponse(page_url(name, error=str(e)), status_code=303)
+            return RedirectResponse(page_url(name, note=f"{model_id}: {queued} conversions queued (Jobs page)"
+                                             if queued else f"{model_id}: every size and camera has a result or "
+                                             "is already waiting.") + f"#{model_id}", status_code=303)
         return with_project(request, name, work)
 
     @app.get("/p/{name}/models/{model_id}/eval/{key}", response_class=HTMLResponse)

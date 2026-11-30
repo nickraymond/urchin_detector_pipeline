@@ -4,7 +4,7 @@ on PYTHONPATH. Imports only `app.modeldefs` and `app.sidecars` from this repo.
 
 The route is the earlier work's (`ADIN_SPI_OpenMV/ml/yolox_urchin/export.py`): classic ONNX exporter,
 then `onnx2tf -oiqt` with a calibration file. Changes: seeded weights and seeded noise calibration for
-untrained models (D55); an optional onnxsim pass (D56); every step leaves its file, and int8.json says
+untrained models (D55), a trained model's best.pt and tiles of its training split (S11); an optional onnxsim pass (D56); every step leaves its file, and int8.json says
 how the result was made. A failure exits non-zero after printing the reason; the worker turns that into
 a fit report ("does not convert"), not a job error.
 
@@ -29,6 +29,7 @@ from app import sidecars
 
 CALIB_IMAGES = 20
 SEED = 0
+TILES_FILE, TILES_RECORD = "calibration.npy", "calibration.json"     # a trained model's (app/fit/trained.py)
 
 
 def quantised_files(tf_dir: Path) -> list[Path]:
@@ -95,6 +96,23 @@ def code_version(arch: dict) -> str:
     return head
 
 
+def load_trained(arch: dict, weights: dict):
+    """A trained model's best.pt (the EMA validation kept) in the family's full model, exported as its raw maps; the
+    file is checked against the sha256 the job was queued with. YOLOX only (app/fit/trained.py refuses others)."""
+    import importlib
+    import torch
+    from app import modeldefs
+    path = Path(weights["file"])
+    if sha256(path) != weights["sha256"]:
+        raise SystemExit(f"{path} is not the file this job was queued with (sha256 differs): queue it again.")
+    family = importlib.import_module(modeldefs.FAMILIES[arch["family"]])
+    model = family.build_model(arch)
+    state = torch.load(path, map_location="cpu", weights_only=True)["model"]
+    mine = model.state_dict()
+    model.load_state_dict({k: v.to(mine[k].dtype) for k, v in state.items()})
+    return family.export_module(model.eval())
+
+
 def main(argv: list[str]) -> None:
     recipe = json.loads(Path(argv[1]).read_text())
     out = Path(argv[2])
@@ -109,11 +127,9 @@ def main(argv: list[str]) -> None:
 
     settings = modeldefs.export_settings(arch)
     torch.manual_seed(SEED)
-    model = modeldefs.build(arch)
+    weights = recipe.get("weights")                   # a trained model's best.pt (S11, app/fit/trained.py); none in S6
+    model = load_trained(arch, weights) if weights else modeldefs.build(arch)
     version = code_version(arch)
-    weights = recipe.get("weights")                   # a trained model's state_dict file (S11); none in S6
-    if weights:
-        raise SystemExit("Trained weights are not handled yet (S11).")
     h, w = arch["input"]
     names = arch["outputs"]["names"]
 
@@ -132,8 +148,18 @@ def main(argv: list[str]) -> None:
         source = out / "model_sim.onnx"
         onnx.save(simplified, str(source))
 
-    # Calibration (D55): seeded noise, raw 0-255 RGB as in the earlier work (training used unnormalised pixels).
-    calib = np.random.default_rng(SEED).uniform(0, 255, (CALIB_IMAGES, h, w, 3)).astype(np.float32)
+    # Calibration: a trained model's tiles from its training split (S11; prepared by the convert worker), else D55's
+    # seeded noise. Raw 0-255 RGB either way, as in the earlier work (training used unnormalised pixels).
+    calib_record = None
+    if weights:
+        calib = np.load(out / TILES_FILE).astype(np.float32)
+        if calib.ndim != 4 or calib.shape[1:] != (h, w, 3):
+            raise SystemExit(f"{TILES_FILE} holds tiles of shape {calib.shape[1:]}, the model takes {(h, w, 3)}.")
+        calib_record = json.loads((out / TILES_RECORD).read_text())
+        calib_record.pop("from", None)                # the per-tile list stays in its own file
+        calib_record["file"] = f"int8/{TILES_FILE}"
+    else:
+        calib = np.random.default_rng(SEED).uniform(0, 255, (CALIB_IMAGES, h, w, 3)).astype(np.float32)
     np.save(out / "calib.npy", calib)
     # onnx2tf fetches a sample-data file from the internet unless it finds it in its working folder
     # (`ml/compile_gate_report.md`, "potholes"); nothing is downloaded here.
@@ -157,8 +183,9 @@ def main(argv: list[str]) -> None:
     part.write_bytes(quant[0].read_bytes())
     (out / "int8.json").write_text(json.dumps({
         "arch_key": modeldefs.arch_key(arch), "input": [h, w], "outputs": names,
-        "weights": "untrained, seeded", "seed": SEED,
-        "calibration": f"{CALIB_IMAGES} seeded noise images, 0-255 RGB (D55)",
+        "weights": "trained" if weights else "untrained, seeded", "seed": None if weights else SEED,
+        "model": weights or None,
+        "calibration": calib_record or f"{CALIB_IMAGES} seeded noise images, 0-255 RGB (D55)",
         "export": settings, "code": version, "repo": repo_version(),
         "onnx_bytes": onnx_path.stat().st_size, "tflite_bytes": part.stat().st_size,
         "tflite_sha256": sha256(part),
