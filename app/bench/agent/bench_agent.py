@@ -22,6 +22,7 @@ The AE3 (bite 5a, kind "ae3"): load copies one file of ours (nb_*.tflite) to /fl
 checks its size and sha256 on the board; time runs the same STAGES on it; remove takes it off again.
 """
 
+import array
 import base64
 import glob
 import hashlib
@@ -431,6 +432,64 @@ _WINDOW = """
         hi = d if hi is None or d > hi else hi
     one.update({'us_total': total, 'us_min': lo, 'us_max': hi})
 """
+# D116a (Lead call, lead 6): real images on a camera. Read at OpenMV's modules/py_ml.c and ml-core/ml/model.py, commit
+# a83bc776 (v5.0.0-58; the N6 runs stock v5.0.1, the AE3 its own build: not read). predict() on an Image normalises it
+# (RGB565, 0-1) and on an ndarray truncates instead of rounding; on a callable it lets the script write the input
+# tensor's bytes itself: the laptop's `tile_input` bytes go in unchanged. With `callback=` the outputs come raw (int8
+# over the model's own buffer, no copy): they are read by iterating (`ndarray.tobytes()` + base64 hard-faulted the stock
+# N6 v5.0.0, ADIN_SPI_OpenMV pi/hil/hil_board.py) and printed as JSON chunks. The tiles are read from /remote, the Pi's
+# RAM tile folder mounted by `mpremote mount` (ADIN_SPI_OpenMV bench/ae3_npu_bench.py, last changed in ed2e1e6, header
+# lines 8 and 10: "Benches against the stored reef reference scene, mounted from the host:" and "mpremote connect <dev>
+# mount bench/assets/ref_scene run bench/ae3_npu_bench.py"): nothing is written on the camera. One exec per image (D83f), every
+# tile in turn; the board compares each tile's sha256 with the laptop's before its predict and stops at a mismatch.
+IMAGE_INFO_SCRIPT = """
+import json, ml, gc
+m = ml.Model(%(path)r)
+gc.collect()
+print('NB:' + json.dumps({'input_shape': [list(s) for s in m.input_shape], 'input_dtype': list(m.input_dtype),
+                          'input_scale': list(m.input_scale), 'input_zero_point': list(m.input_zero_point),
+                          'output_shape': [list(s) for s in m.output_shape], 'output_dtype': list(m.output_dtype),
+                          'output_scale': list(m.output_scale), 'output_zero_point': list(m.output_zero_point),
+                          'mem_free': gc.mem_free()}))
+"""
+IMAGE_SCRIPT = """
+import gc, json, ml, hashlib, binascii
+m = ml.Model(%(path)r)
+gc.collect()
+buf = bytearray(%(nbytes)d)
+print('NB:' + json.dumps({'stage': 1, 'mem_after_load': gc.mem_free()}))
+def fill(b, shape, dtype):
+    b[:] = buf
+def raw(model, inputs, outputs):
+    for i, o in enumerate(outputs):
+        f = o.flatten()
+        n = len(f)
+        print('NO:' + json.dumps({'t': k, 'o': i, 'n': n}))
+        for j in range(0, n, %(chunk)d):
+            print('NV:' + json.dumps([v for v in f[j:j + %(chunk)d]]))
+want = %(want)r
+ok = True
+for k in range(%(tiles)d):
+    with open('%(base)s/%%d.bin' %% k, 'rb') as fh:
+        got = fh.readinto(buf)
+    sha = binascii.hexlify(hashlib.sha256(buf).digest()).decode()
+    print('NT:' + json.dumps({'t': k, 'bytes': got, 'sha256': sha}))
+    if sha != want[k]:
+        ok = False
+        break
+    m.predict([fill], callback=raw)
+    gc.collect()
+if ok:
+    print('NB:' + json.dumps({'stage': 2, 'mem_after': gc.mem_free()}))
+"""
+IMAGE_CHUNK = 256                # values per printed line
+TILES_DIR = re.compile(r"^urchin_tiles_[A-Za-z0-9_-]{1,80}$")    # the run's tile folder in RAM (lead 6)
+RAM_ROOT = ""                    # tests only (--ram-root): where the RAM folder is made
+IMAGE_TILE_S = 30.0              # per tile in an image's exec (a 256 px int8 tile read over the mount, one predict, its
+                                 # outputs printed): a guess until the first 1-image card measures it
+OMV_DTYPES = {"b": ("b", "int8"), "B": ("B", "uint8"), "h": ("h", "int16"), "H": ("H", "uint16"), "f": ("f", "float32")}
+
+
 # Lead 6 (AE3 cards 36b and 36d on unit 1): a load that does not fit the AE3's heap can also end in ml.Model's own
 # "ValueError: Failed to allocate tensors" (ml/model.py, line 36, on the board). That is no room as MemoryError is;
 # any other ValueError stays a fault (re-raised, so the stage does not answer).
@@ -1136,6 +1195,11 @@ class Agent:
             if req.get("dfu_serial"):
                 board.serial = str(req["dfu_serial"])
             return self._several(board, req, op)
+        if kind in ("n6", "ae3") and op in ("image_info", "images"):         # D116a
+            board = self.n6 if kind == "n6" else self.ae3
+            if req.get("dfu_serial"):
+                board.serial = str(req["dfu_serial"])
+            return getattr(self, "camera_" + op)(board, req)
         if kind == "n6" and op in ("info", "load", "time", "reset", "restore", "hard_reset"):
             if req.get("dfu_serial"):
                 self.n6.serial = str(req["dfu_serial"])
@@ -1317,6 +1381,141 @@ class Agent:
                  for k, t in zip(names, got["steps"])]
         return {"n": n, "warmups": WARMUPS, "one_exec": True, "ms_total": got["us_all"] / 1000, "steps": steps,
                 "mem_before": before, "mem_low": got["mem_low"], "peak_bytes": before - got["mem_low"]}
+
+    # --- D116a: real images on a camera ---
+    def _camera_path(self, req):
+        p = str(req["path"])
+        if not ((p.startswith("/rom/") and ROM_NAME.match(p[5:])) or (p.startswith("/flash/") and FLASH_NAME.match(p[7:]))):
+            raise Stop(LOAD_FAILED, f"refused: a camera model is a /rom name or our /flash file, not {p!r}")
+        return p
+
+    def camera_image_info(self, board, req):
+        """The model's input and output tensors as ml.Model reports them (shape, dtype, scale, zero point)."""
+        return board.script(IMAGE_INFO_SCRIPT % {"path": self._camera_path(req)})
+
+    # Lead 6 (D116a's amendment): the tile folder is in RAM (/dev/shm, else /tmp when it is a tmpfs), named per run,
+    # holds only the card's (Urchinbot) tiles, and is removed in the card's end step (a rig change, logged with its undo)
+    def _ram_root(self):
+        if RAM_ROOT:                                  # tests only (--ram-root)
+            return RAM_ROOT
+        try:
+            with open("/proc/mounts") as f:
+                tmpfs = {line.split()[1] for line in f if len(line.split()) > 2 and line.split()[2] == "tmpfs"}
+        except OSError:
+            tmpfs = set()
+        for root in ("/dev/shm", "/tmp"):
+            if root in tmpfs:
+                return root
+        raise Stop(LOAD_FAILED, "refused: neither /dev/shm nor /tmp is a tmpfs on the Pi; image tiles go only to RAM")
+
+    def _tiles_dir(self, req):
+        name = str(req.get("dir", ""))
+        if not TILES_DIR.match(name):
+            raise Stop(LOAD_FAILED, f"refused: a tile folder is named urchin_tiles_<run>, not {name!r}")
+        return os.path.join(self._ram_root(), name)
+
+    def op_tiles_dir(self, req):
+        """Make the run's tile folder in RAM (the laptop logs it as a rig change first)."""
+        d = self._tiles_dir(req)
+        os.makedirs(d, exist_ok=True)
+        return {"dir": d}
+
+    def op_tile_put(self, req):
+        """One tile's int8 bytes (base64) into the run's tile folder as <k>.bin, checked against its sha256."""
+        d, k = self._tiles_dir(req), int(req["k"])
+        if not os.path.isdir(d):
+            raise Stop(LOAD_FAILED, f"the tile folder {d} does not exist: make it first")
+        raw = base64.b64decode(req["b64"])
+        if hashlib.sha256(raw).hexdigest() != req["sha256"]:
+            raise Stop(INPUT_DIFFERS, f"tile {k + 1} reached the Pi changed (sha256 {hashlib.sha256(raw).hexdigest()[:16]}…)")
+        with open(os.path.join(d, f"{k}.bin"), "wb") as f:
+            f.write(raw)
+        return {"k": k, "bytes": len(raw)}
+
+    def op_tiles_clear(self, req):
+        """The card's end step: the run's tile folder removed; says whether it was there."""
+        d = self._tiles_dir(req)
+        there = os.path.isdir(d)
+        shutil.rmtree(d, ignore_errors=True)
+        return {"dir": d, "removed": there, "left": os.path.exists(d)}
+
+    def camera_images(self, board, req):
+        """One image's tiles through one model in ONE exec: the tiles the laptop put in the run's RAM folder
+        (<k>.bin, op_tile_put) are mounted as /remote; each is read into the input buffer, its sha256 printed
+        (input_differs when it is not the laptop's, checked before its outputs are used), run, and its raw outputs
+        printed. The image's tile files are removed afterwards; the folder stays until the card's end step."""
+        path, n, size = self._camera_path(req), int(req["tiles"]), int(req["tile_bytes"])
+        tdir = self._tiles_dir(req)
+        have = [os.path.getsize(os.path.join(tdir, f"{k}.bin")) if os.path.isfile(os.path.join(tdir, f"{k}.bin")) else None
+                for k in range(n)]
+        if n < 1 or size < 1 or have != [size] * n:
+            raise Stop(LOAD_FAILED, f"the tile folder holds {have}, not {n} tiles of {size:,} bytes")
+        try:
+            port = board.find()
+            script = IMAGE_SCRIPT % {"path": path, "nbytes": size, "chunk": IMAGE_CHUNK, "tiles": n, "base": "/remote",
+                                     "want": [str(w) for w in req["tile_sha256"]]}     # checked ON the board, before predict
+            rc, out = board.run([board.mpremote, "connect", port, "mount", tdir, "exec", script],
+                                TOOL_S + IMAGE_TILE_S * n, tail=1 << 30)
+        finally:
+            for k in range(n):
+                p = os.path.join(tdir, f"{k}.bin")
+                if os.path.exists(p):
+                    os.remove(p)
+        return self._image_outputs(board, port, rc, out, req)
+
+    def _image_outputs(self, board, port, rc, out, req):
+        n, want = int(req["tiles"]), list(req["tile_sha256"])
+        shapes, dtypes = req["output_shape"], req["output_dtype"]
+        tiles, vals, head, marks = [[None] * len(shapes) for _ in range(n)], [], None, {}
+        sha_seen = {}
+
+        def close():
+            if head is not None:
+                code, np_name = OMV_DTYPES[dtypes[head["o"]]]
+                tiles[head["t"]][head["o"]] = {"shape": shapes[head["o"]], "dtype": np_name, "n": head["n"], "got": len(vals),
+                                               "b64": base64.b64encode(array.array(code, vals).tobytes()).decode("ascii")}
+        for line in out.splitlines():
+            if line.startswith("NV:"):
+                vals.extend(json.loads(line[3:]))
+            elif line.startswith("NO:"):
+                close()
+                head, vals = json.loads(line[3:]), []
+            elif line.startswith("NT:"):
+                close()
+                head = None
+                t = json.loads(line[3:])
+                sha_seen[t["t"]] = t
+            elif line.startswith(MARK):
+                close()
+                head = None
+                try:
+                    marks.update(json.loads(line[len(MARK):]))
+                except ValueError:
+                    pass
+        close()
+        for k, t in sorted(sha_seen.items()):
+            if t["sha256"] != want[k]:
+                raise Stop(INPUT_DIFFERS, f"tile {k + 1} of {n} on the {board.NAME} has sha256 {t['sha256'][:16]}… "
+                                          f"({t['bytes']} bytes read), the laptop sent {want[k][:16]}…")
+        complete = all(o is not None and o["got"] == o["n"] for row in tiles for o in row)
+        if rc == 0 and complete and marks.get("stage") == 2:
+            for row in tiles:
+                for o in row:
+                    o.pop("got")
+            return {"tiles": tiles, "mem_after_load": marks.get("mem_after_load"), "mem_after": marks.get("mem_after")}
+        done = sum(1 for row in tiles if all(o is not None and o["got"] == o["n"] for o in row))
+        where = f"the {board.NAME}'s image exec: {done} of {n} tiles came back whole"
+        words = out.strip()[-600:]
+        if rc is None:
+            raise Stop(NO_ANSWER, f"{where}; no end within its time. {words}", tiles_done=done)
+        gone = not os.path.exists(port)
+        try:
+            in_dfu = board.in_dfu()
+        except Stop:
+            in_dfu = True
+        if gone or in_dfu:
+            raise Stop(BOARD_RESET, f"{where}, then it reset itself. Board output: {words}", tiles_done=done)
+        raise Stop(SCRIPT_FAILED, f"{where} (exit {rc}): the board's own words: {words}", tiles_done=done)
 
     def n6_reset(self, req):
         rc, out = self.n6.run([self.n6.mpremote, "connect", self.n6.find(), "soft-reset"], TOOL_S)
@@ -1699,7 +1898,8 @@ def main(argv):
     mpremote = os.path.expanduser("~/mpv/bin/mpremote")             # the Pi's mpremote (RESTORE.md)
     tools = {"mpremote": opt("--mpremote", mpremote if os.path.exists(mpremote) else "mpremote"),
              "dfu_util": opt("--dfu-util", "dfu-util"), "ports_glob": opt("--ports", N6_PORTS)}
-    global PARTITION, BACK_S, SETTLE_S, TOOL_S
+    global PARTITION, BACK_S, SETTLE_S, TOOL_S, RAM_ROOT
+    RAM_ROOT = opt("--ram-root", "")                              # tests only: a scratch folder stands for /dev/shm
     TOOL_S = float(opt("--tool-s", TOOL_S))                       # tests only: a hang found in seconds
     PARTITION = int(opt("--partition", PARTITION))                # tests only: a small fake model area
     BACK_S = float(opt("--back-s", BACK_S))

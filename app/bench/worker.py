@@ -180,13 +180,19 @@ def _end_restore(board, run: dict):
         return None
     if not getattr(board, "reached", True) and not getattr(board, "image_on_board", False):
         return None                       # the board never answered: nothing to restore or reset (QE PR 126 nit 2)
+    cleared = None
+    if getattr(board, "tiles_dir", None):           # D116a (lead 6): the run's RAM tile folder goes first
+        try:
+            run["tiles_cleared"] = board.clear_tiles()
+        except BoardError as e:
+            cleared = BoardError(RESTORE_FAILED, f"the RAM tile folder was not removed: {e}")
     try:
         if getattr(board, "image_on_board", False):
             board.restore()
         if getattr(board, "ended_in_exec", False):        # Q3 (QE PR 156): a fresh session lists /flash first
             run["end_listing"] = board.end_listing()
         run["finish"] = board.finish()
-        return None
+        return cleared
     except BoardError as e:
         if e.stop != RESTORE_FAILED:
             e = BoardError(e.stop, f"the end-of-card hard reset failed: {e}")
@@ -245,6 +251,7 @@ def _images_stage(board, c: dict, folder: Path, ctl) -> bool:
 
     from app.evaluate.worker import cut
     spec = c["images"]
+    board.run_tag = folder.name                    # D116a: names the run's RAM tile folder on a camera's Pi
     done = {(x.get("model"), x.get("n")) for x in runs.windows_done(folder, "images.jsonl")}
     total, i = len(spec["images"]) * len(c["models"]), len(done)
     for m in c["models"]:
@@ -261,7 +268,7 @@ def _images_stage(board, c: dict, folder: Path, ctl) -> bool:
             sample = {"image": im["path"], "width": im["width"], "height": im["height"],
                       "boxes": [[0, *b] for b in im["boxes"]]}
             got, size, tiles_ = cut(sample, prep["factor"], prep["canvas"], prep["overlap"])
-            outs = [board.infer(m["name"], tile) for _, _, tile in tiles_]
+            outs = board.infer_tiles(m["name"], [tile for _, _, tile in tiles_])
             arrays = {f"out{k}": np.stack([o[k] for o in outs]) for k in range(len(outs[0]))}
             rel = f"outputs/{m['name']}/{n}.npz"
             tmp = folder / f"{rel}.tmp.npz"

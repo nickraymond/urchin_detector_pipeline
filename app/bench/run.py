@@ -141,6 +141,23 @@ def progress(p: dict) -> tuple[int, int]:
     return len(keys), c["windows"] * len(c["models"])
 
 
+def score_kind() -> Kind:
+    """D116 part 2: the laptop's reading of an images run (`app/bench/score.py`), one job per run."""
+    return Kind("bench_score", module="app.bench.score", item="image")
+
+
+def score_params(cfg, number: int, run_id: str) -> dict:
+    import re
+    if not re.fullmatch(rf"\d{{8}}-\d{{6}}-card{int(number)}(-\d+)?", run_id):
+        raise JobError(f"{run_id!r} is not a run of card {number}")
+    folder = run_dir(cfg.data_dir, run_id)
+    if not (folder / "images.jsonl").is_file():
+        raise JobError(f"run {run_id} has no images stage outputs to score")
+    return {"folder": str(folder), "data_dir": str(cfg.data_dir), "run_id": run_id,
+            # not "python": the job runner starts the worker with a job's "python" (the conversion env lacks the app)
+            "laptop_python": str(Path(cfg.tools_dir) / "convert-venv" / "bin" / "python")}
+
+
 def bench_kind() -> Kind:
     return Kind("bench", module="app.bench.worker", progress=progress, item="window")
 
@@ -223,7 +240,23 @@ def summary(folder: Path, data_dir=None) -> dict:
     chart = meter.chart(folder, windows_done(folder)) if run.get("meter") or run.get("meter_check") else None
     return {"run_id": folder.name, "run": run, "models": models, "diagnostic": diagnostic(card) if card else None,
             "power_chart": chart,
-            "several": several_summary(folder) if card.get("several") else None}
+            "several": several_summary(folder) if card.get("several") else None,
+            "images": images_summary(folder, card)}
+
+
+def images_summary(folder: Path, card: dict) -> dict | None:
+    """D116: how far the images stage got, and the laptop's score (score.json, part 2) when it has been made."""
+    if not card.get("images"):
+        return None
+    done = windows_done(folder, "images.jsonl")
+    total = len(card["images"]["images"]) * len(card.get("models") or [])
+    scored = None
+    if (folder / "score.json").is_file():
+        try:
+            scored = json.loads((folder / "score.json").read_text())
+        except ValueError:
+            scored = None
+    return {"done": len(done), "total": total, "complete": total > 0 and len(done) >= total, "score": scored}
 
 
 def _memory(ws: list[dict]) -> dict:

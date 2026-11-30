@@ -17,6 +17,21 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-29 — Sprints S7 and S9 — D116 parts 2-4, D116a and D115: real images on the boards, scored (builder 11)
+**Branches:** sprint/7-bench-images-pi (PR 203), sprint/7-bench-score (PR 205), sprint/7-bench-images-cameras,
+sprint/9-eval-outside-test
+**Done:** the Pi runs a card's real images (a tile in the agent's JSON line, raw outputs back; real LiteRT matches the
+laptop byte for byte). "Score the images" decodes a run's outputs, compares them with the same int8 file on the laptop
+and gives S9's figures, labeled "Urchinbot test split, not your frames" (the test split is now allowed and the default,
+Nick via lead 6). The N6 and AE3 route (D116a) on the fake cameras: exact int8 bytes through predict's callable, one
+exec per image over `mpremote mount`. D115: a model trained on Urchinbot is evaluated on Urchinbot's own test split;
+m1: recall 0.671, precision 0.384, AP50 0.605 on 983 images.
+**Broke/surprised us:** a job parameter named `python` becomes the worker's interpreter (the scoring job started in the
+conversion environment); renamed. The eval image route did not take `images/<name>` files. OpenMV's ndarray input
+truncates instead of rounding, hence the callable. m1's int8 file (builder 9's) misses urchins the float model finds on
+the same tiles.
+**Next:** a 1-image card per camera (lead 6); the int8 gap to builder 9.
+
 ## 2026-11-29 — Sprint S11 — A trained model converted for Pi / N6 / AE3 (builder 9)
 **Branch:** sprint/11-trained-fit (PR 202)
 **Done:** "Fit to cameras" on the model list: a trained YOLOX detector's best.pt is exported at 192 / 256 / 320 / 416

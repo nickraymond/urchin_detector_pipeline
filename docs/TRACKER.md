@@ -1056,6 +1056,9 @@ and the same frames with each model's masks.
       *(1a, builder 9, PR 202: "Fit to cameras" on the model list; a trained YOLOX detector at 192 / 256 / 320 / 416 px,
       calibrated on 100 tiles of its own training split; m1 converted for Pi, N6 and AE3; DESIGN §S11 "As built, item
       1a". Next: m2 and m3 when they finish; evaluate the 8-bit files on the laptop; what converting cost on Compare)*
+- [~] full-int8 accuracy (D118): the 8-bit file lost almost all of m1's AP50 (0.605 float, 0.030 int8 min/max on the
+      test split); a p99.9 clamp per conv as the default (0.467); YOLOX-Nano with ReLU6 trained to compare
+      *(builder 9: the ReLU6 model type, PR below; the clamp default next)*
 - [ ] accuracy run on S7's bench runner: send the test frames, read back raw outputs, score as in S9 / S10; the
       gap to the laptop's 8-bit result is shown (a gap means a runtime bug)
       *(D116, part 1, builder 7: a card's models run on Urchinbot's public images after the windows, prepared as the
@@ -1063,6 +1066,10 @@ and the same frames with each model's masks.
       for Nick's answer on outside data)*
       *(D116 part 3, the Pi, builder 11: a tile through the bench agent, raw outputs back. Next: part 2's scoring,
       then the N6 / AE3 route (D116a))*
+      *(D116 part 2, builder 11: "Score the images" decodes a run's outputs, agreement with the laptop's int8, S9's
+      figures; Urchinbot's test split allowed and the default (Nick, via lead 6). Next: D115, then D116a)*
+      *(D116a, builder 11: the N6 and AE3 image route on the fake cameras. Next: a 1-image card per camera (the lead
+      writes them, QE pre-reviews))*
 - [ ] before any frame or trained weight goes through RF-DETR's own export (`app/fit/to_int8_rfdetr.py`), its
       network refusal covers the step's child processes too (today it is in-process; onnx2tf starts onnxsim as a
       child), so "0 attempts" counts all of them (QE PR 92 nit 3)
