@@ -628,7 +628,9 @@ came out differently:
   fully checked: they train in full and are the only ones validated on) and boxes-only ones (only some
   checked: they train on their labeled boxes, never as "nothing here"). The trainer, the Train page's check
   before Run and the Datasets page's "what training will see" all call it, so the page's counts are the
-  trainer's. In the trainer the boxes-only rule is one small module, `BoxesOnlyBCE`, put in place of YOLOX's
+  trainer's. The page builds each version's view once per process (`view.cached_view`, QE PR 65). The key is the
+  version, its manifest hash, the detector file's size and time, and the class pick, so a version edited by hand
+  is read again; at most 64 views are kept. In the trainer the boxes-only rule is one small module, `BoxesOnlyBCE`, put in place of YOLOX's
   `bcewithlog_loss`: for a flagged image it zeroes the objectness loss on every anchor without an object. It
   relies on YOLOX's loss calling the objectness loss first, over every anchor, and stops the run with a
   clear error if that is no longer so. A labeled box of a class that is not fully checked on a frame is not
@@ -667,7 +669,11 @@ came out differently:
   per epoch, frames used and left out, library versions, YOLOX's commit, `start_used`, `outside_used`).
 - **Samples (bite 4b).** numpy, Pillow and scipy only (no OpenCV in the sample path): scale so the median
   box is 24–64 px, a canvas-sized crop aimed at a box (15 % anywhere), flip, HSV jitter, blur and haze on
-  their own random streams. Presets: "standard + blur + haze" (default), "standard", "none". Order and
+  their own random streams. Presets: "standard + blur + haze" (default), "standard", "none". A recipe records
+  the preset by name (`train.augment`) and by a stable key (`train.augment_key`: `standard_blur_haze`, `standard`,
+  `none`; QE PR 71). A box left under 8 px on a side after the crop (cut by the edge, or small) is no target, and
+  its part on the canvas becomes an ignore region, painted grey by the trainer. Before, it was dropped, and its
+  pixels taught "nothing here" (QE PR 71). Order and
   augmentation are fixed by (seed, epoch, index), which is what lets a paused run end with the same weights
   as an unpaused one (tested on the CPU).
 - **Mosaic (TRACKER S8).** A recipe option, `train.mosaic` (a chance from 0 to 1, default 0: off until measured), with
@@ -974,6 +980,17 @@ detector's boxes; the frame counts (on load and on each tick or model type chang
 partly checked and fully checked validation frames; a note says what "other" holds (D114) and to tick all six packet
 classes for the camera; and the model's line says what its run's "other" holds and how many partly checked frames
 taught their checked classes only.
+
+**As built, bite 2b** (`app/evaluate/segment.py`; `run.params` and the evaluate worker hand a segmenter to it): the
+evaluate job scores a segmenter's best.pt on its version's test frames with every run class fully checked (D114), each
+whole frame as it trained. Per class ("other" and the run's, by name): IoU pooled over the frames, mean |cover error|
+in percentage points and the share of frames within 10 points, each with D92's bootstrap interval; once per eval, the
+mean |error| of the largest object % (D41: the largest connected region of one object class). One `frames.jsonl` line
+per scored frame (Pause / Resume skip them), then `metrics.json` and `eval.json` (`kind: segmenter`, what "other"
+holds). Builder's reading: the test set's key is `v<version>-<12 hex>` hashed with the class marker -1, so a
+segmenter's set is never taken for a detector's of the same frames. The model list shows IoU, cover within 10 and
+cover error per class. Not yet (bite 2c): the segmenter on Compare (its sets are left out of Compare until then), its
+per-frame view (the link says so), and sensor widths or another model's test set (refused).
 
 ### Planned for S7 (what runs where, on the boards) — Build 2 lead 2's plan, 2026-11-27 (CLAUDE.md rule 7); becomes as-built as bites land
 
@@ -1443,9 +1460,8 @@ mW also covers the session's load and warm-ups, so the page says "window mean, i
 QE 13's nits (PR 176): a check's `at` and a run's `started` are both the worker's `_now()` (local time with its offset,
 to the second), so they compare as strings; a resume whose meter setting differs from the run's (`run.json` `meter`) is
 refused, so rows of two settings never share one `power.jsonl`; Pause is taken after a window, so a metered run's
-Pause can wait up to the 11 s idle wait more. Open (a real kind's own bite): rows and `t0`/`t1` share the laptop's
-clock only because the fake meter runs on the laptop; a meter read on the Pi needs its rows stamped on the laptop's
-clock or the offset measured (the earlier work stamped `PWR_MARK` lines by host time).
+Pause can wait up to the 11 s idle wait more. Rows and `t0`/`t1` share the laptop's
+clock: the fake meter runs on the laptop, and the INA3221's rows are put on it by a measured offset (bite 7c).
 
 **As built, bite 7b** (`meter.chart`, `meter.known_load`, `card.py`, `worker.py`, `bench_card.html`,
 `bench_cards.html`, `app/fit/measured.py`, `fit.html`; `tests/test_bench_meter_check.py`):
@@ -1463,6 +1479,35 @@ clock or the offset measured (the earlier work stamped `PWR_MARK` lines by host 
   ("window mean, includes session overhead", D86a; "k of n runs metered") and **not validated** unless every one of
   them was. A figure with no metered run says "energy not measured". The combined view's bench summaries read each
   data folder's own checks.
+
+
+**As built, bite 7c: the INA3221 meter kind** (lead 6: unit 2 has the earlier rig's Adafruit INA3221, three channels,
+0.05 Ω shunts, I2C 0x40, ADIN_SPI_OpenMV `pi/workbench/POWER_RIG.md`; `app/bench/meter.py` `INA3221`,
+`bench_agent.py` `PowerMonitor`; `tests/test_bench_ina3221.py`).
+- **Config:** `kind = "ina3221"`, `address` one of 0x40-0x43, channels 1-3 from the config only (never guessed), `bus`
+  (default 1).
+- **Reused from `power_log.py` @ 994b8c2**, read at its source: the register map and scaling, the byte swap, the
+  probe and the config 0x7527 with its read-back. `power_calc.py`'s formula was already reused in 7a.
+- **Where it is read:** in the bench agent on the Pi, the process the card's board already talks to, by a thread at
+  `hz` (ops `power_start`, `power_stop`).
+- **The probe:** before any row is kept, the agent reads the manufacturer id (0xFE) and stops the meter unless it is
+  0x5449 (TI). It writes the config only if it differs, and stops if the read-back differs; both values are reported.
+  A meter that does not start leaves the run "not measured" with why (`meter_why`), never a failed card.
+- **The clock (QE 13's open point):** the laptop asks the agent's `clock` three times before and three times after,
+  takes the shortest round trip each time, and puts the Pi's rows on the laptop's clock with the mean offset.
+  `power_meter.json` keeps the probe, both offsets with their round trips, the row count and any error.
+- **Not built:** installing `smbus2` on a Pi without it (a rig change, on a reviewed card; the agent says so). Its
+  licence is read and recorded in THIRD_PARTY_LICENSES on that card (QE 14 nit, PR 194). The agent runs a camera card
+  with the Pi's system Python, but a Pi card with its runtime's environment: smbus2 must be importable from the one in use.
+- **What a card needs:** the first card on a unit with the new agent copies it (a logged rig change).
+- **The config write is a hardware write (QE 14 nit):** writing 0x7527 changes the chip's live, volatile config
+  register on the unit, as the earlier routine did. A card that starts the meter names it, with its undo: the chip's
+  own value is in `power_meter.json` `probe.config_before`, and a power cycle restores the power-on value. Nothing on
+  a board changes.
+- **The known-load check (QE 14 FAIL, PR 194):** a check card on an INA3221 opens the unit's agent alone
+  (`worker._agent_session`: the agent copied if it changed, no runtime install, no board work) and reads the meter
+  through it, so a real meter can be validated. A meter that does not start saves no check and stops the card
+  ("stopped: meter_failed").
 
 **Folders:**
 

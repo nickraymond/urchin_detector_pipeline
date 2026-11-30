@@ -774,6 +774,9 @@ against the fake board only; the rig test session runs each board's first card a
       measured" / "not validated" on the card page; DESIGN, As built, bite 7a. Open: 7b, the chart, the known-load
       check and energy on What runs where)* *(7b, builder 8: the chart, the known-load check card and energy on What runs
       where; DESIGN, As built, bite 7b. Open: a real meter kind, once Nick gives unit 2's monitor chip and channel)*
+      *(7c, builder 8: the "ina3221" kind (lead 6: unit 2 has the earlier rig's INA3221), read by the bench agent,
+      probe 0x5449 first, the Pi's clock put on the laptop's; DESIGN, As built, bite 7c. Open: unit 2's channel per
+      board in its config (its wiring), smbus2 on its Pi, a known-load check card, then metered cards)*
 
 **Bite 9 — Tile-size sweep** (D96; Nick, 2026-11-28: "We should be cutting to tiles, the urchin are too small to shrink the scene")
 - [ ] YOLOX Nano made by S6's fit job at 192, 256, 320 and 416 px input (5 classes, untrained is enough for speed), each
@@ -892,9 +895,11 @@ YOLOX detector on it as a job. Reuse first: the trainer and recipe from `ADIN_SP
 - [x] the Train page's frame counts (in full / boxes only / validation) follow the class checkboxes; today they
       are for the classes ticked when the page opened (QE PR 93)
       *(`GET /p/<name>/train/counts` renders the same span, `_frame_counts.html`; train.js swaps it on each tick)*
-- [ ] carried from QE: a box cut by the canvas edge and left under 8 px is dropped, not made an ignore region
+- [x] carried from QE: a box cut by the canvas edge and left under 8 px is dropped, not made an ignore region
       (`samples._clip`, PR 71); the preset is recorded by its display name "standard + blur + haze" (PR 71);
       the Datasets page builds "what training will see" for every version on each load (PR 65)
+      *(builder 8: the box's part on the canvas becomes an ignore region; `train.augment_key` beside the name;
+      `view.cached_view` once per version, pick and file state; DESIGN, Samples and Datasets)*
 - [ ] measure the haze preset against "standard" on real frames (the earlier work found haze hurt Nano)
 - [ ] a model trained on, or started from, outside data carries each source's attribution text, not only its
       key and licence (`THIRD_PARTY_LICENSES` "Outside data" asks for it; needed by S9's model list and S11's
@@ -1025,6 +1030,8 @@ the same test frames, and which frames each one gets wrong.
       *(bite 1, S10 builder 7: the trainer (plainseg S / M, a train job on synthetic masks), IoU and cover within 10
       points at validation; DESIGN §S10 "As built, bite 1". Next: the Train page's area classes, evaluate and Compare)*
       *(bite 2a: the Train page's area classes, the segmenter's frame counts and what "other" holds; DESIGN §S10)*
+      *(bite 2b: evaluated as a job: IoU, cover error and cover within 10 points per class, largest object % error,
+      with intervals; on the model list. Next 2c: Compare and its per-frame view)*
 - [ ] instance segmenter from the COCO outlines: on the laptop, and for the N6 if `yoloxproto` or RTMDet-Ins-tiny
       runs there in S7 (Nick, build2 spec answer 16: own permissive instance segmenters for the N6); its counts
       and cover scored like the other two
