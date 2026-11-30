@@ -1046,8 +1046,11 @@ and the same frames with each model's masks.
 
 ### S11 — Trained models on the cameras  `[ ]`
 **Goal:** spec stages 11 and 12 for trained models: what converting costs, and accuracy on the boards.
-- [ ] a trained model goes through S6's convert job with calibration frames from the training split; the 8-bit
+- [~] a trained model goes through S6's convert job with calibration frames from the training split; the 8-bit
       model is evaluated on the laptop like any model; the compare page shows what converting cost
+      *(1a, builder 9, PR 202: "Fit to cameras" on the model list; a trained YOLOX detector at 192 / 256 / 320 / 416 px,
+      calibrated on 100 tiles of its own training split; m1 converted for Pi, N6 and AE3; DESIGN §S11 "As built, item
+      1a". Next: m2 and m3 when they finish; evaluate the 8-bit files on the laptop; what converting cost on Compare)*
 - [ ] accuracy run on S7's bench runner: send the test frames, read back raw outputs, score as in S9 / S10; the
       gap to the laptop's 8-bit result is shown (a gap means a runtime bug)
       *(D116, part 1, builder 7: a card's models run on Urchinbot's public images after the windows, prepared as the

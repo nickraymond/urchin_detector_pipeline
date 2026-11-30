@@ -97,7 +97,10 @@ def report(job: dict, folder: Path, body: dict) -> dict:
     return {"arch_key": job["arch_key"], "camera": job["camera"], "kind": arch["kind"],
             "family": arch["family"], "size": arch["size"], "input": arch["input"],
             "licence": arch["licence"], "licence_mark": arch.get("licence_mark"),
-            "when": datetime.now().isoformat(timespec="seconds"), "int8": int8, "made_with": made, **body}
+            "when": datetime.now().isoformat(timespec="seconds"), "int8": int8, "made_with": made,
+            # S11: what weights and calibration made the 8-bit file, at the top so a card's writer sees them
+            "weights": (int8 or {}).get("weights"), "model": (int8 or {}).get("model"),
+            "calibration": (int8 or {}).get("calibration"), **body}
 
 
 def main() -> None:
@@ -109,7 +112,8 @@ def main() -> None:
     if job.get("redo"):
         shutil.rmtree(folder / "targets", ignore_errors=True)     # every camera: they share the 8-bit file
         shutil.rmtree(folder / "int8", ignore_errors=True)
-    write_json(folder / "recipe.json", {"arch": job["arch"]})
+    if not job.get("trained"):                    # a trained model's recipe is written with its calibration (S11)
+        write_json(folder / "recipe.json", {"arch": job["arch"]})
     worker.emit("loaded", seconds=0.0)
     if fit_file.is_file():
         for i, name in enumerate(convert.STEPS, 1):
@@ -121,6 +125,9 @@ def main() -> None:
     if convert.int8_path(folder).is_file() or convert.int8_failed_path(folder).is_file():
         worker.emit("item", i=1, n=n, name=convert.STEPS[0], skipped=True)
     else:
+        if job.get("trained"):                    # S11: recipe.json and calibration tiles from the training split
+            from app.fit import trained
+            trained.prepare(job, folder)
         state = run_int8(job, folder, ctl)
         if state == "paused":
             worker.emit("paused")
