@@ -10,6 +10,8 @@ import os
 import time
 from pathlib import Path
 
+from app.datasets import outside
+
 
 class FakeTrainer:
     def __init__(self, model_dir, recipe, job):
@@ -22,7 +24,9 @@ class FakeTrainer:
     def describe(self):
         return {"device": "none (fake)", "libraries": {"fake_trainer": "1"},
                 "steps_per_epoch": self.t.get("steps", 3),
-                "outside_used": (self.t.get("dataset", {}).get("outside", [])
+                # as the real trainer records it: each source with its attribution text (QE PR 90)
+                "outside_used": ([{**outside.attribution_of(o["key"]), "licence": o["licence"]}
+                                  for o in self.t.get("dataset", {}).get("outside", [])]
                                  if self.t.get("data") == "outside" else [])}
 
     def load(self):

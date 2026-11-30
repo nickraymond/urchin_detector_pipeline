@@ -17,6 +17,296 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-29 — Sprints S7 and S9 — D116 parts 2-4, D116a and D115: real images on the boards, scored (builder 11)
+**Branches:** sprint/7-bench-images-pi (PR 203), sprint/7-bench-score (PR 205), sprint/7-bench-images-cameras,
+sprint/9-eval-outside-test
+**Done:** the Pi runs a card's real images (a tile in the agent's JSON line, raw outputs back; real LiteRT matches the
+laptop byte for byte). "Score the images" decodes a run's outputs, compares them with the same int8 file on the laptop
+and gives S9's figures, labeled "Urchinbot test split, not your frames" (the test split is now allowed and the default,
+Nick via lead 6). The N6 and AE3 route (D116a) on the fake cameras: exact int8 bytes through predict's callable, one
+exec per image over `mpremote mount`. D115: a model trained on Urchinbot is evaluated on Urchinbot's own test split;
+m1: recall 0.671, precision 0.384, AP50 0.605 on 983 images.
+**Broke/surprised us:** a job parameter named `python` becomes the worker's interpreter (the scoring job started in the
+conversion environment); renamed. The eval image route did not take `images/<name>` files. OpenMV's ndarray input
+truncates instead of rounding, hence the callable. m1's int8 file (builder 9's) misses urchins the float model finds on
+the same tiles.
+**Next:** a 1-image card per camera (lead 6); the int8 gap to builder 9.
+
+## 2026-11-30 — Sprint S11 — 8-bit accuracy of trained models (D118) and the GPU check for ReLU6 (D65a) (builder 9)
+**Branches:** sprint/11-yolox-relu6 (PR 209), sprint/11-int8-clamp (PR 210), sprint/11-relu6-mps (this PR)
+**Done:** m1's full-int8 file scored AP50 0.030 against float's 0.605 on Urchinbot's test split. The cause: SiLU
+activations 30-50x larger on a few calibration tiles set the 8-bit ranges. A clamp per conv block at p99.9, folded into
+the int8 ranges, gives 0.465 with the N6 and AE3 placing it as before (m2 Tiny: 0.656 against 0.710). Int16 activations
+match float (0.605) but compile for the AE3 only. ReLU6 Nano is a model type (PR 209). m3 (ReLU6) failed the trainer's GPU
+check: ReLU6's gradients swing with rounding on any device (CPU float32 vs float64 0.33), the GPU is closer to float64
+than the CPU; the check now measures both against float64 (D65a).
+**Broke/surprised us:** with the clamp ops left in, the N6 ran 334 of 471 epochs in software (fixed by the fold). At 192 px
+m1 still has 2 Swish layers in software on the N6. The scorer for 8-bit files is a scratch script (the evaluate job
+does not load a TFLite file yet).
+**Next:** m3 on the GPU (lead), then convert and score it; the evaluate job scoring a TFLite file.
+
+## 2026-11-29 — Sprint S11 — A trained model converted for Pi / N6 / AE3 (builder 9)
+**Branch:** sprint/11-trained-fit (PR 202)
+**Done:** "Fit to cameras" on the model list: a trained YOLOX detector's best.pt is exported at 192 / 256 / 320 / 416
+px into `models/<id>/fit/<key>/` and calibrated on 100 tiles of its own training split, cut as the evaluate job cuts a
+frame. The Pi's QDQ file uses the same tiles. fit.json names the weights (sha256) and the calibration set. m1: all 12
+cells convert, placement as the untrained Nano at every size.
+**Broke/surprised us:** a 192 px file made a second time (after the pre-seed file fix) has a different sha256; cause
+not known (the pre-seed file or onnx2tf's own run-to-run variation).
+**Next:** m2 and m3 when their training ends; evaluate the 8-bit files on the laptop (S11 item 1's second half).
+
+## 2026-11-29 — Sprints S10 and S7 — Segmenter (bites 1-2b) and D116 part 1 (S9 builder 7, rotating)
+**Branches:** sprint/10-segmenter (PR 191, merged), sprint/10-segmenter-page (PR 193, merged), sprint/10-segmenter-eval
+(PR 196), sprint/8-gpu-test-import (PR 189), sprint/7-bench-images (PR 199)
+**Done:** the per-pixel segmenter (plainseg S / M) trains from `seg_masks/` with "other" (D114), on the Train page with
+area classes and its own frame counts, and is evaluated as a job (IoU, cover error per class, largest object % error).
+D116 part 1: a bench card's models also run on public outside images (Urchinbot's train or valid split; test waits for
+Nick) after the seeded windows, prepared as the evaluate job does, raw outputs saved; fake board only.
+**Broke/surprised us:** a frozen dataset version holds no outside test rows (my first REC assumed it did; corrected).
+I gave QE a placeholder sha once (corrected at once). The 0.001 GPU-check limit I first picked for the segmenter was
+wrong (agreeing devices differ by about 0.004); it uses YOLOX's 0.05.
+**Next:** builder 6 takes over (handoff `builder7_handoff.md` in lead 6's notes folder): D116 part 3 (the Pi / N6 /
+AE3 `infer` routes), part 2 when Nick answers, then S10 bite 2c (segmenter on Compare).
+
+## 2026-11-29 — Sprint S8 — Outside data's attribution text travels with each model (builder 8)
+**Branch:** sprint/8-attribution
+**Done:** `outside.attribution_of` / `attributions`. The trainer's `outside_used` and a pre-trained start's
+`sources` (with the parent's chain) carry {key, licence, attribution}. The model list and the Train page's model
+record show it; older records get the text from SOURCES. A test ties SOURCES' text to THIRD_PARTY_LICENSES.
+**Broke/surprised us:** the recorded verdict files hold no ready attribution sentence, only its parts (title, DOI,
+licence id). The sentence in SOURCES and THIRD_PARTY_LICENSES is built from them, and `attribution_source` says
+where each part is.
+
+---
+
+## 2026-11-29 — Sprint S8 — Review: most SAM objects first (S7 builder 6)
+**Branch:** sprint/8-review-sam-sort
+**Done:** the Review page orders frames by their SAM objects of one class, most first, with the objects that already
+count and a running count toward the 150-200 target, and the row where it reaches each. Read only. Tested on a
+synthetic project (fake SAM) through the page.
+**Broke/surprised us:** SAM's urchins start untagged, so an urchin type's own count is 0 before review; its SAM
+prompt's untagged urchins are counted beside it.
+
+## 2026-11-29 — Sprint S7 — The AE3's "Failed to allocate tensors" is no room (S7 builder 6)
+**Branch:** sprint/7-ae3-allocate-no-room
+**Done:** a several-models load that hits the AE3's heap with ml.Model's "ValueError: Failed to allocate tensors" is
+no room at each of the three loads, so a together card falls back to one after the other; any other ValueError is
+still a fault. The stage scripts run in CPython with a stub ml, gc and time in the tests.
+**Broke/surprised us:** on the AE3 a load that does not fit can raise ValueError, not MemoryError (cards 36b, 36d).
+**Next:** a rig card to rerun 36b / 36d (the lead).
+
+## 2026-11-29 — Sprint S8 — QE PR 125's carried items (S7 builder 6)
+**Branch:** sprint/8-jobs-pr125-nits
+**Done:** a late item after Cancel keeps "cancelling"; the pausing message never says "item n+1 of n"; a focused
+Stop by field no longer freezes its job box (the box follows the job around the field's form). PR 125's pages opened
+on a scratch copy with a running CPU training job: the job panel, the model line and the Models table followed the
+run without a reload; Cancel asked first and "no" kept it running; Pause read "finishing epoch 20 of 40"; Cancel
+while pausing ended it at once.
+**Broke/surprised us:** live.js counted a focused button as a field being filled in, so a box froze after a Pause
+or Cancel button took focus; now only fields count.
+
+**Next:** lead 6's next item.
+
+## 2026-11-29 — Sprint S8 — Carried QE items from PRs 65 and 71 (builder 8)
+**Branch:** sprint/8-qe-carried-2
+**Done:**
+- A box left under 8 px after the crop becomes an ignore region instead of background.
+- The recipe records `augment_key` beside the preset's name.
+- The Datasets page's "what training will see" is cached per version, pick and file state.
+**Broke/surprised us:** nothing. Training samples change where a box was cut under 8 px (by design), so a run from
+before this does not replay byte for byte.
+**Next:** lead 6's next item.
+
+---
+
+## 2026-11-29 — Sprint S7 — Bite 7c: the INA3221 meter kind (builder 8)
+**Branch:** sprint/7-ina3221
+**Done:** kind "ina3221" (address 0x40-0x43, channels 1-3, bus), read by the bench agent's new PowerMonitor (reused
+from the earlier power_log.py: probe 0x5449 first, config 0x7527 with read-back). The laptop measures the Pi's clock
+offset before and after and writes power.jsonl on its own clock, with power_meter.json. A meter that does not start
+leaves the run "not measured". Tested with a fake I2C bus.
+**Broke/surprised us:** nothing; the clock question QE 13 left open for a real kind is answered by the round trips.
+**Next:** unit 2's config (channels from its wiring), smbus2 on its Pi, and a known-load check card (lead and rig
+session). Then the attribution PR (branch sprint/8-attribution, ready).
+
+---
+
+## 2026-11-29 — Sprint S7 — Each inference kept, and builder 6's session end (S7 builder 6)
+**Branch:** sprint/7-per-inference
+**Done:** a card option keeps each inference's time on the board (N6, AE3, Pi, fake): p50, p95, p99 and the slow ones
+(over 2 × the window median) per window in `timing.jsonl`, the times in `inferences.jsonl`, the figures on the card
+page; off by default, a diagnostic on a camera. This session also built S7 bite 6 (6a PR 170, 6b PR 174, 6c PR 178:
+several models on one camera, D108) and the refused-bootloader stop (PR 185, after card 37a).
+**Broke/surprised us:** each PR here met a moved main several times; every DEV_LOG and DESIGN conflict was two new
+entries in one place, kept both. One merge commit kept conflict markers (a script skipped the files); caught before
+the push and amended.
+**Next:** the rig cards for bite 6 and the overhead card for this option (lead 6).
+
+## 2026-11-29 — Sprint S8 — Mosaic as a recipe option, off by default (builder 8)
+**Branch:** sprint/8-mosaic
+**Done:** `samples.make` can quilt four frames (the earlier v2 `_mosaic`, reused), on its own random stream; the
+recipe keeps `mosaic` (default 0) and `mosaic_off_last` (10); the trainer draws a mosaic's frames from the same kind
+(fully checked or boxes-only) and stops it for the last 10 epochs; the Train page has the field (YOLOX only).
+**Broke/surprised us:** the earlier mosaic kept whole boxes of a frame whose pasted part was cut, so a box could sit on
+a neighbour's pixels; here each box is cut to its pasted part (a synthetic test checks every box sits on its own colour).
+**Next:** measure it on a real run (S9), then decide the default.
+
+---
+
+## 2026-11-29 — Sprint S8 — Pre-training's pace (S9 builder 7)
+**Branch:** sprint/8-pretrain-pace
+**Done:** timed each stage of the YOLOX step on a scratch copy of builder 4's Urchinbot run: YOLOX's SimOTA label
+assignment on the Apple GPU took 1.0-1.2 s of a 1.6-1.8 s step (the network 0.02 s, the batch 0.4 s). It now runs on the
+CPU for an Apple GPU batch (`app/train/yolox_mps.py`): the same matches, loss and gradients, 0.6-0.7 s a step.
+**Broke/surprised us:** YOLOX's own "cpu" assignment mode is CUDA-only (`.cuda()`). Builder 4's epochs ran about 1 s a
+step slower than this clean measure in most epochs (fastest epoch matched it); not measured why.
+**Next:** the next long run shows the real epoch time; the 0.4 s batch is now the largest part of a step.
+
+---
+
+## 2026-11-29 — Sprint S8 — QE PR 120's cache points and the test_limits flake (builder 8)
+**Branch:** sprint/8-qe-carried
+**Done:**
+- The outside-image cache lists its folder once per process: an index, with no glob per load.
+- An unreadable copy or a failed write falls back to the original with one line in the job log, and after a failed
+  write that process writes no more copies.
+- DESIGN says what the cache costs on disk (9,644 copies = 5.2 GB, measured), that stale copies are never removed,
+  and that a cold load gives the original's pixels.
+- The flake in `test_a_job_runs_with_and_records_its_limits` is found and fixed: ms-rounded epoch stamps (see TRACKER).
+**Broke/surprised us:** the flake was the test's own clock arithmetic: the worker's rest was never short.
+**Next:** lead 6's next item.
+
+---
+
+## 2026-11-29 — Sprint S7 — A refused bootloader said as it is (S7 builder 6)
+**Branch:** sprint/7-dfu-access
+**Done:** after QE 13's card 37a check, `LIBUSB_ERROR_ACCESS` from dfu-util stops the card at the first refusal with
+dfu-util's line and the udev-rule recovery, not "did not appear within 60 s". Fake N6 test (`dfu_access`).
+**Broke/surprised us:** card 37a's agent.log held 58 refusals before the 60 s limit; the old words said the device
+never appeared.
+**Next:** the udev rule card (lead 6), then 37a again as a new card.
+
+## 2026-11-29 — Sprint S7 — Bite 6c: the several-models headline per camera (S7 builder 6)
+**Branch:** sprint/7-bite6c-headline
+**Done:** "What runs where" and `/fit/report` read every real several-models run. Each combination lists its runs on
+the board, and each camera's headline is "both at once", "one after the other" or "one kind only" where a run
+exists (D108), else "not decided yet" (D107). Fake runs written by hand in the tests.
+**Broke/surprised us:** no several-models run exists on the rig yet, so on real data every camera still says "not
+decided yet"; the rig cards (lead 6) fill it.
+**Next:** the rig cards; S7 bite 7 (power) adds the sequence's energy.
+
+## 2026-11-29 — Sprint S9 — Bite 6: RF-DETR Nano as a laptop reference (S9 builder 7)
+**Branches:** sprint/9-rfdetr (6a, PR 181, merged), sprint/9-rfdetr-eval (6b, PR 182); before them, sprint/9-compare-shared
+(PR 179, QE's 175 nit: the side by side counts only the classes every model scored)
+**Done:** 6a RF-DETR Nano on the Train page (256 / 384 px, from scratch), trained on the CPU in its tool environment
+(the train job runs on that environment's python; the trainer is the YOLOX trainer's loop with RF-DETR's network, loss and
+optimizer groups), with the network refused and counted (QE PR 181), D94a (partly checked frames left out, recorded and
+named on Compare). 6b its predictor, in the same environment, so it lines up on the Compare page. Self-test on the scratch
+app: Estimate (43 s per epoch on 84 synthetic frames), two 1-epoch runs, both evaluated, Compare with differences,
+charts and verdicts.
+**Broke/surprised us:** the Apple GPU aborts inside RF-DETR's training step (CPU only). RF-DETR's `training` package
+imports PyTorch Lightning, which the tool environment does not have (its param groups are loaded by file). The test
+fixture's 5 px urchins fall under the sampler's 8 px minimum at a 128 px canvas, so a separate in-environment check runs
+on 50 px boxes. I once edited bite 6 files in PR 179's checkout while its suite ran; that run was discarded and 179's
+suite run again in a clean worktree.
+**Next:** QE on 182. RF-DETR's published COCO weights wait for Nick (via lead 6); until then, scratch only.
+
+---
+
+## 2026-11-29 — Sprint S8 — The full pre-training run on Urchinbot is done (S7 builder 4)
+**Branch:** sprint/8-pretrain-result
+**Done:**
+- Job 2 (scratch app on :8010) was resumed at 4:31 AM, after the ReefCheck SAM job on Nick's app had ended. It finished
+  at 2:55 PM: 120 epochs, model `m1-yolox-nano-conv-256-c1`, val recall 0.677, precision 0.392, loss 4.52.
+- DESIGN §Bench results has the second half (epochs 66-120: 10.4 h, median 682 s an epoch; 22.2 h in all). TRACKER
+  S8's "a full pre-training run on Urchinbot" is closed.
+**Broke/surprised us:** nothing. The pace did not change after the resume, so the open pace item stands.
+**Next:** S8's pre-training pace item (what sets about 2.7 s per step), before the next long run.
+
+## 2026-11-29 — Sprint S7 — Docs: telemetry item closed, the n = 2 sweep, D109-D112 (builder 8)
+**Branch:** sprint/7-docs-n2
+**Done:**
+- TRACKER's telemetry-store item is closed. The laptop store and the SSD evidence copy are checked gone; the Pi store's
+  deletion is per lead 6's notes.
+- DESIGN gets the n = 2 sweep table (Pi, AE3 /flash, AE3 ROMFS0 at 4 sizes, run 1 beside run 2, from each run's
+  timing.jsonl; every size within 0.62 %) and Lead calls D109-D112 (27c counts; the update rule; unit 2;
+  several-models cards use the page's pick).
+**Broke/surprised us:** PRs 176, 177 and 180 had put bench unit names into DESIGN, DEV_LOG, TRACKER and two comments,
+against SPEC's "no unit names in git". This PR replaces them with "the bench rig" and "unit 2". Git
+history and those PRs' bodies still hold the names; that is lead 6's call.
+**Next:** lead 6's next item.
+
+---
+
+## 2026-11-29 — Sprint S7 — Per-unit N6 base (D82i), before card 37 (builder 8)
+**Branch:** sprint/7-n6-base
+**Done:** `[bench.units.<unit>.n6_base]` (the unit's N6 alt 3 read-back path, sha256, firmware). A unit with one builds
+our ROMFS0 image on its entries and ends every N6 card on exactly it; stock v5.0.1 is refused there. The card records
+the base and Run refuses a changed one. Units without it (the bench rig) are unchanged. Tested on the fake N6.
+**Broke/surprised us:** a timing card on a base unit was at first refused by the old rule "only a restore-only card
+can name the backup"; the rule now applies only to the rig's base.
+**Next:** card 37 (lead 6) once Part B's read-back passes QE; QE 13's v2 nit (check the board's alt 3 against the base
+before any write) is not in this bite.
+
+---
+
+## 2026-11-29 — Sprint S7 — Bite 7: the power add-on on a fake meter (builder 8)
+**Branch:** sprint/7-power (7a, PR 176), sprint/7-power-b (7b, on 7a's head)
+**Done:**
+- 7a: a meter per unit under `[bench.meters.<unit>]` (kind, address, channels per board, hz), with pluggable kinds
+  (only "fake" built) and `power.jsonl` per metered run. Each window carries `t0`/`t1`, with an 11 s idle wait before
+  it only when a meter is listed. Gross and net mJ per inference come from D86's formula. A run with no meter, no
+  channel or several models says "not measured" with why, and a metered one says "not validated".
+- 7b: a power-over-time chart under each metered run, a known-load check card (saved pass or fail; a pass validates
+  later runs on that channel), and energy on What runs where. Lead calls D86a and D86b (lead 6).
+**Broke/surprised us:** the fake board answers at once, so a fake-metered window had no rows inside it. The page said
+"not measured" with why. With the fake meter on, a fake window now lasts 0.5 s.
+**Next:** a real meter kind once Nick gives unit 2's N6 monitor chip and channel; until board-side marks exist,
+every energy number says "window mean, includes session overhead".
+
+---
+
+## 2026-11-29 — Sprint S9 — Bite 5: Compare (S9 builder 7)
+**Branches:** sprint/9-compare (5a, PR 172), sprint/9-compare-eval-on (5b, PR 173, on 5a), sprint/9-compare-page
+(5c, on 5b)
+**Done:** 5a `app/evaluate/compare.py`: test sets (an eval key without `-b<sha>`), a model's eval on one, D92's paired
+bootstrap on the eval's own draws with the rank floor, D93's differences and leak flag. 5b `run.params(test_set=)`:
+a model scored on another model's test set (another version, or more classes), keyed by the set. 5c the Compare page:
+figures with intervals per class, one SVG chart per figure, pair verdicts with reasons, "Evaluate on this test set",
+the same frames side by side in the large viewer. Self-test on a scratch app (:8041, synthetic project in
+`~/NereusData/urchin_detector_pipeline/scratch/compare_selftest/`, fake predictor): 3 models, a leak flagged, the
+missing model evaluated from the page through the real job, 27 pair verdicts, 10 charts, the viewer with 3 overlays.
+**Broke/surprised us:** the model list and the combined view never loaded `live.js`, so their job box did not follow
+an evaluation (fixed in 5c). Side-by-side labels ran together on 64 px synthetic frames (each panel now as wide as its
+label).
+**Next:** QE on 5c (173 merged after QE's FAIL was fixed: own-set evals only on the model list and the combined view); bite 6 (RF-DETR Nano as a laptop reference) is the next S9 item.
+
+---
+
+## 2026-11-29 — Sprint S7 — Bite 6b: several models, the real boards' scripts (S7 builder 6)
+**Branch:** sprint/7-bite6b-boards (on PR 170's head)
+**Done:** the N6 and AE3 run `together` and `sequence` in one exec of three stages (every `ml.Model` kept alive, or
+each loaded, timed and freed in turn, timed as a whole); a MemoryError is `no_room`; each model's input checked
+(D83a). The Pi agent's `op_together` / `op_sequence`. Fake N6, fake AE3 and the local agent tested.
+**Broke/surprised us:** a fake AE3 that resets mid-window gives `restore_failed` (our files cannot be removed from its
+bootloader), as a plain window does. QE 13 FAIL at 1cb1b65: a sequence held every model's input image through its
+timed stage (more memory than one model at a time) and had no MemoryError catch there; both fixed, and the Pi's
+VmHWM is now `process_hwm_bytes`, apart from the cameras' peak.
+**Next:** the rig cards (lead 6), then S7 bite 6c (the headline per camera).
+
+## 2026-11-29 — Sprint S7 — Bite 6a: several models on one camera, the runner (S7 builder 6)
+**Branch:** sprint/7-bite6-several
+**Done:** a "Several models" card (2 or 3 files): each window loads them together in one script with the peak memory,
+or, after the first `no_room`, loads, runs and unloads them one after the other in one script, timed as a whole;
+`several.jsonl` per run, apart from `timing.jsonl`; the card page shows how it ran, one inference of each model
+(median, spread), each model, loads + unloads, peak and lowest free memory. Fake board only (`heap`, `load_ms`,
+`unload_ms`); the real boards answer `not_built`.
+**Broke/surprised us:** a camera card today loads one `ml.Model` per exec, so "stored together" was never "loaded
+together" in memory: that is what bite 6b's scripts add.
+**Next:** S7 bite 6b (the real boards' scripts), then 6c (the headline per camera).
+
+---
+
 ## 2026-11-28 — Sprint S7 — Bite 8b: the one-page "what runs where" report (S7 builder 6)
 **Branch:** sprint/7-bite8b-report (on PR 167's head)
 **Done:** `/fit/report`, linked from "What runs where": per kind and camera the headline, each running candidate with
@@ -45,6 +335,17 @@ its estimate is higher; one run each, not explained here.
 **Next:** bite 8b, the one-page report.
 
 ---
+
+## 2026-11-29 — Sprint S7 — Bite 9: YOLOX Nano + P2 through fit and convert (builder 8)
+**Branch:** sprint/7-yolox-p2 (PR 171)
+**Done:** `app/modeldefs/yolox.py`: variant `strides: "p2"` (Nano only), YOLOX's own PAFPN with one more top-down step
+to stride 4 and YOLOX's own head at strides 4/8/16/32; four sweep sizes as candidates. Tests: four maps; with plain
+Nano's weights the stride-8/16/32 maps equal plain Nano's. 24 real convert jobs on a scratch app (:8040, own data
+folder): every P2 cell converts and places fully (N6 131 + 3 + 0, AE3 439 NPU + 0 CPU, Pi all built in); 4.05× the
+output cells; Vela's estimate about 1.8× plain. Plain Nano's 8-bit files are byte-identical to the rig's. `/fit` shows
+the P2 rows beside plain Nano (browser). Suite: 802 passed, 3 skipped.
+**Broke/surprised us:** nothing. The N6's compiler memory grows 2.4-3.4× (4.3 MiB at 416 px).
+**Next:** QE PR 171; then the lead's rig cards for P2 beside plain Nano.
 
 ## 2026-11-28 — Sprint SC — Bite 4: Re-screen and a threshold from accepts (SC builder)
 **Branch:** sprint/sc-bite4-rescreen (on PR 165's head)

@@ -241,3 +241,64 @@ def test_one_exec_is_the_camera_cards_default_and_per_stage_an_option(tmp_path):
     old = {k: v for k, v in card.build(tmp_path, bench, form).items()      # saved before D83f (and so before D83g)
            if k not in ("one_exec", "end_in_exec", "end_window")}
     assert board_settings(old, bench.unit("b")) == {}                                  # keeps its reviewed meaning
+
+
+def test_several_models_together_then_one_after_the_other_in_one_exec(rig):
+    """S7 bite 6b: two of our /flash files loaded together in one exec (peak memory, each input checked, D83a); a
+    MemoryError on the board is `no_room` and puts nothing back; then load, run and unload each, timed as a whole."""
+    from app.bench.board import NO_ROOM
+    b, state = rig["board"], rig["state"]
+    other = rig["model"].path.with_name("model_b.tflite")
+    other.write_bytes(b"TFL3" + bytes(1000))
+    names = [NAME, "plainseg-s-256-c6"]
+    try:
+        b.load_several([rig["model"], Model(names[1], other)])
+        t = b.together(names, 300)
+        assert {k: round(v["ms_mean"], 3) for k, v in t["models"].items()} == {names[0]: 10.0, names[1]: 20.0}
+        assert t["one_exec"] and t["peak_bytes"] == 3076 + 1004 + 500 and t["mem_before"] == 4_000_000
+        assert all("equal to the laptop's" in v["input_check"] for v in t["models"].values())
+        ex = [c for c in calls(state) if c[0] == "mpremote" and "exec" in c][-1][-1]
+        assert ex.count("ml.Model(p)") == 1 and "/flash/nb_plainseg-s-256-c6.tflite" in ex     # one exec, both files
+        fault(state, model_heap=3_000_000)
+        with pytest.raises(BoardError) as e:
+            b.together(names, 300)
+        assert e.value.stop == NO_ROOM and "1 of 2 loaded, then MemoryError" in str(e.value)
+        assert flash(state) == sorted(["main.py", OURS, "nb_plainseg-s-256-c6.tflite"])       # nothing put back
+        q = b.sequence(names, 300)
+        assert [s["model"] for s in q["steps"]] == names and q["steps"][0]["load_ms"] == 30.0
+        assert q["steps"][1]["unload_ms"] == 1.0 and q["peak_bytes"] == 3_000_000
+        assert q["ms_total"] == pytest.approx(2 * 31.0 + 302 * 10.0 + 302 * 20.0)
+        # QE 13 (PR 174): no input is held from stage 2; each is made after its model's load, outside the whole
+        ex = [c for c in calls(state) if c[0] == "mpremote" and "exec" in c][-1][-1]
+        third = ex[ex.index("steps = []"):]
+        assert "imgs" not in ex and "ins.append(one)" not in ex and third.index("ml.Model(paths[k])") < third.index(
+            "img = image.Image(") and "us_all = time.ticks_diff(time.ticks_us(), t_all) - aside" in third
+        assert all("equal to the laptop's" in s["input_check"] for s in q["steps"])
+        # card 43b: the fault fires only when stage 2 loads models before the sequence, as the old script did; today's
+        # stage 2 loads nothing, so the sequence runs (each input made after its own model's load)
+        fault(state, prepass_frag=1)
+        assert [s["model"] for s in b.sequence(names, 300)["steps"]] == names
+        from app.bench.agent.bench_agent import SEQUENCE_STAGES
+        assert "ml.Model(" not in SEQUENCE_STAGES[1][1] and "image.Image(" not in SEQUENCE_STAGES[1][1]
+        assert flash(state) == sorted(["main.py", OURS, "nb_plainseg-s-256-c6.tflite"])       # nothing put back
+        # QE 14 (PR 208 nit, D108): a later model that fails after the others is asked alone in a fresh exec
+        fault(state, after_them=1, alone_fails=1)
+        with pytest.raises(BoardError, match=r"even one alone does not load \(/flash/nb_plainseg") as e:
+            b.sequence(names, 300)
+        assert e.value.stop == NO_ROOM and "the sequence: 1 of 2 ran" in str(e.value)
+        fault(state, after_them=1)
+        with pytest.raises(BoardError, match=r"did not load after them: .*\(it loads alone in a fresh exec\)") as e:
+            b.sequence(names, 300)
+        assert "alone does not load" not in str(e.value)               # a stall, left out of the headline
+        fault(state, model_heap=5_000_000)
+        with pytest.raises(BoardError, match="even one alone does not load") as e:
+            b.sequence(names, 300)
+        assert e.value.stop == NO_ROOM
+        fault(state, reset_at_stage=3)
+        with pytest.raises(BoardError) as e:
+            b.together(names, 300)
+        # any other stop runs the way back, as a plain window's does: here the AE3 sits in its bootloader, so (as
+        # test_a_board_that_resets_mid_timing...) our files cannot be removed and the stop says so
+        assert e.value.stop == RESTORE_FAILED and "stage 3 (time each, all loaded) did not answer" in str(e.value)
+    finally:
+        b.close()

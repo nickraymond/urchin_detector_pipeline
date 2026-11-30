@@ -127,6 +127,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             jc.register(screen_job.rescreen_kind())   # sprint SC bite 4: re-score from the index (D101)
             jc.register(fit_convert.convert_kind())   # Build 2 (S6): one model x one camera
             jc.register(bench_run.bench_kind())       # Build 2 (S7): one test card on one board
+            jc.register(bench_run.score_kind())       # D116 part 2: the laptop scores an images run
             jc.register(evaluate_run.evaluate_kind())  # Build 2 (S9): one model x one test set
             jc.register(fit_setup.setup_kind())       # Build 2 (S6): the tool environments
             jc.start()
@@ -1135,13 +1136,22 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         return with_project(request, name, work)
 
     @app.get("/p/{name}/labels", response_class=HTMLResponse)
-    def labels_page(request: Request, name: str, error: str = ""):
+    def labels_page(request: Request, name: str, error: str = "", sort: str = ""):
         def work(cfg, info, conn):
             cl = review_classes(info)
             frames = review_labels.frame_list(info["folder"], conn) if cl else []
+            # Lead 6 (S8): "most SAM objects first" for one class, with the running count toward the target
+            by_sam, sort_error = None, ""
+            if cl and sort.startswith("sam-"):
+                try:
+                    by_sam = review_labels.sam_order(info["folder"], conn, cl, int(sort[4:]))
+                    frames = by_sam["frames"]
+                except (ValueError, review_state.ReviewError) as e:
+                    sort_error = str(e) if isinstance(e, review_state.ReviewError) else f"Unknown sort {sort!r}."
             return templates.TemplateResponse(request, "review_labels.html", {
                 "cfg": cfg, "info": info, "frames": frames, "class_list": cl or [],
-                "classes_broken": cl is None, "error": error,
+                "classes_broken": cl is None, "error": error or sort_error, "sort": sort if by_sam else "",
+                "by_sam": by_sam,
                 "missing_types": classes.missing_types(info["folder"], cl) if cl else [],
                 "todo": sum(1 for f in frames if not f["accepted"]),
                 "totals": review_labels.totals(info["folder"], conn, cl) if cl else [],

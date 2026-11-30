@@ -36,7 +36,8 @@ class StartError(ValueError):
 def record(choice: dict | None, models: dict[str, dict] | None = None) -> dict:
     """Check a choice ({"kind": ..., "model": id | "name": ...}) and return the record for
     the run. `models` maps a model id to its run record ({"start": <record>, "outside":
-    [{"key", "licence"}], ...}); only needed for "pretrained"."""
+    [{"key", "licence"}], ...}); only needed for "pretrained". A pre-trained start's `sources` carry each
+    source's attribution text, its parent's start's sources included."""
     choice = choice or {"kind": "scratch"}
     kind = choice.get("kind")
     if kind == "scratch":
@@ -68,7 +69,10 @@ def record(choice: dict | None, models: dict[str, dict] | None = None) -> dict:
                              "weights: not a clean pre-trained start.")
         licences = sorted({outside.BY_KEY[s["key"]]["licence"] for s in sources}
                           | set(parent.get("licences") or []))
+        # QE PR 90: each source with its attribution text, the parent's own start's sources too (the whole chain)
+        chain = {}
+        for s in [*sources, *(parent.get("sources") or [])]:
+            chain.setdefault(s["key"], outside.attribution_of(s["key"]))
         return {"kind": "pretrained", "model": choice["model"], "licences": licences,
-                "sources": [{"key": s["key"], "licence": outside.BY_KEY[s["key"]]["licence"]}
-                            for s in sources]}
+                "sources": list(chain.values())}
     raise StartError(f"Unknown starting weights {kind!r}. Pick one of: {', '.join(KINDS)}.")

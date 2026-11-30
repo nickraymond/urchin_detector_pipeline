@@ -220,7 +220,10 @@ def test_pretraining_on_outside_data_then_a_run_that_starts_from_it(page, monkey
     assert wait_for(lambda: len(models.read_metrics(mdir)) == 3, 60)
     assert wait_for(lambda: client.get("/p/p/train").text.count("<td>done</td>") == 1, 60)
     used = models.read_recipe(mdir)["train"]["recorded"][0]["outside_used"]
-    assert used == [{"key": "urchinbot", "licence": "CC-BY-4.0"}]
+    urchinbot = {"key": "urchinbot", "licence": "CC-BY-4.0",       # QE PR 90: with its attribution text
+                 "attribution": "Urchinbot Dataset - Sea Urchin Object Detection and Classification, Zenodo, "
+                                "https://doi.org/10.5281/zenodo.16060266, CC BY 4.0"}
+    assert used == [urchinbot]
     html = client.get("/p/p/train?version=2&model=m1-fake-tiny-64-c1").text
     assert "<option>m1-fake-tiny-64-c1</option>" in html and "pre-training on outside data" in html
     # a run on the project's frames starts from it; its record carries the source's licence
@@ -228,7 +231,7 @@ def test_pretraining_on_outside_data_then_a_run_that_starts_from_it(page, monkey
     assert where == "/p/p/train?model=m2-fake-tiny-64-c1"
     start = models.read_recipe(folder / "models" / "m2-fake-tiny-64-c1")["train"]["start"]
     assert start["kind"] == "pretrained" and start["licences"] == ["CC-BY-4.0"]
-    assert start["sources"] == [{"key": "urchinbot", "licence": "CC-BY-4.0"}]      # once, not per start
+    assert start["sources"] == [urchinbot]                                         # once, not per start
     assert wait_for(lambda: client.get("/p/p/train").text.count("<td>done</td>") == 2, 60)
     assert "different+model+type+or+size" in run(
         client, version=2, model_type="fake-big", start_kind="pretrained", start_model="m1-fake-tiny-64-c1")

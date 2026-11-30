@@ -56,7 +56,63 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def build(data_dir, bench: units.Bench, form: dict) -> dict:
+IMAGE_SOURCES = ("urchinbot",)     # D116: public outside images only; Nick's own frames never leave the laptop
+DEFAULT_IMAGES_N, IMAGES_MAX = 20, 200
+# D116: Nick, in lead 6's chat (2026-11-29, 8:50 PM): "Yes, you can test split Urchinbot." The test split is the
+# default; it is Urchinbot's own test split, never Nick's frames
+IMAGE_SPLITS, DEFAULT_IMAGE_SPLIT = ("test", "valid", "train"), "test"
+
+
+def _images(data_dir, outside_dir, form: dict, models: list[dict], problems: list) -> dict | None:
+    """D116: the card's images from an outside source's split (its own labels; a dataset version never holds the
+    test split), the first `images_n` in the labels' order, each frozen by path, size and sha256; and each model's
+    preparation as the evaluate job does it (D90): its canvas, eval factor and overlap, from its recipe."""
+    from app.datasets import outside
+    source = str(form.get("images_source", "") or "urchinbot").strip()
+    split = str(form.get("images_split", "") or DEFAULT_IMAGE_SPLIT).strip()
+    n = _int(form.get("images_n"), DEFAULT_IMAGES_N)
+    if source not in IMAGE_SOURCES:
+        problems.append(f"images come from {', '.join(IMAGE_SOURCES)} only (D116), not {source!r}")
+    if split not in IMAGE_SPLITS:
+        problems.append(f"the split is {', '.join(IMAGE_SPLITS)}, not {split!r}")
+    if n is None or not 1 <= n <= IMAGES_MAX:
+        problems.append(f"the number of images is a whole number from 1 to {IMAGES_MAX}")
+    if not outside_dir:
+        problems.append("outside_data_dir is not set in config.local.toml: images need it")
+    if not models:
+        problems.append("an images card sends them through model files: list at least one")
+    if problems:
+        return None
+    root = Path(outside_dir).expanduser().resolve()
+    try:
+        rows = outside.split_rows(root, source, split)[:n]
+    except outside.OutsideError as e:
+        problems.append(str(e))
+        return None
+    if not rows:
+        problems.append(f"{source}'s {split} split has no image")
+    images = []
+    for r in rows:
+        p = Path(r["image"]).resolve()
+        if not p.is_relative_to(root) or not p.is_file():      # SPEC constraint 1: only the outside folder's images
+            problems.append(f"{r['image']} is not a file inside outside_data_dir ({root}): not sent")
+            continue
+        images.append({"file": r["file"], "path": str(p), "bytes": p.stat().st_size, "sha256": sha256_file(p),
+                       "width": r["w"], "height": r["h"], "boxes": r["boxes"]})
+    prep = {}
+    for m in models:
+        recipe = next((d / "recipe.json" for d in Path(m["path"]).parents if (d / "recipe.json").is_file()), None)
+        t = json.loads(recipe.read_text()).get("train", {}) if recipe else {}
+        if not t.get("eval_scale") or not t.get("tile"):
+            problems.append(f"{m['name']}: not a model trained in this app (no recipe with an eval scale above its "
+                            "file), so its images cannot be prepared as the evaluate job does (D90)")
+            continue
+        prep[m["name"]] = {"canvas": int(t["tile"]), "factor": t["eval_scale"]["factor"],
+                           "overlap": int(t.get("eval_overlap", 0)), "recipe": str(recipe)}
+    return {"source": source, "split": split, "n": len(images), "images": images, "prep": prep}
+
+
+def build(data_dir, bench: units.Bench, form: dict, outside_dir=None) -> dict:
     """A card from the page's form, checked; raises CardError with every problem at once."""
     problems = []
     text = {k: " ".join(str(form.get(k, "")).split()) for k in ("question", "pass_bar", "written_by", "metric")}
@@ -97,9 +153,16 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
         problems.append("an AE3 restore-only card puts the rig backup's ROMFS0 back (there is no stock AE3 image here)")
     if board == "ae3":
         restore_to = "backup"                           # the AE3 has one way back: the rig backup's ROMFS0
+    # S7, card 37 (Lead call, lead 6): a unit with its own N6 base ([bench.units.<unit>.n6_base]) builds on it and
+    # ends on exactly it; the stock v5.0.1 image (D82g) is never written to it
+    n6_base = unit.n6_base if unit and board == "n6" else None
+    if n6_base and str(form.get("restore_to", "")).strip() == "stock":
+        problems.append(f"{unit_name}'s N6 ends on its own base ({n6_base.firmware}), not the stock v5.0.1 image")
+    if n6_base:
+        restore_to = "backup"
     if restore_to not in ("stock", "backup"):
         problems.append(f"the restore target is stock or backup, not {restore_to!r}")
-    if restore_to == "backup" and not restore_only and board == "n6":
+    if restore_to == "backup" and not restore_only and board == "n6" and not n6_base:
         problems.append("only a restore-only card can name the backup as its target (every other N6 card ends on "
                         "stock, D82g)")
     # Lead call (lead 2, after card 6): an N6 card may time models already in /rom (a vendor's), with no write at all
@@ -138,7 +201,12 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
     power_cycle = str(form.get("power_cycle", "")).strip().lower() in ("on", "1", "true", "yes")
     if power_cycle and (board != "pi" or restore_only or rom_models or given or str(form.get("models", "")).strip()):
         problems.append("a power-cycle card is a Pi card with no models, no /rom models, no image and no restore")
-    models = [] if restore_only or rom_models or given or power_cycle else _models(data_dir, form.get("models", ""),
+    # S7 bite 7b (D86): the meter's known-load check, on a reviewed card: no models; the load and its expected mW
+    meter_check = str(form.get("meter_check", "")).strip().lower() in ("on", "1", "true", "yes")
+    check = _meter_check(form, unit_name, board, bench, problems) if meter_check else None
+    if meter_check and (restore_only or rom_models or given or power_cycle or str(form.get("models", "")).strip()):
+        problems.append("a known-load check card has no models, no /rom models, no image, no restore and no power cycle")
+    models = [] if restore_only or rom_models or given or power_cycle or meter_check else _models(data_dir, form.get("models", ""),
                                                                                    problems)
     if board == "ae3" and ae3_route == "romfs0" and models:      # only the AE3 step's /rom compiles (bite 5b-i)
         from app.bench.ae3_board import rom_file_checked
@@ -165,7 +233,7 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
     # exec by default, as the earlier work did; "per stage" (one mpremote session per stage) stays for diagnosis
     on = lambda key: str(form.get(key, "")).strip().lower() in ("on", "1", "true", "yes")
     per_stage = on("per_stage")
-    camera = board in ("n6", "ae3") and not restore_only and not power_cycle
+    camera = board in ("n6", "ae3") and not restore_only and not power_cycle and not meter_check
     if per_stage and not camera:
         problems.append("only an N6 or AE3 card that times something can time per stage")
     one_exec = camera and not per_stage
@@ -198,8 +266,35 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
     if free_first and end_in_exec:
         problems.append("freeing the model first cannot go with an end in the last exec (its end stage already frees "
                         "the model, so the last window would not)")
+    # S7 bite 6 (spec "More than one model at once"): 2 or 3 model files loaded together in one script, or, if they do
+    # not fit, loaded, run and unloaded one after the other in one script; the plain timing script's options only
+    several = on("several")
+    if several and not 2 <= len(models) <= 3:
+        problems.append("several models together needs 2 or 3 model files (a pair, or all three kinds)")
+    if several and (end_in_exec or free_first or probe or csi_first or per_stage):
+        problems.append("several models together runs the plain script only: no end in the last exec, free first, "
+                        "short sessions, CSI first or per stage")
+    # Lead 6 (after QE 13's card 40 checks): each inference's time kept on the board, with p50, p95, p99 and the slow
+    # ones per window. Off by default: the plain one-exec numbers stay comparable (D83i); a camera card with it on is
+    # a diagnostic until its overhead is measured on a rig card
+    each_inference = on("each_inference")
+    if each_inference and (several or restore_only or power_cycle or meter_check):
+        problems.append("each inference kept is for a card that times one model at a time (not several models, "
+                        "restore only, a power cycle or a known-load check)")
     if not end_raw:                                     # the default: in the last exec wherever it can be
-        end_in_exec = flash_card and not free_first and not (probe and probe_when == "after")
+        end_in_exec = flash_card and not free_first and not (probe and probe_when == "after") and not several
+    # D116 (Lead call, lead 6): after the seeded windows (unchanged, D83i), the card's models also run on real public
+    # images, prepared as the evaluate job does, and their raw outputs come back to the laptop
+    input_kind = str(form.get("input", "") or "seeded").strip()
+    if input_kind not in ("seeded", "images"):
+        problems.append(f"the input is seeded or images, not {input_kind!r}")
+    images = None
+    if input_kind == "images":
+        if several or restore_only or power_cycle or meter_check or rom_models or given:
+            problems.append("images go through the card's own model files, one at a time (not several models, /rom "
+                            "models, an image, a restore, a power cycle or a known-load check)")
+        else:
+            images = _images(data_dir, outside_dir, form, models, problems)
     rules = [" ".join(r.split()) for r in str(form.get("stop_rules", "")).splitlines() if r.strip()]
     if not rules:
         problems.append("a card needs at least one stop rule")
@@ -210,10 +305,13 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
     return {"question": text["question"], "unit": unit_name, "board": board, "models": models,
             "frames": ("none: a restore-only card times nothing; the AE3's ROMFS0 goes back to the rig backup"
                        if restore_only and board == "ae3"
+                       else f"none: a restore-only card times nothing; ROMFS0 goes back to {unit_name}'s own N6 base "
+                       f"({n6_base.firmware})" if restore_only and n6_base
                        else f"none: a restore-only card times nothing; ROMFS0 goes back to "
                        f"{'the rig backup (the October state)' if restore_to == 'backup' else 'the stock v5.0.1 image'}"
                        if restore_only
                        else "none: the card power-cycles the rig (app/bench/power.py) and times nothing" if power_cycle
+                       else "none: the card reads the meter with a known load attached and times nothing" if meter_check
                        else "none: the card writes the image, lists /rom and restores" if given and not rom_models
                        else FRAMES_N6 if board == "n6" else FRAMES_N6.replace("N6", "AE3") if board == "ae3"
                        else "one seeded synthetic image at each model's input size, sent as a file (D83)"),
@@ -224,6 +322,8 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
             **({"restore_only": True} if restore_only else {}),
             **({"rom_models": rom_models} if rom_models else {}),
             **({"csi_first": True} if csi_first else {}),
+            **({"several": True} if several else {}),
+            **({"each_inference": True} if each_inference else {}),
             **({"one_exec": one_exec} if camera else {}),
             # the end window (Lead call, lead 2; QE 12: it ran 0.44 ms faster): one more window than `windows`, the
             # last, timed and shown apart and never in the median, so the card's windows still give D83's median
@@ -232,9 +332,46 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
             **({"probe_sessions": probe, "probe_when": probe_when} if probe else {}),
             **({"free_first": True} if free_first else {}),       # recorded either way on a camera card (D83f)
             **({"restore_to": restore_to} if restore_only else {}),
-            **({"ae3_route": ae3_route} if board == "ae3" and not power_cycle else {}),
+            **({"ae3_route": ae3_route} if board == "ae3" and not power_cycle and not meter_check else {}),
             **({"power_cycle": True} if power_cycle else {}),
-            **({"romfs_image": romfs_image} if romfs_image else {})}
+            **({"n6_base": n6_base.record()} if n6_base else {}),     # reviewed with the card; checked again at Run
+            **({"meter_check": check} if meter_check else {}),
+            **({"romfs_image": romfs_image} if romfs_image else {}),
+            **({"input": "images", "images": images} if images else {})}
+
+
+def _meter_check(form, unit_name, board, bench, problems) -> dict | None:
+    """The known-load check's settings: the load (what it is), its expected mW, the tolerance and the seconds. The
+    unit's meter must list a channel for the board (never guessed)."""
+    from app.bench import meter
+    mc = bench.meters.get(unit_name) if bench else None
+    why = meter.why_not(mc, unit_name, board)
+    if why:
+        problems.append(f"a known-load check needs a meter channel: {why}")
+    what = " ".join(str(form.get("load_what", "")).split())
+    if not what:
+        problems.append("a known-load check names its load (e.g. the resistor and the supply voltage)")
+    source = " ".join(str(form.get("load_source", "")).split())
+    if not source:          # D86b: the expected mW is never a guess
+        problems.append("a known-load check names where its expected mW comes from (the resistor's measured value, or "
+                        "a reference supply's reading)")
+    nums = {}
+    for key, default, lo, hi in (("load_mW", None, 0.0, 1e6), ("tolerance_pct", meter.TOLERANCE_PCT, 0.1, 50.0),
+                                 ("check_s", meter.CHECK_S, 1.0, 600.0)):
+        raw = str(form.get(key, "") or "").strip()
+        try:
+            v = float(raw) if raw else default
+        except ValueError:
+            v = None
+        low_ok = v is not None and (v > lo if key == "load_mW" else v >= lo)
+        if not (low_ok and v <= hi):
+            problems.append(f"{key} must be a number from {lo:g} to {hi:g}" + (" (the load's expected mW)"
+                                                                              if key == "load_mW" else ""))
+        nums[key] = v
+    if why or not what or not source or None in nums.values():
+        return None
+    return {"load_what": what, "load_source": source, "expected_mW": nums["load_mW"], "tolerance_pct": nums["tolerance_pct"],
+            "seconds": nums["check_s"], "channel": mc.channels[board]}
 
 
 def has_restore_rule(rules) -> bool:

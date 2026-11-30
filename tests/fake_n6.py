@@ -19,8 +19,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import hashlib  # noqa: E402
 
 from app.bench import romfs  # noqa: E402
+from tests import fake_images, fake_several  # noqa: E402
 from app.bench.agent.bench_agent import synthetic_bytes  # noqa: E402
 
+NAME = "N6"
 SERIAL = "FAKE0N6SERIAL"
 
 
@@ -67,6 +69,10 @@ Path(port).touch()
 
 def mpremote(s, args):
     port = args[1]
+    if s.get("mode", "app") == "app" and ("Pyboard" in port) == (NAME == "N6"):   # D116a: the image scripts, run
+        done = fake_images.answer(s, args)
+        if done is not None:
+            return done
     code = args[-1] if args[-2:-1] == ["exec"] else ""
     if code.count("'stage': ") > 1:                    # one exec (D83e): every stage in one script, run in turn
         ends = [code.index("\n", m.end()) + 1 if "\n" in code[m.end():] else len(code)
@@ -123,6 +129,14 @@ def mpremote(s, args):
             s.put("mode", "dfu")
             print("Traceback (most recent call last):\nOSError: [Errno 5] Input/output error")
             return 1
+        several = fake_several.answer(s, code, 25_000_000, lambda p: 1000 if p[5:] in rom else None)
+        if isinstance(several, str):
+            print("Traceback (most recent call last):\n" + several)
+            return 1
+        if several is not None:                        # S7 bite 6b
+            s.put("session", str(k))
+            print("NB:" + json.dumps({"stage": k, **several}))
+            return 0
         kind = ("csi" if "csi.CSI()" in code else "snap" if "csi0.snapshot()" in code else "model" if "ml.Model(" in code else "shape" if "m.input_shape" in code
                 else "image" if "img.bytearray()" in code else "windows" if "ticks_us" in code
                 else "predict" if "m.predict" in code else "import")
@@ -144,6 +158,10 @@ def mpremote(s, args):
         if kind == "windows":
             n = int(re.search(r"for _ in range\((\d+)\):\n    t = time", code).group(1))
             answers["windows"] = {"us_total": 10_600 * n, "us_min": 10_500, "us_max": 10_700, "mem_after": 24_000_000}
+            if "us_each" in code:                    # each inference kept (lead 6): every 100th is slow, as card 40's
+                each = [57_800 if (i + 1) % 100 == 0 else 10_500 for i in range(n)]
+                answers["windows"] = {"us_total": sum(each), "us_min": min(each), "us_max": max(each),
+                                      "mem_after": 24_000_000, "us_each": each}
         s.put("kinds", s.get("kinds") + kind + " ")
         s.put("session", str(k))
         print("NB:" + json.dumps({"stage": k, **answers[kind]}))
@@ -162,6 +180,9 @@ def dfu_util(s, args):
     serial = s.get("serial", SERIAL)
     if s.get("mode", "app") != "dfu" or ("-S" in args and args[args.index("-S") + 1] != serial):
         print("dfu-util: No DFU capable USB device available")
+        return 74
+    if "-l" in args and s.faults.get("dfu_access"):           # QE 13, card 37a: no udev rule for 37c5:9206
+        print("dfu-util: Cannot open DFU device 37c5:9206 found on devnum 8 (LIBUSB_ERROR_ACCESS)")
         return 74
     if "-l" in args:
         print(dfu_list("1-1.3", serial) + (dfu_list("1-1.4", "SOMEONE_ELSE") if s.faults.get("two_devices") else ""))

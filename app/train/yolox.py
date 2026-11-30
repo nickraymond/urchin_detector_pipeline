@@ -64,7 +64,7 @@ MAX_BOXES = 120          # targets per canvas (the earlier trainer's cap)
 VAL_SCORE, VAL_IOU, NMS_IOU = 0.3, 0.5, 0.45
 VAL_FRAMES = 4
 DRAW_MAX = 1024         # px: the longer side of a drawn validation frame
-GPU_CHECK_FRAMES, GPU_CHECK_LIMIT = 8, 0.05   # load(): devices agreeing give about 0.002
+GPU_CHECK_FRAMES, GPU_CHECK_LIMIT = 8, 0.05   # load(): devices agreeing give about 0.002; the margin of D65a
 MAX_DETECTIONS = 100     # per canvas, as YOLOX's own evaluation keeps; an untrained head can fire
                          # on thousands of cells, which made one validation pass take 58 s (seen)
 GREY = samples.GREY
@@ -102,6 +102,37 @@ class BoxesOnlyBCE(torch.nn.Module):
             keep = self.neg_ok.repeat_interleave(pred.shape[0] // n).view(-1, 1) | (target > 0)
             loss = loss * keep.to(loss.dtype)
         return loss
+
+
+def outside_samples(folder: Path, version: int, outside_dir) -> tuple[dict, list[dict]]:
+    """Every outside source of a version as one class (index 0): ({"train": [...], "valid": [...]} samples as the
+    trainer reads them, [{key, licence, attribution}] per source). Also S11's calibration tiles (app/fit/trained.py)."""
+    from app.datasets import outside, versions
+    manifest, _ = loaders.load(folder, version)
+    entries = manifest.get("outside") or []
+    if not entries or not outside_dir:
+        raise RuntimeError(
+            f"Dataset version {version} holds no outside data, or outside_data_dir is not set "
+            "in config.local.toml: a run on outside data needs both.")
+    vdir = versions.root(folder) / f"v{int(version)}"
+    # shrunk copies of the outside photos (12 MP JPEG decoding was most of a step's time): in the data
+    # folder, never in the outside folder, which is read-only (TRACKER S8)
+    cache = outside_cache(folder)
+    got, used = {"train": [], "valid": []}, []
+    for e in entries:
+        if not outside.BY_KEY.get(e["key"], {}).get("allowed"):
+            raise RuntimeError(f"{e['key']} is not an allowed outside source.")
+        rows = vdir / "outside" / e["rows"]       # the frozen list of images and boxes
+        if not rows.is_file() or versions.sha256_file(rows) != e["sha256"]:
+            raise RuntimeError(f"{rows} is missing or no longer matches the hash in the "
+                               "version's manifest: the dataset version was changed by hand.")
+        for split in got:
+            for r in outside.samples(Path(outside_dir), vdir, e, split):
+                got[split].append({**r, "boxes": [[0, *b] for b in r["boxes"]],
+                                   "checked": [0], "ignore": [], "cache": str(cache)})
+        # QE PR 90: the source's attribution text travels with the model, not only its key and licence
+        used.append({**outside.attribution_of(e["key"]), "licence": e["licence"]})
+    return got, used
 
 
 def outside_cache(project_folder: Path) -> Path:
@@ -152,6 +183,8 @@ def decode(maps, strides=ydef.STRIDES, score=VAL_SCORE) -> list[np.ndarray]:
 
 
 class Trainer:
+    LOSS_PARTS = ("iou_loss", "conf_loss", "cls_loss")     # the epoch line's loss parts (the loss dict's keys)
+
     def __init__(self, model_dir, recipe: dict, job: dict):
         self.dir, self.arch, self.t = Path(model_dir), recipe["arch"], recipe["train"]
         limits = job.get("limits") or {}
@@ -162,6 +195,10 @@ class Trainer:
         self.seed, self.canvas = int(self.t["seed"]), int(self.t["tile"])
         self.batch = int(self.t.get("batch") or 32)
         self.preset = self.t["augment"]
+        # TRACKER S8: mosaic, a recipe option (off unless the recipe says; a recipe from before it has none), off for
+        # the last `mosaic_off_last` epochs as in the earlier v2 recipe
+        self.mosaic = float(self.t.get("mosaic") or 0.0)
+        self.mosaic_off_last = int(self.t.get("mosaic_off_last") or 0)
         folder, version = self.dir.parents[1], self.t["dataset"]["version"]
         self.ids = list(self.t["class_ids"])
         self.start = self.t.get("start") or {"kind": "scratch"}
@@ -209,30 +246,9 @@ class Trainer:
 
     def _outside_samples(self, folder: Path, version: int, outside_dir) -> None:
         """A pre-training run: every outside source of the version, as one class (index 0)."""
-        from app.datasets import outside, versions
-        manifest, _ = loaders.load(folder, version)
-        entries = manifest.get("outside") or []
-        if not entries or not outside_dir:
-            raise RuntimeError(
-                f"Dataset version {version} holds no outside data, or outside_data_dir is not set "
-                "in config.local.toml: a run on outside data needs both.")
-        vdir = versions.root(folder) / f"v{int(version)}"
-        # shrunk copies of the outside photos (12 MP JPEG decoding was most of a step's time): in the data
-        # folder, never in the outside folder, which is read-only (TRACKER S8)
-        cache = outside_cache(folder)
-        self.ids, got = [0], {"train": [], "valid": []}
-        for e in entries:
-            if not outside.BY_KEY.get(e["key"], {}).get("allowed"):
-                raise RuntimeError(f"{e['key']} is not an allowed outside source.")
-            rows = vdir / "outside" / e["rows"]       # the frozen list of images and boxes
-            if not rows.is_file() or versions.sha256_file(rows) != e["sha256"]:
-                raise RuntimeError(f"{rows} is missing or no longer matches the hash in the "
-                                   "version's manifest: the dataset version was changed by hand.")
-            for split in got:
-                for r in outside.samples(Path(outside_dir), vdir, e, split):
-                    got[split].append({**r, "boxes": [[0, *b] for b in r["boxes"]],
-                                       "checked": [0], "ignore": [], "cache": str(cache)})
-            self.outside_used.append({"key": e["key"], "licence": e["licence"]})
+        got, used = outside_samples(folder, version, outside_dir)
+        self.ids = [0]
+        self.outside_used.extend(used)
         self.train, self.valid = got["train"], got["valid"]
         self.boxes_only, self.left_out = 0, {"train": 0, "valid": 0}
         if not self.train:
@@ -298,17 +314,24 @@ class Trainer:
             if isinstance(m, torch.nn.BatchNorm2d):
                 m.eps, m.momentum = 1e-3, 0.03
         if self.device == "mps":
-            worst = self._gpu_gradients_differ_by(model)
-            self.gpu_check = {"worst_relative_difference": round(worst, 5),
-                              "limit": GPU_CHECK_LIMIT,
+            d = self._gpu_gradients_differ_by(model)
+            # D65a (Lead call, lead 6): both devices against a float64 CPU pass; the GPU fails only when its error is
+            # over 2x the CPU float32's plus GPU_CHECK_LIMIT. A non-smooth activation (ReLU6, D118) makes gradients
+            # swing at rounding level on any device (CPU float32 vs float64: 0.33), so a fixed limit cannot tell a
+            # GPU fault from rounding there; for SiLU both errors are about 0.0004
+            limit = 2 * d["cpu_vs_float64"] + GPU_CHECK_LIMIT
+            self.gpu_check = {"worst_relative_difference": round(d["gpu_vs_cpu"], 5),
+                              "gpu_vs_float64": round(d["gpu_vs_float64"], 5),
+                              "cpu_vs_float64": round(d["cpu_vs_float64"], 5),
+                              "limit": round(limit, 5), "rule": f"GPU vs float64 at most 2 x CPU's + {GPU_CHECK_LIMIT} (D65a)",
                               # the same batch at every start: these frames as epoch 0 makes them
                               "frames": [f["file"] for f in self.train[:GPU_CHECK_FRAMES]]}
-            if not worst <= GPU_CHECK_LIMIT:          # also true for NaN
+            if not d["gpu_vs_float64"] <= limit:          # also true for NaN
                 self.device = "cpu"
                 self.warning = (
-                    "This run trains on the CPU (slower): one test batch gave different gradients "
-                    f"on the Apple GPU and on the CPU (worst difference {worst:.3g} of the CPU's "
-                    f"value; up to {GPU_CHECK_LIMIT} is rounding). The run's results are right; "
+                    "This run trains on the CPU (slower): one test batch gave wrong gradients on the Apple GPU "
+                    f"(worst difference from an exact float64 pass {d['gpu_vs_float64']:.3g}; the CPU's own rounding "
+                    f"gives {d['cpu_vs_float64']:.3g}, so up to {limit:.3g} is rounding). The run's results are right; "
                     "tell the team so the GPU fault can be found.")
         self.model = model.to(self.device).train()
         decay, other = [], []
@@ -336,23 +359,27 @@ class Trainer:
         self.partial = ck.get("partial")
         return ck["epoch"], ck["step"]
 
-    def _gpu_gradients_differ_by(self, model) -> float:
-        """One small batch through a copy of the model on the CPU and on the Apple GPU: the
-        largest gradient difference of any parameter, as a share of that parameter's largest CPU
-        gradient (parameters whose gradient is next to nothing are measured against the largest
-        gradient of the whole model). Agreeing devices give about 0.002 (measured)."""
+    def _gpu_gradients_differ_by(self, model) -> dict:
+        """One small batch through copies of the model on the CPU in float32, the Apple GPU, and the CPU in float64 (the
+        exact reference, D65a): for each pair the largest gradient difference of any parameter, as a share of that
+        parameter's largest reference gradient (parameters whose gradient is next to nothing are measured against the
+        largest gradient of the whole model). Smooth models give about 0.0004 everywhere (measured)."""
         import copy
         n = min(GPU_CHECK_FRAMES, len(self.train))
         with ThreadPoolExecutor(self.threads) as pool:
             imgs, targets, _ = self._batch(list(range(n)), pool, 0, self.train, True)
         grads = {}
-        for dev in ("cpu", self.device):
-            m = copy.deepcopy(model).to(dev).train()
-            m(imgs.to(dev), targets.to(dev))["total_loss"].backward()
-            grads[dev] = [p.grad.detach().cpu() for p in m.parameters() if p.grad is not None]
-        top = max(float(g.abs().max()) for g in grads["cpu"])
-        return max(float((c - g).abs().max()) / (float(c.abs().max()) + 1e-3 * top + 1e-30)
-                   for c, g in zip(grads["cpu"], grads[self.device]))
+        for key, dev, dtype in (("cpu", "cpu", torch.float32), ("gpu", self.device, torch.float32),
+                                ("exact", "cpu", torch.float64)):
+            m = copy.deepcopy(model).to(dtype).to(dev).train()        # cast on the CPU first: MPS takes no float64
+            m(imgs.cpu().to(dtype).to(dev), targets.cpu().to(dtype).to(dev))["total_loss"].backward()
+            grads[key] = [p.grad.detach().cpu().double() for p in m.parameters() if p.grad is not None]
+
+        def worst(a, ref):
+            top = max(float(g.abs().max()) for g in ref)
+            return max(float((x - r).abs().max()) / (float(r.abs().max()) + 1e-3 * top + 1e-30) for x, r in zip(a, ref))
+        return {"gpu_vs_cpu": worst(grads["gpu"], grads["cpu"]), "gpu_vs_float64": worst(grads["gpu"], grads["exact"]),
+                "cpu_vs_float64": worst(grads["cpu"], grads["exact"])}
 
     def _lr(self, it: int) -> float:
         # the earlier rule (3 epochs, at most 1500 steps) assumed hundreds of steps per epoch;
@@ -379,14 +406,23 @@ class Trainer:
     # ---- data ----
 
     def _example(self, sample: dict, epoch: int, index: int, train: bool):
+        on = train and self.mosaic > 0 and epoch < self.epochs - self.mosaic_off_last
         got = samples.make(sample, self.canvas, self.seed, epoch, index,
-                           self.preset if train else "crop only")
+                           self.preset if train else "crop only",
+                           mosaic=self.mosaic if on else 0.0, pool=self._mosaic_pool(sample) if on else None)
         img = got["image"].copy()
         for cx, cy, w, h in got["ignore"]:            # not fully checked here: no lesson from it
             img[max(0, int(cy - h / 2)):int(cy + h / 2) + 1,
                 max(0, int(cx - w / 2)):int(cx + w / 2) + 1] = GREY
         boxes = [[self.ids.index(c), cx, cy, w, h] for c, cx, cy, w, h in got["boxes"]][:MAX_BOXES]
         return img, boxes, not sample.get("boxes_only", False)
+
+    def _mosaic_pool(self, sample: dict) -> list[dict]:
+        """A mosaic's other frames are of the same kind: fully checked with fully checked, labeled-boxes-only with
+        labeled-boxes-only, so one canvas never mixes frames that may and may not teach "nothing here"."""
+        if not hasattr(self, "_pools"):
+            self._pools = {k: [s for s in self.train if bool(s.get("boxes_only")) == k] for k in (False, True)}
+        return self._pools[bool(sample.get("boxes_only"))]
 
     def _batch(self, picks: list[int], pool, epoch: int, source: list[dict], train: bool):
         made = list(pool.map(lambda i: self._example(source[i], epoch, i, train), picks))
@@ -440,7 +476,7 @@ class Trainer:
 
     def run_epoch(self, epoch: int, start_step: int, stop) -> dict:
         order = samples.order(len(self.train), self.seed, epoch)
-        total, parts = 0.0, {"iou_loss": 0.0, "conf_loss": 0.0, "cls_loss": 0.0}
+        total, parts = 0.0, dict.fromkeys(self.LOSS_PARTS, 0.0)
         if start_step and self.partial and self.partial["at"] == [epoch, start_step]:
             total, parts = self.partial["total"], dict(self.partial["parts"])   # resumed mid-epoch
             done_before = start_step
@@ -503,7 +539,7 @@ class Trainer:
             return {}
         live = {k: v.clone() for k, v in self.model.state_dict().items()}
         self.model.load_state_dict({k: v.to(live[k].dtype) for k, v in self.ema.items()})
-        export = ydef.export_module(self.model)       # eval mode, raw maps
+        detect = self._detector()
         tp = n_pred = n_true = n_tiles = 0
         out_dir = self.dir / "val_frames"
         out_dir.mkdir(exist_ok=True)
@@ -516,7 +552,7 @@ class Trainer:
                     part = flat[k:k + self.batch]
                     imgs = torch.from_numpy(np.ascontiguousarray(
                         np.stack([t for *_, t in part]).transpose(0, 3, 1, 2))).float().to(self.device)
-                    for (n, ox, oy, _), det in zip(part, decode(export(imgs))):
+                    for (n, ox, oy, _), det in zip(part, detect(imgs)):
                         if len(det):
                             th, tw = frames[n]["image"].shape[:2]
                             det = det[~tiles.cut_by_inner_edge(det, ox, oy, self.canvas, tw, th, self.eval_overlap)]
@@ -550,6 +586,12 @@ class Trainer:
         (out_dir / "epoch.txt").write_text(f"{epoch + 1}\n")
         return {"val_recall": round(recall, 4), "val_precision": round(precision, 4),
                 "val_objects": n_true, "val_tiles": n_tiles}
+
+    def _detector(self):
+        """tiles (N, 3, H, W, 0-255) -> per tile [cx, cy, w, h, score, class index] in tile pixels (S9 bite 6: the
+        RF-DETR trainer has its own)."""
+        export = ydef.export_module(self.model)       # eval mode, raw maps
+        return lambda imgs: decode(export(imgs))
 
     @staticmethod
     def _draw(img: np.ndarray, truth: np.ndarray, det: np.ndarray, path: Path) -> None:

@@ -36,8 +36,10 @@ def load_predictor(spec: str, mdir: Path, recipe: dict, job: dict):
     return getattr(importlib.import_module(module), cls)(mdir, recipe, job)
 
 
-def frame(sample: dict, factor, canvas: int, overlap: int, predictor) -> tuple[list, int]:
-    """One test frame -> ([class index, x, y, w, h, score] in native pixels, tiles used)."""
+def cut(sample: dict, factor, canvas: int, overlap: int) -> tuple[dict, tuple[int, int], list]:
+    """D90's preparation of one frame: (frame_at's result, (width, height) of the resized frame, [(ox, oy, tile)]),
+    each tile canvas x canvas x 3 uint8 RGB, grey past the frame's edge. The bench's images stage (D116) sends these
+    same tiles to a board."""
     got = samples.frame_at(sample, factor, canvas)
     img = got["image"].copy()
     for cx, cy, w, h in got["ignore"]:
@@ -49,6 +51,12 @@ def frame(sample: dict, factor, canvas: int, overlap: int, predictor) -> tuple[l
         part = img[oy:oy + canvas, ox:ox + canvas]
         tile[:part.shape[0], :part.shape[1]] = part
         cuts.append((ox, oy, tile))
+    return got, (tw, th), cuts
+
+
+def frame(sample: dict, factor, canvas: int, overlap: int, predictor) -> tuple[list, int]:
+    """One test frame -> ([class index, x, y, w, h, score] in native pixels, tiles used)."""
+    got, (tw, th), cuts = cut(sample, factor, canvas, overlap)
     found = []
     for k in range(0, len(cuts), predictor.batch):
         part = cuts[k:k + predictor.batch]
@@ -71,16 +79,26 @@ def frame(sample: dict, factor, canvas: int, overlap: int, predictor) -> tuple[l
 def main() -> None:
     job = jw.load_job()
     ctl = jw.listen()
+    if job.get("kind") == "segmenter":         # S10 bite 2b: a per-pixel segmenter's own loop and figures
+        from app.evaluate import segment
+        return segment.run(job, ctl, jw.emit)
     folder, mid = Path(job["folder"]), job["model_id"]
     mdir = models.root(folder) / mid
     recipe = models.read_recipe(mdir)
-    ids, version = list(job["class_ids"]), int(job["version"])
-    frames = runs.test_frames(folder, version, ids)
+    ids, outside = list(job["class_ids"]), job.get("outside")      # D115: an outside source's own test split
+    version = None if outside else int(job["version"])
+    # S9 bite 5b: on another model's test set, its frames and classes; scored on the ones this model has
+    test_ids, scored = list(job.get("test_class_ids") or ids), list(job.get("scored_class_ids") or ids)
     width = job.get("sensor_width")           # D96: a simulated sensor's eval keys as -w<width>
-    base = f"v{version}-{runs.test_hash(frames, ids)}" + (f"-w{width}" if width else "")
+    if outside:
+        frames = runs.outside_frames(outside["dir"], outside["key"])
+        base = runs.outside_key(outside["key"], frames)
+    else:
+        frames = runs.test_frames(folder, version, test_ids)
+        base = f"v{version}-{runs.test_hash(frames, test_ids)}" + (f"-w{width}" if width else "")
     if job["key"] != base and not job["key"].startswith(base + "-b"):    # -b<sha>: a re-eval of newer weights
-        raise RuntimeError(f"The test set of version {version} is no longer the one this job was made for "
-                           "(the version was changed by hand). Start the evaluation again.")
+        raise RuntimeError(f"The test set ({outside['label'] if outside else f'version {version}'}) is no longer the "
+                           "one this job was made for (it was changed by hand). Start the evaluation again.")
     out = runs.eval_dir(folder, mid, job["key"])
     out.mkdir(parents=True, exist_ok=True)
     best = mdir / "checkpoints" / "best.pt"
@@ -117,18 +135,25 @@ def main() -> None:
         jw.emit("item", i=i, n=n, name=s["file"], seconds=line["seconds"])
     preds = runs.read_predictions(out, [f["file"] for f in frames])    # every test frame once, or no eval.json
     scale = {f["file"]: runs.sensor_factor(f, width) for f in frames} if width else factor
-    figs = metrics.figures(frames, preds, ids, scale, runs.THRESHOLD, runs.test_groups(folder, version))  # D91, D92
+    figs = metrics.figures(frames, preds, scored, scale, runs.THRESHOLD,
+                           None if outside else runs.test_groups(folder, version))  # D91, D92
     if width:                                  # D96: recall by urchin size in pixels at this width
-        figs["by_size"] = metrics.recall_by_size(frames, preds, ids, scale, runs.THRESHOLD)
+        figs["by_size"] = metrics.recall_by_size(frames, preds, scored, scale, runs.THRESHOLD)
     tmp = out / ".metrics.json.tmp"
     tmp.write_text(json.dumps(figs, indent=1, sort_keys=True))
     os.replace(tmp, out / "metrics.json")
     body = {"model": mid, "weights": str(best.relative_to(mdir)), "weights_sha256": sha,
-            "version": version, "test_set": job["key"], "class_ids": ids, "frames": n,
+            "version": version, "test_set": job["key"], "class_ids": test_ids, "frames": n,
             "eval_scale": job["eval_scale"], "eval_scale_source": job["source"], "eval_overlap": job["eval_overlap"],
             "eval_overlap_capped": job["eval_overlap_capped"], "canvas": canvas, "threshold": runs.THRESHOLD,
             "score_floor": runs.SCORE_FLOOR, "nms_iou": runs.NMS_IOU, "predictor": job["predictor"],
             "device": getattr(predictor, "device", ""), "code": code_version(), "started": started, "ended": _now()}
+    if hasattr(predictor, "network_attempts"):  # S9 bite 6b: a predictor run with the network refused says so
+        body["network_attempts"] = len(predictor.network_attempts)
+    if test_ids != ids:                         # S9 bite 5b: class_ids are the test set's (they key its frames)
+        body["model_class_ids"], body["scored_class_ids"] = ids, scored
+    if outside:                                 # D115: labeled everywhere; never a dataset version's test figures
+        body["outside"] = {k: outside[k] for k in ("key", "split", "label", "dir")}
     if width:
         body["sensor_width"] = width
         body["frames_at_native"] = sum(1 for f in frames if f["width"] <= width)   # narrower than the sensor
@@ -136,7 +161,8 @@ def main() -> None:
     tmp = out / ".eval.json.tmp"
     tmp.write_text(json.dumps(body, indent=1, sort_keys=True))
     os.replace(tmp, out / "eval.json")
-    jw.emit("done", message=f"evaluated {n} test frames of version {version}; results in {out}")
+    on = outside["label"] if outside else f"version {version}"
+    jw.emit("done", message=f"evaluated {n} test frames ({on}); results in {out}")
 
 
 if __name__ == "__main__":

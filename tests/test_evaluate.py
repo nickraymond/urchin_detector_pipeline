@@ -82,7 +82,7 @@ def test_a_model_is_evaluated_once_per_test_set(project, jc):
 def test_refusals(project):
     with pytest.raises(JobError, match="has no best.pt: it is taken only from validated epochs.*after epoch 2"):
         runs.params(project, model(project, "a", best=False, val_every=2).name, predictor=FAKE)
-    with pytest.raises(JobError, match="pre-trained on outside data"):
+    with pytest.raises(JobError, match="trained on 0 outside sources"):
         runs.params(project, model(project, "b", data="outside").name, predictor=FAKE)
     with pytest.raises(JobError, match="No evaluation is built for trainer 'fake'"):
         runs.params(project, model(project, "c").name)

@@ -46,6 +46,10 @@
      <textarea name="rom_models" rows="2" cols="80">{{ f.rom_models }}</textarea></label></p>
   <p><label>Or, N6 only: a whole ROMFS0 image to write instead of building one (OpenMV's stock <code>romfs0.img</code>, under the data folder); the /rom models above are then timed in it, and the card ends with the backup restored (D82f)<br>
      <input name="romfs_image" size="80" value="{{ f.romfs_image }}"></label></p>
+  <p><label><input type="checkbox" name="several"{% if f.several %} checked{% endif %}> Several models on one camera
+     (2 or 3 model files, S7 bite 6): each window loads them together in one script, every model in memory at once,
+     and reads the peak memory; if they do not fit, it loads, runs and unloads them one after the other in one script,
+     timed as a whole. The plain script only</label></p>
   <p><label><input type="checkbox" name="csi_first"{% if f.csi_first %} checked{% endif %}> CSI first (N6): before
      ml.Model, set the camera up and take one snapshot, as the earlier work's deploy_probe.py did; the input stays the seeded image (D83c)</label></p>
   <p><label><input type="checkbox" name="per_stage"{% if f.per_stage %} checked{% endif %}> Per stage (N6 or AE3, for
@@ -64,6 +68,16 @@
     <select name="probe_when"><option value="after"{% if f.probe_when != "before" %} selected{% endif %}>after the windows (Q1)</option>
     <option value="before"{% if f.probe_when == "before" %} selected{% endif %}>before any model work (Q0)</option></select>;
     the first that does not answer stops the card</label></p>
+  <p><label><input type="checkbox" name="each_inference"{% if f.each_inference %} checked{% endif %}> Each inference
+    kept: every inference's time is kept on the board, and each window adds p50, p95, p99 and how many took over
+    2 × its median. Off by default; on a camera it is a diagnostic until its overhead is measured on a rig card</label></p>
+  <p><label><input type="checkbox" name="input" value="images"{% if f.input == "images" %} checked{% endif %}> Real images
+    after the windows (D116): Urchinbot's
+    <select name="images_split">{% for sp in ("test", "valid", "train") %}<option{% if f.images_split == sp %} selected{% endif %}>{{ sp }}</option>{% endfor %}</select>
+    split, the first <input name="images_n" type="number" min="1" max="200" value="{{ f.images_n or 20 }}"> images,
+    (Urchinbot's own test split by default, not your frames), each prepared as the evaluate job does (its model's eval scale and tiles) and sent through each model file; the raw
+    outputs come back to the laptop. Public images only: nothing outside <code>outside_data_dir</code> is sent, and the
+    model files must be models trained here.</label></p>
   <p><label><input type="checkbox" name="free_first"{% if f.free_first %} checked{% endif %}> Free the model first (the
     probe's Q2): each window's exec ends with del m; gc.collect() before its session closes</label></p>
   <p><label><input type="checkbox" name="restore_only"{% if f.restore_only %} checked{% endif %}> Restore only (N6 or AE3): put
@@ -73,6 +87,16 @@
   <p><label><input type="checkbox" name="power_cycle"{% if f.power_cycle %} checked{% endif %}> Power cycle the rig (Pi
     board, no models): the UPS's wake time set to 2 minutes (not saved), the Pi shut down, then its boot, services and both
     cameras checked; both cameras lose power too. Logged in the rig log (Nick, 2026-11-28: a tool for future sessions)</label></p>
+  <p><label><input type="checkbox" name="meter_check"{% if f.meter_check %} checked{% endif %}> Known-load check of the
+    unit's meter on this board's channel (no models; D86): the load attached is <input name="load_what" size="40"
+    value="{{ f.load_what }}" placeholder="e.g. a 10 ohm 1 % resistor on the 5 V supply"></label>
+    <label>its expected mW comes from <input name="load_source" size="40" value="{{ f.load_source }}"
+      placeholder="e.g. the resistor measured at 10.02 ohm, 5.01 V read on the supply"></label>
+    <label>expected <input name="load_mW" type="number" step="any" min="0" value="{{ f.load_mW }}"> mW</label>
+    <label>± <input name="tolerance_pct" type="number" step="any" min="0.1" max="50" value="{{ f.tolerance_pct or 5 }}"> %</label>
+    <label>for <input name="check_s" type="number" step="any" min="1" max="600" value="{{ f.check_s or 10 }}"> s</label>
+    <br><span class="hint">A pass is saved and makes later runs on that channel "validated"; a fail is saved too. On a real
+    unit the load is attached by hand, a hardware step: the card says who attaches it (Nick) and when, and its review checks that.</span></p>
   <p><label>Windows (at least {{ min_windows }}) <input name="windows" type="number" min="{{ min_windows }}" value="{{ f.windows }}"></label>
      <label>N per window <input name="n" type="number" min="1" value="{{ f.n }}"></label>
      <label>Threads (Pi board only) <input name="threads" type="number" min="1" max="4" value="{{ f.threads }}"></label>

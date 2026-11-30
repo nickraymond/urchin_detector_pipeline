@@ -5,6 +5,8 @@
     [bench.units.<unit name>]
     ssh_host = "<alias in ~/.ssh/config>"
     cameras = ["n6", "ae3"]                     # which camera kinds hang on that Pi's USB
+    [bench.units.<unit name>.n6_base]           # optional: this unit's own N6 ROMFS0 base (else the rig's)
+    path = "<its alt 3 read-back>"; sha256 = "<64 hex>"; firmware = "<e.g. v5.0.0>"
 
 With no [bench] table only the fake board exists. A unit that is not listed, or whose name or ssh host
 is a field unit (compared case-blind, without user@ or :port), is refused with a reason. A [bench] table with
@@ -14,6 +16,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 
 FAKE = "fake"                      # the one unit that always exists: FakeBoard, for builders and QE
 CAMERA_KINDS = ("n6", "ae3")
@@ -25,10 +28,25 @@ class Refused(Exception):
 
 
 @dataclass(frozen=True)
+class N6Base:
+    """A unit's own N6 ROMFS0 base (S7, card 37; Lead call, lead 6): the dfu-util read-back of its alt 3 (the
+    partition plus dfu-util's 4 padding bytes), its sha256 and the firmware it goes with. The N6 route builds our image
+    on its entries and its end step writes exactly it back. A unit without one keeps the rig's base (n6_board.BACKUP,
+    and OpenMV v5.0.1's stock image at the end, D82g)."""
+    path: str
+    sha256: str
+    firmware: str
+
+    def record(self) -> dict:
+        return {"path": self.path, "sha256": self.sha256, "firmware": self.firmware}
+
+
+@dataclass(frozen=True)
 class Unit:
     name: str
     ssh_host: str = ""
     cameras: tuple[str, ...] = ()
+    n6_base: N6Base | None = None
 
     @property
     def fake(self) -> bool:
@@ -48,6 +66,7 @@ class Bench:
     problems: list[str] = field(default_factory=list)   # shown on the page; a bad entry is left out
     n6_dfu_serial: str = ""                     # the bench N6's bootloader serial (SPEC: never in git); "" = no N6 writes
     ae3_dfu_serial: str = ""                    # the bench AE3's (bite 5b-ii-b); "" = no AE3 ROMFS0 writes
+    meters: dict = field(default_factory=dict)  # unit name -> meter.MeterConfig (S7 bite 7, D86); none = not measured
 
     def unit(self, name: str) -> Unit:
         """The unit to run on, or Refused. The fake unit always exists and touches nothing."""
@@ -65,9 +84,11 @@ class Bench:
         return [FAKE, *sorted(self.units)]
 
 
-BENCH_KEYS = {"field_units", "units", "n6_dfu_serial", "ae3_dfu_serial"}
+BENCH_KEYS = {"field_units", "units", "n6_dfu_serial", "ae3_dfu_serial", "meters"}
 SERIAL = re.compile(r"^[0-9A-Fa-f]{8,64}$")
-UNIT_KEYS = {"ssh_host", "cameras"}
+UNIT_KEYS = {"ssh_host", "cameras", "n6_base"}
+BASE_KEYS = {"path", "sha256", "firmware"}
+SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
 def _key(name: str) -> str:
@@ -94,7 +115,7 @@ def parse(raw) -> Bench:
     unknown = sorted(set(raw) - BENCH_KEYS)
     if unknown:
         bench.problems.append(f"[bench] has unknown key(s) {', '.join(unknown)} (known: field_units, units, "
-                              "n6_dfu_serial, ae3_dfu_serial); "
+                              "n6_dfu_serial, ae3_dfu_serial, meters); "
                               "no bench unit is used until it is fixed.")
         return bench
     if "field_units" not in raw:
@@ -126,7 +147,13 @@ def parse(raw) -> Bench:
         if why:
             bench.problems.append(f"Bench unit {name!r} left out: {why}")
             continue
-        bench.units[name] = Unit(name, body["ssh_host"].strip(), tuple(body.get("cameras", [])))
+        base = body.get("n6_base")
+        bench.units[name] = Unit(name, body["ssh_host"].strip(), tuple(body.get("cameras", [])),
+                                 N6Base(str(Path(base["path"].strip()).expanduser()), base["sha256"].strip(),
+                                        base["firmware"].strip()) if base else None)
+    from app.bench import meter                 # S7 bite 7 (D86): optional, per unit; a bad entry is left out
+    bench.meters, problems = meter.parse(raw.get("meters"), set(bench.units), FAKE)
+    bench.problems.extend(problems)
     return bench
 
 
@@ -139,7 +166,7 @@ def _problem(name, body, field_units) -> str:
         return "it must be a table with ssh_host and cameras."
     unknown = sorted(set(body) - UNIT_KEYS)
     if unknown:
-        return f"unknown key(s) {', '.join(unknown)} (known: ssh_host, cameras)."
+        return f"unknown key(s) {', '.join(unknown)} (known: ssh_host, cameras, n6_base)."
     host = body.get("ssh_host")
     if not isinstance(host, str) or not host.strip():
         return "it has no ssh_host (an alias from ~/.ssh/config)."
@@ -148,4 +175,17 @@ def _problem(name, body, field_units) -> str:
     cams = body.get("cameras", [])
     if not isinstance(cams, list) or any(c not in CAMERA_KINDS for c in cams) or len(set(cams)) != len(cams):
         return f"cameras must be a list of {', '.join(CAMERA_KINDS)}, each at most once."
+    if "n6_base" in body:
+        base = body["n6_base"]
+        if "n6" not in cams:
+            return "n6_base is for a unit with an N6 in its cameras."
+        if not isinstance(base, dict) or set(base) != BASE_KEYS or not all(isinstance(v, str) and v.strip()
+                                                                           for v in base.values()):
+            return ("n6_base must be a table with path (the N6's ROMFS0 read-back), sha256 (its 64 lowercase hex "
+                    "digits) and firmware (e.g. \"v5.0.0\"), each given.")
+        if not SHA256.match(base["sha256"].strip()):
+            return "n6_base sha256 must be 64 lowercase hex digits (the read-back file's, as recorded with it)."
+        repo = Path(__file__).resolve().parents[2]                 # QE 14 nit: never a 24 MiB read-back in git
+        if Path(base["path"].strip()).expanduser().resolve().is_relative_to(repo):
+            return f"n6_base path must be outside the repository ({repo}): the read-back stays in the data folders."
     return ""

@@ -21,9 +21,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.bench import romfs  # noqa: E402
+from tests import fake_images, fake_several  # noqa: E402
 from app.bench.agent.bench_agent import synthetic_bytes  # noqa: E402
 
 ROM = {"fomo_face_detection.tflite": 37680, "person_detect.tflite": 244256}
+NAME = "AE3"
 SERIAL = "FAKE0AE3SERIAL"
 ALTS = ((7, "RECOVERY"), (6, "ROMFS0"), (5, "RWFS"), (4, "TOC"), (3, "ROMFS1"), (2, "HE"), (1, "HP"), (0, "BOOT"))
 
@@ -96,6 +98,17 @@ def stage(s, k, code):
             s.put("mode", "dead")
         print("Traceback (most recent call last):\nOSError: [Errno 5] Input/output error")   # the port drops
         return 1
+    several = fake_several.answer(s, code, int(s.get("heap", "4000000")), lambda p: (
+        1000 if p.startswith("/rom/") and p[5:] in rom(s) else
+        (s.d / "flash" / p[7:]).stat().st_size if p.startswith("/flash/") and (s.d / "flash" / p[7:]).is_file()
+        else None))
+    if isinstance(several, str):
+        print("Traceback (most recent call last):\n" + several)
+        return 1
+    if several is not None:                            # S7 bite 6b
+        s.put("session", str(k))
+        print("NB:" + json.dumps({"stage": k, **several}))
+        return 0
     kind = ("model" if "ml.Model(" in code else "shape" if "m.input_shape" in code else "image" if "img.bytearray()" in code
             else "windows" if "ticks_us" in code else "predict" if "m.predict" in code else "import")
     answers = {"import": {"mem_before_load": int(s.get("heap", "4000000"))}, "shape": {"input_shape": [1, 8, 8, 3]},
@@ -121,6 +134,9 @@ def stage(s, k, code):
     if kind == "windows":
         n = int(re.search(r"for _ in range\((\d+)\):\n    t = time", code).group(1))
         answers["windows"] = {"us_total": 26_400 * n, "us_min": 26_300, "us_max": 26_500, "mem_after": 3_000_000}
+        if "us_each" in code:                        # each inference kept (lead 6)
+            each = [26_400] * n
+            answers["windows"] = {**answers["windows"], "us_total": sum(each), "us_each": each}
     s.put("session", str(k))
     print("NB:" + json.dumps({"stage": k, **answers[kind]}))
     return 0
@@ -128,6 +144,10 @@ def stage(s, k, code):
 
 def mpremote(s, args):
     port = args[1]
+    if s.get("mode", "app") == "app" and ("Pyboard" in port) == (NAME == "N6"):   # D116a: the image scripts, run
+        done = fake_images.answer(s, args)
+        if done is not None:
+            return done
     if "Pyboard" in port:                              # the N6: answers who it is; nothing else may be asked of it
         print("NB:N6")
         return 0

@@ -34,7 +34,7 @@ from pathlib import Path
 
 from app.bench import riglog, romfs
 from app.bench.board import LOAD_FAILED, NOT_LOADED, RESTORE_FAILED, BoardError, Model
-from app.bench.n6_board import Backup, check_input, image_entries, rom_name
+from app.bench.n6_board import Backup, camera_infer, camera_several, check_input, clear_tiles, image_entries, rom_name
 from app.bench.pi_board import PiBoard
 from app.bench.transport import Transport
 from app.bench.units import Unit
@@ -98,6 +98,8 @@ class AE3Board(PiBoard):
         self.romfs_on_board = False                  # True from the moment a ROMFS0 write may have started
         self.one_exec = one_exec                     # the hang probe (Lead call): every stage in one exec
         self.flash_names: dict[str, str] = {}        # model name -> its file on /flash
+        self.image_io: dict = {}                     # D116a: each model path's tensors, asked once
+        self.tiles_dir, self.run_tag = None, ""      # D116a: the run's RAM tile folder on the Pi, once made
         self.image_on_board = False      # (the worker's name for it) True from a copy's start until removal verifies
         self.reached = False             # the AE3 answered: only then the card ends with a reset
         self.restores: list[dict] = []
@@ -231,7 +233,7 @@ class AE3Board(PiBoard):
                            "machine.reset()", REMOVE_UNDO, fake=self.unit.fake):
             try:
                 t = self.transport.request("time", kind="ae3", flash_name=self.flash_names[name], n=n,
-                                           one_exec=True, end_in_exec=True, remove=names)
+                                           one_exec=True, end_in_exec=True, remove=names, **({"each": True} if self.each_inference else {}))
                 check_input(t)
             except BoardError as e:
                 gone = e.detail.get("removed_in_exec") and not set(names) & set(e.detail.get("flash") or {})
@@ -260,12 +262,35 @@ class AE3Board(PiBoard):
             raise BoardError(RESTORE_FAILED, f"the end step's listing still shows {', '.join(left)} on the AE3's /flash")
         return done["flash"]
 
+    def _paths(self, names: list[str]) -> dict:
+        """Each model's file on the AE3: in /rom (ours in ROMFS0, bite 5b), else ours on /flash."""
+        missing = [k for k in names if k not in self.rom_names and k not in self.flash_names]
+        if missing:
+            raise BoardError(NOT_LOADED, f"{', '.join(missing)} not on the AE3: load them first")
+        return {k: "/rom/" + self.rom_names[k] if k in self.rom_names else "/flash/" + self.flash_names[k]
+                for k in names}
+
+    def together(self, names: list[str], n: int) -> dict:
+        return camera_several(self, "together", self._paths(names), n)
+
+    def infer(self, name: str, tile) -> list:
+        return camera_infer(self, name, [tile])[0]
+
+    def infer_tiles(self, name: str, tiles: list) -> list[list]:
+        return camera_infer(self, name, tiles)
+
+    def clear_tiles(self) -> dict | None:
+        return clear_tiles(self)
+
+    def sequence(self, names: list[str], n: int) -> dict:
+        return camera_several(self, "sequence", self._paths(names), n)
+
     def time(self, name: str, n: int, last: bool = False) -> dict:
         self.connect()
         if name in self.rom_names:                       # bite 5b: from /rom (ours in ROMFS0, or already there)
             try:
                 t = self.transport.request("time", kind="ae3", rom_name=self.rom_names[name], n=n,
-                                           one_exec=self.one_exec)
+                                           one_exec=self.one_exec, **({"each": True} if self.each_inference else {}))
                 check_input(t)
                 return t
             except BoardError as e:
@@ -277,7 +302,8 @@ class AE3Board(PiBoard):
             return self._time_and_end(name, n)
         try:
             t = self.transport.request("time", kind="ae3", flash_name=self.flash_names[name], n=n,
-                                       one_exec=self.one_exec, **({"free_first": True} if self.free_first else {}))
+                                       one_exec=self.one_exec, **({"free_first": True} if self.free_first else {}),
+                                       **({"each": True} if self.each_inference else {}))
             check_input(t)                               # D83a on every camera
             return t
         except BoardError as e:

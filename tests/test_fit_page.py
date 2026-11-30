@@ -264,5 +264,5 @@ def test_page_has_the_stored_together_table_and_the_time_box_note(site):
               placement=placed(27, 2, 0))
     page = client.get("/fit").text
     assert "stored together" in page and "Detector + Segmenter" in page and "<b>fit</b>" in page
-    assert "no candidate runs here yet" in page and "AE3 time box" in page and "measured on the boards (S7)" in page
+    assert "no candidate runs here yet" in page and "AE3 time box" in page and "measured on the boards (S7 bite 6)" in page
 

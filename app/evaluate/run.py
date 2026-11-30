@@ -14,17 +14,20 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 
 from app.datasets import loaders, versions
 from app.jobctl import JobError, Kind
 from app.train import models, tiles
 
-PREDICTORS = {"yolox": "app.evaluate.yolox:Predictor"}      # recipe train.trainer -> its predictor
+PREDICTORS = {"yolox": "app.evaluate.yolox:Predictor",      # recipe train.trainer -> its predictor
+              "rfdetr": "app.evaluate.rfdetr:Predictor"}    # S9 bite 6b: runs in RF-DETR's tool environment
 THRESHOLD = 0.3          # D91: the figures' score threshold (the trainer's validation one); never tuned on test
 SCORE_FLOOR = 0.01       # predictions are kept down to this score, for mAP50 over all scores (D91)
 NMS_IOU = 0.45           # the trainer's (app/train/yolox.py)
 SENSOR_WIDTHS = (1280, 1920, 2560, 3840)   # D96: simulated sensor widths in px (and the source's, if wider)
+TEST_SET = re.compile(r"^v(\d+)-([0-9a-f]{12})(?:-w(\d+))?$")     # a test set: an eval key without -b<sha>
 
 
 def eval_dir(folder: Path, model_id: str, key: str) -> Path:
@@ -35,6 +38,27 @@ def test_frames(folder: Path, version: int, class_ids: list[int]) -> list[dict]:
     """The test split's frames fully checked for every class of the run (D66)."""
     full, _ = loaders.run_frames(loaders.detector_samples(folder, version, "test", class_ids)["samples"], class_ids)
     return full
+
+
+def outside_label(key: str) -> str:
+    """D115: what every page says such figures are of."""
+    return f"{key.capitalize()} test split, not your frames"
+
+
+def outside_frames(outside_dir, key: str) -> list[dict]:
+    """D115 (Lead call, lead 6; Nick, in lead 6's chat, 2026-11-29: "Yes, you can test split Urchinbot."): an outside
+    source's own test split as test samples, one class (index 0, "urchin"), boxes in the image's pixels."""
+    from app.datasets import outside
+    try:
+        rows = outside.split_rows(Path(outside_dir).expanduser(), key, "test")
+    except outside.OutsideError as e:
+        raise JobError(str(e)) from None
+    return [{"file": r["file"], "image": r["image"], "width": r["w"], "height": r["h"],
+             "boxes": [[0, *b] for b in r["boxes"]]} for r in rows]
+
+
+def outside_key(key: str, frames: list[dict]) -> str:
+    return f"o-{key}-test-{test_hash(frames, [0])}"
 
 
 def test_groups(folder: Path, version: int) -> dict[str, str] | None:
@@ -92,10 +116,51 @@ def sensor_overlap(folder: Path, train: dict, width: int) -> tuple[int, bool]:
     return tiles.overlap(scaled, 1.0, canvas), tiles.wanted_overlap(scaled, 1.0) > tiles.overlap(scaled, 1.0, canvas)
 
 
-def params(folder: Path, model_id: str, predictor: str | None = None, sensor_width: int | None = None) -> dict:
+def set_classes(folder: Path, key: str) -> list[int] | None:
+    """The class ids of test set `key`, from any model's eval keyed by it (eval.json class_ids), or None."""
+    for p in sorted(models.root(folder).glob(f"*/eval/{key}*/eval.json")):
+        if re.sub(r"-b[0-9a-f]{8}$", "", p.parent.name) == key:
+            try:
+                return [int(c) for c in json.loads(p.read_text())["class_ids"]]
+            except (OSError, ValueError, KeyError):
+                continue
+    return None
+
+
+def _on_set(folder: Path, model_id: str, key: str, ids: list[int]) -> dict:
+    """S9 bite 5b (D93's "Evaluate on this test set"): the version, the set's classes and the classes scored (the
+    set's that the model has) for test set `key`, which another model was evaluated on. Refused with the reason."""
+    m = TEST_SET.match(key or "")
+    if not m:
+        raise JobError(f"{key!r} is not a test set of this app (expected v<version>-<test hash>, as on the "
+                       "Compare page).")
+    test_ids = set_classes(folder, key)
+    if test_ids is None:
+        raise JobError(f"No model has an eval on test set {key}: there is nothing to evaluate against.")
+    scored = sorted(set(test_ids) & set(ids))
+    if not scored:
+        raise JobError(f"Model {model_id} has none of test set {key}'s classes (ids {test_ids}; the model's: "
+                       f"{ids}): it cannot be scored there.")
+    version = int(m.group(1))
+    try:
+        frames = test_frames(folder, version, test_ids)
+    except loaders.DatasetError as e:
+        raise JobError(str(e)) from None
+    if not frames or test_hash(frames, test_ids) != m.group(2):
+        raise JobError(f"Version {version}'s test split is no longer the one test set {key} scored (it was changed "
+                       "by hand): it cannot be evaluated on again.")
+    return {"version": version, "test_class_ids": test_ids, "scored_class_ids": scored, "frames": frames,
+            "sensor_width": int(m.group(3)) if m.group(3) else None}
+
+
+def params(folder: Path, model_id: str, predictor: str | None = None, sensor_width: int | None = None,
+           test_set: str | None = None, outside_dir=None) -> dict:
     """What the page submits for one model. Refused (JobError) with the reason when it cannot be evaluated.
     With `sensor_width` (D96, S9 bite 7) the test frames are resampled to that width and tiled at its native
-    pixels, in place of the model's eval factor; the eval's key ends in -w<width>, beside the plain one."""
+    pixels, in place of the model's eval factor; the eval's key ends in -w<width>, beside the plain one.
+    With `test_set` (S9 bite 5b, D93) the model is scored on another test set (one another model was evaluated on,
+    e.g. of another dataset version): that set's frames, on the set's classes that the model has, at the model's
+    own eval scale; the eval is keyed by the set's key, so the Compare page lines it up with the others."""
     folder, mdir = Path(folder), models.root(folder) / model_id
     try:
         recipe = models.read_recipe(mdir)
@@ -107,20 +172,41 @@ def params(folder: Path, model_id: str, predictor: str | None = None, sensor_wid
         raise JobError(f"Model {model_id} has no best.pt: it is taken only from validated epochs, and this run "
                        f"stopped before its first one (after epoch {min(every, int(train.get('epochs', every)))}). "
                        "Resume it past that epoch, or train again.")
-    if train.get("data") == "outside":
-        raise JobError(f"Model {model_id} is pre-trained on outside data (one class, \"urchin\"): it has none of "
-                       "the project's classes to score. Evaluate a run started from it instead.")
+    if train.get("data") == "outside":                # D115: on its source's own test split, never a version's
+        if sensor_width is not None or test_set:
+            raise JobError(f"Model {model_id} is trained on outside data: it is scored on its source's own test split "
+                           "only (D115), not at a sensor width or on a project's test set.")
+        return _outside_params(folder, model_id, mdir, train, outside_dir, predictor)
+    if recipe.get("arch", {}).get("kind") == "segmenter":          # S10 bite 2b: its own figures (D114)
+        if sensor_width is not None or test_set:
+            raise JobError("A segmenter is evaluated on its own test set at its own scale for now: sensor widths and "
+                           "another model's test set are not built for one.")
+        from app.evaluate import segment
+        return segment.params(folder, model_id, recipe)
     if not predictor and train.get("trainer") not in PREDICTORS:
         raise JobError(f"No evaluation is built for trainer {train.get('trainer')!r} yet.")
     version, ids = int(train["dataset"]["version"]), list(train["class_ids"])
-    try:
-        frames = test_frames(folder, version, ids)
-    except loaders.DatasetError as e:
-        raise JobError(str(e)) from None
+    on = {}
+    if test_set:
+        on = _on_set(folder, model_id, test_set, ids)
+        version, frames = on.pop("version"), on.pop("frames")
+        set_width = on.pop("sensor_width")
+        if sensor_width is not None and sensor_width != set_width:      # QE PR 173 nit: never silently replaced
+            raise JobError(f"Test set {test_set} is {'at a ' + str(set_width) + ' px sensor' if set_width else 'at full frames'}: "
+                           f"its width is part of the set, so a sensor width of {sensor_width} px cannot be added. "
+                           "Pick the test set with that width instead.")
+        sensor_width = set_width
+        if sorted(on["test_class_ids"]) == sorted(ids):
+            on = {}                            # the model's own classes: the plain eval, keyed the same
+    else:
+        try:
+            frames = test_frames(folder, version, ids)
+        except loaders.DatasetError as e:
+            raise JobError(str(e)) from None
     if not frames:
         raise JobError(f"Version {version}'s test split has no frame with every class of model {model_id} fully "
                        "checked: there is nothing to score (the Datasets page shows what is skipped).")
-    key = f"v{version}-{test_hash(frames, ids)}"
+    key = f"v{version}-{test_hash(frames, on.get('test_class_ids', ids))}"
     sensor = {}
     if sensor_width is not None:
         widths = sensor_widths(frames)
@@ -135,6 +221,34 @@ def params(folder: Path, model_id: str, predictor: str | None = None, sensor_wid
                                  "rule": "each frame resampled to the sensor width (never enlarged), native pixels"},
                   "source": f"D96: simulated {int(sensor_width)} px sensor (a downsampled frame; optics, noise and "
                             "compression are not simulated)"}
+    key = _fresh_key(folder, model_id, mdir, key)
+    return {"folder": str(folder), "model_id": model_id, "version": version, "class_ids": ids, "key": key,
+            "frames": len(frames), "predictor": predictor or PREDICTORS[train["trainer"]],
+            "trainer": train.get("trainer"),
+            **on, **(sensor or scale_for(folder, train))}
+
+
+def _outside_params(folder: Path, model_id: str, mdir: Path, train: dict, outside_dir, predictor) -> dict:
+    keys = [s["key"] for s in (train.get("dataset") or {}).get("outside") or []]
+    if len(keys) != 1:
+        raise JobError(f"Model {model_id} was trained on {len(keys)} outside sources ({', '.join(keys) or 'none'}): "
+                       "an outside test split is scored for a model of one source only (D115).")
+    if not outside_dir:
+        raise JobError("outside_data_dir is not set in config.local.toml: the outside test split is read from it.")
+    if not predictor and train.get("trainer") not in PREDICTORS:
+        raise JobError(f"No evaluation is built for trainer {train.get('trainer')!r} yet.")
+    frames = outside_frames(outside_dir, keys[0])
+    if not frames:
+        raise JobError(f"{keys[0]}'s test split has no image: nothing to score.")
+    key = _fresh_key(folder, model_id, mdir, outside_key(keys[0], frames))
+    return {"folder": str(folder), "model_id": model_id, "version": None, "class_ids": [0], "key": key,
+            "frames": len(frames), "predictor": predictor or PREDICTORS[train["trainer"]], "trainer": train.get("trainer"),
+            "outside": {"key": keys[0], "split": "test", "label": outside_label(keys[0]),
+                        "dir": str(Path(outside_dir).expanduser())}, **scale_for(folder, train)}
+
+
+def _fresh_key(folder: Path, model_id: str, mdir: Path, key: str) -> str:
+    """The eval's key, with -b<sha> when an eval of other weights holds it; refused when today's weights have one."""
     done = eval_dir(folder, model_id, key) / "eval.json"
     if done.is_file():
         # S9 bite 4: an eval of other weights (a run resumed after it was evaluated) is stale; the new weights get
@@ -146,9 +260,7 @@ def params(folder: Path, model_id: str, predictor: str | None = None, sensor_wid
     if done.is_file():
         raise JobError(f"Model {model_id} is already evaluated on this test set ({key}) with today's best.pt; "
                        "evals are never overwritten.")
-    return {"folder": str(folder), "model_id": model_id, "version": version, "class_ids": ids, "key": key,
-            "frames": len(frames), "predictor": predictor or PREDICTORS[train["trainer"]],
-            **(sensor or scale_for(folder, train))}
+    return key
 
 
 def _lines(folder: Path) -> list[tuple[str, dict]]:
@@ -207,5 +319,14 @@ def progress(p: dict) -> tuple[int, int]:
     return len(set(done_files(eval_dir(p["folder"], p["model_id"], p["key"])))), int(p["frames"])
 
 
+def prepare(p: dict) -> dict:
+    """The job file; a model whose trainer lives in a tool environment (S9 bite 6b: RF-DETR) is evaluated on that
+    environment's python, as it was trained (app/train/job.py TOOL_ENVS)."""
+    from app.train import job as train_job
+    python = None if p.get("predictor") != PREDICTORS.get(p.get("trainer")) else \
+        train_job.tool_python(p.get("trainer"), p.get("tools_dir"))
+    return {**p, **({"python": python} if python else {})}
+
+
 def evaluate_kind() -> Kind:
-    return Kind("evaluate", module="app.evaluate.worker", progress=progress, item="frame")
+    return Kind("evaluate", module="app.evaluate.worker", prepare=prepare, progress=progress, item="frame")

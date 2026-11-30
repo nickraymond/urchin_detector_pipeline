@@ -373,6 +373,22 @@ def test_a_long_wait_for_the_bootloader_keeps_the_link_alive(rig):
     assert "did not appear within 5 s" in str(e.value) and "no answer from the bench agent" not in str(e.value)
 
 
+def test_a_refused_bootloader_is_said_as_it_is_with_the_udev_hint(rig):
+    """QE 13's card 37a check: the bootloader appeared but dfu-util got LIBUSB_ERROR_ACCESS (no udev rule on the Pi).
+    The stop says so at the first refusal, with the recovery, never "did not appear within 60 s", and writes nothing."""
+    b, state = rig["board"], rig["state"]
+    fault(state, dfu_access=True)
+    with pytest.raises(BoardError) as e:
+        b.load(rig["model"])
+    b.close()
+    words = str(e.value)
+    assert e.value.stop == "no_answer" and "did not appear" not in words
+    assert "is on the USB, but dfu-util was refused access to it" in words and "(LIBUSB_ERROR_ACCESS)" in words
+    assert "a udev rule for 37c5:9206 that gives the agent's user access" in words
+    assert "dfu-util wrote nothing in this step" in words and "pi/ae3_flash/99-openmv-dfu.rules" in words
+    assert not any("-D" in c for c in calls(state))                       # nothing written
+
+
 def test_dfu_utils_words_are_in_agent_log_and_the_images_are_stored_once(rig):
     """QE 10's card 5 check: agent.log kept dfu-util's output (it was 0 bytes); Lead call: the 24 MiB images are not
     copied into every run folder, but stored once by sha256, and the load names the path."""
@@ -757,3 +773,31 @@ def test_d83e_one_exec_on_the_n6_too(rig):
     one.close()
     assert e.value.detail["one_exec"] is True and e.value.detail["stage_failed"] == 2
     assert "one exec: stage 2 (ml.Model) did not answer" in str(e.value) and "put back from the backup" in str(e.value)
+
+
+def test_several_models_in_our_image_together_or_one_after_the_other(rig):
+    """S7 bite 6b: both of our /rom models loaded together in one exec; a MemoryError is `no_room` and leaves our image
+    on the board (an answer, not a fault: the card goes on one after the other); a bad input still stops (D83a)."""
+    from app.bench.board import NO_ROOM
+    b, state = rig["board"], rig["state"]
+    seg = rig["model"].path.with_name("model_seg.tflite")
+    seg.write_bytes(b"NBIN" + bytes(2000))
+    names = ["yolox-nano-conv-256-c5", "plainseg-s-256-c6"]
+    try:
+        b.load_several([rig["model"], Model(names[1], seg)])
+        t = b.together(names, 300)
+        assert {k: round(v["ms_mean"], 3) for k, v in t["models"].items()} == {names[0]: 10.0, names[1]: 20.0}
+        assert t["peak_bytes"] == 2500 and all("input_check" in v for v in t["models"].values())
+        image = (state / "romfs0.bin").read_bytes()
+        fault(state, model_heap=13_000_000)
+        with pytest.raises(BoardError) as e:
+            b.together(names, 300)
+        assert e.value.stop == NO_ROOM and (state / "romfs0.bin").read_bytes() == image    # nothing put back
+        q = b.sequence(names, 300)
+        assert [s["model"] for s in q["steps"]] == names and q["peak_bytes"] == 13_000_000
+        fault(state, input_differs=1)
+        with pytest.raises(BoardError) as e:
+            b.together(names, 300)
+        assert e.value.stop == INPUT_DIFFERS
+    finally:
+        b.close()

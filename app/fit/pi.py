@@ -47,7 +47,9 @@ def qdq(python: Path, onnx_file: Path, out: Path) -> dict:
     made = out / QDQ_NAME
     made.unlink(missing_ok=True)
     try:
-        done = subprocess.run([str(python), "-m", "app.fit.to_qdq", str(onnx_file), str(made)], capture_output=True,
+        tiles = onnx_file.parent / "calibration.npy"       # a trained model's (S11, app/fit/trained.py)
+        cmd = [str(python), "-m", "app.fit.to_qdq", str(onnx_file), str(made)] + ([str(tiles)] if tiles.is_file() else [])
+        done = subprocess.run(cmd, capture_output=True,
                               text=True, cwd=REPO, timeout=QDQ_TIMEOUT_S,
                               env={**os.environ, "PYTHONPATH": str(REPO), "PYTHONDONTWRITEBYTECODE": "1", **ORT_OFF})
     except subprocess.TimeoutExpired as e:        # QE PR 132 nit 3: a hang must not hold the fit job

@@ -35,6 +35,9 @@ def register(app, templates, config_path, jobctl, dashboard) -> None:
         bench = measured.attach(rows, cfg.bench_dirs, cfg.data_dir)      # S7 bite 8: the bench's numbers, read only
         return templates.TemplateResponse(request, "fit.html", {
             "cfg": cfg, "note": note, "error": error, "rows": rows, "together": table.stored_together(rows),
+            # S7 bite 6c: the several-models headline per camera, from the board's runs where they exist
+            "several": report.several(rows, table.stored_together(rows), report.several_runs(cfg.bench_dirs,
+                                                                                             cfg.data_dir)),
             "tools": setup.items(cfg.tools_dir), "outside": setup.outside(cfg.fit),
             "setup_job": jobctl(cfg).latest("tools_setup"),
             "cameras": [(c, convert.CAMERAS[c]) for c in table.CAMERA_ORDER], "active": len(active),
@@ -50,7 +53,8 @@ def register(app, templates, config_path, jobctl, dashboard) -> None:
         rows = table.table(cfg.data_dir)
         bench = measured.attach(rows, cfg.bench_dirs, cfg.data_dir)
         return templates.TemplateResponse(request, "fit_report.html", {
-            "cfg": cfg, "kinds": report.kinds(rows), "several": report.several(rows, table.stored_together(rows)),
+            "cfg": cfg, "kinds": report.kinds(rows), "several": report.several(rows, table.stored_together(rows),
+                                                                 report.several_runs(cfg.bench_dirs, cfg.data_dir)),
             "bench": bench, "cameras": [(c, convert.CAMERAS[c]) for c in table.CAMERA_ORDER], "mib": table.mib,
             "labels": convert.CAMERAS, "when": datetime.now().strftime("%Y-%m-%d %H:%M"), "earlier_source": table.EARLIER_SOURCE})
 

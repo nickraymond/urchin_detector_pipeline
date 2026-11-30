@@ -389,11 +389,12 @@ Design: D100–D103; the proof of concept and its numbers are in `~/NereusData/u
 beside S5's close-out and Build 2. One draft PR per bite, about 300 lines each.
 
 **Bite 1 — Screen job and index** (D100, D101; PR 163; merges on the stand-in model, D105)
-- [~] OWLv2 (`google/owlv2-base-patch16-ensemble`, Apache-2.0) runs in the app or in a tool environment under
+- [x] OWLv2 (`google/owlv2-base-patch16-ensemble`, Apache-2.0) runs in the app or in a tool environment under
       `tools_dir` (D51), whichever works with the app's torch pin (D7); the builder records which and why, and re-times
       0.63 s per still there (the PoC ran on torch 2.14 / transformers 5.19, not the app's environment)
-      *In the app (D104). Re-time still open (D105): the real-OWLv2 run on ≥ 2 Reef Check videos happens first thing
-      after SAM job 111 ends, before bite 2 merges.*
+      *In the app (D104). Re-timed (D105), 2026-11-29 4:30 AM, real OWLv2 on 4 Reef Check videos: 0.46 s per still in
+      the model, 0.51 s with decode; 0.205× footage time (0.22× with the model load). PR 164's comment
+      issuecomment-7255899098.*
 - [x] weights load from the local Hugging Face cache, offline (no download at screen time, no network); a missing
       cache fails loudly with the one-line fetch the lead runs (constraint 7)
 - [x] `THIRD_PARTY_LICENSES`: OWLv2 weights (Apache-2.0, model card) and transformers if the app now depends on it
@@ -633,8 +634,16 @@ against the fake board only; the rig test session runs each board's first card a
       Pi card's runtime from its files' kind; the 8-bit QDQ file `targets/pi/model_qdq.onnx` from S6's Pi step (D85a, `app/fit/to_qdq.py`). Open: the Pi cards; ncnn)*
 - [x] ONNX Runtime telemetry off everywhere (D85c, Lead call; QE 11's card 9 check): app, agent, child envs, tests
       *(S7 builder 4)*
-- [ ] Nick: telemetry may already have reached Microsoft from the Pi (card 9) and the laptop; whether to delete the two
+- [x] Nick: telemetry may already have reached Microsoft from the Pi (card 9) and the laptop; whether to delete the two
       local stores (Nick answered via the lead, 2026-11-28: delete them; not done in this PR)
+      *(closed 2026-11-29. Nick, in lead 6's chat, read at the source by lead 6: delete the stores, then "Yes delete the
+      copy." All three are gone:
+      - the laptop store `~/Library/Application Support/Microsoft/DeveloperTools/.onnxruntime/`: checked 2026-11-29 by
+        builder 8, the folder now holds only the other Microsoft tools' `deviceid` of 2026-03-02;
+      - card 9's evidence copy `onnxruntime.db.copy` in the SSD run folder 20261128-004549-card9: checked by builder 8,
+        not in its `evidence/`;
+      - the Pi's store, deleted on the rig after QE 11's review, per lead 6's status notes: not checked by builder 8, who
+        does not touch the rig)*
 - [ ] one runtime picked, with its licence recorded (QE PR 94 carried nit 1)
 - [x] 3b, before the Pi's first card (QE PR 108 nits; D89): `PiBoard` wired into `open_board`, an `SshTransport` built
       only from a unit `Bench.unit` returned (a test that an unlisted alias never reaches ssh); a non-JSON line on
@@ -736,14 +745,39 @@ against the fake board only; the rig test session runs each board's first card a
 - [x] the AE3's undo texts (`/flash` and ROMFS0) set from what the routes really do (QE PR 98 nit 4)
       *(/flash: 5a; ROMFS0: 5b-ii-a, `ae3_board.WRITE_UNDO` and `RESTORE_UNDO`)*
 
-**Bite 6 — Several models on one camera, board half** (DESIGN §Planned for S7)
-- [ ] the pairs and the three from S6's "stored together": loaded together (peak memory) or, if not, load, run and
-      unload in one script with the whole sequence timed; headline per camera: both at once / one after the
-      other / one kind only
+**Bite 6 — Several models on one camera, board half** (DESIGN §Planned for S7, As built bite 6a)
+- [x] 6a, the runner on the fake board: a "Several models" card (2 or 3 files) loads them together in one script
+      (peak memory) or, if they do not fit, loads, runs and unloads them one after the other in one script, the whole
+      sequence timed; `several.jsonl`, the run's summary on the card page *(S7 builder 6)*
+- [x] 6b, the real boards' scripts: the Pi agent's `together` / `sequence`, the N6's and AE3's in one exec (fake
+      agent and fake cameras) *(S7 builder 6)*
+- [ ] the rig cards (the lead): the pairs and the three from S6's "stored together", on each camera
+- [x] 6c, the headline per camera on "What runs where" and `/fit/report` from those runs: both at once / one after
+      the other / one kind only, in place of D107's "not decided yet" where a run exists *(S7 builder 6; D108; it
+      reads the rig cards' runs once they exist)*
+
+**Per-unit N6 base** (D82i; lead 6, before card 37)
+- [~] `[bench.units.<unit>.n6_base]` (read-back path, sha256, firmware): the N6 route builds on it and ends on exactly
+      it; units without it unchanged *(builder 8; fake N6. Open: card 37 on the rig, after Part B's read-back passes QE)*
+- [ ] before any N6 write, the board's alt 3 is read and checked equal to the base (unit's own or the rig's); a
+      difference stops the card with nothing written (QE 13, card 37 pre-review; needs an agent read of alt 3)
+
+**Each inference kept** (lead 6, after QE 13's card 40 checks: a few 57-78 ms inferences per window at 256 px and up)
+- [x] a card option, off by default (D83i): each inference's time kept on the board; p50, p95, p99 and the count over
+      2 × the window median in `timing.jsonl`, the times in `inferences.jsonl`, the figures on the card page; a
+      camera card with it on is a diagnostic *(S7 builder 6)*
+- [ ] its overhead measured on a rig card (the lead) before its numbers are compared
 
 **Bite 7 — Power add-on** (D86)
-- [ ] without a meter every run shows "not measured"; a meter listed for a unit adds `power.jsonl`, gross and net
+- [~] without a meter every run shows "not measured"; a meter listed for a unit adds `power.jsonl`, gross and net
       energy per inference and a power-over-time chart; "not validated" until a saved known-load check; fake meter
+      *(7a, builder 8: meter config, pluggable kinds (fake only), power.jsonl, gross and net mJ per inference, "not
+      measured" / "not validated" on the card page; DESIGN, As built, bite 7a. Open: 7b, the chart, the known-load
+      check and energy on What runs where)* *(7b, builder 8: the chart, the known-load check card and energy on What runs
+      where; DESIGN, As built, bite 7b. Open: a real meter kind, once Nick gives unit 2's monitor chip and channel)*
+      *(7c, builder 8: the "ina3221" kind (lead 6: unit 2 has the earlier rig's INA3221), read by the bench agent,
+      probe 0x5449 first, the Pi's clock put on the laptop's; DESIGN, As built, bite 7c. Open: unit 2's channel per
+      board in its config (its wiring), smbus2 on its Pi, a known-load check card, then metered cards)*
 
 **Bite 9 — Tile-size sweep** (D96; Nick, 2026-11-28: "We should be cutting to tiles, the urchin are too small to shrink the scene")
 - [ ] YOLOX Nano made by S6's fit job at 192, 256, 320 and 416 px input (5 classes, untrained is enough for speed), each
@@ -753,9 +787,12 @@ against the fake board only; the rig test session runs each board's first card a
       S7 builder 4. Open: the fits on :8020, then the cards)*
 - [x] the page's table gains the input size as a row key: ms per tile and peak memory per board per size
       *(S7 builder 6, with bite 8a: "Measured on the boards, by input size")*
-- [ ] YOLOX Nano + P2 (D97): a model type `yolox` variant with a stride-4 neck path and a 4th head (S6 bite: model
+- [~] YOLOX Nano + P2 (D97): a model type `yolox` variant with a stride-4 neck path and a 4th head (S6 bite: model
       definition, fit job, convert for Pi / N6 / AE3), then timed in the same sweep beside stride-8 YOLOX Nano; output
       cells, peak memory, compile placement (N6 hardware / software steps, AE3 one `ethos-u` block or not) measured
+      *(laptop half, builder 8, PR 171: `yolox-nano-conv-p2-<px>-c5` at 192/256/320/416 px; fit and convert done for Pi,
+      N6 and AE3, all place fully (N6 3 hybrid, 0 software; AE3 0 CPU); 4.05× the output cells; DESIGN §Bench results,
+      S7 bite 9. Open: the rig cards (lead writes them), timed beside plain Nano)*
 
 **Bite 8 — Measured numbers on the page, and the report** (split by the builder: 8a the cells, 8b the report)
 - [x] 8a: columns in the order Pi, N6, AE3, as on S6's page (Nick, 2026-11-27); each cell shows the median ms and
@@ -829,36 +866,50 @@ YOLOX detector on it as a job. Reuse first: the trainer and recipe from `ADIN_SP
 - [x] pre-training is slow to feed: about 3 s per step of 32 on Urchinbot's 12-megapixel photos against 0.9 s
       on small frames (decoding, not the GPU); keep shrunk copies of outside images in the data folder
       *(`<data_dir>/cache/outside_images/`; 0.093 → 0.023-0.030 s per image once made, DESIGN §Bench results)*
-- [ ] carried from QE PR 120 (QE 10): (1) `samples._cached` globs the whole cache folder on every load: 7 ms per
+- [x] carried from QE PR 120 (QE 10): (1) `samples._cached` globs the whole cache folder on every load: 7 ms per
       call with names for all 9,872 Urchinbot photos, more than the warm read (2 ms); a sub-folder per key or a dict
       filled once per run; (2) DESIGN to say what the cache costs on disk (about 10 GB for all of Urchinbot from the
       PR's 61.2 MB for 63 copies) and that stale copies of changed originals are never removed; (3) a cold load
       gives the original's pixels, later loads the copy's: one sentence in DESIGN (the D90 validation reads copies
       too); (4) a failed cache write or unreadable copy ends the run with a bare OSError: fall back to the original
-      with one logged line
+      with one logged line *(builder 8: all four; DESIGN, "Shrunk copies of outside images")*
 - [x] frames where only some of the run's classes are fully checked are used for their labeled boxes only
       (Lead call D66; PR 93)
-- [ ] mosaic (four frames quilted into one canvas; in the earlier v2 recipe, not built here)
+- [~] mosaic (four frames quilted into one canvas; in the earlier v2 recipe, not built here)
+      *(builder 8: a recipe option, off by default, recorded in recipe.json, the earlier `_mosaic` reused; DESIGN
+      "Mosaic". Open: measured on a real run against one without it, then a default)*
 - [ ] measure the warm-up rule (at least 300 steps, at most a third of the run: a guess for small datasets)
-- [ ] a full pre-training run on Urchinbot (hours; so far one epoch as a path check)
-      *Running (2026-11-28): 65 of 120 epochs on a scratch copy of `s8_squares` v2, val recall 0.643, precision
-      0.386; paused for the ReefCheck SAM job, about 10 h left (DESIGN §Bench results).*
-- [ ] pre-training's pace: about 2.7 s per step of 32 even with the shrunk copies (epochs 3-65: 495-744 s, median 660 s); find what
+- [x] a full pre-training run on Urchinbot (hours; so far one epoch as a path check)
+      *Done (2026-11-29): 120 epochs on a scratch copy of `s8_squares` v2, model `m1-yolox-nano-conv-256-c1`, val
+      recall 0.677, precision 0.392, 22.2 h of epoch time over two halves (DESIGN §Bench results).*
+- [x] pre-training's pace: about 2.7 s per step of 32 even with the shrunk copies (epochs 3-65: 495-744 s, median 660 s); find what
       sets it (data loading, the augmentation, or the GPU) before the next long run
-- [ ] carried from QE PR 125 (QE 10): (1) a late item after Cancel overwrites "cancelling" on the Jobs page;
+      *(S9 builder 7, 2026-11-29: YOLOX's SimOTA label assignment on the Apple GPU (1.0-1.2 s of a 1.6-1.8 s step); it
+      now runs on the CPU, same matches, loss and gradients: 0.6-0.7 s a step. What made most of builder 4's epochs
+      about 1 s a step slower still is not measured. DESIGN §Bench results)*
+- [x] the Review page's "most SAM objects first" order for one class, with the running count of objects toward the
+      150-200 target, so the target is reached in the fewest frames (lead 6, for Nick's review of SAM masks; read only)
+      *(S7 builder 6: `review_labels.sam_order`; an urchin type counts its SAM prompt's untagged urchins too, shown apart)*
+- [x] carried from QE PR 125 (QE 10): (1) a late item after Cancel overwrites "cancelling" on the Jobs page;
       (2) the pausing message can say "finishing item n+1 of n"; (3) the focused "Stop by" box does not refresh;
       (4) PR 125's pages were not opened in a browser by QE: check them in the next browser pass
+      *(S7 builder 6: (1) and (2) in `jobctl/runner.py`, (3) in `live.js` (the box follows the job around the
+      focused field's form); (4) opened on a scratch copy with a running training job, seen as in the PR)*
 - [ ] the first run on Nick's real frames (needs frames with classes marked fully checked, D64)
 - [x] the Train page's frame counts (in full / boxes only / validation) follow the class checkboxes; today they
       are for the classes ticked when the page opened (QE PR 93)
       *(`GET /p/<name>/train/counts` renders the same span, `_frame_counts.html`; train.js swaps it on each tick)*
-- [ ] carried from QE: a box cut by the canvas edge and left under 8 px is dropped, not made an ignore region
+- [x] carried from QE: a box cut by the canvas edge and left under 8 px is dropped, not made an ignore region
       (`samples._clip`, PR 71); the preset is recorded by its display name "standard + blur + haze" (PR 71);
       the Datasets page builds "what training will see" for every version on each load (PR 65)
+      *(builder 8: the box's part on the canvas becomes an ignore region; `train.augment_key` beside the name;
+      `view.cached_view` once per version, pick and file state; DESIGN, Samples and Datasets)*
 - [ ] measure the haze preset against "standard" on real frames (the earlier work found haze hurt Nano)
-- [ ] a model trained on, or started from, outside data carries each source's attribution text, not only its
+- [x] a model trained on, or started from, outside data carries each source's attribution text, not only its
       key and licence (`THIRD_PARTY_LICENSES` "Outside data" asks for it; needed by S9's model list and S11's
-      pick report; QE PR 90)
+      pick report; QE PR 90) *(builder 8: in `outside_used` and `start.sources`, the chain included; shown in the
+      model list and the Train page's record; DESIGN "Pre-training and starting from it". S11's pick report reads
+      `listing.model_attributions` when it is built)*
 
 **Bite 5 — Train page** (PRs 69, 87)
 - [x] pick a dataset version, model type and size, classes and recipe (defaults with a short "why"); Estimate
@@ -881,7 +932,11 @@ YOLOX detector on it as a job. Reuse first: the trainer and recipe from `ADIN_SP
       in the live block (a click meant for Pause landed on Cancel); the model's line and the model list on the Train
       page follow the run (they said "next: after epoch 5" and "0 / 120" at epoch 28 until a reload); Stop by can be
       set, changed or cleared on a job that is waiting, running or paused (before: only when the job was made)
-- [ ] flaky: `tests/test_limits.py::test_a_job_runs_with_and_records_its_limits` (lead, 2026-11-27)
+- [x] flaky: `tests/test_limits.py::test_a_job_runs_with_and_records_its_limits` (lead, 2026-11-27)
+      *(builder 8: the fake job stamped writes.log in ms-rounded epoch seconds; at that size an exact 0.300 s gap
+      reads 0.29999995 s, and 80 % of such gaps failed `>= 0.3` (measured on 100,000 random stamps). `Event.wait`
+      never woke early in 100 tries. The fake job now adds a monotonic stamp at full precision, and the test
+      measures gaps on it)*
 - [x] race (QE 10, main): an item event the runner read after Pause wrote "item 1 of 3" over "finishing item 2 of 3…"
       (`runner._on_event`), failing `test_cancel_while_pausing_ends_the_worker_at_once` under load; it now keeps the
       finishing message while the job pauses, and the test waits for the runner to have read item 1
@@ -932,13 +987,28 @@ per bite, about 300 lines each. Bites 1–2 need only a trained model folder (a 
       *(`app/evaluate/listing.py`, `app/web/models_pages.py`, `models.html`; Evaluate starts bite 1's job from
       the list; linked from the project and Train pages)*
 
-**Bite 5 — Compare** (D92, D93)
-- [ ] pick models and one test set: one table, one chart per metric, the same frames side by side; differences in
+**Bite 5 — Compare** (D92, D93; split by the builder: 5a the comparison in `app/evaluate/compare.py`, 5b "Evaluate on
+this test set" for a model of another version, 5c the page)
+- [x] pick models and one test set: one table, one chart per metric, the same frames side by side; differences in
       version, recipe or classes called out; the paired rank rule; "Evaluate on this test set" for a model without
       an eval there; a model that saw a test frame in training flagged
+      *(5a, S9 builder 7: `app/evaluate/compare.py`, test sets, the paired rule, differences, leak flag; DESIGN, As
+      built, bite 5a)*
+      *(5b: `run.params(..., test_set=)`: a model scored on another model's test set, keyed by the set; DESIGN, As
+      built, bite 5b)*
+      *(5c: the page `/p/<name>/compare`, linked from the model list; the model list and the combined view now load
+      `live.js` (their job box never followed an evaluation); DESIGN, As built, bite 5c)*
+
+**D115 — a model trained on outside data, scored on its source's own test split** (Lead call, lead 6; Nick: "Yes,
+you can test split Urchinbot.")
+- [x] Evaluate on Urchinbot's test split from the model list, labeled "Urchinbot test split, not your frames", never
+      among a dataset version's test figures *(builder 11; DESIGN, As built, D115)*
 
 **Bite 6 — RF-DETR Nano as a laptop reference** (D94; time-boxed to one day)
 - [ ] a second trainable detector type, laptop only; starting weights only with their licence recorded
+      *(6a, S9 builder 7: RF-DETR Nano on the Train page, trained in its tool environment on the CPU, from scratch;
+      DESIGN, As built, bite 6a; the published COCO weights wait for Nick, via lead 6)*
+      *(6b: evaluated in its tool environment, so it lines up on the Compare page; DESIGN, As built, bite 6b)*
 
 **Demo (Nick):** train a second detector with a different size or recipe; the compare page shows old vs new on
 the same test frames, and which frames each one gets wrong.
@@ -968,6 +1038,11 @@ the same test frames, and which frames each one gets wrong.
       classes not fully checked on a frame (`seg_masks/` cannot show them; the flags are in `frame_metrics.csv`)
 - [ ] per-pixel segmenter from `seg_masks/`, classes as in S8 with every other pixel as "other";
       cover error in percentage points per class (share within 10 points), IoU per class, largest object % error
+      *(bite 1, S10 builder 7: the trainer (plainseg S / M, a train job on synthetic masks), IoU and cover within 10
+      points at validation; DESIGN §S10 "As built, bite 1". Next: the Train page's area classes, evaluate and Compare)*
+      *(bite 2a: the Train page's area classes, the segmenter's frame counts and what "other" holds; DESIGN §S10)*
+      *(bite 2b: evaluated as a job: IoU, cover error and cover within 10 points per class, largest object % error,
+      with intervals; on the model list. Next 2c: Compare and its per-frame view)*
 - [ ] instance segmenter from the COCO outlines: on the laptop, and for the N6 if `yoloxproto` or RTMDet-Ins-tiny
       runs there in S7 (Nick, build2 spec answer 16: own permissive instance segmenters for the N6); its counts
       and cover scored like the other two
@@ -977,10 +1052,25 @@ and the same frames with each model's masks.
 
 ### S11 — Trained models on the cameras  `[ ]`
 **Goal:** spec stages 11 and 12 for trained models: what converting costs, and accuracy on the boards.
-- [ ] a trained model goes through S6's convert job with calibration frames from the training split; the 8-bit
+- [~] a trained model goes through S6's convert job with calibration frames from the training split; the 8-bit
       model is evaluated on the laptop like any model; the compare page shows what converting cost
+      *(1a, builder 9, PR 202: "Fit to cameras" on the model list; a trained YOLOX detector at 192 / 256 / 320 / 416 px,
+      calibrated on 100 tiles of its own training split; m1 converted for Pi, N6 and AE3; DESIGN §S11 "As built, item
+      1a". Next: m2 and m3 when they finish; evaluate the 8-bit files on the laptop; what converting cost on Compare)*
+- [~] full-int8 accuracy (D118): the 8-bit file lost almost all of m1's AP50 (0.605 float, 0.030 int8 min/max on the
+      test split); a p99.9 clamp per conv as the default (0.467); YOLOX-Nano with ReLU6 trained to compare
+      *(builder 9: the ReLU6 model type, PR 209; the clamp default folded into the int8 ranges, PR 210; ReLU6 Nano to train)*
 - [ ] accuracy run on S7's bench runner: send the test frames, read back raw outputs, score as in S9 / S10; the
       gap to the laptop's 8-bit result is shown (a gap means a runtime bug)
+      *(D116, part 1, builder 7: a card's models run on Urchinbot's public images after the windows, prepared as the
+      evaluate job does; raw outputs saved; fake board only. Next: the Pi / N6 / AE3 routes (part 3); scoring waits
+      for Nick's answer on outside data)*
+      *(D116 part 3, the Pi, builder 11: a tile through the bench agent, raw outputs back. Next: part 2's scoring,
+      then the N6 / AE3 route (D116a))*
+      *(D116 part 2, builder 11: "Score the images" decodes a run's outputs, agreement with the laptop's int8, S9's
+      figures; Urchinbot's test split allowed and the default (Nick, via lead 6). Next: D115, then D116a)*
+      *(D116a, builder 11: the N6 and AE3 image route on the fake cameras. Next: a 1-image card per camera (the lead
+      writes them, QE pre-reviews))*
 - [ ] before any frame or trained weight goes through RF-DETR's own export (`app/fit/to_int8_rfdetr.py`), its
       network refusal covers the step's child processes too (today it is in-process; onnx2tf starts onnxsim as a
       child), so "0 attempts" counts all of them (QE PR 92 nit 3)

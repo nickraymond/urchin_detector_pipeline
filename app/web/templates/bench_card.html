@@ -10,11 +10,17 @@
   <tr><th>Unit / board</th><td>{{ c.unit }} / {{ c.board }}{% if c.unit == "fake" %} <span class="hint">(the fake board: no hardware)</span>{% endif %}</td></tr>
   <tr><th>Models</th><td><ul>{% for m in c.models %}<li>{{ m.name }}: <code>{{ m.path }}</code>, {{ m.bytes }} bytes, sha256 <code>{{ m.sha256[:16] }}…</code></li>{% endfor %}</ul></td></tr>
   <tr><th>Frames</th><td>{{ c.frames }}</td></tr>
+  {% if c.images %}<tr id="card-images"><th>Real images (D116)</th><td>after the windows: {{ c.images.n }} image{{ "s" if c.images.n != 1 }} of {{ c.images.source }}'s {{ c.images.split }} split, each frozen by sha256, prepared as the evaluate job does and sent tile by tile through each model; the raw outputs come back to the run folder (<code>outputs/</code>, <code>images.jsonl</code>).
+    {% for name, p in c.images.prep.items() %}<div class="hint">{{ name }}: {{ p.canvas }} px tiles, eval factor {{ p.factor }}, overlap {{ p.overlap }} px</div>{% endfor %}</td></tr>{% endif %}
+  {% if c.n6_base %}<tr><th>N6 base</th><td>{{ c.unit }}'s own: <code>{{ c.n6_base.path }}</code>, sha256 <code>{{ c.n6_base.sha256[:16] }}…</code>, firmware {{ c.n6_base.firmware }}. Our image is built on its entries and the card ends with exactly it written back (not the stock v5.0.1 image)</td></tr>{% endif %}
   {% if c.rom_models %}<tr><th>Models in /rom</th><td>{{ c.rom_models | join(", ") }} <span class="hint">{% if c.romfs_image %}(in the ROMFS0 image below: timed once it is written){% else %}(already on the {{ c.board | upper }}: timed with no write; each must be in /rom when the run starts){% endif %}</span></td></tr>{% endif %}
   {% if c.romfs_image %}<tr><th>ROMFS0 image</th><td><code>{{ c.romfs_image.path }}</code>, {{ "{:,}".format(c.romfs_image.bytes) }} bytes, sha256 <code>{{ c.romfs_image.sha256[:16] }}…</code>, {{ c.romfs_image.rom | length }} entries <span class="hint">(written whole in place of our built image; the card ends with the backup's ROMFS0 restored, D82f)</span></td></tr>{% endif %}
   {% if c.board == "ae3" and c.ae3_route %}<tr><th>AE3 route</th><td>{% if c.ae3_route == "romfs0" %}ROMFS0 (DFU alt 6): {% if c.restore_only %}the backup's ROMFS0 written back{% elif c.rom_models %}models already in /rom, no write{% else %}the backup's entries plus our /rom compiles, read back, booted, /rom listed{% endif %}; the card ends with the backup's ROMFS0 read back and a hard reset{% else %}/flash: our nb_*.tflite files, removed at the end (bite 5a){% endif %}</td></tr>{% endif %}
-  {% if c.board in ("n6", "ae3") and not c.restore_only and not c.power_cycle %}<tr><th>Timing</th><td>{% if c.one_exec %}one exec: every timing stage in one mpremote session (D83e, the default since D83f){% else %}per stage: one mpremote session per timing stage{% if c.one_exec is not defined %} (saved before D83f made one exec the default){% else %} (for diagnosis){% endif %}{% endif %}</td></tr>{% endif %}
+  {% if c.meter_check %}<tr><th>Known-load check</th><td>{{ c.meter_check.load_what }}: expected {{ c.meter_check.expected_mW }} mW (from {{ c.meter_check.load_source or "not named" }}) ± {{ c.meter_check.tolerance_pct }} %, read for {{ c.meter_check.seconds }} s on meter channel {{ c.meter_check.channel }} (D86)</td></tr>{% endif %}
+  {% if c.board in ("n6", "ae3") and not c.restore_only and not c.power_cycle and not c.meter_check %}<tr><th>Timing</th><td>{% if c.one_exec %}one exec: every timing stage in one mpremote session (D83e, the default since D83f){% else %}per stage: one mpremote session per timing stage{% if c.one_exec is not defined %} (saved before D83f made one exec the default){% else %} (for diagnosis){% endif %}{% endif %}</td></tr>{% endif %}
   {% if c.probe_sessions %}<tr><th>Short sessions</th><td>{{ c.probe_sessions }} {{ "before any model work (Q0)" if c.probe_when == "before" else "after the windows (Q1)" }}; each a new soft-resetting session asking the board type; the first stall stops the card (sessions.jsonl)</td></tr>{% endif %}
+  {% if c.several %}<tr><th>Several models</th><td>loaded together in one script (every model in memory at once, peak memory read); if they do not fit, loaded, run and unloaded one after the other in one script, timed as a whole (S7 bite 6)</td></tr>{% endif %}
+  {% if c.each_inference %}<tr><th>Each inference</th><td>kept: each window adds p50, p95, p99 and the inferences over 2 × its median; the times are in inferences.jsonl</td></tr>{% endif %}
   {% if c.free_first %}<tr><th>Free first</th><td>each window's exec ends with del m; gc.collect() (Q2)</td></tr>{% endif %}
   {% if c.end_in_exec %}<tr><th>End</th><td>in the last exec: our file removed, /flash listed and machine.reset(), in the same mpremote session as the last timing (the probe's Q3; the default since lead 2's call){% if c.end_window %}. That last window is one more than the {{ c.windows }}: the end window, shown apart and never in the median{% endif %}</td></tr>{% elif c.end_in_exec is sameas false %}<tr><th>End</th><td>in a new session after the windows (asked for: off)</td></tr>{% endif %}
   {% if c.csi_first %}<tr><th>CSI first</th><td>yes: the camera is set up (RGB565, QVGA) and one snapshot taken before ml.Model; the input stays the seeded image (D83c)</td></tr>{% endif %}
@@ -45,7 +51,7 @@
 {% endif %}
 {% if runs %}
 <table>
-  <tr><th>Run</th><th>State</th><th>Model</th><th>Windows</th><th>Median ms</th><th>Spread (window means)</th><th>Free after load</th></tr>
+  <tr><th>Run</th><th>State</th><th>Model</th><th>Windows</th><th>Median ms</th><th>Spread (window means)</th><th>Free after load</th><th>Energy per inference</th></tr>
   {% for r in runs %}{% set ms = r.models.items() | list %}
   {% for name, m in (ms or [("—", None)]) %}
   <tr{% if loop.first %} id="run-{{ r.run_id }}"{% endif %}>
@@ -53,13 +59,47 @@
     <td rowspan="{{ ms | length or 1 }}">{% if r.job %}<a href="/jobs/{{ r.job.id }}/log">{{ r.job.state }}</a>{% else %}{{ r.run.outcome or "?" }}{% endif %}
       {% if r.run.error %}<br><span class="error">{{ r.run.error }}</span>{% endif %}
       {% if r.diagnostic %}<br><span class="hint">diagnostic ({{ r.diagnostic }}): not compared with other runs (D83i)</span>{% endif %}</td>{% endif %}
-    {% if m %}<td>{{ name }}</td><td>{{ m.windows }} of {{ r.run.windows }}</td>
+    {% if r.several and loop.first %}{% set v = r.several %}<td colspan="6">{% if v.mode %}<b>{{ v.mode }}</b>{% if v.why %} <span class="hint">({{ v.why }})</span>{% endif %}:
+      {{ v.windows }} of {{ r.run.windows }} windows;
+      one inference of each model {% if v.median_ms is not none %}<b>{{ "%.2f" | format(v.median_ms) }} ms</b> median ({{ "%.2f" | format(v.low_ms) }} – {{ "%.2f" | format(v.high_ms) }}){% else %}<span class="hint">fewer than 3 windows</span>{% endif %}{% if v.load_unload_ms is not none %}, plus {{ "%.2f" | format(v.load_unload_ms) }} ms of loads and unloads{% endif %}{% if v.wake_ms is not none %}: one wake-up <b>{{ "%.2f" | format(v.wake_ms) }} ms</b> (loads + one inference of each + unloads){% endif %};
+      {% if v.earlier %}<span class="hint">{{ v.earlier.windows }} earlier window{{ "s" if v.earlier.windows != 1 }} {{ v.earlier.mode }}, before the switch: apart, not in these figures</span>;{% endif %}
+      peak memory {% if v.peak_bytes is not none %}{{ v.peak_bytes }} B{% else %}<span class="hint">no figure</span>{% endif %}{% if v.mem_low is not none %}, lowest free {{ v.mem_low }} B{% endif %}{% if v.process_hwm_bytes is not none %}; the Pi agent's process high-water (VmHWM) {{ v.process_hwm_bytes }} B <span class="hint">(the whole process since it started, not these models' peak)</span>{% endif %}
+      {% for k, ms in v.models.items() %}<br>{{ k }}: {% if ms is not none %}{{ "%.2f" | format(ms) }} ms{% else %}<span class="hint">fewer than 3 windows</span>{% endif %}{% endfor %}
+      {% else %}<span class="hint">no window timed yet</span>{% endif %}</td>
+    {% elif m %}<td>{{ name }}</td><td>{{ m.windows }} of {{ r.run.windows }}</td>
     <td>{% if m.median_ms is not none %}{{ "%.2f" | format(m.median_ms) }}{% else %}<span class="hint">fewer than 3 windows</span>{% endif %}</td>
-    <td>{% if m.low_ms is not none %}{{ "%.2f" | format(m.low_ms) }} – {{ "%.2f" | format(m.high_ms) }}{% endif %}{% if m.end_window_ms is defined and m.end_window_ms is not none %}<br><span class="hint">end window (apart, not in the median): {{ "%.2f" | format(m.end_window_ms) }}</span>{% endif %}</td><td>{% if m.mem_after_load is not none %}{{ m.mem_after_load }} B{% if c.csi_first %} <span class="hint">(the camera's frame buffer is taken too: CSI first)</span>{% endif %}{% else %}<span class="hint">no figure</span>{% endif %}</td>
-    {% elif r.run.restores %}<td colspan="5">ROMFS0 restored {{ r.run.restores | length }}×: read back identical ({{ r.run.restores[-1].readback_sha256[:16] }}…), /rom lists {{ r.run.restores[-1].rom | length }} entries</td>
-    {% else %}<td colspan="5" class="hint">no window timed yet</td>{% endif %}
+    <td>{% if m.low_ms is not none %}{{ "%.2f" | format(m.low_ms) }} – {{ "%.2f" | format(m.high_ms) }}{% endif %}{% if m.end_window_ms is defined and m.end_window_ms is not none %}<br><span class="hint">end window (apart, not in the median): {{ "%.2f" | format(m.end_window_ms) }}</span>{% endif %}{% if m.each %}{% set q = m.each %}<br>each inference: p50 {{ "%.2f" | format(q.p50_ms) }}, p95 {{ "%.2f" | format(q.p95_ms) }}, p99 {{ "%.2f" | format(q.p99_ms) }} ms; <b>{{ q.slow }}</b> of {{ q.n }} over 2 × the window median <span class="hint">({{ q.windows }} window{{ "s" if q.windows != 1 }}; p50 the median of the windows', p95 and p99 the highest)</span>{% endif %}</td><td>{% if m.mem_after_load is not none %}{{ m.mem_after_load }} B{% if c.csi_first %} <span class="hint">(the camera's frame buffer is taken too: CSI first)</span>{% endif %}{% else %}<span class="hint">no figure</span>{% endif %}</td>
+    <td>{% set e = m.energy %}{% if e and e.state == "measured" %}{% if e.gross_mJ is not none %}<b>{{ "%.2f" | format(e.gross_mJ) }} mJ</b> gross{% if e.net_mJ is not none %}, {{ "%.2f" | format(e.net_mJ) }} mJ net{% endif %} <span class="hint">(window mean, includes session overhead)</span>{% else %}<span class="hint">fewer than 3 metered windows</span>{% endif %}
+      <br><span class="hint">window mean {{ "%.0f" | format(e.load_mW or 0) }} mW{% if e.idle_mW is not none %}, idle {{ "%.0f" | format(e.idle_mW) }} mW{% endif %} (D86){% if e.fake %}; fake meter{% endif %};
+      {% if e.validated %}validated by the known-load check of {{ e.check.at }}{% else %}<b>not validated</b>: no passed known-load check for this channel saved before the run{% endif %}</span>
+      {% elif e %}<span class="hint">not measured: {{ e.why }}</span>{% endif %}</td>
+    {% elif r.run.meter_check %}{% set k = r.run.meter_check %}<td colspan="6">known-load check <b>{{ "PASS" if k.passed else "FAIL" }}</b>:
+      mean {% if k.mean_mW is not none %}{{ "%.1f" | format(k.mean_mW) }} mW{% else %}no rows{% endif %} against {{ k.expected_mW }} mW ± {{ k.tolerance_pct }} % over {{ k.rows }} rows
+      <span class="hint">({{ k.kind }} meter, channel {{ k.channel }}; saved in bench/meter_checks.jsonl)</span></td>
+    {% elif r.run.restores %}<td colspan="6">ROMFS0 restored {{ r.run.restores | length }}×: read back identical ({{ r.run.restores[-1].readback_sha256[:16] }}…), /rom lists {{ r.run.restores[-1].rom | length }} entries</td>
+    {% else %}<td colspan="6" class="hint">no window timed yet</td>{% endif %}
   </tr>
-  {% endfor %}{% endfor %}
+  {% endfor %}
+  {% if r.power_chart %}{% set g = r.power_chart %}<tr><td colspan="8"><span class="hint">power over the run: {{ "%.0f" | format(g.min_mW) }}–{{ "%.0f" | format(g.max_mW) }} mW over {{ g.seconds }} s; shaded: the windows</span><br>
+    <svg width="{{ g.width }}" height="{{ g.height }}" viewBox="0 0 {{ g.width }} {{ g.height }}" role="img" aria-label="power over the run">
+      {% for w in g.windows %}<rect x="{{ w.x }}" y="0" width="{{ w.w }}" height="{{ g.height }}" fill="currentColor" opacity="0.12"/>{% endfor %}
+      <polyline points="{{ g.points }}" fill="none" stroke="currentColor" stroke-width="1.2"/></svg></td></tr>{% endif %}
+  {% if r.images %}{% set im = r.images %}<tr id="images-{{ r.run_id }}"><td colspan="8">Real images (D116): {{ im.done }} of {{ im.total }} saved (model × image).
+    {% if im.done and (im.complete or (r.run.outcome and r.run.outcome != "running")) %}<form method="post" action="/bench/cards/{{ c.number }}/runs/{{ r.run_id }}/score" style="display:inline"><button>{{ "Score again" if im.score else "Score the images" }}</button></form>
+    <span class="hint">on the laptop: the board's outputs decoded, the same file run on the laptop for agreement, and S9's figures against the images' labels</span>{% endif %}
+    {% if im.score %}{% set s = im.score %}<br><b>{{ s.label }}</b> <span class="hint">(scored {{ s.ended or "?" }}; never mixed into a dataset version's test figures)</span>
+    {% for name, m in s.models.items() %}{% set a = m.agreement %}<br>{{ name }}, <b>{{ m.images }}{% if m.of is defined %} of {{ m.of }}{% endif %} images</b>{% if m.of is defined and m.images < m.of %} <span class="hint">(the run stopped; only the images with complete outputs are scored, none padded)</span>{% endif %}:
+      board against the laptop's int8 ({{ m.runtime or "?" }}{% if m.reference %}; {{ m.reference }}{% endif %}): largest output difference
+      {% for o in a.outputs %}{{ "%g" | format(o.max_abs_diff) }}{{ " step" ~ ("s" if o.max_abs_diff != 1 else "") if o.unit == "steps" }}{{ ", " if not loop.last }}{% endfor %}
+      ({{ a.outputs | sum(attribute="differing") }} of {{ a.outputs | sum(attribute="values") }} values differ);
+      boxes {{ a.boxes.matched }} of {{ a.boxes.laptop_boxes }} matched{% if a.boxes.match_rate is not none %} ({{ "%.1f" | format(100 * a.boxes.match_rate) }} %){% endif %}, {{ a.boxes.board_only }} on the board only
+      <span class="hint">(IoU {{ a.boxes.iou }}, score ≥ {{ a.boxes.threshold }}; a gap means a runtime bug)</span>
+      {% if m.figures %}<table><tr><th></th><th>Precision</th><th>Recall</th><th>AP50</th><th>Count within ±20 %</th></tr>
+      {% for side, label in (("board", "On the board"), ("laptop_int8", "Laptop int8")) %}{% set f = m.figures[side].classes["0"] %}
+      <tr><td>{{ label }}</td>{% for k in ("precision", "recall", "ap50", "within_20") %}<td>{% if f[k].value is not none %}{{ "%.3f" | format(f[k].value) }}{% if f[k].interval %} <span class="hint">({{ "%.3f" | format(f[k].interval[0]) }}–{{ "%.3f" | format(f[k].interval[1]) }})</span>{% endif %}{% else %}<span class="hint">none</span>{% endif %}</td>{% endfor %}</tr>{% endfor %}
+      </table>{% else %}<span class="hint">{{ m.not_scored }}</span>{% endif %}
+    {% endfor %}{% endif %}</td></tr>{% endif %}
+  {% endfor %}
 </table>
 {% else %}
 <p>No runs of this card yet.</p>

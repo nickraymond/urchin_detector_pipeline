@@ -7,18 +7,36 @@ import json
 from pathlib import Path
 
 from app.datasets import loaders, outside
-from app.train import models
+from app.train import models, samples
 
 # name -> "module:Class". Only names listed here can run: the job file never carries a module
 # path that came from a web form. Tests add their fake trainer here.
 TRAINERS: dict[str, str] = {}
 
 
+# trainer name -> the tool environment (D51) its worker runs in, for a library the app's own environment does not
+# have (S9 bite 6: RF-DETR needs `transformers`); the runner starts the worker on that environment's python
+TOOL_ENVS: dict[str, str] = {"rfdetr": "rfdetr-tflite-venv"}
+
+
+def tool_python(name: str, tools_dir) -> str | None:
+    """The python a trainer's worker runs on: None = the app's own; refused when its environment is not set up."""
+    env = TOOL_ENVS.get(name)
+    if env is None:
+        return None
+    python = Path(tools_dir or "") / env / "bin" / "python"
+    if not tools_dir or not python.is_file():
+        raise ValueError(f"The {name} trainer runs in the tool environment {env}, which is not set up "
+                         f"({python} is missing). Fix: Set up the tools on the Fit page, then start again.")
+    return str(python)
+
+
 def prepare(params: dict) -> dict:
     name = params.get("trainer")
     if name not in TRAINERS:
         raise ValueError(f"No trainer {name!r}. Known: {', '.join(sorted(TRAINERS)) or 'none'}.")
-    return {**params, "trainer": TRAINERS[name]}
+    python = tool_python(name, params.get("tools_dir"))
+    return {**params, "trainer": TRAINERS[name], **({"python": python} if python else {})}
 
 
 ESTIMATE_STEPS = 5               # training steps an Estimate times, after 1 warm-up step
@@ -69,7 +87,11 @@ _YOLOX_WHY = {
                  "take as long as an epoch; the last epoch is always validated, and best.pt is picked "
                  "from validated epochs only (Lead call, D90). 1 = every epoch.",
     "augment": "Blur and haze stand in for turbid water; haze is new and not yet measured "
-               "(the earlier work found it hurt Nano), so compare a run without it."}
+               "(the earlier work found it hurt Nano), so compare a run without it.",
+    "mosaic": "Four frames quilted into one tile, as the earlier v2 recipe did (0.75 there, off for its last 10 "
+              "epochs, part of +0.081 mAP50 over v1 with its schedule and EMA). Not measured here yet, so off "
+              "(0) by default."}
+MOSAIC_OFF_LAST = 10        # epochs at the end with mosaic off (the earlier v2 recipe; YOLOX's own no-aug tail)
 for _size, _note in (("nano", "smallest; 10.6 ms on the N6 and 26.4 ms on the AE3 in the earlier "
                               "work."),
                      ("tiny", "more accurate in the earlier work (mAP50 0.73 against 0.65), about "
@@ -80,9 +102,53 @@ for _size, _note in (("nano", "smallest; 10.6 ms on the N6 and 26.4 ms on the AE
         "variant": "conv", "inputs": [256, 320],
         "presets": ["standard + blur + haze", "standard", "none"],
         "defaults": {"epochs": 120, "input": 256, "augment": "standard + blur + haze", "seed": 0,
-                     "val_every": 5},
-        "starts": ("scratch", "pretrained"), "outside": True,
+                     "val_every": 5, "mosaic": 0.0},
+        "starts": ("scratch", "pretrained"), "outside": True, "mosaic": True,
         "why": {"type": _note, **_YOLOX_WHY}, "licence": "Apache-2.0"}
+
+
+# D118 (Lead call, lead 6): YOLOX-Nano with ReLU6 in place of SiLU, for full-int8 board files (m1's min/max int8 lost
+# nearly all its AP50); same trainer and recipe, its arch carries variant act "relu6"
+MODEL_TYPES["yolox-nano-relu6-conv"] = {
+    **MODEL_TYPES["yolox-nano-conv"], "name": "YOLOX-Nano, ReLU6 (plain first layer)", "arch_kw": {"act": "relu6"},
+    "why": {**MODEL_TYPES["yolox-nano-conv"]["why"],
+            "type": "Nano with ReLU6 in place of SiLU: a bounded activation for 8-bit activations on the cameras (D118). "
+                    "SiLU Nano's activations reached 30-50x their usual size on a few tiles, and 8-bit ranges set by "
+                    "them left too few steps for the rest."}}
+
+
+# RF-DETR Nano (S9 bite 6, D94): a laptop reference only (it runs on no camera, S6), trained by app/train/rfdetr.py in
+# its own tool environment, on the CPU (the Apple GPU crashes inside RF-DETR, measured 2026-11-29)
+TRAINERS["rfdetr"] = "app.train.rfdetr:Trainer"
+MODEL_TYPES["rfdetr-nano"] = {
+    "name": "RF-DETR Nano (laptop reference)", "kind": "detector", "trainer": "rfdetr",
+    "modeldef": "app.modeldefs.rfdetr", "family": "rfdetr", "size": "nano", "variant": "", "inputs": [256, 384],
+    "presets": ["standard + blur + haze", "standard", "none"],
+    "defaults": {"epochs": 50, "input": 256, "augment": "standard + blur + haze", "seed": 0, "val_every": 5},
+    "starts": ("scratch",), "outside": False, "licence": "Apache-2.0",
+    "why": {"type": "Runs on no camera (it does not compile for the N6 and is too large for the AE3): it shows how "
+                    "good a larger model gets on the same frames, for the Compare page (D94). Trains on the CPU.",
+            "input": "256 px matches YOLOX's tiles; 384 px is RF-DETR Nano's own size.",
+            "epochs": "RF-DETR's own default is 100; on the CPU an epoch is slow, so 50 to start.",
+            "val_every": _YOLOX_WHY["val_every"], "augment": _YOLOX_WHY["augment"]}}
+
+
+# The per-pixel segmenter (S10 bite 1): our plain conv net (app/modeldefs/plainseg.py), the one segmenter that placed on
+# both NPUs in S6's table; trained by app/train/segmenter.py from the version's seg_masks/, "other" plus the run's classes
+TRAINERS["plainseg"] = "app.train.segmenter:Trainer"
+for _size, _note in (("s", "the smaller (S6: 2.3 ms on the AE3's NPU by Vela's estimate)"),
+                     ("m", "wider (S6: 3.7 ms on the AE3's NPU by Vela's estimate)")):
+    MODEL_TYPES[f"plainseg-{_size}"] = {
+        "name": f"Plain segmenter {_size.upper()} (% cover)", "kind": "segmenter", "trainer": "plainseg",
+        "modeldef": "app.modeldefs.plainseg", "family": "plainseg", "size": _size, "variant": "", "inputs": [256],
+        "presets": ["flip + brightness"],
+        "defaults": {"epochs": 100, "input": 256, "augment": "flip + brightness", "seed": 0, "val_every": 5},
+        "starts": ("scratch",), "outside": False, "licence": "own code",
+        "why": {"type": f"A class for every pixel, for % cover: {_note}. Our own untrained design (D57).",
+                "input": "The whole frame is shrunk to 256 px on its longer side: cover needs no finer grid.",
+                "epochs": "A first guess for a small model trained from scratch.",
+                "val_every": _YOLOX_WHY["val_every"],
+                "augment": "Left-right flips and brightness only; the detector's crops would change the cover."}}
 
 
 usable = loaders.usable      # the one frame rule of a detector run (app/datasets/loaders.py)
@@ -126,6 +192,16 @@ def build_recipe(mtype_key: str, form: dict, manifest: dict, class_ids: list[int
     if not 1 <= val_every <= 1000:
         raise ValueError("Validate every: between 1 and 1000 epochs.")
     augment = form.get("augment") or d["augment"]
+    try:
+        mosaic = float(form.get("mosaic") or d.get("mosaic", 0.0))
+    except ValueError:
+        raise ValueError("Mosaic is a chance from 0 to 1.") from None
+    if not 0.0 <= mosaic <= 1.0:
+        raise ValueError("Mosaic is a chance from 0 to 1.")
+    if mosaic and not mtype.get("mosaic"):
+        raise ValueError(f"{mtype['name']} has no mosaic option.")
+    if mosaic and augment == "none":
+        raise ValueError("Mosaic needs an augmentation preset with geometry (not \"none\").")
     if not 1 <= epochs <= 1000:
         raise ValueError("Epochs must be between 1 and 1000.")
     if input_px not in mtype["inputs"]:
@@ -138,8 +214,8 @@ def build_recipe(mtype_key: str, form: dict, manifest: dict, class_ids: list[int
         import importlib
 
         from app import modeldefs
-        arch = importlib.import_module(mtype["modeldef"]).arch(
-            mtype["size"], input_px, class_names)
+        mod = importlib.import_module(mtype["modeldef"])
+        arch = getattr(mod, "train_arch", mod.arch)(mtype["size"], input_px, class_names, **mtype.get("arch_kw", {}))
         key = modeldefs.arch_key(arch)
     else:
         arch = {"kind": mtype["kind"], "family": mtype["family"], "size": mtype["size"],
@@ -153,5 +229,7 @@ def build_recipe(mtype_key: str, form: dict, manifest: dict, class_ids: list[int
                          "outside": [{"key": o["key"], "licence": o["licence"]}
                                      for o in manifest.get("outside", [])]},
              "class_ids": class_ids, "tile": input_px, "epochs": epochs, "augment": augment,
-             "seed": seed, "start": start, "val_every": val_every}
+             "augment_key": samples.PRESET_KEYS.get(augment, augment),     # QE PR 71: a stable key beside the name
+             "seed": seed, "start": start, "val_every": val_every,
+             **({"mosaic": mosaic, "mosaic_off_last": MOSAIC_OFF_LAST} if mtype.get("mosaic") else {})}
     return key, {"arch": arch, "train": train}

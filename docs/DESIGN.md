@@ -628,7 +628,9 @@ came out differently:
   fully checked: they train in full and are the only ones validated on) and boxes-only ones (only some
   checked: they train on their labeled boxes, never as "nothing here"). The trainer, the Train page's check
   before Run and the Datasets page's "what training will see" all call it, so the page's counts are the
-  trainer's. In the trainer the boxes-only rule is one small module, `BoxesOnlyBCE`, put in place of YOLOX's
+  trainer's. The page builds each version's view once per process (`view.cached_view`, QE PR 65). The key is the
+  version, its manifest hash, the detector file's size and time, and the class pick, so a version edited by hand
+  is read again; at most 64 views are kept. In the trainer the boxes-only rule is one small module, `BoxesOnlyBCE`, put in place of YOLOX's
   `bcewithlog_loss`: for a flagged image it zeroes the objectness loss on every anchor without an object. It
   relies on YOLOX's loss calling the objectness loss first, over every anchor, and stops the run with a
   clear error if that is no longer so. A labeled box of a class that is not fully checked on a frame is not
@@ -644,6 +646,20 @@ came out differently:
   decodes the original and stores a JPEG copy (quality 95) at twice that size, unless that would be the original's
   own size. A copy is named by the original's path, byte size and modification time, so a changed original gets new
   copies; whole files only (written under a temporary name). Measured on 64 Urchinbot photos (§Bench results).
+  QE PR 120's four points:
+  - Each process lists the folder once and keeps an index of the copies; copies it writes are added. A copy another
+    process wrote later is not seen until a new process starts, which then reads it.
+  - What it costs on disk, measured: the pre-training run's cache held 9,644 copies in 5.2 GB (`du`; §Bench results,
+    S8 bite 4b's run). An estimate, not a measurement: QE 10 scaled the 64-photo check (63 copies, 61.2 MB) to about
+    10 GB for all 9,872 Urchinbot photos. Copies of an original that has since changed are never removed: they keep
+    the old key and are simply not read. Delete the folder to reclaim the space.
+  - Pixels: the load that makes a copy (cold) returns the original's own decoded pixels, and later loads return the
+    copy's (a JPEG at quality 95, then resized). So an image's first epoch differs slightly from later ones, by about
+    JPEG noise (the cache test's mean difference is under 3 of 255). D90's validation reads the copies too.
+  - A copy that cannot be read, or a write that fails (e.g. a full disk), never ends the run. The original is read
+    instead, with one line in the job's log. An unreadable copy is removed and made again from the original; if it
+    cannot be removed, that process never uses it again (QE 14, PR 187). After a failed write, that process writes no
+    more copies.
 - **Train job (bite 4a).** `python -m app.train.worker`: one item per epoch; the metrics line is written
   first, then the checkpoint, and on every start `train.jsonl` is cut back to the epochs before the
   checkpoint's, so a crash between the two writes repeats a line instead of losing or doubling it. Pause
@@ -653,9 +669,31 @@ came out differently:
   per epoch, frames used and left out, library versions, YOLOX's commit, `start_used`, `outside_used`).
 - **Samples (bite 4b).** numpy, Pillow and scipy only (no OpenCV in the sample path): scale so the median
   box is 24–64 px, a canvas-sized crop aimed at a box (15 % anywhere), flip, HSV jitter, blur and haze on
-  their own random streams. Presets: "standard + blur + haze" (default), "standard", "none". Order and
+  their own random streams. Presets: "standard + blur + haze" (default), "standard", "none". A recipe records
+  the preset by name (`train.augment`) and by a stable key (`train.augment_key`: `standard_blur_haze`, `standard`,
+  `none`; QE PR 71). A box left under 8 px on a side after the crop (cut by the edge, or small) is no target, and
+  its part on the canvas becomes an ignore region, painted grey by the trainer. Before, it was dropped, and its
+  pixels taught "nothing here" (QE PR 71). Order and
   augmentation are fixed by (seed, epoch, index), which is what lets a paused run end with the same weights
-  as an unpaused one (tested on the CPU). **Mosaic is not built.**
+  as an unpaused one (tested on the CPU).
+- **Mosaic (TRACKER S8).** A recipe option, `train.mosaic` (a chance from 0 to 1, default 0: off until measured), with
+  `train.mosaic_off_last` = 10 (the earlier v2 recipe's no-aug tail), both recorded in recipe.json. A recipe from
+  before it has neither key, and the trainer reads that as off.
+  - Reused: `samples._mosaic` is the earlier `CorpusDataset._mosaic` (ADIN_SPI_OpenMV `ml/yolox_urchin/data.py`
+    :135-182 @ 994b8c2). That is four band-scaled frames on a 2C × 2C grey board around a centre drawn from
+    0.6-1.4 C, then one C crop aimed at a box (15 % at the centre). Box sizes are kept, so the 24-64 px band holds.
+    v2 ran it at 0.75; STAGE1.md credits mosaic, schedule and EMA together with +0.081 mAP50 over v1.
+  - Changed from the earlier code:
+    - each box is cut to the part of its frame that was pasted (the earlier code kept whole boxes, which could label
+      a neighbour's pixels);
+    - it has its own random stream, so a recipe without mosaic gives exactly the canvases it gave before (checked
+      against main's `make` on 320 synthetic cases);
+    - a mosaic's other three frames are drawn only from frames of the same kind: fully checked with fully checked,
+      labeled-boxes-only with labeled-boxes-only (D66). One canvas is then never half allowed to teach "nothing
+      here".
+  - Ignore regions are kept whole, which only greys out more. Flip, colour, blur and haze follow as for one frame.
+  - YOLOX types only: the Train page has a "Mosaic" field, and RF-DETR refuses it. Validation never uses it. Whether
+    it helps here is not measured: it stays off until a run with it is compared with one without (S9).
 - **Trainer (bite 4b).** YOLOX-Nano or -Tiny from `app/modeldefs/yolox.py` (S6's definition, D54), 256 or
   320 px, batch 32, the earlier loop's numbers (table below). Different from the earlier loop: warm-up is at
   least 300 steps and at most a third of the run, where the earlier rule was 3 epochs; this is a guess for
@@ -675,8 +713,15 @@ came out differently:
   class-score tensors (`head.cls_preds.*`) unless the two models' class lists are the same, and records what
   it loaded (`start_loaded`). What is frozen of outside data: the rows file (images, sizes, boxes) by its
   sha256 in the manifest, checked at every start of such a run; each image only by its size in bytes (the
-  first training and validation image are checked). The run record carries each source's key and licence,
-  not yet its attribution text (TRACKER). Published weights are still not loaded by anything (D62). Cost seen: about 3 s per step of 32 on Urchinbot (decoding
+  first training and validation image are checked). The run record carries each source's key, licence and
+  attribution text (QE PR 90, S8): `outside_used` and a pre-trained start's `start.sources` each hold
+  {key, licence, attribution}, and a start's sources include its parent's start's, so the whole chain is
+  carried. The text comes from `outside.SOURCES` (`attribution`), which must equal THIRD_PARTY_LICENSES
+  "Attribution to carry" for that source (a test checks it). Its parts are in the source's own capture file
+  (`attribution_source`: for Urchinbot, ADIN_SPI_OpenMV `ml/urchin_data/licenses/urchinbot.md`: title, DOI,
+  licence id). A source without it is refused, so a model can never carry only a key and licence. The model
+  list (Data column) and the Train page's model record show "Outside data, <key> (<licence>): <attribution>".
+  A model trained before this, without stored text, shows the same text, taken from SOURCES. Published weights are still not loaded by anything (D62). Cost seen: about 3 s per step of 32 on Urchinbot (decoding
   12-megapixel JPEGs), 13 min per epoch.
 - **Train page (bite 5).** New-run form from `train_job.MODEL_TYPES` (each type's sizes, presets, defaults
   and "why" texts; the fields follow the type picked), Run as a job with Start at / Stop by and Keep laptop
@@ -833,6 +878,180 @@ the stale one stays for comparison. Notes: `notes.txt`, at most 2,000 characters
 `{"archived": bool}`; an archived model is hidden unless "Show them" is chosen, and no file is removed. Evaluate
 starts bite 1's job (refused with `params`' reason; one evaluation per project at a time); the page shows its job
 panel. Linked from the project page and the Train page.
+
+**As built, bite 5a** (`app/evaluate/compare.py`; D92, D93; no page yet, bite 5c): a **test set** is an eval's key
+without its `-b<sha>` suffix (version, the test frames' hash, and `-w<W>` for a simulated sensor), so every eval keyed
+by it scored the same frames. A model's eval on a set is its newest one that scored today's `best.pt`, else its newest,
+marked stale. Candidates are the model list's rows that are not archived and not pre-training. `compare(folder, key,
+ids)` gives per model its eval (or none: bite 5b's "Evaluate on this test set"), its `metrics.json` figures and its
+leak flag; the differences; and the paired rule over the models that have an eval there. **Paired rule (D92):** the
+eval's own draws (`metrics.draws` on the test frames, seed 0, groups from 5 site-and-date groups), each model's
+per-frame stats (`metrics._stats`) and figures per draw (`metrics._values` plus the three frame shares), the
+difference A - B per draw, its 2.5 and 97.5 percentiles; a verdict only when that interval excludes 0 and the class
+has 10 test frames and 30 true objects; otherwise "no difference this test set can show" with the interval or the
+floor as the reason. A class is compared only between models scored on it. **Builder's readings:** (1) the ranked
+figures and their direction: higher is better for within ±20 % (both), precision, recall, AP50, small-object recall;
+lower for empty frames with a prediction, mean |count error| and largest-box % error; the signed mean count error is
+shown, not ranked (over- and under-counting by as much are equally wrong); (2) a figure is judged only when at least
+95 % of the draws give it for both models; (3) **D93's "training frames"** are the model's version's train **and
+valid** splits (valid picks `best.pt`), by file name (D61's identity); pre-training on outside data has none;
+(4) **differences** are every `arch.*` and `train.*` recipe setting (dataset version and classes included) whose value
+is not the same for all the picked models; `recorded` (times, host) is left out. Reads files only; about 2 s for two
+models on 12 frames; the cost grows with frames × classes × models (D92's 1,000 draws each).
+
+**As built, bite 5b** (`app/evaluate/run.py`, `worker.py`; D93's "Evaluate on this test set"): `params(...,
+test_set=<key>)` scores a model on a test set that another model was evaluated on, e.g. of another dataset version.
+The set's class ids come from any eval keyed by it (`run.set_classes`); its frames are its version's test split
+fully checked for those classes, re-hashed and refused when the split was changed by hand. The model is scored on
+the set's classes that it has (`scored_class_ids`), at its own eval scale (D90, `scale_for`) or at the set's sensor
+width (`-w<W>`); the eval is keyed by the set's key, so Compare lines it up, and the stale and `-b<sha>` rules are
+unchanged. `eval.json`'s `class_ids` stay the set's (they key its frames), with `model_class_ids` and
+`scored_class_ids` beside them when they differ; `metrics.json` holds the scored classes only, and the per-frame view
+draws those only. When the set's classes are the model's own, the job is a plain eval of that version (no extra
+fields). Refused, with the reason: a key that is not a test set, a set no model was evaluated on, a model with none
+of the set's classes. The model list's Evaluate route takes `test_set` (the page is 5c).
+QE PR 173: such an eval sits in the same `eval/` folder, so `listing.evals` marks `own` (eval.json's version is
+the model's and it has no `model_class_ids`); the model list's headline score, its stale line and the combined
+view's `-w` rows read own evals only. A sensor width given beside `test_set` that is not the set's is refused (the
+width is part of the set).
+
+**As built, bite 5c** (`app/web/models_pages.py` `/p/<name>/compare`, `compare.html`; `compare.side_by_side`, `chart`,
+`frame_image`): linked from the model list. A test set picker (the set with most models first) and a checkbox per
+candidate; by default the first set and every model evaluated on it. Above the tables: the test set (version,
+frames, classes, the draws' note when the intervals speak for those dives only), a red line per model that trained on
+frames of the set (D93), "Evaluate on this test set" per model with no eval there (bite 5b's job; the route returns
+to the same comparison) and the differences table (bite 5a). Per class: one table, a row per model (flags "stale",
+"trained on test frames"), a column per figure with value, 95 % interval, frames and objects and D92a's note; one
+inline SVG chart per figure (dot and interval line per model; shares on 0-1, others from their smallest to largest
+end with 0 included, no internet assets); and every pair's verdict per ranked figure with its reason. **The same
+frames side by side:** bite 3's per-frame rows for each model, the frames where the models' summed |count errors|
+spread most first (builder's reading of "the same frames side by side"), then the most missed + false boxes; a click
+opens S2's large viewer on one picture holding each model's overlay (bite 3's colours) under its id
+(`/p/<name>/compare/frame/<file>?key=&m=<id>:<eval key>`, each eval checked to be of that set). Found on the way: the
+model list and the combined view never loaded `live.js`, so their job box did not follow an evaluation; all three
+pages load it now. A stale eval on the set (it scored older weights) gets "Evaluate again on this test set", which posts the set's key (QE PR 173 nit). The side by side counts only the classes every compared model scored (`compare.shared_classes`; an eval on another model's test set scores only the set's classes it has) and names the ones left out (QE PR 175 nit).
+
+
+**As built, bite 6a** (D94; `app/train/rfdetr.py`, `app/train/job.py` `TOOL_ENVS` / `MODEL_TYPES["rfdetr-nano"]`,
+`app/jobctl/runner.py`): RF-DETR Nano is a model type on the Train page ("laptop reference"; 256 or 384 px, from
+scratch only). Its worker runs on the python of RF-DETR's tool environment (`rfdetr-tflite-venv`, D51), named by the
+train kind's `prepare()` (`python` in the job file; the runner uses it in place of the app's own), because RF-DETR
+needs `transformers`; a missing environment is refused on the page before a model is made, with the fix. The
+trainer is the YOLOX trainer's loop (samples, order, pause mid-epoch, checkpoints, EMA, best.pt from validated
+epochs, D90's validation in tiles) with RF-DETR's own network, loss, optimizer groups (its layer-wise decay, loaded
+from `training/param_groups.py` by file: the package's `training/__init__` needs PyTorch Lightning, which that
+environment does not have), AdamW 1e-4, clip 0.1 and EMA 0.993 / 100. Two hooks in the YOLOX trainer make that
+possible: `LOSS_PARTS` and `_detector()`. Builder's readings: CPU only (on the Apple GPU torch 2.15 aborts inside
+RF-DETR's training step, measured 2026-11-29); frames with only some classes checked are left out (a DETR teaches
+"nothing here" on every unmatched query, and RF-DETR has no part to switch off as YOLOX's `BoxesOnlyBCE` does);
+constant learning rate (RF-DETR's default); an epoch is len(train) // batch steps, so up to 3 frames sit out each
+epoch (the order changes per epoch). Partly checked frames: D94a. **Network (QE PR 181):** real frames go through
+`rfdetr` and `transformers` in this process, so the trainer refuses every connection and name lookup before either is
+imported (the 8-bit step's `to_int8_rfdetr.refuse_network`), forces `HF_HUB_OFFLINE` and `TRANSFORMERS_OFFLINE` to 1,
+and counts the attempts in the run record and on every epoch line (`network_attempts`, 0 expected); it starts no child
+process (no DataLoader workers, no Lightning). **Disk:** an RF-DETR Nano run keeps about 600 MB of checkpoints
+(`last.pt` about 480 MB with the optimizer state, `best.pt` about 120 MB). Measured on the scratch app's synthetic project (84 training frames,
+256 px): 2.0 s per step of 4, 43 s per epoch. Not yet: the eval predictor (6b) and published starting weights
+(with Nick: D62's COCO-image concern; nothing is downloaded from repo.roboflow.com until he answers).
+
+**As built, bite 6b** (`app/evaluate/rfdetr.py`, `run.PREDICTORS["rfdetr"]`, `run.prepare`): an RF-DETR Nano model is
+evaluated as any other (D91's figures, the per-frame view, Compare), on the CPU in its tool environment: `params`
+records the trainer, and the evaluate kind's `prepare` names the environment's python when the model's own predictor
+is the one asked for (a test's fake predictor stays on the app's python); the Evaluate route refuses a missing
+environment with the fix. The predictor uses the trainer's normalisation and RF-DETR's post-processing, scores down to
+the job's floor, never the extra logit, and no NMS inside a tile (a DETR gives one box per object; the job merges the
+seams as for YOLOX). As the trainer does (QE PR 181), it refuses the network before `rfdetr` is imported and forces both
+offline variables; eval.json records `network_attempts` (0).
+
+**As built, D115** (builder 11; `run._outside_params`, `run.outside_frames`, the worker's `outside` branch): Nick, in
+lead 6's chat (2026-11-29, 8:50 PM): "Yes, you can test split Urchinbot." A model trained on outside data (one source)
+is evaluated on that source's own test split (`outside.split_rows(..., "test")`; Urchinbot: 983 images), one class
+(index 0, "urchin"), at the model's own eval scale, with no site-and-date groups (frame bootstrap). Its eval is keyed
+`o-<source>-test-<hash of the file names>`, has `version: null` and an `outside` block (key, split, label, the folder)
+in eval.json, and is never "own" on the model list, so it never joins a dataset version's test figures; Compare
+already leaves outside models out. The model list offers "Evaluate on its source's test split" for such a model and
+shows the eval as "Urchinbot test split, not your frames"; the per-frame view reads the same rows and says so. A model
+of two outside sources, a sensor width or another model's test set is refused.
+### S10 (segmenter and instance segmenter) — as built bite by bite
+
+**As built, bite 1** (S10 builder 7; `app/train/segmenter.py`, `loaders.segmenter_samples`, `plainseg.train_arch`,
+`MODEL_TYPES["plainseg-s"/"plainseg-m"]`): the per-pixel segmenter, our plain conv net (D57; the one segmenter that
+placed whole on both NPUs in S6's compile table; no segmenter has been timed on a real board yet). It learns from the
+version's `seg_masks/` (pixel = export class id, 0 = unknown, D22 / D41): index 0 is **"other"** (unknown and every
+class the run does not pick), then the run's classes (objects and areas: the Train page takes area classes for a
+segmenter). Frames with split check "no" are kept (they count for cover, D41); frames with none of the run's classes
+fully checked are left out. **Partly checked frames** (`PARTLY_CHECKED = "ignore other"`, D114): pixels of an unchecked run class and "other" pixels are left out of the loss;
+the checked classes' pixels count; validation uses fully checked frames only. Whole frames, shrunk to the canvas on
+their longer side and padded (padding never scored); left-right flip and brightness 0.8-1.2 by (seed, epoch, index);
+cross-entropy on the 1/4 scores upsampled to the input; SGD + Nesterov with cosine decay; each validated epoch gives
+mean IoU, IoU per class and the share of frames within 10 points of cover per class; best.pt by mean IoU. The
+Apple GPU is used after YOLOX's gradient check (limit 0.05; measured 0.0039). Measured on synthetic frames (42
+training frames, 64 px, 80 epochs, 17 s on the Apple GPU): mean IoU 0.98, urchin 0.93, kelp 1.0. Each run records what its "other" holds (`other_holds`, D114). Not yet: evaluation and Compare
+(S10 bites 2b, 2c).
+
+**As built, bite 2a** (`train_pages.py`, `train.html`, `train.js`, `_frame_counts.html`, `_train_model.html`): the
+Train page lists the version's area classes beside its object classes, each marked "(area: segmenter only)" and
+greyed out unless the model type is a segmenter (a detector run refuses one on the server too). For a segmenter, the
+plan checks its frames from `seg_masks/` (some training frame, a fully checked validation frame) instead of the
+detector's boxes; the frame counts (on load and on each tick or model type change) are the segmenter's: fully checked,
+partly checked and fully checked validation frames; a note says what "other" holds (D114) and to tick all six packet
+classes for the camera; and the model's line says what its run's "other" holds and how many partly checked frames
+taught their checked classes only.
+
+**As built, bite 2b** (`app/evaluate/segment.py`; `run.params` and the evaluate worker hand a segmenter to it): the
+evaluate job scores a segmenter's best.pt on its version's test frames with every run class fully checked (D114), each
+whole frame as it trained. Per class ("other" and the run's, by name): IoU pooled over the frames, mean |cover error|
+in percentage points and the share of frames within 10 points, each with D92's bootstrap interval; once per eval, the
+mean |error| of the largest object % (D41: the largest connected region of one object class). One `frames.jsonl` line
+per scored frame (Pause / Resume skip them), then `metrics.json` and `eval.json` (`kind: segmenter`, what "other"
+holds). Builder's reading: the test set's key is `v<version>-<12 hex>` hashed with the class marker -1, so a
+segmenter's set is never taken for a detector's of the same frames. The model list shows IoU, cover within 10 and
+cover error per class. Not yet (bite 2c): the segmenter on Compare (its sets are left out of Compare until then), its
+per-frame view (the link says so), and sensor widths or another model's test set (refused).
+
+### S11 (trained models on the cameras) — as built bite by bite
+
+**As built, item 1a: a trained model through the convert job** (builder 9, PR 202; `app/fit/trained.py`). A trained
+YOLOX detector's `checkpoints/best.pt` (the EMA validation kept) is exported at 192, 256, 320 and 416 px. YOLOX is
+fully convolutional, so one set of weights exports at any multiple of 32, and the training size is recorded beside
+each export. Each size has its own S6-layout folder, `<project>/models/<model id>/fit/<arch key at that size>/`
+(`recipe.json`, `int8/`, `targets/<camera>/fit.json`), so two models with one arch key (m1, m3) never share one. The
+Models page's "Fit to cameras" queues the 4 sizes × Pi / N6 / AE3, skipping cells that already have a result or are
+waiting.
+- **Calibration** (in place of D55's noise for a trained model): `CALIB_TILES` = 100 tiles from 100 training-split
+  images, picked with seed 0, one tile from each. Each is cut as the evaluate job cuts a frame (D90: the model's eval
+  factor, then tiles of the export size, the overlap worked out for that size). The images come from the trainer's
+  own list (`app/train/yolox.outside_samples`), so no valid or test image goes in.
+  - `int8/calibration.npy` (uint8 RGB 0-255, as in training) is kept, so the Pi's QDQ file (`to_qdq.py`, D85a) is
+    calibrated on the same tiles.
+  - `int8/calibration.json` records each tile's image, size in bytes and origin, and the file's sha256.
+- `to_int8.load_trained` checks best.pt against the sha256 the job was queued with. `int8.json` and `fit.json` say
+  `weights: "trained"`, `model` (id, file, sha256, trained and export px) and `calibration`.
+- The fit folder's `recipe.json` has `train.tile` = the export size, `trained_tile`, the eval factor and that size's
+  overlap. These are what D116's images stage reads, so a card naming the folder's `int8/model_int8.tflite` cuts
+  tiles at the file's own input size.
+- Lead call D117 (lead 6): 100 tiles, one per image, seed 0; at another export size the factor stays the trained one
+  and only the tile changes; YOLOX detectors on outside data only, a model trained on Nick's frames refused for now.
+- Not yet: evaluating the 8-bit files on the laptop, and "what converting cost" on Compare.
+
+**As built, D118 part 1: the activation clamp** (builder 9; `app/modeldefs/yolox.clamp_activations`,
+`app/fit/fold_clamp.py`). A trained model's 8-bit step puts an upper clamp after each conv block (YOLOX's BaseConv:
+conv, BN, activation; 104 in Nano), each at the 99.9th percentile of that block's outputs on the model's calibration tiles
+(the training split; up to 20,000 values per block and tile, seed 0). The clamps are forward hooks, so the ONNX file
+carries them, and onnx2tf calibrates on the clamped graph.
+- **Folded after the 8-bit conversion.** Each TFLite MINIMUM with a constant is removed; the tensor it clamped takes
+  its scale and zero point, so int8 saturation does the clamp. With the ops left in, the N6 ran 334 of 471 epochs in
+  software (m1, 256 px); folded, 117 + 2 + 0 of 119 and the AE3's 28.07 ms, as without the clamp. Outputs on the 40
+  check tiles were the same (13 of 18 tiles at 0.3 against 12 unfolded). A clamp whose input is also read elsewhere, or
+  is a model output, stays (none in Nano).
+- int8.json, and fit.json at the top: `clamp` (percentile, layers, bound median and max, `int8/clamp.json` per
+  block, folded and left in place).
+- m1 (test split, 983 images, AP50 / recall / precision): float 0.605 / 0.671 / 0.384; full int8 min/max 0.030 /
+  0.043 / 0.136; full int8 clamped at p99.9 (prototype, unfolded) 0.467 / 0.497 / 0.460; int8 weights with int16
+  activations 0.605 / 0.673 / 0.385 (compiles for the AE3 only: 394 operators on the NPU, 29.94 ms estimate; the N6's
+  4.0.0 stops with "Oauto did not find valid compile options"; on the laptop's LiteRT 67.1 ms against 2.06 ms). Tighter
+  clamps break the float model itself (p99.5: 4 of 18 tiles).
+- Known cost: at 192 px the N6 places 2 of m1's Swish layers in float software (6 of 125 epochs); not at 256 to 416.
 
 ### Planned for S7 (what runs where, on the boards) — Build 2 lead 2's plan, 2026-11-27 (CLAUDE.md rule 7); becomes as-built as bites land
 
@@ -1195,6 +1414,184 @@ settle; "both at once" and "one after the other" need the board half (loaded tog
 wake-up: TRACKER S7 bite 6, not built), so until then the headline is "not decided yet" (D107, Lead call), shown with the laptop's
 stored-together answer, never guessed.
 
+**As built, bite 6a** (several models on one camera, the runner; `app/bench/board.py`, `worker.py`, `run.py`, `card.py`,
+the card pages; `tests/test_bench_several.py`): a card may tick "Several models" (2 or 3 model files, the plain script
+only: no end in the last exec, free first, short sessions, CSI first or per stage). The worker loads (stores) them with
+`load_several` as any card, then each window is one line in `several.jsonl`, not `timing.jsonl`, so its numbers are
+never mixed with the plain timing's (D83i). Two new board operations: `together(names, n)`, one script with every model
+in memory at once, each timed n times (2 warm-ups first, D83), and the peak memory they took; and `sequence(names, n)`,
+one script that loads, runs n times and unloads each model in turn, the whole sequence timed on the board, with each
+model's load and unload. The first `no_room` answer from `together` (they do not fit in memory together: an answer,
+not a fault) is saved in run.json with why, and every window from then on runs `sequence`; `no_room` from `sequence`
+(even one alone does not fit) stops the card with what it means. The summary per run: how it ran, the median and spread
+of one inference of each model (from 3 windows), each model's median, a sequence's load + unload ms apart and one
+wake-up (loads + one inference of each + unloads; QE 13), the peak memory and the lowest free memory. Only the windows
+of the run's final mode are in these figures (QE 13, D83i): when `no_room` first comes after window 1, the earlier
+"together" windows are counted and shown apart, never in a median, so such a run may have none (D83). A sequence line
+also keeps the whole timed script (`ms_total`); a together line has no such figure. The fake board takes `heap`, `load_ms` and `unload_ms`. Builder's readings: "one
+wake-up" is one inference of each model, with a sequence's loads and unloads shown apart, not one figure that mixes
+them; energy is bite 7's (no meter: not measured). The real boards answer `not_built` until **bite 6b** (the Pi agent's
+ops, the N6 and AE3 one-exec scripts: every `ml.Model` kept alive for `together`, `del m; gc.collect()` between models
+for `sequence`, `gc.mem_free()` as D83); **bite 6c** reads these runs into the per-camera headline on "What runs where"
+and `/fit/report` ("both at once", "one after the other", "one kind only"), in place of D107's "not decided yet"
+wherever a measured run exists.
+
+**As built, bite 6b** (the real boards' several-models scripts; `app/bench/agent/bench_agent.py`, `pi_board.py`,
+`n6_board.py` `camera_several`, `ae3_board.py`; `tests/fake_several.py`, shared by `fake_n6.py` and `fake_ae3.py`):
+on the N6 and the AE3 each window is ONE exec of three stages (D83e), each printing its marker: the plain script's
+imports (free memory before), then for `together` every `ml.Model` kept in a list (a MemoryError is printed as
+`no_room` with how many loaded, never raised), then each model's seeded image (D83a) and its 2 warm-ups and N timed
+predicts, the lowest free memory after each; for `sequence` first each model's input made one model at a time
+(outside the timed part: the image's LCG loop is slow on the board), then each model loaded, timed and freed (`m =
+None; gc.collect()`) in turn, with `ticks_us` around each load, each unload and the whole. Peak memory = free before
+minus the lowest free after. The paths are only `/rom/<name>` or our `/flash/nb_*.tflite`, 2 or 3 of them (refused
+otherwise). The laptop checks every model's input (D83a); `no_room` puts nothing back (an answer), any other stop rule
+runs the board's way back as a plain window's does. On the Pi the agent's process holds every loaded model at once
+(`op_load` opened them all), so `together` times each and reads VmHWM as the peak; `sequence` closes them all, then
+opens, times and closes each in turn (no peak: VmHWM is the process's since it started, which saw them together).
+Builder's reading: the AE3's ROMFS0 route gives /rom paths, its /flash route /flash paths, from the card's route as for
+a plain card. The rig cards (the lead) are next; bite 6c reads them.
+QE 13's fixes (FAIL at 1cb1b65): a sequence's stage 2 keeps only each input's shape and sha256, never the image, so
+the heap holds one model and one input at a time; stage 3 makes each input again right after its model's load, and
+the time spent making and freeing it is taken out of the whole (`aside`). A MemoryError in stage 3 (a model that
+loaded alone in stage 2 but not again) is `no_room` too, with how many ran. A `together` window reads its lowest free
+memory while each image is still held. The Pi's VmHWM is the process's high-water since it started, so it is kept as
+`process_hwm_bytes` and shown apart on the card page, never as `peak_bytes` (D83i).
+
+**Each inference kept (lead 6, after QE 13's card 40 checks):** at 256 px and up a few inferences per N6 window
+took 57-78 ms against a 10.5-21 ms minimum, and only the mean, min and max were saved. A card may tick "Each
+inference kept" (`each_inference`, off by default, refused with several models, restore only, a power cycle or a
+known-load check). On the N6 and AE3 the last stage becomes `EACH_STAGE`: each inference's `ticks_diff` goes in a list
+made before the loop (`[0] * n`, small ints), printed with the totals; the Pi's agent returns the times it already
+keeps; the fake board takes `slow` ({every, ms}). The worker takes the list off the window's line: `timing.jsonl`
+gets p50, p95, p99 (nearest rank: the time at rank ceil(q × n) of the sorted times), `slow` (over 2 × that window's
+median) and `each_n`; `inferences.jsonl` holds the times, one line per window. The card page shows per model the
+median of the window p50s, the highest p95 and p99, and the slow inferences out of all those timed. A camera card with
+it on is a diagnostic ("each inference kept", D83i) until its overhead is measured on a rig card.
+
+**The Review page's "most SAM objects first" (S8, lead 6, for Nick's review of SAM masks):** the Order box offers,
+per object class, the frames with the most of its objects first (`review_labels.sam_order`, `?sort=sam-<id>`; ties by
+name). The viewer's arrows follow the same order. A frame's count is its objects of the class after review.
+Builder's reading: for an urchin type, the untagged urchins of that type's SAM prompt are added, shown apart
+("k tagged, u untagged"), since SAM finds urchins untagged and tagging may make them this type; a class with no SAM
+prompt counts its own objects only. QE 14 (PR 200): the order uses that sum, but every figure (have, running, the rows
+where 150 and 200 are reached) counts tagged objects only, since one untagged urchin is not purple, red and black at
+once; the untagged urchins of the frames not yet counted are shown as "up to +N". One `state.final` per frame, cached
+(`_frame_tally`): 1.59 s cold, 0.24 s warm for the 2,142 frames of reefcheck_r1 (read only). `have` = the class's objects on frames that already count, the ones export and
+training take: accepted, fully checked for the class, split check not "no". Each row's "running" adds the frames not
+yet counted from the top, and the page names the row where it reaches 150 and 200 (the Datasets page's `TARGET`).
+Read only: nothing changes a frame, and "fully checked" is set in the viewer as before.
+
+**After AE3 cards 36b and 36d (unit 1, lead 6):** a several-models load that did not fit the AE3's heap ended in
+ml.Model's own `ValueError: Failed to allocate tensors` (ml/model.py, line 36, on the board), which the stage did not
+catch, so the card stopped as `script_failed` and never ran one after the other. At each of the three loads (load
+together; a sequence's first load of each model alone; its load again in the timed stage) that ValueError is now no
+room as MemoryError is (`NO_ROOM_WORDS`); any other ValueError is re-raised and stays a fault. So `together`'s
+no_room switches the card to `sequence` (bite 6a), and a sequence's stage-2 no_room reads "even one alone does not
+load", which 6c counts as "one kind only" (QE 13, PR 178); the stage-3 one ("did not load again") stays out of the
+headline.
+
+**QE PR 125's carried items (S8, builder 6):** a late item event read after Cancel keeps "cancelling: ending the
+worker" (`runner.CANCELLING`), as one read after Pause keeps "finishing …". When every item is done, the pausing
+message says "finishing up after item n of n", not "item n+1 of n". In `live.js` a box with a field being filled in
+(an input, textarea or select; a focused button no longer counts, clicks are the `pressed` guard's) still follows the
+job: every part is swapped except the form holding the field, which keeps its value and focus. Where the new
+fragment's shape differs (another state, a sign appears or goes; whitespace-only text is not part of the shape),
+nothing is swapped until the field loses focus, as before.
+
+**After card 37a (QE 13's run check, lead 6):** when dfu-util sees a bootloader but the OS refuses it to the agent's
+user (`LIBUSB_ERROR_ACCESS`, no udev rule on the Pi for 37c5:9206), the agent stops at the first refusal with that line
+and the recovery (a udev rule for the board's DFU id giving the agent's user access, by a reviewed card; then the card
+again as a new card). The rule named is the ADIN_SPI_OpenMV repo's `pi/ae3_flash/99-openmv-dfu.rules` (sha256 4cc333d3…,
+read by builder 6): `SUBSYSTEM=="usb", ATTRS{idVendor}=="37c5", MODE="0664", GROUP="plugdev"`, so it covers 37c5:9206
+and 37c5:96e3; the 11-27 backup's `inventory/inventory_pi_2.txt` holds the same rule (lead 6's source, after QE 14), not "did not appear within 60 s" (`bench_agent.py` `refused`, in the N6's and AE3's bootloader checks). The
+stop rule stays `no_answer`, so what follows a stop is unchanged. It says only that dfu-util wrote nothing in this
+step: the check also runs in the restore and boot steps, after a load may have written (QE 14 nit).
+
+**As built, bite 6c** (the several-models headline per camera; `app/fit/report.py` `several_runs`, `several`;
+`templates/_several_runs.html`, `fit.html`, `fit_report.html`; `tests/test_fit_several.py`): every several-models run
+on a real unit in the bench data folders is read (fake units and runs stopped for anything but `no_room` are left out).
+A run answers when it is done with a median of its final mode (D83: 3 windows) or stopped with `no_room` (even one
+alone did not load in the script). QE 13 (PR 178): only that stage-2 `no_room` ("even one alone does not load"; the
+Pi's "alone does not load"), with no window completed, is "one kind only". Stage 3's "did not load again" (each model
+did load alone) or a `no_room` after completed windows is not a clean end, and is left out as a stall is. The why line
+leaves energy to the energy line (bite 7). The two `no_room` kinds are told apart by the error's words (QE 14 nit, PR 178);
+for the next agent change: a stage number in the stop's detail would survive a rewording. Its models are matched to the camera's stored-together best of each kind by speed
+key (class count left out, as the plain timing is). Each combination on both pages lists its runs, best answer first,
+with method, one inference of each, one wake-up, peak memory and a link to the card. The camera's headline follows
+D108: "both at once", "one after the other" or "one kind only", with why (energy: not measured, bite 7). Without a run
+it stays "not decided yet" (D107).
+
+**As built, bite 7a** (the power add-on, D86; `app/bench/meter.py`, `units.py`, `worker.py`, `run.py`, `bench_card.html`;
+`tests/test_bench_meter.py`): a meter is listed per unit under `[bench.meters.<unit>]` in config.local.toml (kind,
+address, `channels = { n6 = 1, ... }`, hz; `config.example.toml`). Kinds are pluggable (`meter.KINDS`: a class with
+`start(path, board, channel)` and `stop()`, or a `Polled` one giving `read(channel) -> (V, mA)`). Only the fake kind is
+built. It goes with the fake unit only, and the fake unit takes no other kind. Any other kind is left out as "not built
+yet", with that in the page's warnings. A real kind is added once its chip is known: Nick has unit 2's N6 monitor's
+chip and channel. A board without a listed channel, a unit without a meter and a several-models card all run as before,
+and each run's model rows say "not measured" with the reason (`run.json` `meter_why`). On a metered run the worker
+starts the meter on the card's board before the windows (`run.json` `meter`: kind, address, board, channel, hz,
+idle_s). Rows go to `power.jsonl` (laptop epoch `ts`, board, channel, V, mA, mW). Before each window it waits idle_s +
+1 s (10 s, fixed for a real kind; the fake one may shorten it for tests), so D86's idle baseline exists. Each timing
+line gains `t0`/`t1` on the same clock. `run.summary` gives each model an `energy`: the median over its windows (from
+3 windows, D83) of gross mJ per inference (the window's mean mW × the board's own ms per inference: power_calc.py's
+load × time / n) and net (minus the mean of the 10 s ending 1 s before the window). It also gives the load and idle
+mean mW. The figures are "validated" only by a passed known-load check, in `bench/meter_checks.jsonl`, for the same
+unit, kind, address and channel and saved before the run started; until then the card page says **not validated**.
+The card page has an "Energy per inference" column. D86a (Lead call, lead 6): without board-side marks the window's mean
+mW also covers the session's load and warm-ups, so the page says "window mean, includes session overhead".
+QE 13's nits (PR 176): a check's `at` and a run's `started` are both the worker's `_now()` (local time with its offset,
+to the second), so they compare as strings; a resume whose meter setting differs from the run's (`run.json` `meter`) is
+refused, so rows of two settings never share one `power.jsonl`; Pause is taken after a window, so a metered run's
+Pause can wait up to the 11 s idle wait more. Rows and `t0`/`t1` share the laptop's
+clock: the fake meter runs on the laptop, and the INA3221's rows are put on it by a measured offset (bite 7c).
+
+**As built, bite 7b** (`meter.chart`, `meter.known_load`, `card.py`, `worker.py`, `bench_card.html`,
+`bench_cards.html`, `app/fit/measured.py`, `fit.html`; `tests/test_bench_meter_check.py`):
+- **The chart.** Every metered run and every check has a power-over-time chart under its row on the card page: an
+  inline SVG of mW over the run, at most 600 points, with each window's `t0`-`t1` shaded.
+- **The known-load check.** It is a reviewed card like any other (D84), the "Known-load check" box on the form. The
+  writer names the load, where its expected mW comes from (D86b), and the expected mW, with a tolerance (default ±5 %) and seconds (default 10). The card is
+  refused if the unit's meter lists no channel for the board. The card keeps the channel it was written for, and a
+  check whose config channel has changed since is refused at run time, with nothing read.
+- **What the worker does.** It reads the meter for the card's seconds (rows in the run's `power.jsonl`, like a run's)
+  and compares the mean with the expected mW. It appends the result to `bench/meter_checks.jsonl` (unit, kind, address,
+  board, channel, load, expected, tolerance, mean, rows, passed, at, card, run), pass or fail. A check card times
+  nothing and is never a diagnostic.
+- **What runs where.** Each measured figure gives the median gross and net mJ per inference of its metered runs
+  ("window mean, includes session overhead", D86a; "k of n runs metered") and **not validated** unless every one of
+  them was. A figure with no metered run says "energy not measured". The combined view's bench summaries read each
+  data folder's own checks.
+
+
+**As built, bite 7c: the INA3221 meter kind** (lead 6: unit 2 has the earlier rig's Adafruit INA3221, three channels,
+0.05 Ω shunts, I2C 0x40, ADIN_SPI_OpenMV `pi/workbench/POWER_RIG.md`; `app/bench/meter.py` `INA3221`,
+`bench_agent.py` `PowerMonitor`; `tests/test_bench_ina3221.py`).
+- **Config:** `kind = "ina3221"`, `address` one of 0x40-0x43, channels 1-3 from the config only (never guessed), `bus`
+  (default 1).
+- **Reused from `power_log.py` @ 994b8c2**, read at its source: the register map and scaling, the byte swap, the
+  probe and the config 0x7527 with its read-back. `power_calc.py`'s formula was already reused in 7a.
+- **Where it is read:** in the bench agent on the Pi, the process the card's board already talks to, by a thread at
+  `hz` (ops `power_start`, `power_stop`).
+- **The probe:** before any row is kept, the agent reads the manufacturer id (0xFE) and stops the meter unless it is
+  0x5449 (TI). It writes the config only if it differs, and stops if the read-back differs; both values are reported.
+  A meter that does not start leaves the run "not measured" with why (`meter_why`), never a failed card.
+- **The clock (QE 13's open point):** the laptop asks the agent's `clock` three times before and three times after,
+  takes the shortest round trip each time, and puts the Pi's rows on the laptop's clock with the mean offset.
+  `power_meter.json` keeps the probe, both offsets with their round trips, the row count and any error.
+- **Not built:** installing `smbus2` on a Pi without it (a rig change, on a reviewed card; the agent says so). Its
+  licence is read and recorded in THIRD_PARTY_LICENSES on that card (QE 14 nit, PR 194). The agent runs a camera card
+  with the Pi's system Python, but a Pi card with its runtime's environment: smbus2 must be importable from the one in use.
+- **What a card needs:** the first card on a unit with the new agent copies it (a logged rig change).
+- **The config write is a hardware write (QE 14 nit):** writing 0x7527 changes the chip's live, volatile config
+  register on the unit, as the earlier routine did. A card that starts the meter names it, with its undo: the chip's
+  own value is in `power_meter.json` `probe.config_before`, and a power cycle restores the power-on value. Nothing on
+  a board changes.
+- **The known-load check (QE 14 FAIL, PR 194):** a check card on an INA3221 opens the unit's agent alone
+  (`worker._agent_session`: the agent copied if it changed, no runtime install, no board work) and reads the meter
+  through it, so a real meter can be validated. A meter that does not start saves no check and stops the card
+  ("stopped: meter_failed").
+
 **Folders:**
 
 ```
@@ -1295,6 +1692,7 @@ stored-together answer, never guessed.
 | D82f | 2026-11-28 | **Lead call, lead 2** (bite 4c, the stock N6): an N6 card may name a whole ROMFS0 image to write in place of our built one. It is OpenMV v5.0.1's own `OPENMV_N6/romfs0.img` (12,577,076 B, 17 entries, from `firmware_v5.0.1.zip`, sha256 1338b960… = GitHub's digest, kept at `<data_dir>/bench/firmware/v5.0.1/`, never in git). Its /rom models are timed in it. The image must lie under the data folder, fit the 24 MiB model area, re-encode to itself, and hold the card's models; it is checked on save and again before the write. "The board as found" stays the 2026-11-27 backup: every such card still ends with the backup's ROMFS0 restored and read back (D82c), then a hard reset (D82d). The firmware (alt 1) is not changed in this bite. | Cards 6-8: `ml.Model` resets the board, with our model and the vendor's. The board's firmware is our own October build: stock v5.0.1 plus one `#define` for tag25h9 (rig eval 2026-10-23, RESULTS.md :10-16; the backup's alt 1 begins with that build's firmware.bin, sha 273be3fa…). Its ROMFS0 is not v5.0.1's: its fomo is 88,616 B, the stock one 64,064 B. So the stock model area goes first, one variable at a time. Licences of the stock build (README at tag v5.0.1; no LICENSE file there): MIT, with GPL parts (AGAST is on in the N6 build), components for non-commercial use on official OpenMV hardware, and ST's SLA0044 for its AI runtime (use on ST parts). Fine for a bench tool, not for shipping. Nick can reverse it. |
 | D82g | 2026-11-28 | **Lead call, lead 2** (after card 10; Nick wants the N6 on stock, the lead's chat): every N6 card ends with OpenMV v5.0.1's own `romfs0.img` in ROMFS0 (12,577,076 bytes, 17 entries, sha256 16a4e3bc…85f1; `<data_dir>/bench/firmware/v5.0.1/romfs0.img`), written by the alt 3 route, read back capped at its length, booted, `/rom` equal to its listing: the target of D82c's end-of-card restore and of every built-in restore, for a real unit (`open_board`). The rig backup's ROMFS0 (the October state) stays the way back to before the bench work: the stock restore's rig-log undo names it (RESTORE.md "N6: restore a partition"), and a restore-only card may name it as its target (`restore_to: backup`, shown on the card page and in the rig log; QE PR 148, SPEC hard constraint 9), which writes the backup's whole partition. A missing or changed stock file sends nothing. The stock image is shorter than the partition: the bytes after its 12,577,076 keep what was there before, and /rom is read from the image's own header, so the read-back (capped at the image's length) and the /rom listing are the checks. Not changed by this call: a load still builds its image on the backup's entries plus ours (D82a). | Card 10 (QE 11): with the stock image `ml.Model` returned on the vendor fomo for the first time on this N6. One variable at a time: the board stays on the stock model area between cards. Nick can reverse it. |
 | D82h | 2026-11-28 | **Lead call, lead 2** (after P2 ran the N6 cleanly in one exec; the open TRACKER item "D82a vs D82g"): on stock, an N6 load builds its ROMFS0 image from the stock image's entries (OpenMV v5.0.1's `romfs0.img`, the D82g target: 17 entries, byte for byte and in their order) plus ours, and the card ends restored to stock. A card that ends on the backup (a restore-only card with `restore_to: backup`) still builds on the backup's entries (D82a). The base is checked before anything is sent: the stock file's sha256 and its re-encode (D82f); a name of ours already in the stock image is refused. (`N6Board.base`; S7 builder 5.) | Since D82g every N6 card ends on stock, so a load built on the October entries put on the board, for the length of a card, a model area that is neither its start nor its end, and the October vendor models are not v5.0.1's (builder 4's findings). Built on stock, the only change a card makes is our file. Laptop check: the stock image + YOLOX Nano 256 (N6 file) is 13,771,608 B of 25,165,824, the 17 stock entries unchanged, re-encodes to itself. Nick can reverse it. |
+| D82i | 2026-11-29 | **Lead call, lead 6** (S7, before card 37: the first N6 timing on a second unit, a factory v5.0.0 N6): the N6 base is per unit. `[bench.units.<unit>.n6_base]` holds the path of that unit's ROMFS0 read-back (alt 3, the partition plus dfu-util's 4 padding bytes), its sha256 and its firmware version. On such a unit, our image is built on that base's entries (D82a) and every N6 card ends with exactly that partition written back and read back (D82c). A card that asks for the stock v5.0.1 image there is refused: D82g's stock end is the bench rig's, and v5.0.1's ROMFS0 on v5.0.0 firmware would leave the unit in a state nobody reviewed. The card records the base, and Run is refused if `[bench]` changed it since. A unit without `n6_base` keeps the rig's base (the 2026-11-27 backup) and D82g's stock end, unchanged. QE 14 (PR 180): on a base unit the rig log's undo texts (the write's and the restore's) name that base (path, sha256 prefix, firmware) and say RESTORE.md's rig backup is another unit's; the base's path must lie outside the repository. `[bench] n6_dfu_serial` stays one per config: one N6 unit per bench app (unit 2 has its own, bench_app_3); a config that lists two N6 units needs a per-unit serial first. | QE 13's card 37 pre-review (blocker 2: `n6_board.py` :32-45 tied to the bench rig's backup and v5.0.1). Nick can reverse it. |
 | D83 | 2026-11-27 | **Lead call** (Build 2 lead 2; S7 design): the timing method. One fixed input per model: a seeded synthetic image at the model's input size, sent as a file (spec method A; an untrained model's time does not depend on the pixels). On a camera: load, 2 warm-up `predict` calls, then `time.ticks_us()` around N × `predict` (default N = 300, the earlier windows), `gc.mem_free()` before load, after load and after the window. Ms per inference is the model's own time; image-to-tensor work is timed apart and shown apart. A card runs at least 3 windows, and the cell shows the median and the spread; a single window never fills a cell (team rule: no recommendation from n = 1). On the Pi: the same N and windows, `time.perf_counter_ns()` around the runtime's invoke, peak memory from the process's `VmHWM`, threads fixed per run and recorded. | `deploy_probe.py` :28-38, `ae3_npu_bench.py` :117-124 and 210, `POWER_RIG.md` :40-41 ("a 30-run window is <1 s") of the earlier work; build2 spec §12 and team rules §9. The earlier numbers (N6 10.6 ms, AE3 26.4 ms for YOLOX Nano) are the known-good check: the first card on each camera re-measures that model before any new one. Nick can reverse it. |
 | D83b | 2026-11-27 | **Lead call, lead 2** (after card 6): the N6's timing runs in steps. Each stage is its own `mpremote exec` and prints its marker: 1 imports, 2 `m = ml.Model(path)`, 3 `m.input_shape`, 4 the seeded image, 5 one `predict`, 6 the N timed predicts. Stage 1 starts from a soft reset; stages 2-6 use mpremote's `resume`, so the board keeps their state. A failure names the last stage that answered: `board_reset` when the N6 then shows its bootloader or its port is gone, `script_failed` with the board's own words otherwise, `no_answer` on a timeout. A card may also name models already in the N6's /rom (a vendor's), timed with no write at all. | Card 6 (job 113): our image loaded and /rom listed it, then the one-exec timing script reset the board into its bootloader within 2 s with no traceback, so the failing statement could not be told. QE 10's card 6 check: the vendor-model control isolates our script from our model. Nick can reverse it. |
 | D83d | 2026-11-28 | **Lead call, lead 2** (after card 8, QE 11's run check): the end step's hard reset first gives an N6 that reset itself up to 10 s (`SETTLE_S`) to answer on its port, asking once a second, before it judges what is there (port, bootloader or nothing). When the end step fails after a stage failed, run.json keeps the first error's `stage`. | Card 8: the port dropped at stage 4, the bootloader showed 0.5 s later, and the board came back as its port 2.7 s after the drop on its own; the job had looked for the bootloader before it showed, so a reset read as a hang (`no_answer`). The stage was then only in the error text. Nick can reverse it. |
@@ -1311,6 +1709,8 @@ stored-together answer, never guessed.
 | D85c | 2026-11-28 | **Lead call, lead 2** (data off the laptop; QE 11's card 9 check): ONNX Runtime never starts with its telemetry on. `ORT_DISABLE_TELEMETRY=1` is set in `app/__init__.py` (so in the web app and every `python -m app.…` worker and tool step, and inherited by their children), named in every child env the app builds (`app.ORT_OFF`; by name in `app/jobctl/runner.py`, which imports nothing from the app), set at the top of `to_qdq.py` and of the Pi agent (which runs without the `app` package) and in the agent's own install environment, and in `tests/conftest.py`. `tests/test_ort_telemetry.py` loads a stand-in onnxruntime from an environment without the switch and checks it is set. No telemetry store is deleted (Nick's call). | ONNX Runtime's own Privacy.md: official builds send trace events to Microsoft over HTTPS, ON by default; the switch, set before it starts, stops the uploader, events and device id. Card 9 found its device id and event store on the Pi; the laptop has them from earlier work, tonight's fit step and test runs. SPEC: data stays on the laptop. Whether anything was uploaded is not known; that question is with Nick. |
 | D85b | 2026-11-27 | **Lead call, lead 2** (S7 bite 3c): ONNX Runtime 1.29.0's environment on the bench Pi is the class D89 (3) already allows: bench tools used unmodified and never deployed. Read from the five pinned wheels' own files: onnxruntime MIT, packaging Apache-2.0 OR BSD-2-Clause, protobuf BSD-3-Clause, flatbuffers Apache 2.0, numpy as in the LiteRT environment; inside onnxruntime's library Eigen (MPL-2.0, already accepted for LiteRT in PR 114) and Mbed TLS (Apache-2.0 OR GPL-2.0-or-later, taken under Apache-2.0); its notice names Intel MKL under the Intel Simplified Software License, but the aarch64 library holds no MKL. The Pi install may go ahead under a reviewed card. | The builder stopped on Eigen's MPL-2.0 and the Intel notice and reported them (the lead's rule: not plainly permissive is Nick's unless the class is already allowed). Recorded in `THIRD_PARTY_LICENSES`; on the S7 Lead-call list. Nick can reverse it. |
 | D86 | 2026-11-27 | **Lead call** (Build 2 lead 2; S7 design): power is an add-on. With no meter listed for a unit every run works and shows "not measured". A meter listed under `[bench]` (kind, address, the channel for each unit, all in `config.local.toml`) adds `power.jsonl` per run, gross and net energy per inference by the earlier `power_calc.py` formula (net subtracts the idle 10 s ending 1 s before the window), and a power-over-time chart; its numbers say "not validated" until a known-load check for that channel has passed and is saved. Channels are never guessed. Built and tested with a fake meter; no meter exists on the rig yet. | Nick, build2 spec answer 12 ("don't let any of that block the software buildout"). The earlier notes disagree on the N6's channel (`POWER_RIG.md` :15 vs `STAGE1.md` :80), and a later N6 cable bypasses that shunt (that repo's TRACKER :209-210). Nick can reverse it. |
+| D86a | 2026-11-29 | **Lead call, lead 6** (S7 bite 7, builder 8's three readings): (a) a meter is listed per unit under `[bench.meters.<unit>]` (kind, address, `channels` per board, hz); kinds are pluggable (`meter.KINDS`), only the fake one is built, any other kind is refused as "not built yet", and a board with no channel listed is "not measured" (unit 2's N6 monitor chip and channel are with Nick, so none is assumed). (b) Gross energy per inference is the window's mean mW × the board's own ms per inference (D86's load × time / n); without board-side marks that mean also covers the session's load and warm-ups, so the page says "window mean, includes session overhead" next to every energy number until board-side marks exist. A metered run waits idle_s + 1 s (10 s + 1 s) before each window for D86's baseline; only when a meter is listed, so unmetered runs keep their timing unchanged. (c) A run is "validated" only by a passed known-load check for the same unit, kind, address and channel saved before the run started. | Lead 6's message to builder 8, 2026-11-29. Nick can reverse it. |
+| D86b | 2026-11-29 | **Lead call, lead 6** (S7 bite 7b, builder 8's reading): the known-load check is a reviewed card. Its writer names the load, where its expected mW comes from (the resistor's measured value, or a reference supply's reading), so the expected mW is never a guess, the expected mW, a tolerance (default ±5 %, 0.1 to 50 %, seen by the reviewer) and seconds (default 10). A pass or a fail is saved in `bench/meter_checks.jsonl`; only a pass validates later runs on that unit, kind, address and channel. A check whose config channel no longer matches the card's is refused with nothing read. | Lead 6's message to builder 8, 2026-11-29. Nick can reverse it. |
 | D87 | 2026-11-27 | **Lead call** (Build 2 lead 2; asked in PR 98): who keeps the restore steps true to the rig log. The rig test session updates the backup's `RESTORE.md` from the Rig log page's "To put the rig back" list (every real change's undo, newest first) after each card, before the next card runs. Every card's stop rules include "RESTORE.md matches the rig log". Bite 1 builds nothing more for it. | QE PR 94 carried nit 1 ("Restore the rig" steps kept true to the rig log, build2 spec §12); SPEC constraint 9 (restore the rig to the backup at the end). The runner already logs each change with its undo (D81), so the list is on the page; the session that owns the rig keeps the restore file. Nick can reverse it. |
 | D88 | 2026-11-27 | **Lead call** (Build 2 lead 2; asked in QE PR 108): (a) the bench agent's folder on the Pi is `~/urchin_bench/` (the agent plus `models/`), and every write there goes in the rig log (the agent's copy and each model's copy are logged changes, undone by deleting the folder or the files). (b) The first LiteRT card on the Pi runs 1 thread, recorded with the run; 4 threads is its own later card. | QE PR 108 nits 6 and 7: a folder and a thread count are gaps in the spec, so Lead calls (CLAUDE.md, item 4). One thread matches S6's laptop run of the same files (`app/fit/pi_run.py`); the Pi Zero 2W has four cores, so the 4-thread number is measured apart, not assumed. Nick can reverse it. |
 | D89 | 2026-11-27 | **Lead call** (Build 2 lead 2; S7 bite 3b): (1) the Pi's runtime: the agent's `install` op builds `~/urchin_bench/venv-litert-2.2.0` with `python3 -m venv` and `pip install --no-cache-dir ai-edge-litert==2.2.0`, numpy pinned to the version that install pulls and its licence recorded; every write stays inside `~/urchin_bench`; if `venv` is missing on the Pi it stops (no apt). It is a logged rig change, undone by deleting the folder. (2) The agent refuses a load and each window when `MemAvailable` is under 50 MB, a stop rule (`low_memory`) that quotes the value. (3) Added by the lead for the pins: the venv installs from PyPI only (`--index-url https://pypi.org/simple`, `--only-binary=:all:`, `--require-hashes` from the pin file; the Pi's pip config also names piwheels, which served 3 of the 8 in the rig session's dry run); a package PyPI has no wheel for stops the install. Runtime tools used unmodified on the bench Pi and never shipped may carry other OSI licences (tqdm MPL-2.0 AND MIT, typing_extensions PSF-2.0, numpy BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0, and in its wheel libgfortran GPL-3.0-or-later WITH GCC-exception-3.1 and LAPACK BSD-3-Clause-Open-MPI; Eigen MPL-2.0 inside ml-dtypes; pip MIT), each recorded in `THIRD_PARTY_LICENSES` as "bench tool, not deployed"; on the S7 Lead-call list for Nick. | QE PR 108's TRACKER 3b box; the lead read PyPI: ai-edge-litert 2.2.0 has a cp313 manylinux_2_27_aarch64 wheel (the bench Pi runs 64-bit Debian 13). A floor keeps a run from pushing the 512 MB Pi into swap or the OOM killer mid-window. Nick can reverse it. |
@@ -1320,9 +1720,12 @@ stored-together answer, never guessed.
 | D92a | 2026-11-27 | **Lead call, lead 2** (Build 2 lead 2, on QE 10's nit on PR 124): when a figure's bootstrap interval has zero width (every draw gives the same value, e.g. recall 1.0 [1.0, 1.0] on 10 objects), the interval shown for a share of objects (recall, small-object recall) or of predictions (precision) is the Wilson interval on those objects or predictions instead, labeled "bootstrap gave no spread; Wilson on n objects" (or "n predictions"). AP50 and the means have no Wilson: their zero-width interval stays, labeled "bootstrap gave no spread". | A zero-width interval reads as certainty, which 10 objects cannot give; Wilson on the objects is the honest width when frames give no spread. Nick can reverse it. |
 | D93 | 2026-11-27 | **Lead call** (Build 2 lead 2; S9 design): comparing. The compare page picks two or more models and one test set; a model with no eval on that set shows "Evaluate on this test set" (the spec's re-evaluate older models). Different dataset versions, recipes or classes are listed above the table, never hidden. A model whose training frames include a test frame of that set (same file name, D61's identity) is flagged on every row. Float against 8-bit and laptop against board use the same scorer from S11 on: an eval records which file it scored. | Build2 spec §10 and §7 ("The compare page flags any model that saw a test frame in training"). Nick can reverse it. |
 | D94 | 2026-11-27 | **Lead call** (Build 2 lead 2; S9 design): RF-DETR in S9. RF-DETR Nano runs on no camera (S6: does not compile for the N6, too large for the AE3), so it trains as a laptop reference only, last in S9 and time-boxed to one working day; its starting weights are used only once their licence is read at the source and recorded (D62's rule), else it is left out with the reason. The Roboflow-licensed sizes are not trained until Nick answers on his plan (D59). | Build2 spec ("a kind that runs on no camera is still trainable as a laptop reference"; RF-DETR as "the laptop reference for how good could it get"); SPEC constraint 6. Nick can reverse it. |
+| D94a | 2026-11-29 | **Lead call** (lead 6; proposed by S9 builder 7, bite 6a; QE PR 181): RF-DETR Nano leaves out training frames on which only some of the run's classes are checked, a departure from D66 (they train on their labeled boxes) for this one model type: a DETR teaches "nothing here" on every unmatched query and has no part to switch off per class, as YOLOX's `BoxesOnlyBCE` does, so an unchecked animal would be taught as background. Each run records the count left out (`recorded[].frames_left_out_partly_checked` in recipe.json), and the Compare page lists it as a training-data difference against runs that trained on those frames ("training frames with only some classes checked"). | Lead 6's message to builder 7, 2026-11-29; D66. Nick can reverse it. |
+| D114 | 2026-11-29 | **Lead call, lead 6** (S10's call on "unknown"; proposed by S10 builder 7): (1) "unknown" (id 0, D22 / D41) trains as the segmenter's "other" class, with every class the run does not pick; the packet's unknown % is "other"'s; camera runs pick all six packet classes, so nothing else falls into "other". (2) On a frame where some run class is not fully checked, the loss leaves out that class's pixels and the "other" pixels (an unlabeled animal of that class may sit there); the checked classes' pixels count; validation, evaluation and cover use fully checked frames only. (3) The segmenter is our plain conv net, S and M (D57): the one segmenter that placed whole on both NPUs in S6. Each run records what its "other" holds (`recorded[].other_holds`) and the pages say it. | Lead 6's message to builder 7, 2026-11-29; MVP spec ("Pixels no class claims = unknown"); D66. Nick can reverse it. |
 | D95 | 2026-11-28 | **Lead call** (Build 2 lead 2): Nick's Q35 answers applied. (a) RF-DETR Atto/Femto/Pico: Nick is on Roboflow's free tier. PML 1.0 (read in `LICENSE-PML-1.0.txt` beside the fit outputs) names "a free or paid plan" in its section 2, so a free plan can be the platform plan, but the free plan's own terms were not read; section 4 bars disabling usage tracking, and where the software runs without it (as here: constraint 1 refuses the network) the user must track and report usage under the Platform Agreement, whose free-plan terms are not verified. So D59 stands as it is: untrained fit checks only, network refused, no trained PML weights, no frame through the package. (b) N6 compiles stay on ST Edge AI Core 4.0.0 (as OpenMV v5.0.1 is built); no 4.1 toolchain. (c) No rig restore rehearsal is scheduled; each N6 card still ends with ROMFS0 restored and read back (D82c). (d) RF100 stays out (D63). (e) opencv LGPL accepted for laptop training. | SPEC Q35 (Nick's words in the Build 1 lead's chat, 2026-11-28, read by lead 2); `LICENSE-PML-1.0.txt` sections 1, 2, 4. Nick can reverse it. |
 | D96 | 2026-11-28 | **Lead call** (Build 2 lead 2, from the Build 1 lead's proposal): tiles and sensor size. Nick (Build 1 lead's chat, 2026-11-28, read by lead 2 at the source): "We should be cutting to tiles, the urchin are too small to shrink the scene"; he wants to learn what sensor and resolution the field needs. Tiling is already part of every recipe (`docs/source/build2_spec.md` :85-86 and :99-101; D90). Added: (1) S7 bite 9 times YOLOX Nano at 192/256/320/416 px input on every board, so ms per tile is known per size; (2) S9 bite 7 resamples the test frames to simulated sensor widths of 1280, 1920, 2560 and 3840 px (and the source width, if larger), tiles them at native pixels and scores recall by urchin size in pixels; (3) one view combines tiles per frame × ms per tile with recall per urchin pixel size. Downsampling a real frame stands in for a smaller sensor (optics, noise and compression are not simulated; the view says so). Mapping to mm needs the field camera's field of view and seabed distance: asked of Nick; until then, pixels per urchin only. | `build2_spec.md` :85-86 ("model type × size × input size × tiling" as one recipe) and :99-101 (tiles at native pixels were the only mode that worked), D90. Nick can reverse it. |
 | D97 | 2026-11-28 | **Lead call** (Build 2 lead 2, from the Build 1 lead's proposal): a new detector candidate, YOLOX Nano + P2: YOLOX Nano with a stride-4 path added to the neck and a 4th detection head, our own change to YOLOX (Apache-2.0). Nick (Build 1 lead's chat, 2026-11-28, read by lead 2 at the source): "Yes this seems to be the biggest adjustment we can test at this stage, since stride size was identified as being significant for small urchin detections." It goes through S6's fit and convert for all three boards, is timed in S7 bite 9's sweep beside stride-8 Nano. It is trained and scored against stride-8 Nano in S9 bite 7 only if that bite's urchin-size test shows the stride-8 models missing small urchins (the proposal he said yes to: "Train it only if the S9 urchin-size test shows the stride-8 models missing small urchins"; the lead reads that result and logs the call). About 4x the output cells at 256 px, peak memory, and whether it still places fully on the N6 and AE3 NPUs are measured, not assumed; a board it does not fit is shown as "does not fit" with the reason. | D96; build2 spec :99-101 (tiles at native pixels); THIRD_PARTY_LICENSES :167-168 (Megvii YOLOX 6ddff48, Apache-2.0). Nick can reverse it. |
+| D97a | 2026-11-29 | **Lead call, lead 6** (builder 8's three readings in PR 171, all accepted): how YOLOX Nano + P2 is built (`app/modeldefs/yolox.py`, variant `strides: "p2"`). (a) The stride-4 path is **top-down only**: the stride-8 output is reduced (1x1 conv), upsampled and joined with the backbone's stride-4 map (`dark2`), then a CSP layer; there is no bottom-up step from stride 4 back into stride 8, so the stride-8/16/32 maps are plain Nano's. Its board time is therefore a **lower bound** against a full PAN P2 path (YOLOv5's P2 models), which adds a bottom-up step from P2. (b) The stride-4 feature has **32 channels** on Nano (half of stride 8's; the width of `dark2` itself). (c) P2 is **not on the Train page**: per D97 it is trained only if S9 bite 7 shows the stride-8 models missing small urchins; the trainer's decode still assumes three strides, so offering it there is that later bite's work. | One variable at a time: with the same weights the plain maps are bit-for-bit plain Nano's (`tests/test_modeldefs.py`), so a speed or memory difference is the P2 branch alone (DESIGN §Bench results, S7 bite 9). Nick can reverse it. |
 | D98 | 2026-11-28 | **Lead call** (Build 2 lead 2; Nick, lead's chat: "If apps and single tracks are preventing progress then come up with proposals to keep progress going"): bench cards run on a second, bench-only app (:8020) from a clean checkout of main, with its own data folder `~/NereusData/urchin_detector_pipeline/bench_app/` (its own jobs, cards, runs and rig log; the fit files and firmware a card names are copied in, sha256 checked), so they need not wait for a long job on :8000 (SAM job 111). `[bench]` is the same as :8000's (the N6 DFU serial, the N6 backup and its sha). One driver of the rig: while D98 holds, no bench job runs from :8000 (two apps hold two job locks). The first rig-log entry in `bench_app/` points to the last entry of `<data_dir>/bench/rig_log.jsonl`; RESTORE.md stays the rig's one file. Undo: stop :8020 and go back to bench jobs on :8000; bench_app/'s runs stay. | QE11_D98_second_bench_app_review.md (team notes); D32 (one job at a time per app). Nick can reverse it. |
 | D99 | 2026-11-28 | **Lead call, lead 2** (S9 bite 7b, asked by builder 6): the combined view's inputs. (1) ms per tile comes from bench runs in the data folders listed in `[evaluate] bench_data_dirs` (a list, read only; default the app's own data folder), since the runs live in `bench_app/` and `bench_app_2/` (D98) and the models and evals in Nick's app. A bench run counts only on a real unit with outcome "done"; its figure is its median (run.summary: an end window is left out, D83h); per board the value is the median of those runs' medians. A bench model matches a trained model by its arch key without the class count (builder's reading: an untrained model's time does not depend on its classes, D83). (2) Each run's method is shown, and one-exec runs are used where a board has them; per-stage runs only as a labeled fallback. Builder's reading for the Pi, whose runs differ by runtime and threads, never mixed in one median: LiteRT (D85's first runtime) before ONNX Runtime, then the most threads; the others are listed. (3) No target for the ±20 % bar: the view shows each pair's share within ±20 % with its 95 % interval, sorted, with ms per frame per board, and passes or fails nothing; the target share goes to Nick in the lead's next question batch (REC: none until real-frame results exist). | Lead 2's messages to builder 6 (2026-11-28). The spec's only bar is "share of frames within ±20% (the bake-off's proposed bar)" (`docs/source/build2_spec.md` :200), with no target share. Nick can reverse it. |
 | D65 | 2026-11-27 | **Lead call** (spec lead, 2026-11-27): training may run in its own Python environment under `tools_dir` (the D51 pattern) with a torch version other than the app's 2.10.0 pin, and the CPU trainer stays the default until CPU and Apple GPU gradients are shown to agree. **Outcome (S8 builder 2, same day): no second environment is needed.** The wrong gradients of PR 72 were not a fault of the YOLOX loss or of one torch version: the trainer's image batch was channels-last in memory (`from_numpy(NHWC).permute(0, 3, 1, 2).float()` keeps that layout), and in YOLOX's training graph the Apple GPU then returns wrong weight gradients (seen already with YOLOX's first layer alone: conv, BatchNorm, SiLU; a plain stack of conv, SiLU, conv is right in both layouts, QE PR 84; the operation at fault is not isolated, so a contiguous batch is not a promise for other model types: the check below is). `app/train/yolox.py` now builds a contiguous NCHW batch and trains on the Apple GPU. Before every start `load()` runs one batch of up to 8 frames through a copy of the model on both devices; if any parameter's gradient differs by more than 5 % of its largest CPU value, the run uses the CPU and the job shows a warning. The check's result and the frames it used are in the run record (`gpu_check`). | Measured 2026-11-27 (§Bench results, "S8 bite 4b"): same model and batch, 312 of 330 parameters differ by more than 1 % between CPU and Apple GPU with the channels-last batch, on torch 2.10.0 and on 2.13.0 (so another torch version alone would not have fixed it); 0 of 330 with a contiguous batch (worst 0.2 %). The fault shows with a loss as plain as the sum of the first layer's output, and not with a fresh `torch.rand` batch, which is why the first probes on random images agreed. The check stays because a wrong gradient gives no error, only a run that does not learn. Cost: about 2 s per start. |
@@ -1338,10 +1741,89 @@ stored-together answer, never guessed.
 | D105 | 2026-11-28 | **Lead call** (Build 1 lead; QE PR 163, fix 1, option (b)): bite 1 merges on the stand-in model. The real-OWLv2 run (≥ 2 Reef Check videos: s per still, ratio to footage time, a look at the scores) happens first thing after SAM job 111 ends, before bite 2 merges. TRACKER SC bite 1's re-time box stays `[~]` until then. | SAM job 111 has about 10 h left and is not disturbed: free memory sits near its 2.0 GB memory guard, so a real OWLv2 run now would pause it (PR 163 self-test). The real-model code path (`app/screen/owl.py`) has not yet run through the worker. Nick can reverse it. |
 | D106 | 2026-11-28 | **Builder's call** (SC builder, bite 4; QE PR 166 asks for it to be logged): two gaps in D102 / D103. (1) The threshold from accepts (D103) is offered only once a class has **at least 5 accepted stills and at least 1 reject**; until then the panel offers nothing. (2) A suggestion counts as **decided**, and is no longer offered, once decisions of its class **cover at least half of it** (`COVERED = 0.5`), measured on the suggestion each decision was made on (`of_start_s` / `of_end_s`, recorded when it was trimmed first). | (1) A 90 % quantile from one to four stills is just one of those stills (team rule: never recommend from n = 1), and with no reject there is nothing to weigh the threshold against. (2) QE PR 165: with "any overlap", a small earlier reject hid an entire much larger suggestion after the threshold dropped; a decision on a trimmed suggestion still settles that suggestion. Both are constants in `app/screen/suggest.py` (`MIN_ACCEPTED`) and `app/screen/accept.py` (`COVERED`). Nick can reverse it. |
 | D107 | 2026-11-28 | **Lead call, lead 6** (asked by builder 6 after QE 13's nit on PR 168): on the one-page report (`/fit/report`, S7 bite 8b), a camera where two or more kinds run gets the several-models headline **"not decided yet"** until S7 bite 6 measures the board half (loaded together with peak memory, or run one after the other in one wake-up). It is not one of the spec's three headlines ("both at once", "one after the other", "one kind only"); "one kind only" (and "no kind runs") still come from the compiler results. The laptop's stored-together answer is shown beside it. Listed in the S7 test-build note. | build2_spec.md :131-139 (the three headlines need "loaded together" and "run in one wake-up", measured on the boards); TRACKER S7 bite 6 is not built, so neither can be read yet, and the report does not guess. Nick can reverse it. |
+| D108 | 2026-11-29 | **Lead call, lead 6** (asked by builder 6, S7 bite 6c): a camera's several-models headline where two or more kinds run comes from the board's runs of its stored-together best models. (1) **Amended (lead 6, after QE 13 on PR 178):** the headline is the better answer of the run of all of them together and the detector + segmenter pair's run (a tie: all three), and it says which set it came from; the why line always names both sets' answers, e.g. "both at once (detector + segmenter); all three: one kind only". Without either run it stays "not decided yet" (D107). Where only two kinds run, their one set decides. (2) Where one set has several runs (another method or AE3 route), the best answer is the headline (both at once, then one after the other, then one kind only), and every run is listed. (3) A run stopped with `no_room` (even one alone did not load in the script) is "one kind only". Only real runs that ended clean count: outcome done with every window of the card complete, or the `no_room` answer of (3); a stall, `restore_failed`, any other stop or a fake run never counts. The headline names the run it came from (card and run, linked). A `no_room` counts only when it is stage 2's "even one alone does not load" with no window completed (QE 13, PR 178). | build2_spec.md :131-139 (the three headlines, "for each pair (and all three)"; "The MVP puts two models on a camera (detector + segmenter)"); the spec does not say which run decides. Nick can reverse it. |
+| D109 | 2026-11-29 | **Lead call, lead 6** (card 27c, the AE3 ROMFS0 320 px run 2 on `bench_app_2` card 29): its timing counts with no rerun. Its 3 windows finished (median 40.58 ms, `timing.jsonl` of 20261128-230955-card29). The end-of-card restore then failed because a Tailscale auto-update on the Pi cut ssh, not because of the AE3. QE 13's run check passed bars 1-3 and failed bars 4-5 for that reason. Card 29 (a power cycle, then the AE3 ROMFS0 restore card again) put the backup's ROMFS0 back (read-back 244aa4a4…: `bench_app_2` run 20261128-232326-card30, outcome "done"), and QE 13 passed its run check. | Lead 6's status notes, 2026-11-28 11:16-11:28 PM; run.json of that run: outcome "stopped: restore_failed", `restores` empty, 3 timing lines. Nick can reverse it. |
+| D110 | 2026-11-29 | **Lead call, lead 6** (the update rule, after D109): auto-update stays on, rig settings are not changed, and every card plans around updates. Nick said in lead 6's chat that he keeps auto-update on for security; lead 6 read it at the source. The rule: before each card, check that no apt, dpkg or unattended-upgrade is running and read the Tailscale version. A card starts only when the next apt timer is at least 30 minutes away; a long card (such as a backup card) needs 2.5 h clear. After the card, read the Tailscale version again. Tailscale's own updater has no readable schedule. A card that an update cuts follows card 29's path (power cycle, then a restore card), and a second Tailscale cut goes to Nick. | Lead 6's status notes, 2026-11-29 8:34 AM and 1:36 PM. Nick can reverse it. |
+| D111 | 2026-11-29 | **Lead call, lead 6** (unit 2, a second bench unit: a Pi 5 with an OpenMV N6 that Nick reset to factory firmware v5.0.0): Nick named the unit and gave the rig test session ownership of it, to get the N6 working; lead 6 read both at the source. It runs its own app, `bench_app_3` on :8022 with its own `config.local.toml`. It is not on the bench rig's app, since the N6 DFU serial is one per config (D82i). Its first card is the backup (card 33: SD image and N6 ROMFS0, read-only). After that backup passed, writes go through QE-reviewed cards, and power cycles are allowed. Nick's factory v5.0.0 stays: no reflash. The N6 route builds on that unit's own base, its card 33 read-back (D82i). Its name and addresses are only in `config.local.toml` (SPEC hard constraint). | Lead 6's status notes, 2026-11-29 1:34-3:11 PM; QE 13's card 33 run check PASS. Nick can reverse it. |
+| D112 | 2026-11-29 | **Lead call, lead 6** (several-models rig cards 34-36): the cards time exactly the models the What runs where page picks as stored together (`app/fit/table.py` `stored_together`: per camera, the best permissive candidate of each kind), so the page's headline (D107, then D108) and the cards name the same files. Card 34 checks, before any timing, that the page's pick on :8021 equals the cards' list, and stops if not. | Lead 6's card file S7_card_34_36_several_models.md (v2) and status notes, 2026-11-29 2:12 PM; QE 13's pre-review PASS-with-nits. Nick can reverse it. |
+| D115 | 2026-11-29 | **Nick's call** (his words in lead 6's chat, about 8:55 PM, read there by lead 6): "Yes, you can test split Urchinbot." It amends build2_spec.md:179 ("Outside data is used for training only. The test split is always Nick's own reviewed frames") for outside sources only: a model trained on an outside source may be scored on that source's own test split, as a separate eval labeled "<Source> test split, not your frames", never in a dataset version's test figures; Nick's own frames stay the only test split of a version. The bench's images cards (D116) may use the same split. | Lead 6's messages to builder 11, 2026-11-29; build2_spec.md:179. |
+| D116 | 2026-11-29 | **Lead call, lead 6** (Nick's new top priority, after PR 196): real trained models on real images on the boards. A bench card may add `input: images`: after the seeded timing windows (unchanged, D83i), the first `images_n` (default 20, at most 200) images of an outside source's train or valid split (valid by default; the test split is refused until Nick answers, since the spec keeps outside data for training), Urchinbot only for now, read from the source's own labels and split lists (a dataset version never holds the test split; builder 7's correction of the first REC) and frozen in the card by path, size and sha256; any image path outside `outside_data_dir` (a link out of it included) is refused, since Nick's own frames never leave the laptop (SPEC constraint 1). Each image is prepared for each model exactly as the evaluate job does (D90: `app.evaluate.worker.cut`, the model's eval factor, overlap and canvas from its recipe; a model not trained here is refused), every tile goes through the board, and the raw outputs come back to the run folder. Scoring them (decode, S9's figures, board-vs-laptop-int8 agreement) waits for Nick, since the spec keeps outside data for training only. | Lead 6's messages to builder 7, 2026-11-29; build2_spec.md (outside data "used for training only"); SPEC constraint 1. Nick can reverse it. |
+| D116a | 2026-11-29 | **Lead call, lead 6** (builder 11's REC): real images on the N6 and the AE3. The laptop makes each tile's exact int8 input (the Pi's `tile_input`, with ml.Model's own input scale and zero point) and it goes through predict's callable input; one exec per image; each tile's sha256 is checked on the board (input_differs); outputs come back raw (predict's `callback=`) by iterating, printed as JSON chunks (no `tobytes` + base64); nothing is written to /flash or ROMFS0 beyond the card's model load; a 1-image card per camera comes first. Transport: `mpremote mount` of a per-run RAM folder on the Pi (only Urchinbot tiles, each sha256-checked on the board, folder removed in the end step and rig-logged with its undo, D88). Lead call, lead 6, 2026-11-29. Prior art: ADIN_SPI_OpenMV bench/ae3_npu_bench.py (last changed in ed2e1e6), header lines 8 and 10, mounts its reference scene from the host on the AE3. Read at OpenMV `modules/py_ml.c` and `ml-core/ml/model.py`, commit a83bc776 (v5.0.0-58); the N6 runs stock v5.0.1 and the AE3 its own build, neither read. | Lead 6's message to builder 11, 2026-11-29; builder 11's notes `builder11_D116_camera_route.md`; ADIN_SPI_OpenMV pi/hil/hil_board.py (the tobytes fault), bench/ae3_npu_bench.py (mount on the AE3). |
+| D117 | 2026-11-29 | **Lead call, lead 6** (S11 item 1a, proposed by builder 9, PR 202): a trained model converted for the cameras is calibrated on 100 tiles from 100 images of its own training split, one tile each, picked with seed 0, cut as the evaluate job cuts a frame (D90); at every export size (192-416 px) the trained eval factor is kept and only the tile changes; only YOLOX detectors trained on outside data for now, others refused with the reason. | D55 kept noise for untrained models only and left a trained model's calibration to S11; the trained factor shows the model urchins at the scale it learned; no model trained on Nick's frames exists yet. Nick can reverse it. |
+| D118 | 2026-11-29 | **Lead call, lead 6** (after builder 9's int8 check of m1 on Urchinbot's test split, 983 images: AP50 float 0.605, full int8 min/max 0.030, full int8 with a p99.9 clamp per conv 0.467, int8 weights with int16 activations pending): (1) a trained model's board files are full int8 with a clamp after each conv at the 99.9th percentile of its activations on the training split, the clamp and its bounds recorded in fit.json; (2) the next model is YOLOX-Nano with ReLU6 in place of SiLU (model type `yolox-nano-relu6-conv`, arch variant `act: relu6`), same recipe on Urchinbot; (3) quantization-aware training only if ReLU6 still leaves a large gap. | SiLU Nano's activations reached 30-50x their usual size on 5 of 100 calibration tiles, so min/max 8-bit ranges left ordinary tiles one or two steps; int16 activations compile on the AE3 only (N6: "Oauto did not find valid compile options"), and full int8 keeps int8 speed on every board. Builder 9's note `builder9_int8_accuracy_m1.md` in lead 6's notes folder. Nick can reverse it. |
+| D65a | 2026-11-30 | **Lead call, lead 6** (proposed by builder 9 after m3, YOLOX-Nano ReLU6 (D118), fell back to the CPU with a GPU-check difference of 0.489): the YOLOX trainer's GPU check (D65) runs the test batch on the CPU in float32, the Apple GPU and the CPU in float64, and falls back to the CPU only when the GPU's worst difference from float64 is over 2x the CPU float32's plus 0.05; all three figures and the rule are recorded in recipe.json (`gpu_check`). | Measured on a synthetic batch (Nano, 256 px): SiLU, CPU float32 vs float64 0.0004 and GPU vs float64 0.0003; ReLU6, 0.328 and 0.239. Every ReLU6 form (nn.ReLU6, clamp, relu + clamp, minimum) gave the same 0.212 GPU vs CPU, and average pooling in place of max pooling 0.254: ReLU6's gradients swing at rounding level on any device, so a fixed limit cannot tell a GPU fault from rounding. The channels-last fault of PR 72 is still caught (its test). Nick can reverse it. |
 
 ## Bench / test results
 
-**S8, 2026-11-28 — the first long pre-training run on Urchinbot (paused at epoch 65 of 120; not finished).**
+**S7, 2026-11-28/29 — the n = 2 sweep: each size timed twice on the bench rig, run 1 beside run 2.** YOLOX Nano
+(untrained, 5 classes) at 192/256/320/416 px. In each pair both cards time the same model file (the same sha256 in
+both `card.json`s), with the same method: Pi LiteRT at 4 threads, the AE3 in one exec, 3 windows × 300 inferences
+after 2 warm-ups. Each figure is the run's median of its window means, with the lowest and highest window mean in
+brackets, computed by `run.summary` from that run's `timing.jsonl` (the same rule as What runs where, D83). Run folders
+are under `~/NereusData/urchin_detector_pipeline/<data folder>/bench/` and outside git. "SSD" is the earlier data
+folder on the external drive (`/Volumes/<drive>/NereusData/urchin_detector_pipeline/`). Difference = (run 2 − run 1)
+/ run 1.
+
+| Board, method | Input | Run 1 ms | Run 1 folder | Run 2 ms | Run 2 folder | Difference |
+|---|---|---|---|---|---|---|
+| Pi, LiteRT, 4 threads | 192 | 12.81 (12.80–12.82) | bench_app 20261128-125306-card6 | 12.84 (12.81–12.85) | bench_app_2 20261128-220823-card19 | +0.18 % |
+| Pi, LiteRT, 4 threads | 256 | 21.53 (21.43–21.60) | SSD 20261127-190531-card3 | 21.51 (21.40–22.75) | bench_app_2 20261128-222012-card20 | −0.08 % |
+| Pi, LiteRT, 4 threads | 320 | 32.89 (32.81–32.98) | bench_app 20261128-122015-card3 | 33.09 (33.09–33.17) | bench_app_2 20261128-222238-card21 | +0.62 % |
+| Pi, LiteRT, 4 threads | 416 | 56.39 (56.30–56.51) | bench_app 20261128-125612-card7 | 56.40 (56.37–56.47) | bench_app_2 20261128-222446-card22 | +0.03 % |
+| AE3 /flash, one exec | 192 | 15.00 (15.00–15.00) | bench_app_2 20261128-134245-card3 | 15.00 (15.00–15.00) | bench_app_2 20261128-223037-card23 | +0.02 % |
+| AE3 /flash, one exec | 256 | 25.58 (25.58–25.58) | bench_app_2 20261128-161726-card15 | 25.58 (25.58–25.59) | bench_app_2 20261128-223344-card24 | +0.00 % |
+| AE3 /flash, one exec | 320 | 40.61 (40.61–40.62) | bench_app_2 20261128-133044-card1 | 40.62 (40.61–40.62) | bench_app_2 20261128-223735-card25 | +0.01 % |
+| AE3 /flash, one exec | 416 | 70.55 (70.55–70.55) | bench_app_2 20261128-135603-card5 | 70.54 (70.54–70.55) | bench_app_2 20261129-044351-card32 | −0.00 % |
+| AE3 ROMFS0 (/rom, OSPI), one exec | 192 | 17.29 (17.29–17.29) | bench_app_2 20261128-163139-card16 | 17.29 (17.29–17.29) | bench_app_2 20261128-225314-card27 | −0.00 % |
+| AE3 ROMFS0 (/rom, OSPI), one exec | 256 | 26.84 (26.84–26.85) | bench_app_2 20261128-160806-card14 | 26.84 (26.84–26.85) | bench_app_2 20261128-230128-card28 | +0.00 % |
+| AE3 ROMFS0 (/rom, OSPI), one exec | 320 | 40.59 (40.58–40.59) | bench_app_2 20261128-164046-card17 | 40.58 (40.58–40.60) | bench_app_2 20261128-230955-card29 | −0.02 % |
+| AE3 ROMFS0 (/rom, OSPI), one exec | 416 | 65.80 (65.80–65.80) | bench_app_2 20261128-165005-card18 | 65.80 (65.79–65.80) | bench_app_2 20261129-043403-card31 | −0.00 % |
+
+Readings:
+- Every size repeats within 0.62 % (Pi 320 px). The AE3 repeats within 0.02 % on both routes.
+- The Pi's spread is wider: run 2 at 256 px has one window at 22.75 ms against about 21.4-21.5 ms for the others.
+- Run 2 is the lead's cards 25a-d, 26a-c with 26d (run again as card 32), and 27a-d (27d is card 31). Folder names
+  carry each app's own card number. Which run 1 counts:
+  - AE3 /flash 256 px: run 1 is card 15, a run that ended "done". The earlier card 4 (25.59 ms, the same file) stopped
+    on `restore_failed`, so it is not counted (bite 8a's rule).
+  - AE3 /flash 416 px: run 2 is card 32. The first try, card 26, stopped after 1 window (a raw-REPL stall).
+  - AE3 ROMFS0 320 px: run 2 is card 29. It timed 3 windows, then stopped `restore_failed` when the Tailscale
+    update cut ssh. Its timing counts (D109).
+
+**S7 bite 9, 2026-11-29 — YOLOX Nano + P2 (D97) beside plain Nano, through the real `convert` job.** Untrained, 5
+classes, seeded weights and D55's noise calibration; 24 jobs (8 candidates × Pi, N6, AE3) on a scratch app with its
+own data folder (`~/NereusData/urchin_detector_pipeline/scratch_b8_p2/`, outside git), all "done". Compiler results:
+nothing ran on a board; AE3 times are Vela's estimates; the Pi column is LiteRT 2.2.0 on the laptop, one thread, a
+laptop figure that says nothing about the Pi. Known-good: plain Nano's four 8-bit files are byte-identical (sha256) to
+the ones the rig timed (`bench_app_2/fit/`). P2 as built (D97a): plain Nano plus one top-down
+step to stride 4 (32 channels) and a 4th head; its stride-8/16/32 maps equal plain Nano's given the same weights
+(`tests/test_modeldefs.py`).
+
+| Input | Model | Output cells | N6 (4.0.0): steps hardware + hybrid + software; memory | AE3 (Vela 5.0.0): NPU + CPU operators; memory; estimate (/flash, /rom) | Pi: operators; laptop ms; laptop peak |
+|---|---|---|---|---|---|
+| 192 | plain | 756 | 117 + 2 + 0 of 119; 252 KiB | 378 + 0; 288 KiB; 16.24, 17.37 ms | 370; 1.51 ms; 38.3 MiB |
+| 192 | P2 | 3,060 | 131 + 3 + 0 of 134; 771 KiB | 439 + 0; 497 KiB; 29.28, 30.41 ms | 429; 2.11 ms; 39.3 MiB |
+| 256 | plain | 1,344 | 117 + 2 + 0 of 119; 608 KiB | 378 + 0; 512 KiB; 28.11, 28.94 ms | 370; 2.11 ms; 39.4 MiB |
+| 256 | P2 | 5,440 | 131 + 3 + 0 of 134; 1,882 KiB | 439 + 0; 879 KiB; 51.24, 52.08 ms | 429; 3.82 ms; 41.5 MiB |
+| 320 | plain | 2,100 | 117 + 2 + 0 of 119; 741 KiB | 378 + 0; 800 KiB; 43.24, 43.98 ms | 370; 3.21 ms; 40.2 MiB |
+| 320 | P2 | 8,500 | 131 + 3 + 0 of 134; 2,509 KiB | 439 + 0; 1,371 KiB; 79.35, 80.11 ms | 429; 5.75 ms; 43.7 MiB |
+| 416 | plain | 3,549 | 117 + 2 + 0 of 119; 1,847 KiB | 378 + 0; 1,352 KiB; 73.29, 73.50 ms | 370; 5.30 ms; 43.5 MiB |
+| 416 | P2 | 14,365 | 132 + 3 + 0 of 135; 4,424 KiB | 439 + 0; 2,314 KiB; 134.30, 134.55 ms | 429; 9.75 ms; 50.7 MiB |
+
+Files: P2 adds 40-90 KB at every size (N6 1.18-1.21 → 1.25-1.28 MB; AE3 /flash 1.00 → 1.05 MB; Pi 1.16 → 1.22
+MB), far under the 24 MiB model areas. Read from the table:
+- **Output cells: 4.05× plain Nano at every size** (the stride-4 map holds (px/4)², 64/21 times the other three
+  together), as D97 expected ("about 4x").
+- **Placement: P2 places as fully as plain Nano.** N6: no software step; one more hybrid step (3 against 2, each
+  the nearest-upsampling `DepthToSpace`, which ST runs partly on the CPU: the new branch adds one upsample). AE3: 0
+  CPU operators at every size. Pi: every operator built in.
+- **Memory grows with the stride-4 map:** N6 compiler memory 2.4-3.4× plain (4.3 MiB at 416 px); Vela's 1.7× (2.3
+  MiB at 416 px, against the 3.9 MiB the AE3 had free in the earlier work after a 1 MB model: a reference, not
+  re-measured, and the heap check of D82 decides on the board).
+- **Vela's estimate: about 1.8× plain** (29 against 16 ms at 192 px, 51 against 28 ms at 256 px). On the laptop's
+  LiteRT P2 is 1.4-1.8× plain. Measured board times are the rig's cards (bite 9); n = 1 compile each, untrained.
+
+**S8, 2026-11-28 to 2026-11-29 — the first full pre-training run on Urchinbot (120 epochs; model `m1-yolox-nano-conv-256-c1`).**
 YOLOX-Nano, plain first layer, 256 px tiles, one class "urchin", from scratch, seed 0, "standard + blur + haze",
 batch 32, on the Apple GPU (the D65 check passed: worst gradient difference 0.19 %). Data: a copy of `s8_squares`
 v2 in a scratch data folder (app on :8010, not Nick's app), whose outside data is Urchinbot (CC-BY-4.0): train
@@ -1356,6 +1838,10 @@ threads, low priority, memory guard 2 GB. Run record: `recipe.json` and `train.j
 | 30 | 5.38 | 0.557 | 0.320 |
 | 50 | 5.05 | 0.615 | 0.373 |
 | 65 | 4.88 | 0.643 | 0.386 |
+| 70 | 4.80 | 0.645 | 0.387 |
+| 90 | 4.64 | 0.660 | 0.394 |
+| 100 | 4.57 | 0.666 | 0.394 |
+| 120 | 4.52 | 0.677 | 0.392 |
 
 Validation is on 35,701 tiles holding 4,350 boxes, every 5 epochs, at the trainer's own threshold. Recall and
 precision still rise and the loss still falls, slowly (5.05 → 4.88 over the last 15 epochs).
@@ -1364,8 +1850,40 @@ With 7,913 photos at 32 a step (248 steps) that is about 2.7 s per step, close t
 the shrunk copies existed (TRACKER bite 4b), although the copies were made (9,644 files, 5.2 GB by `du` in the
 scratch cache). So reading the copies is not what sets the pace now; what does is not measured. The remaining 55
 epochs would take about 10 h at this pace. The run was paused at 9:41 AM on 2026-11-28 to give the GPU to the
-ReefCheck SAM job on Nick's app (job 111); it resumes when that job has ended. One run, n = 1: no claim about the
-recipe beyond "it learns".
+ReefCheck SAM job on Nick's app (job 111) and resumed at 4:31 AM on 2026-11-29, after that job had ended (epochs 1-65
+skipped as done). Epochs 66-120: 55 epochs in 10.4 h of epoch time (375-882 s, median 682 s; epoch 66, just after the
+resume, was the fastest), so the pace did not change. The job ended at 2:55 PM on 2026-11-29: 120 epochs in 22.2 h of
+epoch time (the job's own count: 80,353 s with both halves), `best.pt` and `last.pt` in `checkpoints/`. Over the
+second half recall rose 0.643 → 0.677 and precision stayed at about 0.39 (0.386 → 0.392, peak 0.396 at epoch 95);
+the loss fell 4.88 → 4.52, flattening (4.57 → 4.52 over the last 20 epochs). One run, n = 1: no claim about the
+recipe beyond "it learns", and nothing about how it does on Nick's frames.
+
+**S8, 2026-11-29 — what sets pre-training's pace (TRACKER S8).** A scratch copy of builder 4's run (`s8_squares` v2,
+7,913 Urchinbot photos, YOLOX-Nano 256, batch 32, "standard + blur + haze", 5 threads, the Apple GPU), its shrunk
+copies cloned, epoch orders 7 and 70 (a warm cache); probe scripts in `~/NereusData/urchin_detector_pipeline/
+scratch_s8_pace/` (not in git). Each stage timed after a GPU sync; medians over 10-20 steps after one warm-up step.
+
+| Stage of one step | SimOTA on the GPU (as run) | SimOTA on the CPU (the fix) |
+|---|---|---|
+| batch: decode copies + augment (5 threads) | 0.37-0.45 s | 0.38-0.46 s |
+| forward + loss (network alone: 0.018 s) | 1.05-1.20 s | 0.16-0.18 s |
+| backward | 0.10-0.12 s | 0.07 s |
+| optimizer + EMA | 0.02 s | 0.02 s |
+| **step** | **1.56-1.77 s** | **0.61-0.71 s** |
+| the trainer's own `run_epoch`, 40 steps, `nice 10` | 1.59 s | 0.70 s |
+
+One variable at a time: the CPU instead of the GPU for the whole step: 3.65 s (backward 2.2 s), so the GPU stays;
+`nice -n 10` against none: no difference (0.61 against 0.71 s, within the spread). A cProfile of the GPU forward
+put the time in YOLOX's `get_assignments` / `simota_matching` and `torch.topk`, once per image with boxes (19-24 of 32):
+small GPU operations, each waiting on the GPU. **The fix** (`app/train/yolox_mps.py`): for a batch on the Apple GPU the
+assignment (no gradient; YOLOX runs it under `no_grad`) runs on the CPU and only its results go back. On three batches
+with the trained `best.pt`: the same matches, the same loss to 6 decimals and gradients equal bit for bit. YOLOX's own
+"cpu" mode could not be used (it moves results back with `.cuda()`). The data is not what sets the pace: 0.4 s a batch,
+now most of what is left of a step.
+**Not explained:** builder 4's epochs without validation took a median of 655 s (2.65 s a step); the fastest took
+375 s (1.52 s a step, as measured here). What added about a second a step in most epochs was not measured (the laptop
+runs other sessions' suites and jobs; that is not shown to be the cause). At 0.7 s a step an epoch's training is about
+3 min; the next long run will show the real figure. n = 1 copy of one run: a measure of the step, not a promise.
 
 **S9 bite 1, 2026-11-27 — the evaluate job on a trained model. SYNTHETIC data only** (S8 builder 2's m4, YOLOX-Nano
 256, 400 epochs on `s8_squares` v1, a copy). Through `JobControl` as the app runs it, on the Apple GPU: 6 test frames,
@@ -1482,6 +2000,83 @@ Two of the 6 frames have no kelp (a dive slate, a sea lion); zero is right there
 "young kelp", kelp (area) "kelp". No prompt gives one mask per plant, so shoot counts will need review (S5).
 n = 6 frames; re-check on more restoration footage when Nick has it.
 
+
+**Card 43b fix** (Lead call, lead 6; QE 13's run check of card 43; builder 11): an AE3 several-models card whose "together" load failed went on one after the other, whose stage 2 loaded each model and made its input first; in 43b the first model then did not load in stage 3 ("Failed to allocate tensors"). Stage 2 now loads nothing: stage 3 loads a model, makes its input, runs it and frees both, one model at a time. The sequence was and is its own `mpremote exec` (no `resume`), so it starts after a soft reset. Its first load failing is "even one alone does not load"; a later one "did not load after them", and that model is then asked alone in a fresh exec (QE 14, PR 208 nit, D108): failing there too, the stop reads "even one alone does not load" (one kind only), else it stays a stall, left out of the headline. The agent copy's rig-log entry carries the sha256 of the agent and its pin files (QE 13's nit). The rerun of 43b tests the stage-2 change (the fresh exec was already there).
+
+**As built, D116 part 1** (S7 bench, builder 7; `card._images`, `outside.split_rows`, `Board.infer` /
+`FakeBoard.infer`, `worker._images_stage`, `app.evaluate.worker.cut`): the card form's "Real images after the windows"
+(split, count) makes an images card (refusals listed with every other card problem). The worker runs the images stage
+after the windows (and the "after" probe), before the end restore: for each model, each image is checked against its
+sha256, cut into D90's tiles and sent tile by tile (`board.infer`); `outputs/<model>/<n>.npz` holds one array per
+output with the tiles stacked, as the board returned them, and `images.jsonl` one line per model and image (scale,
+resized size, tile origins, shapes, dtypes, seconds). Pause is taken between images; Resume skips the images on disk.
+The card page shows the images row. Only the fake board answers `infer` (seeded int8 arrays, or a test's own
+function); the Pi, N6 and AE3 routes answer `not_built` until part 3.
+
+**As built, D116 part 3, the Pi** (builder 11; `PiBoard.infer`, the agent's `op_infer`, `bench_agent.tile_input`):
+the tile goes to the agent in the request's JSON line (base64, with its shape and sha256, checked on the Pi:
+`input_differs`); `tile_input` makes the model's input from it (NHWC or NCHW by the input's shape, raw 0-255 RGB as
+D55 calibrates, an integer input quantised by its own scale and zero point, rounded); LiteRT or ONNX Runtime runs it
+and every output goes back base64 with shape and dtype, in the runtime's output order; LiteRT's seeded input is put
+back afterwards; LiteRT's load answer (`io`) gives each tensor's scale and zero point, for part 2. Nothing is written on the Pi (no rig change). Checked on the laptop with real LiteRT: the agent's
+outputs equal the same interpreter's fed `tile_input`, byte for byte. The cameras: D116a.
+
+**As built, D116 part 2** (builder 11; `app/bench/score.py`, job kind `bench_score`, "Score the images" on the card
+page): Nick, in lead 6's chat (2026-11-29, 8:50 PM): "Yes, you can test split Urchinbot." So a card's split may be
+test, valid or train, test by default; every figure is labeled "Urchinbot test split, not your frames" and is never
+mixed into a dataset version's test figures. The job reads each image's saved outputs, dequantises them with the model
+file's own output scale and zero point (LiteRT's `io` from the load now carries them), puts them in the trainer's NCHW
+order by map size and decodes them with the trainer's `decode`; tiles are merged as the evaluate job does
+(`app.evaluate.worker.frame` fed the decoded tiles). The laptop's int8 reference is the bench agent itself on the
+laptop (fake unit, local transport, the conversion environment's LiteRT or ONNX Runtime) on the same tiles, so it runs
+the same input code as the Pi. Agreement: per output, the largest |board - laptop| in the file's integer steps and the
+values that differ; boxes: the laptop's boxes at the figures' threshold (0.3) matched by a board box of the same class
+at IoU 0.5, and the board's boxes with no laptop match. S9's figures (`metrics.figures`, no groups: Urchinbot has no
+site-and-date groups) for the board and the laptop int8 side by side, only for a one-class model (the outside labels
+are one class, "urchin"; builder's call); a model with more classes gets agreement only. A changed image or model file
+stops the job. Results: `<run>/score.json`, shown under the run on the card page. The job's parameter is
+`laptop_python`, not `python`: the job runner starts a worker with a job's `python` (found in the self-test).
+
+**D116 part 2, the reference for a camera run** (lead 6, after unit 1's card 21: LiteRT cannot load the AE3's Vela file,
+"Encountered unresolved custom op: ethos-u"; builder 11): the Pi runs the plain int8 file, so that file is its own
+reference. An N6 or AE3 file is compiled from its fit folder's `int8/model_int8.tflite`; `score.reference_file` finds the
+`targets/<camera>/fit.json` above the board file and uses that int8 file, refused unless its sha256 is the one fit.json
+records (`int8.tflite_sha256`). score.json and the card page name the reference.
+
+**Scoring a stopped run** (lead 6, after unit 1's card 24, an AE3 stall after 7 of 20 images; builder 11): only the
+images whose outputs are complete are scored (their images.jsonl line, written after the outputs file, and that file);
+score.json gives `images` and `of` per model, the card page says "k of n images" with why, the job's message "k of n";
+nothing is padded. "Score the images" is offered once a run has ended (any outcome but running) with at least one image.
+
+**The tile folder on every way out** (lead 6, QE 13's card 49 pre-review of card 24; builder 11): card 24 stopped in the
+images stage when the AE3's own way back failed (restore_failed). That path skipped the card's end step, so the app never
+asked to remove the RAM tile folder and logged nothing; the folder was gone by 1:10 AM all the same, by no code path of
+the app's (the agent removes it only in `tiles_clear`). Now `worker._clear_tiles` removes it, rig-logged, on every way
+out: the end step, a restore_failed stop, a refusal, any other error. A removal that fails is restore_failed and says so.
+
+**As built, D116a** (builder 11; `n6_board.camera_infer`, the agent's `camera_image_info` / `camera_images`,
+`IMAGE_INFO_SCRIPT`, `IMAGE_SCRIPT`; `Board.infer_tiles`, which the images stage now calls): the first image of a model
+asks the board once for ml.Model's tensors (shape, dtype, scale, zero point; one exec). Each image: the laptop makes the
+tiles' int8 bytes and sends each to the agent (`tile_put`, base64, its sha256 checked) into the run's RAM folder
+`urchin_tiles_<run>` (made once per run as a logged rig change, `tiles_dir`; the agent refuses when neither /dev/shm nor
+/tmp is a tmpfs), then the agent runs `mpremote connect <port> mount <folder> exec IMAGE_SCRIPT` and removes the image's
+tile files. The card's end step removes the folder (`tiles_clear`, logged) before the restore; a folder left behind is
+restore_failed. On the board: the model loads, one buffer of a tile's size is made, and per tile the file is read into
+it, its sha256 compared with the laptop's (a mismatch stops the exec before that predict: input_differs),
+`predict([fill], callback=raw)` run (`fill` copies the buffer into the input tensor; `raw` prints each output's values in chunks of 256);
+the outputs are packed on the Pi by OpenMV's dtype letter and go back base64. A failure says how many tiles came back
+whole and runs the card's way back, as a window's does (on the AE3 /flash route a board in its bootloader is then
+restore_failed). Each tile is given 30 s (a guess until the first card). Tests run the board script itself in CPython
+(`tests/fake_images.py`, stand-ins for ml, gc and ulab); that ulab yields Python ints when an int8 array is iterated is
+assumed there, not read: the first 1-image card shows it.
+
+**D116a, output lines** (lead 6, after unit 1's card 16 on the AE3: 96 of about 1,730 output lines arrived cut mid-line
+while the exec ended with exit 0; builder 11): each output line is `NV:<tile>,<output>,<chunk>,<8 hex of the payload's
+sha256>,<JSON list of 48 values>` (about 200 characters). The agent keeps only lines whose hash and length check, and runs
+the tiles with a missing or bad line again in a new exec over the same mounted tiles, printing only those chunks (at
+most 2 more execs; then script_failed with the count). An exit 0 whose last marker was cut is a missing line, not a
+fault. A tile whose sha256 differs on the board prints `NX:` and stops the exec (input_differs). Same on the N6; still no
+`tobytes` + base64.
 ### S5 bite 7 (D45): areas on the whole frame vs tiles; anemone prompts (2026-11-25)
 
 Real SAM 3 on the Apple GPU, 10 frames from 4 videos (Caspar South 2025, Fullers 2022, Mendocino 2025 at

@@ -17,7 +17,8 @@ from app import config
 from app.bench import card as cards
 from app.bench import run as runs
 from app.bench.board import (BAD_ANSWER, LOAD_FAILED, LOW_MEMORY, NO_ANSWER, NOT_BUILT, NOT_LOADED, READBACK,
-                             BOARD_RESET, INPUT_DIFFERS, RESTORE_FAILED, SCRIPT_FAILED, BoardError, Model, open_board)
+                             BOARD_RESET, INPUT_DIFFERS, NO_ROOM, RESTORE_FAILED, SCRIPT_FAILED, BoardError, Model,
+                             open_board)
 from app.bench.units import Refused
 from app.jobctl import worker as jw
 
@@ -32,6 +33,8 @@ HINTS = {   # D84: what to do after each stop rule
                 "report it; nothing more runs until it is understood",
     LOW_MEMORY: "the Pi had under 50 MB free (D89): find what uses its memory (another process?) before running again",
     NOT_BUILT: "this board's route is not built yet: use the fake board or wait for its bite",
+    NO_ROOM: "even one of the card's models alone does not fit in the board's memory, so they cannot run one after "
+             "the other: on this camera only one kind runs at a time, with a smaller candidate (S7 bite 6)",
     BOARD_RESET: "the N6 reset itself during the timing (its port dropped or it showed its bootloader); the job put "
                  "ROMFS0 back. The message names the last stage that answered: report it; the next card isolates that "
                  "stage (a vendor model already in /rom needs no write)",
@@ -141,11 +144,47 @@ def _put_back(run: dict) -> str:
     return f" ROMFS0 was put back from {run['restores'][-1].get('target', 'the backup')}."
 
 
+def _several(board, c: dict, folder: Path, run: dict, window: int) -> dict:
+    """S7 bite 6: one window of a several-models card, one line in several.jsonl. Loaded together while they fit; the
+    first `no_room` says why in run.json and every window from then on runs them one after the other."""
+    names = [m["name"] for m in c["models"]]
+    t = None
+    if run.setdefault("several", {}).get("mode") != "one after the other":
+        try:
+            t = {"mode": "together", **board.together(names, c["n"])}
+            run["several"]["mode"] = "together"
+        except BoardError as e:
+            if e.stop != NO_ROOM:
+                raise
+            run["several"] = {"mode": "one after the other", "why": str(e), "window": window}
+            _write(folder / "run.json", run)
+    if t is None:
+        t = {"mode": "one after the other", **board.sequence(names, c["n"])}
+    with open(folder / "several.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps({"window": window, "at": _now(), **t}) + "\n")
+    return t
+
+
 def _close(board) -> None:
     """End the agent's process on the Pi (a PiBoard); the fake board has nothing to close."""
     close = getattr(board, "close", None)
     if close:
         close()
+
+
+def _clear_tiles(board, run: dict):
+    """D116a (lead 6): the run's RAM tile folder removed, rig-logged (`clear_tiles`), on EVERY way out of a run, also
+    when the camera's own restore already failed (unit 1, card 24: that path skipped the end step, so the removal was
+    never asked or logged). Returns a BoardError when it was not removed, else None; asked at most once."""
+    if not getattr(board, "tiles_dir", None):
+        return None
+    try:
+        run["tiles_cleared"] = board.clear_tiles()
+        return None
+    except BoardError as e:
+        board.tiles_dir = None                       # not asked again; the error says it is left
+        run["tiles_cleared"] = {"removed": False, "error": str(e)}
+        return BoardError(RESTORE_FAILED, f"the RAM tile folder was not removed: {e}")
 
 
 def _end_restore(board, run: dict):
@@ -156,19 +195,177 @@ def _end_restore(board, run: dict):
         return None
     if not getattr(board, "reached", True) and not getattr(board, "image_on_board", False):
         return None                       # the board never answered: nothing to restore or reset (QE PR 126 nit 2)
+    cleared = _clear_tiles(board, run)              # D116a (lead 6): the run's RAM tile folder goes first
     try:
         if getattr(board, "image_on_board", False):
             board.restore()
         if getattr(board, "ended_in_exec", False):        # Q3 (QE PR 156): a fresh session lists /flash first
             run["end_listing"] = board.end_listing()
         run["finish"] = board.finish()
-        return None
+        return cleared
     except BoardError as e:
         if e.stop != RESTORE_FAILED:
             e = BoardError(e.stop, f"the end-of-card hard reset failed: {e}")
         return e
     finally:
         run["restores"] = list(getattr(board, "restores", []))
+
+
+def _start_meter(job, cfg, unit, c, folder, run, board=None):
+    """S7 bite 7 (D86): the unit's meter on the card's board, writing power.jsonl while the windows run; None (and
+    why, in run.json) when it is not measured. A several-models card is not metered yet."""
+    from app.bench import meter as meters
+    mc = cfg.bench.meters.get(unit.name)
+    why = "several-models runs are not metered yet" if c.get("several") else meters.why_not(mc, unit.name, c["board"])
+    if why:
+        run["meter_why"] = why
+        return None
+    if run.get("meter") and run["meter"] != mc.record(c["board"]):     # QE 13 (PR 176) nit 2: never mix two settings
+        raise RuntimeError(f"the meter for {unit.name} changed since this run started ({run['meter']} then, "
+                           f"{mc.record(c['board'])} now): not resumed, so its power.jsonl keeps one setting. Run the "
+                           "card again as a new run.")
+    try:                                  # a meter that cannot start is "not measured", never a failed card (D86)
+        m = meters.open_meter(mc, board=board, **job.get("fake_meter", {}))
+        m.start(folder / "power.jsonl", c["board"], mc.channels[c["board"]])
+    except (BoardError, ValueError) as e:
+        run["meter_why"] = f"the {mc.kind} meter did not start: {e}"
+        run.pop("meter", None)
+        _write(folder / "run.json", run)
+        return None
+    run["meter"] = mc.record(c["board"])
+    _write(folder / "run.json", run)
+    return m
+
+
+def _fake_settings(job, cfg, unit, c) -> dict:
+    """The fake board's settings from the job. With the fake meter on, a fake window lasts FAKE_WINDOW_S unless the
+    job says otherwise: the fake board answers at once, and a window shorter than one sample has no power rows."""
+    fake = dict(job.get("fake", {}))
+    if unit.fake and c["board"] in getattr(cfg.bench.meters.get(unit.name), "channels", {}) and not c.get("several"):
+        fake.setdefault("delay_s", FAKE_WINDOW_S)
+    return fake
+
+
+FAKE_WINDOW_S = 0.5
+
+
+def _images_stage(board, c: dict, folder: Path, ctl) -> bool:
+    """D116: after the seeded windows, each card image prepared for each model as the evaluate job does (D90:
+    `app.evaluate.worker.cut`, the model's eval factor and overlap, its canvas), every tile through the board, the raw
+    outputs saved on the laptop: outputs/<model>/<n>.npz (one array per output, tiles stacked) and a line in
+    images.jsonl. An image already on disk is skipped (Resume); the image file must still be the card's (sha256).
+    Returns True when Pause was asked (between images)."""
+    import time
+
+    import numpy as np
+
+    from app.evaluate.worker import cut
+    spec = c["images"]
+    board.run_tag = folder.name                    # D116a: names the run's RAM tile folder on a camera's Pi
+    done = {(x.get("model"), x.get("n")) for x in runs.windows_done(folder, "images.jsonl")}
+    total, i = len(spec["images"]) * len(c["models"]), len(done)
+    for m in c["models"]:
+        prep = spec["prep"][m["name"]]
+        (folder / "outputs" / m["name"]).mkdir(parents=True, exist_ok=True)
+        for n, im in enumerate(spec["images"]):
+            if (m["name"], n) in done:
+                continue
+            if ctl.pause_requested():
+                return True
+            if cards.sha256_file(im["path"]) != im["sha256"]:
+                raise RuntimeError(f"image {im['path']} changed since card {c['number']} was written; write a new card")
+            t0 = time.perf_counter()
+            sample = {"image": im["path"], "width": im["width"], "height": im["height"],
+                      "boxes": [[0, *b] for b in im["boxes"]]}
+            got, size, tiles_ = cut(sample, prep["factor"], prep["canvas"], prep["overlap"])
+            outs = board.infer_tiles(m["name"], [tile for _, _, tile in tiles_])
+            arrays = {f"out{k}": np.stack([o[k] for o in outs]) for k in range(len(outs[0]))}
+            rel = f"outputs/{m['name']}/{n}.npz"
+            tmp = folder / f"{rel}.tmp.npz"
+            np.savez(tmp, **arrays)
+            os.replace(tmp, folder / rel)
+            line = {"model": m["name"], "n": n, "file": im["file"], "sha256": im["sha256"], "scale": got["scale"],
+                    "resized": list(size), "tiles": [[ox, oy] for ox, oy, _ in tiles_], "outputs": rel,
+                    "shapes": {k: list(v.shape) for k, v in arrays.items()}, "dtypes": {k: str(v.dtype) for k, v in
+                                                                                   arrays.items()},
+                    "seconds": round(time.perf_counter() - t0, 3), "at": _now()}
+            with open(folder / "images.jsonl", "a", encoding="utf-8") as f:
+                f.write(json.dumps(line) + "\n")
+            i += 1
+            jw.emit("item", i=i, n=total, name=f"image {n + 1}, {m['name']}", seconds=line["seconds"])
+    return False
+
+
+def _idle_then_busy(meter) -> dict:
+    """Metered: wait for the idle baseline (10 s ending 1 s before the window), then stamp t0."""
+    if meter is None:
+        return {}
+    import time
+    time.sleep(meter.mc.idle_s + 1.0)
+    if meter.mc.kind == "fake":              # only the fake meter has this switch (QE 14, PR 177)
+        meter.busy = True                     # the fake meter shows the load while the window runs
+    return {"t0": round(time.time(), 3)}
+
+
+def _end_busy(meter, stamps: dict) -> dict:
+    if meter is None:
+        return stamps
+    import time
+    t1 = round(time.time(), 3)
+    if meter.mc.kind == "fake":              # only the fake meter has this switch (QE 14, PR 177)
+        meter.busy = False
+    return {**stamps, "t1": t1}
+
+
+def _stop_meter(meter) -> None:
+    if meter is not None:
+        meter.stop()
+
+
+def _meter_check(job, cfg, unit, c, folder, run) -> None:
+    """A known-load check card (D86): the meter on the board's channel for the card's seconds; pass or fail is saved
+    in bench/meter_checks.jsonl, and only a pass makes later runs on that channel "validated"."""
+    from app.bench import meter as meters
+    mc, want = cfg.bench.meters.get(unit.name), c["meter_check"]
+    why = meters.why_not(mc, unit.name, c["board"])
+    if not why and mc.channels[c["board"]] != want["channel"]:
+        why = f"the meter now lists channel {mc.channels[c['board']]} for the {c['board']}, not the card's {want['channel']}"
+    if why:
+        run.update(outcome="stopped: refused", ended=_now(), error=f"not run: {why}. Nothing was read.")
+        _write(folder / "run.json", run)
+        raise RuntimeError(f"the known-load check was not run: {why}. Write a new card.")
+    jw.emit("progress", message=f"reading the meter for {want['seconds']:g} s with {want['load_what']}")
+    session = None if mc.kind == "fake" else _agent_session(cfg, unit, folder)    # QE 14 (PR 194): the INA3221's
+    try:
+        result = meters.known_load(mc, c["board"], want["expected_mW"], want["tolerance_pct"], want["seconds"],
+                                   folder, session=session, **job.get("fake_meter", {}))
+    except (BoardError, ValueError) as e:
+        run.update(outcome="stopped: meter_failed", ended=_now(), error=f"the {mc.kind} meter did not start: {e}")
+        _write(folder / "run.json", run)
+        raise RuntimeError(f"the known-load check did not run: the {mc.kind} meter did not start: {e}. Nothing was "
+                           "saved as a check.") from None
+    finally:
+        _close(session)
+    result.update(at=_now(), load_what=want["load_what"], load_source=want.get("load_source"), card=c["number"],
+                  run_id=folder.name)
+    meters.save_check(cfg.data_dir, result)
+    run.update(outcome="done", ended=_now(), meter_check=result)
+    _write(folder / "run.json", run)
+    mean = "no rows" if result["mean_mW"] is None else f"{result['mean_mW']:.1f} mW"
+    jw.emit("done", message=f"known-load check {'PASS' if result['passed'] else 'FAIL'}: mean {mean} against "
+                            f"{want['expected_mW']:g} mW ± {want['tolerance_pct']:g} %")
+
+
+def _agent_session(cfg, unit, folder):
+    """The unit's bench agent alone (no board work, no runtime install), for a meter read on its Pi: a known-load
+    check card. The agent is copied first if it changed (its own logged rig change, as on any card)."""
+    from app.bench.pi_board import PiBoard
+    from app.bench.transport import SshTransport
+    session = PiBoard(unit, cfg.data_dir, SshTransport(unit, cfg.bench.field_units, log=folder / "agent.log"))
+    if not session.transport.agent_current():
+        session.install_agent()
+    session.hello = session.transport.start()
+    return session
 
 
 def _power_cycle(job, cfg, unit, folder, run) -> None:
@@ -223,9 +420,12 @@ def main() -> None:
     run["job_id"] = job.get("job_id")             # the page reads the job's state (a Cancel ends the worker at once)
     if c.get("power_cycle"):                          # the rig's power cycle (app/bench/power.py): no board is opened
         return _power_cycle(job, cfg, unit, folder, run)
+    if c.get("meter_check"):                          # S7 bite 7b: the meter's known-load check; no board is opened
+        return _meter_check(job, cfg, unit, c, folder, run)
     try:
         board = open_board(unit, c["board"], data_dir, bench=cfg.bench, log_dir=folder,
-                           **board_settings(c, unit), **job.get("fake", {}))
+                           each_inference=bool(c.get("each_inference")),
+                           **board_settings(c, unit), **_fake_settings(job, cfg, unit, c))
         run["board_info"] = board.info()
         if c.get("restore_only"):                         # the rehearsal card (N6; AE3, bite 5b-ii-b): the restore only
             r = board.restore_backup() if c["board"] == "ae3" else board.restore()
@@ -254,10 +454,15 @@ def main() -> None:
         done = {(w.get("window"), w.get("model")) for w in runs.windows_done(folder)}
         n_windows = c["windows"] + (1 if c.get("end_window") else 0)   # + the end window, timed apart (Lead call)
         total, i = n_windows * len(timed), len(done)
+        if c.get("several"):                              # S7 bite 6: one line per window for all the models
+            done = {(w.get("window"), m["name"]) for w in runs.several_done(folder) for m in timed}
+            total, i = n_windows, len(runs.several_done(folder))
         if c.get("probe_sessions") and c.get("probe_when") == "before" and not done:
             _sessions(board, c, folder, "before")      # Q0: after the copy, before any model work
+        meter = _start_meter(job, cfg, unit, c, folder, run, board)   # S7 bite 7 (D86): None = "not measured"
         for window in range(1, n_windows + 1):
             if ctl.pause_requested():                     # Pause after a window (D84)
+                _stop_meter(meter)
                 failed = _end_restore(board, run)         # an N6 is left as found; Resume loads again
                 if failed:
                     raise failed
@@ -266,27 +471,57 @@ def main() -> None:
                 _close(board)
                 jw.emit("paused")
                 return
+            if c.get("several"):
+                if (window, timed[0]["name"]) not in done:
+                    t = _several(board, c, folder, run, window)
+                    i += 1
+                    jw.emit("item", i=i, n=total, name=f"window {window}, {t['mode']}",
+                            seconds=round(runs.several_ms(t) / 1000, 3))
+                continue
             for m in timed:
                 if (window, m["name"]) in done:
                     continue
                 last = window == n_windows and m is timed[-1]
+                stamps = _idle_then_busy(meter)               # metered: the idle baseline, then t0 (laptop clock)
                 t = (board.time(m["name"], c["n"], last=True) if last and getattr(board, "end_in_exec", False)
                      else board.time(m["name"], c["n"]))       # Q3: the AE3's last timing also ends the card
+                stamps = _end_busy(meter, stamps)
+                each = t.pop("ms_each", None)                 # lead 6: the list apart, its figures in the line
+                if each is not None:
+                    t.update(runs.each_figures(each))
+                    with open(folder / "inferences.jsonl", "a", encoding="utf-8") as f:
+                        f.write(json.dumps({"window": window, "model": m["name"], "ms_each": each}) + "\n")
                 with open(folder / "timing.jsonl", "a", encoding="utf-8") as f:
-                    f.write(json.dumps({"window": window, "model": m["name"], "at": _now(), **t,
+                    f.write(json.dumps({"window": window, "model": m["name"], "at": _now(), **t, **stamps,
                                         **({"end_window": True} if window > c["windows"] else {})}) + "\n")
                 i += 1
                 jw.emit("item", i=i, n=total, name=f"window {window}, {m['name']}",
                         seconds=round(t["ms_mean"] * t["n"] / 1000, 3))
         if c.get("probe_sessions") and c.get("probe_when") == "after":
             _sessions(board, c, folder, "after")       # Q1/Q2: after the windows, before the end step
+        if c.get("images") and _images_stage(board, c, folder, ctl):     # D116: a stage of its own, after the windows
+            _stop_meter(meter)
+            failed = _end_restore(board, run)
+            if failed:
+                raise failed
+            run["outcome"] = "paused"
+            _write(folder / "run.json", run)
+            _close(board)
+            jw.emit("paused")
+            return
+        _stop_meter(locals().get("meter"))
     except BoardError as e:
+        _stop_meter(locals().get("meter"))
         board = locals().get("board")
         if e.stop != RESTORE_FAILED:                      # a failed restore is not tried twice
             failed = _end_restore(board, run)
             if failed:
                 e = BoardError(failed.stop, f"{e} — and then the end of the card did not finish: {failed}",
                                e.detail)          # QE 11, card 8: run.json keeps the first error's stage
+        else:                                             # card 24: the tile folder still goes, logged
+            left = _clear_tiles(board, run)
+            if left:
+                e = BoardError(e.stop, f"{e} — and {left}", e.detail)
         _close(board)
         if e.detail.get("stage_failed"):                  # the N6's stages: which one, and the last that answered
             run["stage"] = {k: e.detail[k] for k in ("stage_failed", "stage_name", "last_stage", "printed")
@@ -297,11 +532,17 @@ def main() -> None:
         raise RuntimeError(f"stop rule {e.stop}: {e}. Next: {hint(e.stop, run)}. "
                            "The windows already timed are kept.") from None
     except Refused as e:                  # e.g. the alias now resolves to a field unit (QE PR 112 nit 2)
+        _stop_meter(locals().get("meter"))
+        try:
+            _clear_tiles(locals().get("board"), run)
+        except Refused:
+            pass
         _close(locals().get("board"))
         run.update(outcome="stopped: refused", ended=_now(), error=str(e))
         _write(folder / "run.json", run)
         raise RuntimeError(f"refused: {e} Nothing more was done on the unit; the windows already timed are kept.") from None
     except Exception as e:                # QE PR 123: any other exit (a full disk, a bad answer) still ends restored (D82c)
+        _stop_meter(locals().get("meter"))
         board = locals().get("board")
         failed = _end_restore(board, run)
         _close(board)
@@ -324,8 +565,14 @@ def main() -> None:
                            f"hard reset) did not finish: {failed}. Next: {hint(failed.stop, {**run, "error": str(failed)})}.") from None
     run.update(outcome="done", ended=_now())
     _write(folder / "run.json", run)
+    if c.get("several"):
+        v = runs.several_summary(folder)
+        return jw.emit("done", message=f"{v['mode']}: median {v['median_ms']:.2f} ms for one inference of each model over "
+                                       f"{v['windows']} windows, peak {v['peak_bytes']} B" if v["median_ms"] is not None
+                       else f"{v['mode']}: {v['windows']} windows")
     s = runs.summary(folder)["models"]
-    jw.emit("done", message="; ".join(f"{k}: median {v['median_ms']:.2f} ms over {v['windows']} windows"
+    jw.emit("done", message="; ".join(f"{k}: median {v['median_ms']:.2f} ms over {v['windows']} windows" + (
+        f", {v['energy']['gross_mJ']:.2f} mJ gross per inference" if v["energy"].get("gross_mJ") is not None else "")
                                       for k, v in s.items() if v["median_ms"] is not None) or "done")
 
 

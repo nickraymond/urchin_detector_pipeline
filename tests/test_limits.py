@@ -76,8 +76,9 @@ def test_a_job_runs_with_and_records_its_limits(jc, tmp_path):
     assert env["nice"] == os.nice(0) + 10                        # nice -n 10
     assert (env["omp"], env["mkl"]) == ("2", "2") and env["limits"]["threads"] == 2
     assert job["limits"]["threads"] == 2 and job["limits"]["pause_s"] == 0.3
-    stamps = [float(l.split()[2]) for l in (tmp_path / "out" / "writes.log").read_text().splitlines()]
-    assert all(b - a >= 0.3 for a, b in zip(stamps, stamps[1:]))   # the pause between items
+    # the pause between items, on the monotonic stamps (TRACKER's flake: ms-rounded epoch stamps lose the margin)
+    stamps = [float(l.split()[3]) for l in (tmp_path / "out" / "writes.log").read_text().splitlines()]
+    assert len(stamps) == 3 and all(b - a >= 0.3 for a, b in zip(stamps, stamps[1:]))
     # a job started after a change uses the new limits; the old row keeps its own
     limits.save(jc.root, good(threads=1, low_priority=False))
     (tmp_path / "out" / "writes.log").unlink()
