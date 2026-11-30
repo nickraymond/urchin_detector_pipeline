@@ -161,7 +161,16 @@ table.jobs progress { width: 110px; }
 button.primary { background: #2e7d32; color: #fff; border-color: #2e7d32; font-weight: 600; }
 .job-banner { margin: 8px 0; }
 /* Label review (S5 bite 3a): the review panel inside the large viewer */
-.viewer .v-review { position: absolute; z-index: 1; top: 52px; left: 12px; width: 290px; padding: 8px 10px; border-radius: 6px; background: rgba(0, 0, 0, .65); color: #eee; font-size: 13px; }
+/* the panel is a side bar on the right (Nick 2026-11-30: the image is never covered); viewer.js fits the
+   picture in the width left of it (data-inset), --side moves the buttons on the image clear of it */
+.viewer .v-review { position: absolute; z-index: 3; top: 0; right: 0; bottom: 0; width: 300px; box-sizing: border-box; overflow-y: auto; padding: 8px 10px; background: #262626; border-left: 1px solid #444; color: #eee; font-size: 13px; }
+.viewer.has-side .v-next { right: calc(var(--side, 0px) + 12px); }
+.viewer.has-side .v-close { right: calc(var(--side, 0px) + 12px); }
+.viewer.has-side .v-masks { top: 12px; right: calc(var(--side, 0px) + 112px); font-size: 14px; padding: 6px 12px; }
+.viewer.has-side.has-legend .v-caption { max-width: calc(100% - var(--side, 0px) - 300px); }
+.viewer .v-review .v-legend { position: static; display: flex; flex-wrap: wrap; justify-content: flex-start; margin: 6px 0; padding: 0; background: none; }
+.viewer .v-review .rv-noobj { margin: 4px 0; padding: 14px 8px; border: 1px dashed #666; border-radius: 4px; color: #bbb; text-align: center; }
+.viewer .v-review .hint { color: #aaa; }
 .viewer .v-review .rv-row { margin: 4px 0; }
 .viewer .v-review button { position: static; background: rgba(255, 255, 255, .92); color: #222; padding: 3px 8px; margin: 2px 2px 2px 0; }
 .viewer .v-review button:disabled { opacity: .5; cursor: default; }
@@ -171,11 +180,12 @@ button.primary { background: #2e7d32; color: #fff; border-color: #2e7d32; font-w
 .viewer .v-review .rv-msg.ok { color: #9fe39f; }
 #label-frames tr.current td { background: #fff7d6; }
 .viewer .v-review .rv-toggle { float: right; margin: -2px -4px 0 0; }
-.viewer .v-review.collapsed { width: auto; }
+.viewer .v-review.collapsed { width: 34px; padding: 8px 3px; overflow: hidden; }
 .viewer .v-review.collapsed > :not(.rv-toggle) { display: none; }
-.viewer .v-review.collapsed .rv-toggle { float: none; margin: 0; }
+.viewer .v-review.collapsed .rv-toggle { float: none; margin: 0; writing-mode: vertical-rl; padding: 8px 3px; }
 .viewer .v-review #rv-checked label { display: inline-block; margin-right: 6px; white-space: nowrap; }
 #label-totals progress { width: 120px; }
+.viewer .v-review img.rv-closeup[hidden] { display: none; }   /* else display: block shows an old or broken picture */
 .viewer .v-review img.rv-closeup { position: static; transform: none; display: block; width: 100%; max-width: 100%; margin: 4px 0; border-radius: 4px; cursor: default; }
 .viewer .v-review .rv-type .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 3px; }
 /* Export page (S5 bite 6) */

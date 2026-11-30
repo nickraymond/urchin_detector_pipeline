@@ -290,6 +290,11 @@ start 2 minutes ahead with "Keep laptop awake" on, wait, read the summary page.
 Design: DESIGN §Planned for S5; Lead calls D40–D46 (they answer SPEC Q9 and Q11). One draft PR per bite, about
 300 lines each. Bites 1–2 are backend only (new files), so they can run while S4's last bites touch the pages.
 
+**Review page fixes from Nick's reefcheck_r1 review (builder 12, D119; Nick 2026-11-30, mock approved)**
+- [~] side bar panel that never covers the frame, folds to a strip; legend inside it
+- [~] close-up emptied on a frame change, then the frame's first object or "No objects on this frame"
+- [~] close-up zoom `[` `]`; Space hides all masks; Enter again ticks every class, once more opens the next to do
+
 **Carried from S4's test (S4 builder, its bite 6c)** (Nick, lead chat 2026-11-25, 9:55–10:14 PM; PR 45)
 - [x] "Labelled so far" on the Labeling page: each frame appears as soon as SAM finishes it, newest first, drawn
       like the preview tiles (overlay, class legend, large viewer with < >), Pause / Cancel next to it; it stays

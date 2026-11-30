@@ -2,6 +2,7 @@
 (tests/fake_sam.py): page, frame view, picture modes, click-to-select, actions with refusals."""
 
 import io
+import json
 
 from PIL import Image
 
@@ -221,3 +222,40 @@ def test_most_sam_objects_first_with_the_running_count_toward_the_target(tmp_pat
     assert "Unknown sort &#39;sam-x&#39;" in client.get("/p/p/labels?sort=sam-x").text
     assert "No object class with id 9" in client.get("/p/p/labels?sort=sam-9").text      # kelp is an area
 
+
+
+def test_side_panel_raw_frame_closeup_zoom_and_enter_again(tmp_path):
+    """Nick 2026-11-30: the panel is a side bar; Space shows the raw frame (mode none, no selection
+    outline); [ ] zoom the close-up around the mask; Enter on an accepted frame ticks every class."""
+    from app.stages import review_labels
+    client, folder = labeled(tmp_path)
+    page = client.get("/p/p/labels").text
+    for part in ('class="viewer has-legend has-side"', 'id="rv-noobj"', 'id="rv-masks"', 'id="rv-masks-top"',
+                 'data-cz="1"', "<b>Space</b>", 'id="rv-legend"'):
+        assert part in page, part
+    assert page.index('id="review-panel"') < page.index('id="rv-legend"')   # the legend is in the panel
+    v = client.get(f"/p/p/labels/frame/{F}").json()
+    m = v["untagged"][0]
+    pic = lambda q: Image.open(io.BytesIO(client.get(f"/p/p/labels/picture/{F}?{q}").content)).convert("L")
+    raw, raw_sel, drawn = pic("mode=none"), pic(f"mode=none&sel={m}"), pic("mode=all")
+    assert raw.tobytes() == raw_sel.tobytes()          # no outline on the raw frame
+    assert raw.tobytes() != drawn.tobytes()
+    # close-up zoom: a smaller crop around the mask's centre, inside the frame; unknown zooms are 1x
+    box, W, H = [960, 300, 1060, 400], 1920, 1080
+    r1, r2, r8 = (review_labels.closeup_rect(box, W, H, z) for z in (1, 2, 8))
+    assert abs((r2[2] - r2[0]) * 2 - (r1[2] - r1[0])) <= 2
+    assert r8[2] - r8[0] >= 32
+    assert all(0 <= r[0] < r[2] <= W and 0 <= r[1] < r[3] <= H for r in (r1, r2, r8))
+    assert abs((r2[0] + r2[2]) / 2 - 1010) <= 1 and abs((r2[1] + r2[3]) / 2 - 350) <= 1
+    c1, c2, c3 = (client.get(f"/p/p/labels/closeup/{F}?mask={m}&zoom={z}").content for z in (1, 2, 3))
+    assert c1 != c2 and c1 == c3 and Image.open(io.BytesIO(c2)).width == 480
+    # Enter again: every class fully checked in one step; Z takes it back
+    for mid in v["untagged"]:
+        client.post(f"/p/p/labels/act/{F}", json={"action": "class", "mask_ids": [mid], "class_id": 1})
+    before = client.post(f"/p/p/labels/act/{F}", json={"action": "accept"}).json()["state"]["checked"]
+    r = client.post(f"/p/p/labels/act/{F}", json={"action": "checked_all"}).json()
+    ids = sorted(c["id"] for c in json.loads(page.split('id="review-data">')[1].split("</script>")[0])["class_info"])
+    assert r["note"] == "fully checked for every class" and r["state"]["checked"] == ids
+    assert r["state"]["accepted"]
+    r = client.post(f"/p/p/labels/act/{F}", json={"action": "undo"}).json()
+    assert r["state"]["checked"] == before and r["state"]["accepted"]

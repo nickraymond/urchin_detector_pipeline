@@ -1198,10 +1198,11 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         return with_project(request, name, work)
 
     @app.get("/p/{name}/labels/closeup/{file}")
-    def labels_closeup(request: Request, name: str, file: str, mask: int):
+    def labels_closeup(request: Request, name: str, file: str, mask: int, zoom: int = 1):
         def work(cfg, info, conn):
             cl = review_classes(info)
-            data = (review_labels.closeup(info["folder"], conn, file, cl, mask)
+            z = zoom if zoom in review_labels.CLOSEUP_ZOOMS else 1
+            data = (review_labels.closeup(info["folder"], conn, file, cl, mask, z)
                     if cl and review_frame_ok(conn, file) else None)
             if data is None:
                 return PlainTextResponse("not found", status_code=404)

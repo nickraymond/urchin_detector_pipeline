@@ -20,8 +20,9 @@
 <p>No labeled frames yet: run SAM on the <a href="/p/{{ info.name }}/labeling">Labeling page</a> first.</p>
 {% else %}
 <p class="hint">Open a frame to review it in the large viewer. Click a mask to select it (white outline); pick its
-  class in the box, <b>X</b> deletes it, <b>Enter</b> accepts the frame (and ticks "fully checked" for the urchin types and sea star unless you unticked one), <b>Z</b> undoes the last step on this
-  frame, <b>`</b> hides the panel, <b>Tab</b> jumps to the next untagged urchin and zooms on it, the urchin
+  class in the box, <b>X</b> deletes it, <b>Enter</b> accepts the frame (and ticks "fully checked" for the urchin types and sea star unless you unticked one),
+  <b>Enter</b> again ticks "fully checked" for every class, and once more opens the next frame to do, <b>Z</b> undoes the last step on this
+  frame, <b>`</b> hides the side panel, <b>Space</b> hides all masks (the raw frame), <b>[</b> <b>]</b> zoom the close-up, <b>Tab</b> jumps to the next untagged urchin and zooms on it, the urchin
   type keys (<b>P</b> purple, <b>R</b> red, <b>B</b> black: the first letter of each type) tag the selected urchin and
   move on, "Tag all remaining" tags the rest at once, <b>F</b> full screen, &larr; &rarr; the other frames. A frame with an untagged urchin (grey) cannot be
   accepted. Only accepted frames are exported.</p>
@@ -70,14 +71,16 @@
   </tbody>
 </table>
 
-<div class="viewer has-legend" id="viewer" hidden>
+<div class="viewer has-legend has-side" id="viewer" hidden>
   <button class="v-close" data-v="close" title="Close (Esc)">&times; Close</button>
+  <button type="button" class="v-masks" id="rv-masks-top" title="Hide or show all masks (Space)">Masks: on (Space)</button>
   <button class="v-prev" data-v="prev" title="Previous frame (&larr;)">&lsaquo;</button>
   <img alt="">
   <button class="v-next" data-v="next" title="Next frame (&rarr;)">&rsaquo;</button>
   <p class="v-caption"></p>
   <div class="v-review" id="review-panel">
-    <button type="button" class="rv-toggle" data-rv-toggle title="Hide or show this panel (`)">Review ▾</button>
+    <button type="button" class="rv-toggle" data-rv-toggle title="Hide or show this panel (`)">Hide ▸ (`)</button>
+    <div class="legend v-legend" id="rv-legend"></div>
     <div class="rv-row">
       {% for m, label in [("all", "all"), ("objects", "objects only"), ("areas", "areas only"), ("map", "final class map")] %}
       <label><input type="radio" name="rv-mode" value="{{ m }}"{% if m == "all" %} checked{% endif %}> {{ label }}</label>
@@ -91,11 +94,16 @@
       <button type="button" class="rv-add" id="rv-add">Add a missed object</button>
       <select id="rv-add-class">{% for c in class_list if c.kind == "object" %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select></div>
     <img class="rv-closeup" id="rv-closeup" alt="close-up of the selected mask" hidden>
+    <p class="rv-noobj" id="rv-noobj" hidden></p>
+    <div class="rv-row" title="Zoom the close-up on the selected mask ([ and ])">Close-up zoom
+      <button type="button" data-cz="-1">&minus;</button><b id="rv-cz">1×</b><button type="button" data-cz="1">+</button>
+      <span class="hint">([ ])</span></div>
+    <div class="rv-row"><button type="button" id="rv-masks" title="Hide or show all masks on the large view (Space)">Hide all masks (Space)</button></div>
     <div class="rv-row"><input type="search" id="rv-class" list="rv-classes" placeholder="class for the selected mask" disabled>
       <datalist id="rv-classes"></datalist></div>
     <div class="rv-row">
       <button type="button" data-rv="delete" disabled title="Delete the selected mask (X)">Delete (X)</button>
-      <button type="button" data-rv="accept" title="Accept this frame (Enter)">Accept (Enter)</button>
+      <button type="button" data-rv="accept" title="Accept this frame (Enter; Enter again: fully checked for every class)">Accept (Enter)</button>
       <button type="button" data-rv="reopen" hidden>Back to do</button>
       <button type="button" data-rv="undo" title="Undo the last step on this frame (Z)">Undo (Z)</button>
     </div>
@@ -109,7 +117,6 @@
     <div class="rv-row rv-status" id="rv-status"></div>
     <div class="rv-row rv-msg" id="rv-msg" role="status"></div>
   </div>
-  <div class="legend v-legend" id="rv-legend"></div>
 </div>
 <script type="application/json" id="frame-list">{{ {
   "base": "/p/" ~ info.name ~ "/labels/picture/",
