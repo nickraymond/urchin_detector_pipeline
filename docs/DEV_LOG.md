@@ -17,6 +17,18 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-29 — Sprint S8 — Carried QE items from PRs 65 and 71 (builder 8)
+**Branch:** sprint/8-qe-carried-2
+**Done:**
+- A box left under 8 px after the crop becomes an ignore region instead of background.
+- The recipe records `augment_key` beside the preset's name.
+- The Datasets page's "what training will see" is cached per version, pick and file state.
+**Broke/surprised us:** nothing. Training samples change where a box was cut under 8 px (by design), so a run from
+before this does not replay byte for byte.
+**Next:** lead 6's next item.
+
+---
+
 ## 2026-11-29 — Sprint S7 — Each inference kept, and builder 6's session end (S7 builder 6)
 **Branch:** sprint/7-per-inference
 **Done:** a card option keeps each inference's time on the board (N6, AE3, Pi, fake): p50, p95, p99 and the slow ones

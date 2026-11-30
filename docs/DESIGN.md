@@ -628,7 +628,9 @@ came out differently:
   fully checked: they train in full and are the only ones validated on) and boxes-only ones (only some
   checked: they train on their labeled boxes, never as "nothing here"). The trainer, the Train page's check
   before Run and the Datasets page's "what training will see" all call it, so the page's counts are the
-  trainer's. In the trainer the boxes-only rule is one small module, `BoxesOnlyBCE`, put in place of YOLOX's
+  trainer's. The page builds each version's view once per process (`view.cached_view`, QE PR 65). The key is the
+  version, its manifest hash, the detector file's size and time, and the class pick, so a version edited by hand
+  is read again; at most 64 views are kept. In the trainer the boxes-only rule is one small module, `BoxesOnlyBCE`, put in place of YOLOX's
   `bcewithlog_loss`: for a flagged image it zeroes the objectness loss on every anchor without an object. It
   relies on YOLOX's loss calling the objectness loss first, over every anchor, and stops the run with a
   clear error if that is no longer so. A labeled box of a class that is not fully checked on a frame is not
@@ -667,7 +669,11 @@ came out differently:
   per epoch, frames used and left out, library versions, YOLOX's commit, `start_used`, `outside_used`).
 - **Samples (bite 4b).** numpy, Pillow and scipy only (no OpenCV in the sample path): scale so the median
   box is 24–64 px, a canvas-sized crop aimed at a box (15 % anywhere), flip, HSV jitter, blur and haze on
-  their own random streams. Presets: "standard + blur + haze" (default), "standard", "none". Order and
+  their own random streams. Presets: "standard + blur + haze" (default), "standard", "none". A recipe records
+  the preset by name (`train.augment`) and by a stable key (`train.augment_key`: `standard_blur_haze`, `standard`,
+  `none`; QE PR 71). A box left under 8 px on a side after the crop (cut by the edge, or small) is no target, and
+  its part on the canvas becomes an ignore region, painted grey by the trainer. Before, it was dropped, and its
+  pixels taught "nothing here" (QE PR 71). Order and
   augmentation are fixed by (seed, epoch, index), which is what lets a paused run end with the same weights
   as an unpaused one (tested on the CPU).
 - **Mosaic (TRACKER S8).** A recipe option, `train.mosaic` (a chance from 0 to 1, default 0: off until measured), with
