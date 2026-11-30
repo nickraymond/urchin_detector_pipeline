@@ -131,6 +131,8 @@ def main() -> None:
             "eval_overlap_capped": job["eval_overlap_capped"], "canvas": canvas, "threshold": runs.THRESHOLD,
             "score_floor": runs.SCORE_FLOOR, "nms_iou": runs.NMS_IOU, "predictor": job["predictor"],
             "device": getattr(predictor, "device", ""), "code": code_version(), "started": started, "ended": _now()}
+    if hasattr(predictor, "network_attempts"):  # S9 bite 6b: a predictor run with the network refused says so
+        body["network_attempts"] = len(predictor.network_attempts)
     if test_ids != ids:                         # S9 bite 5b: class_ids are the test set's (they key its frames)
         body["model_class_ids"], body["scored_class_ids"] = ids, scored
     if width:

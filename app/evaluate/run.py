@@ -21,7 +21,8 @@ from app.datasets import loaders, versions
 from app.jobctl import JobError, Kind
 from app.train import models, tiles
 
-PREDICTORS = {"yolox": "app.evaluate.yolox:Predictor"}      # recipe train.trainer -> its predictor
+PREDICTORS = {"yolox": "app.evaluate.yolox:Predictor",      # recipe train.trainer -> its predictor
+              "rfdetr": "app.evaluate.rfdetr:Predictor"}    # S9 bite 6b: runs in RF-DETR's tool environment
 THRESHOLD = 0.3          # D91: the figures' score threshold (the trainer's validation one); never tuned on test
 SCORE_FLOOR = 0.01       # predictions are kept down to this score, for mAP50 over all scores (D91)
 NMS_IOU = 0.45           # the trainer's (app/train/yolox.py)
@@ -204,6 +205,7 @@ def params(folder: Path, model_id: str, predictor: str | None = None, sensor_wid
                        "evals are never overwritten.")
     return {"folder": str(folder), "model_id": model_id, "version": version, "class_ids": ids, "key": key,
             "frames": len(frames), "predictor": predictor or PREDICTORS[train["trainer"]],
+            "trainer": train.get("trainer"),
             **on, **(sensor or scale_for(folder, train))}
 
 
@@ -263,5 +265,14 @@ def progress(p: dict) -> tuple[int, int]:
     return len(set(done_files(eval_dir(p["folder"], p["model_id"], p["key"])))), int(p["frames"])
 
 
+def prepare(p: dict) -> dict:
+    """The job file; a model whose trainer lives in a tool environment (S9 bite 6b: RF-DETR) is evaluated on that
+    environment's python, as it was trained (app/train/job.py TOOL_ENVS)."""
+    from app.train import job as train_job
+    python = None if p.get("predictor") != PREDICTORS.get(p.get("trainer")) else \
+        train_job.tool_python(p.get("trainer"), p.get("tools_dir"))
+    return {**p, **({"python": python} if python else {})}
+
+
 def evaluate_kind() -> Kind:
-    return Kind("evaluate", module="app.evaluate.worker", progress=progress, item="frame")
+    return Kind("evaluate", module="app.evaluate.worker", prepare=prepare, progress=progress, item="frame")
