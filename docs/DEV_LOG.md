@@ -17,6 +17,17 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-29 — Sprint S8 — Mosaic as a recipe option, off by default (builder 8)
+**Branch:** sprint/8-mosaic
+**Done:** `samples.make` can quilt four frames (the earlier v2 `_mosaic`, reused), on its own random stream; the
+recipe keeps `mosaic` (default 0) and `mosaic_off_last` (10); the trainer draws a mosaic's frames from the same kind
+(fully checked or boxes-only) and stops it for the last 10 epochs; the Train page has the field (YOLOX only).
+**Broke/surprised us:** the earlier mosaic kept whole boxes of a frame whose pasted part was cut, so a box could sit on
+a neighbour's pixels; here each box is cut to its pasted part (a synthetic test checks every box sits on its own colour).
+**Next:** measure it on a real run (S9), then decide the default.
+
+---
+
 ## 2026-11-29 — Sprint S8 — QE PR 120's cache points and the test_limits flake (builder 8)
 **Branch:** sprint/8-qe-carried
 **Done:**
