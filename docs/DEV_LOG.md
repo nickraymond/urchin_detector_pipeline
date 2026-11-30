@@ -25,6 +25,34 @@ dfu-util's line and the udev-rule recovery, not "did not appear within 60 s". Fa
 never appeared.
 **Next:** the udev rule card (lead 6), then 37a again as a new card.
 
+## 2026-11-29 — Sprint S9 — Bite 6: RF-DETR Nano as a laptop reference (S9 builder 7)
+**Branches:** sprint/9-rfdetr (6a, PR 181, merged), sprint/9-rfdetr-eval (6b, PR 182); before them, sprint/9-compare-shared
+(PR 179, QE's 175 nit: the side by side counts only the classes every model scored)
+**Done:** 6a RF-DETR Nano on the Train page (256 / 384 px, from scratch), trained on the CPU in its tool environment
+(the train job runs on that environment's python; the trainer is the YOLOX trainer's loop with RF-DETR's network, loss and
+optimizer groups), with the network refused and counted (QE PR 181), D94a (partly checked frames left out, recorded and
+named on Compare). 6b its predictor, in the same environment, so it lines up on the Compare page. Self-test on the scratch
+app: Estimate (43 s per epoch on 84 synthetic frames), two 1-epoch runs, both evaluated, Compare with differences,
+charts and verdicts.
+**Broke/surprised us:** the Apple GPU aborts inside RF-DETR's training step (CPU only). RF-DETR's `training` package
+imports PyTorch Lightning, which the tool environment does not have (its param groups are loaded by file). The test
+fixture's 5 px urchins fall under the sampler's 8 px minimum at a 128 px canvas, so a separate in-environment check runs
+on 50 px boxes. I once edited bite 6 files in PR 179's checkout while its suite ran; that run was discarded and 179's
+suite run again in a clean worktree.
+**Next:** QE on 182. RF-DETR's published COCO weights wait for Nick (via lead 6); until then, scratch only.
+
+---
+
+## 2026-11-29 — Sprint S8 — The full pre-training run on Urchinbot is done (S7 builder 4)
+**Branch:** sprint/8-pretrain-result
+**Done:**
+- Job 2 (scratch app on :8010) was resumed at 4:31 AM, after the ReefCheck SAM job on Nick's app had ended. It finished
+  at 2:55 PM: 120 epochs, model `m1-yolox-nano-conv-256-c1`, val recall 0.677, precision 0.392, loss 4.52.
+- DESIGN §Bench results has the second half (epochs 66-120: 10.4 h, median 682 s an epoch; 22.2 h in all). TRACKER
+  S8's "a full pre-training run on Urchinbot" is closed.
+**Broke/surprised us:** nothing. The pace did not change after the resume, so the open pace item stands.
+**Next:** S8's pre-training pace item (what sets about 2.7 s per step), before the next long run.
+
 ## 2026-11-29 — Sprint S7 — Docs: telemetry item closed, the n = 2 sweep, D109-D112 (builder 8)
 **Branch:** sprint/7-docs-n2
 **Done:**
