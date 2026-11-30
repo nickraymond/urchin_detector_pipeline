@@ -17,6 +17,16 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-29 — Sprint S11 — A trained model converted for Pi / N6 / AE3 (builder 9)
+**Branch:** sprint/11-trained-fit (PR 202)
+**Done:** "Fit to cameras" on the model list: a trained YOLOX detector's best.pt is exported at 192 / 256 / 320 / 416
+px into `models/<id>/fit/<key>/` and calibrated on 100 tiles of its own training split, cut as the evaluate job cuts a
+frame. The Pi's QDQ file uses the same tiles. fit.json names the weights (sha256) and the calibration set. m1: all 12
+cells convert, placement as the untrained Nano at every size.
+**Broke/surprised us:** a 192 px file made a second time (after the pre-seed file fix) has a different sha256; cause
+not known (the pre-seed file or onnx2tf's own run-to-run variation).
+**Next:** m2 and m3 when their training ends; evaluate the 8-bit files on the laptop (S11 item 1's second half).
+
 ## 2026-11-29 — Sprints S10 and S7 — Segmenter (bites 1-2b) and D116 part 1 (S9 builder 7, rotating)
 **Branches:** sprint/10-segmenter (PR 191, merged), sprint/10-segmenter-page (PR 193, merged), sprint/10-segmenter-eval
 (PR 196), sprint/8-gpu-test-import (PR 189), sprint/7-bench-images (PR 199)

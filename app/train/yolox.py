@@ -104,6 +104,37 @@ class BoxesOnlyBCE(torch.nn.Module):
         return loss
 
 
+def outside_samples(folder: Path, version: int, outside_dir) -> tuple[dict, list[dict]]:
+    """Every outside source of a version as one class (index 0): ({"train": [...], "valid": [...]} samples as the
+    trainer reads them, [{key, licence, attribution}] per source). Also S11's calibration tiles (app/fit/trained.py)."""
+    from app.datasets import outside, versions
+    manifest, _ = loaders.load(folder, version)
+    entries = manifest.get("outside") or []
+    if not entries or not outside_dir:
+        raise RuntimeError(
+            f"Dataset version {version} holds no outside data, or outside_data_dir is not set "
+            "in config.local.toml: a run on outside data needs both.")
+    vdir = versions.root(folder) / f"v{int(version)}"
+    # shrunk copies of the outside photos (12 MP JPEG decoding was most of a step's time): in the data
+    # folder, never in the outside folder, which is read-only (TRACKER S8)
+    cache = outside_cache(folder)
+    got, used = {"train": [], "valid": []}, []
+    for e in entries:
+        if not outside.BY_KEY.get(e["key"], {}).get("allowed"):
+            raise RuntimeError(f"{e['key']} is not an allowed outside source.")
+        rows = vdir / "outside" / e["rows"]       # the frozen list of images and boxes
+        if not rows.is_file() or versions.sha256_file(rows) != e["sha256"]:
+            raise RuntimeError(f"{rows} is missing or no longer matches the hash in the "
+                               "version's manifest: the dataset version was changed by hand.")
+        for split in got:
+            for r in outside.samples(Path(outside_dir), vdir, e, split):
+                got[split].append({**r, "boxes": [[0, *b] for b in r["boxes"]],
+                                   "checked": [0], "ignore": [], "cache": str(cache)})
+        # QE PR 90: the source's attribution text travels with the model, not only its key and licence
+        used.append({**outside.attribution_of(e["key"]), "licence": e["licence"]})
+    return got, used
+
+
 def outside_cache(project_folder: Path) -> Path:
     """<data_dir>/cache/outside_images/: shrunk copies of outside images, shared by every project (the data
     folder is two levels above a project). Safe to delete: copies are made again as needed."""
@@ -215,31 +246,9 @@ class Trainer:
 
     def _outside_samples(self, folder: Path, version: int, outside_dir) -> None:
         """A pre-training run: every outside source of the version, as one class (index 0)."""
-        from app.datasets import outside, versions
-        manifest, _ = loaders.load(folder, version)
-        entries = manifest.get("outside") or []
-        if not entries or not outside_dir:
-            raise RuntimeError(
-                f"Dataset version {version} holds no outside data, or outside_data_dir is not set "
-                "in config.local.toml: a run on outside data needs both.")
-        vdir = versions.root(folder) / f"v{int(version)}"
-        # shrunk copies of the outside photos (12 MP JPEG decoding was most of a step's time): in the data
-        # folder, never in the outside folder, which is read-only (TRACKER S8)
-        cache = outside_cache(folder)
-        self.ids, got = [0], {"train": [], "valid": []}
-        for e in entries:
-            if not outside.BY_KEY.get(e["key"], {}).get("allowed"):
-                raise RuntimeError(f"{e['key']} is not an allowed outside source.")
-            rows = vdir / "outside" / e["rows"]       # the frozen list of images and boxes
-            if not rows.is_file() or versions.sha256_file(rows) != e["sha256"]:
-                raise RuntimeError(f"{rows} is missing or no longer matches the hash in the "
-                                   "version's manifest: the dataset version was changed by hand.")
-            for split in got:
-                for r in outside.samples(Path(outside_dir), vdir, e, split):
-                    got[split].append({**r, "boxes": [[0, *b] for b in r["boxes"]],
-                                       "checked": [0], "ignore": [], "cache": str(cache)})
-            # QE PR 90: the source's attribution text travels with the model, not only its key and licence
-            self.outside_used.append({**outside.attribution_of(e["key"]), "licence": e["licence"]})
+        got, used = outside_samples(folder, version, outside_dir)
+        self.ids = [0]
+        self.outside_used.extend(used)
         self.train, self.valid = got["train"], got["valid"]
         self.boxes_only, self.left_out = 0, {"train": 0, "valid": 0}
         if not self.train:

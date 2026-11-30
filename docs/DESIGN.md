@@ -1009,6 +1009,31 @@ segmenter's set is never taken for a detector's of the same frames. The model li
 cover error per class. Not yet (bite 2c): the segmenter on Compare (its sets are left out of Compare until then), its
 per-frame view (the link says so), and sensor widths or another model's test set (refused).
 
+### S11 (trained models on the cameras) — as built bite by bite
+
+**As built, item 1a: a trained model through the convert job** (builder 9, PR 202; `app/fit/trained.py`). A trained
+YOLOX detector's `checkpoints/best.pt` (the EMA validation kept) is exported at 192, 256, 320 and 416 px. YOLOX is
+fully convolutional, so one set of weights exports at any multiple of 32, and the training size is recorded beside
+each export. Each size has its own S6-layout folder, `<project>/models/<model id>/fit/<arch key at that size>/`
+(`recipe.json`, `int8/`, `targets/<camera>/fit.json`), so two models with one arch key (m1, m3) never share one. The
+Models page's "Fit to cameras" queues the 4 sizes × Pi / N6 / AE3, skipping cells that already have a result or are
+waiting.
+- **Calibration** (in place of D55's noise for a trained model): `CALIB_TILES` = 100 tiles from 100 training-split
+  images, picked with seed 0, one tile from each. Each is cut as the evaluate job cuts a frame (D90: the model's eval
+  factor, then tiles of the export size, the overlap worked out for that size). The images come from the trainer's
+  own list (`app/train/yolox.outside_samples`), so no valid or test image goes in.
+  - `int8/calibration.npy` (uint8 RGB 0-255, as in training) is kept, so the Pi's QDQ file (`to_qdq.py`, D85a) is
+    calibrated on the same tiles.
+  - `int8/calibration.json` records each tile's image, size in bytes and origin, and the file's sha256.
+- `to_int8.load_trained` checks best.pt against the sha256 the job was queued with. `int8.json` and `fit.json` say
+  `weights: "trained"`, `model` (id, file, sha256, trained and export px) and `calibration`.
+- The fit folder's `recipe.json` has `train.tile` = the export size, `trained_tile`, the eval factor and that size's
+  overlap. These are what D116's images stage reads, so a card naming the folder's `int8/model_int8.tflite` cuts
+  tiles at the file's own input size.
+- Lead call D117 (lead 6): 100 tiles, one per image, seed 0; at another export size the factor stays the trained one
+  and only the tile changes; YOLOX detectors on outside data only, a model trained on Nick's frames refused for now.
+- Not yet: evaluating the 8-bit files on the laptop, and "what converting cost" on Compare.
+
 ### Planned for S7 (what runs where, on the boards) — Build 2 lead 2's plan, 2026-11-27 (CLAUDE.md rule 7); becomes as-built as bites land
 
 **What is reused** from `ADIN_SPI_OpenMV` (Nick's earlier work; read 2026-11-27 by a research helper for the lead,
@@ -1703,6 +1728,7 @@ clock: the fake meter runs on the laptop, and the INA3221's rows are put on it b
 | D112 | 2026-11-29 | **Lead call, lead 6** (several-models rig cards 34-36): the cards time exactly the models the What runs where page picks as stored together (`app/fit/table.py` `stored_together`: per camera, the best permissive candidate of each kind), so the page's headline (D107, then D108) and the cards name the same files. Card 34 checks, before any timing, that the page's pick on :8021 equals the cards' list, and stops if not. | Lead 6's card file S7_card_34_36_several_models.md (v2) and status notes, 2026-11-29 2:12 PM; QE 13's pre-review PASS-with-nits. Nick can reverse it. |
 | D115 | 2026-11-29 | **Nick's call** (his words in lead 6's chat, about 8:55 PM, read there by lead 6): "Yes, you can test split Urchinbot." It amends build2_spec.md:179 ("Outside data is used for training only. The test split is always Nick's own reviewed frames") for outside sources only: a model trained on an outside source may be scored on that source's own test split, as a separate eval labeled "<Source> test split, not your frames", never in a dataset version's test figures; Nick's own frames stay the only test split of a version. The bench's images cards (D116) may use the same split. | Lead 6's messages to builder 11, 2026-11-29; build2_spec.md:179. |
 | D116 | 2026-11-29 | **Lead call, lead 6** (Nick's new top priority, after PR 196): real trained models on real images on the boards. A bench card may add `input: images`: after the seeded timing windows (unchanged, D83i), the first `images_n` (default 20, at most 200) images of an outside source's train or valid split (valid by default; the test split is refused until Nick answers, since the spec keeps outside data for training), Urchinbot only for now, read from the source's own labels and split lists (a dataset version never holds the test split; builder 7's correction of the first REC) and frozen in the card by path, size and sha256; any image path outside `outside_data_dir` (a link out of it included) is refused, since Nick's own frames never leave the laptop (SPEC constraint 1). Each image is prepared for each model exactly as the evaluate job does (D90: `app.evaluate.worker.cut`, the model's eval factor, overlap and canvas from its recipe; a model not trained here is refused), every tile goes through the board, and the raw outputs come back to the run folder. Scoring them (decode, S9's figures, board-vs-laptop-int8 agreement) waits for Nick, since the spec keeps outside data for training only. | Lead 6's messages to builder 7, 2026-11-29; build2_spec.md (outside data "used for training only"); SPEC constraint 1. Nick can reverse it. |
+| D117 | 2026-11-29 | **Lead call, lead 6** (S11 item 1a, proposed by builder 9, PR 202): a trained model converted for the cameras is calibrated on 100 tiles from 100 images of its own training split, one tile each, picked with seed 0, cut as the evaluate job cuts a frame (D90); at every export size (192-416 px) the trained eval factor is kept and only the tile changes; only YOLOX detectors trained on outside data for now, others refused with the reason. | D55 kept noise for untrained models only and left a trained model's calibration to S11; the trained factor shows the model urchins at the scale it learned; no model trained on Nick's frames exists yet. Nick can reverse it. |
 
 ## Bench / test results
 

@@ -9,7 +9,8 @@ from pathlib import Path
 
 
 def main() -> None:
-    arch = json.loads(Path(sys.argv[1]).read_text())["arch"]
+    recipe = json.loads(Path(sys.argv[1]).read_text())
+    arch = recipe["arch"]
     out, fake = Path(sys.argv[2]), arch.get("fake") or {}
     with open(out / "calls.log", "a") as f:
         f.write("int8\n")
@@ -21,7 +22,12 @@ def main() -> None:
     # same order as the real step: int8.json, the file under a temporary name, one rename last
     part = out / "model_int8.tflite.part"
     part.write_bytes(b"TFL3")
-    (out / "int8.json").write_text(json.dumps({"tflite_bytes": 4, "seed": 0}))
+    body = {"tflite_bytes": 4, "seed": 0}
+    if recipe.get("weights"):          # a trained model (S11): as the real step records it
+        cal = json.loads((out / "calibration.json").read_text())
+        cal.pop("from", None)
+        body = {**body, "weights": "trained", "seed": None, "model": recipe["weights"], "calibration": cal}
+    (out / "int8.json").write_text(json.dumps(body))
     time.sleep(fake.get("before_rename_seconds", 0))
     os.replace(part, out / "model_int8.tflite")
 
