@@ -154,3 +154,44 @@ def verify_image(sample: dict) -> None:
     if versions.sha256_file(p) != sample["sha256"]:
         raise DatasetError(f"{p} no longer matches its hash: the dataset's image store was "
                            "changed by hand.")
+
+
+# ---- S10 bite 1: the per-pixel segmenter's frames (seg_masks/, pixel = class id, 0 = unknown: D22, D41) ----
+
+def seg_classes(manifest: dict) -> list[dict]:
+    """The classes a segmenter can learn: every class of the version but "unknown" (id 0), objects and areas."""
+    return [c for c in manifest["classes"] if c["id"] != 0]
+
+
+def check_seg_classes(manifest: dict, class_ids) -> list[int]:
+    known = {c["id"] for c in seg_classes(manifest)}
+    ids = sorted({int(i) for i in class_ids})
+    bad = [i for i in ids if i not in known]
+    if bad or not ids:
+        raise DatasetError(f"Class id(s) {bad} are not classes a segmenter can learn in version "
+                           f"{manifest['number']} (unknown, id 0, is the \"other\" class)." if bad
+                           else "Pick at least one class.")
+    return ids
+
+
+def segmenter_samples(folder: Path, number: int, split: str, class_ids) -> dict:
+    """{"samples", "left_out", "class_ids"} for one split. A sample: {"file", "image", "mask" (the version's
+    seg_masks/ PNG), "width", "height", "checked": [the run's classes fully checked here], "full": every run class
+    is}. Frames with split check "no" are kept: they count for cover (D41). A frame with none of the run's classes
+    fully checked teaches nothing: left out."""
+    manifest = json.loads((versions.root(folder) / f"v{int(number)}" / "manifest.json").read_text())
+    ids = check_seg_classes(manifest, class_ids)
+    vdir = versions.root(folder) / f"v{int(number)}"
+    samples, left_out = [], []
+    for f in manifest["frames"]:
+        if f["split"] != split:
+            continue
+        checked = [i for i in ids if i in f["checked_classes"]]
+        if not checked:
+            left_out.append({"file": f["file"], "why": "none of the run's classes is fully checked on it"})
+            continue
+        samples.append({"file": f["file"], "image": str(versions.root(folder) / "images" / f["image"]),
+                        "mask": str(vdir / "seg_masks" / f["seg_mask"]), "width": f["width"],
+                        "height": f["height"], "checked": checked, "full": len(checked) == len(ids)})
+    return {"samples": samples, "left_out": left_out, "class_ids": ids}
+

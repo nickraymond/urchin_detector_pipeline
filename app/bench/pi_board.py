@@ -83,7 +83,7 @@ class PiBoard(Board):
 
     def time(self, name: str, n: int) -> dict:
         self.connect()
-        return self.transport.request("time", kind="pi", name=name, n=n)
+        return self.transport.request("time", kind="pi", name=name, n=n, **({"each": True} if self.each_inference else {}))
 
     def reset(self) -> None:
         self.connect()

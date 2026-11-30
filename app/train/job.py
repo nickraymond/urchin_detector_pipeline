@@ -123,6 +123,24 @@ MODEL_TYPES["rfdetr-nano"] = {
             "val_every": _YOLOX_WHY["val_every"], "augment": _YOLOX_WHY["augment"]}}
 
 
+# The per-pixel segmenter (S10 bite 1): our plain conv net (app/modeldefs/plainseg.py), the one segmenter that placed on
+# both NPUs in S6's table; trained by app/train/segmenter.py from the version's seg_masks/, "other" plus the run's classes
+TRAINERS["plainseg"] = "app.train.segmenter:Trainer"
+for _size, _note in (("s", "the smaller (S6: 2.3 ms on the AE3's NPU by Vela's estimate)"),
+                     ("m", "wider (S6: 3.7 ms on the AE3's NPU by Vela's estimate)")):
+    MODEL_TYPES[f"plainseg-{_size}"] = {
+        "name": f"Plain segmenter {_size.upper()} (% cover)", "kind": "segmenter", "trainer": "plainseg",
+        "modeldef": "app.modeldefs.plainseg", "family": "plainseg", "size": _size, "variant": "", "inputs": [256],
+        "presets": ["flip + brightness"],
+        "defaults": {"epochs": 100, "input": 256, "augment": "flip + brightness", "seed": 0, "val_every": 5},
+        "starts": ("scratch",), "outside": False, "licence": "own code",
+        "why": {"type": f"A class for every pixel, for % cover: {_note}. Our own untrained design (D57).",
+                "input": "The whole frame is shrunk to 256 px on its longer side: cover needs no finer grid.",
+                "epochs": "A first guess for a small model trained from scratch.",
+                "val_every": _YOLOX_WHY["val_every"],
+                "augment": "Left-right flips and brightness only; the detector's crops would change the cover."}}
+
+
 usable = loaders.usable      # the one frame rule of a detector run (app/datasets/loaders.py)
 
 

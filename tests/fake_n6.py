@@ -153,6 +153,10 @@ def mpremote(s, args):
         if kind == "windows":
             n = int(re.search(r"for _ in range\((\d+)\):\n    t = time", code).group(1))
             answers["windows"] = {"us_total": 10_600 * n, "us_min": 10_500, "us_max": 10_700, "mem_after": 24_000_000}
+            if "us_each" in code:                    # each inference kept (lead 6): every 100th is slow, as card 40's
+                each = [57_800 if (i + 1) % 100 == 0 else 10_500 for i in range(n)]
+                answers["windows"] = {"us_total": sum(each), "us_min": min(each), "us_max": max(each),
+                                      "mem_after": 24_000_000, "us_each": each}
         s.put("kinds", s.get("kinds") + kind + " ")
         s.put("session", str(k))
         print("NB:" + json.dumps({"stage": k, **answers[kind]}))

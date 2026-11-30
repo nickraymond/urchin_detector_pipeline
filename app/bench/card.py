@@ -218,6 +218,13 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
     if several and (end_in_exec or free_first or probe or csi_first or per_stage):
         problems.append("several models together runs the plain script only: no end in the last exec, free first, "
                         "short sessions, CSI first or per stage")
+    # Lead 6 (after QE 13's card 40 checks): each inference's time kept on the board, with p50, p95, p99 and the slow
+    # ones per window. Off by default: the plain one-exec numbers stay comparable (D83i); a camera card with it on is
+    # a diagnostic until its overhead is measured on a rig card
+    each_inference = on("each_inference")
+    if each_inference and (several or restore_only or power_cycle or meter_check):
+        problems.append("each inference kept is for a card that times one model at a time (not several models, "
+                        "restore only, a power cycle or a known-load check)")
     if not end_raw:                                     # the default: in the last exec wherever it can be
         end_in_exec = flash_card and not free_first and not (probe and probe_when == "after") and not several
     rules = [" ".join(r.split()) for r in str(form.get("stop_rules", "")).splitlines() if r.strip()]
@@ -248,6 +255,7 @@ def build(data_dir, bench: units.Bench, form: dict) -> dict:
             **({"rom_models": rom_models} if rom_models else {}),
             **({"csi_first": True} if csi_first else {}),
             **({"several": True} if several else {}),
+            **({"each_inference": True} if each_inference else {}),
             **({"one_exec": one_exec} if camera else {}),
             # the end window (Lead call, lead 2; QE 12: it ran 0.44 ms faster): one more window than `windows`, the
             # last, timed and shown apart and never in the median, so the card's windows still give D83's median

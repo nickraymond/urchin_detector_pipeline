@@ -29,6 +29,17 @@ where each part is.
 
 ---
 
+## 2026-11-29 — Sprint S7 — Each inference kept, and builder 6's session end (S7 builder 6)
+**Branch:** sprint/7-per-inference
+**Done:** a card option keeps each inference's time on the board (N6, AE3, Pi, fake): p50, p95, p99 and the slow ones
+(over 2 × the window median) per window in `timing.jsonl`, the times in `inferences.jsonl`, the figures on the card
+page; off by default, a diagnostic on a camera. This session also built S7 bite 6 (6a PR 170, 6b PR 174, 6c PR 178:
+several models on one camera, D108) and the refused-bootloader stop (PR 185, after card 37a).
+**Broke/surprised us:** each PR here met a moved main several times; every DEV_LOG and DESIGN conflict was two new
+entries in one place, kept both. One merge commit kept conflict markers (a script skipped the files); caught before
+the push and amended.
+**Next:** the rig cards for bite 6 and the overhead card for this option (lead 6).
+
 ## 2026-11-29 — Sprint S8 — Mosaic as a recipe option, off by default (builder 8)
 **Branch:** sprint/8-mosaic
 **Done:** `samples.make` can quilt four frames (the earlier v2 `_mosaic`, reused), on its own random stream; the
