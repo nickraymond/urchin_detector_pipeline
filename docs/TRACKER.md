@@ -1063,6 +1063,8 @@ and the same frames with each model's masks.
       for Nick's answer on outside data)*
       *(D116 part 3, the Pi, builder 11: a tile through the bench agent, raw outputs back. Next: part 2's scoring,
       then the N6 / AE3 route (D116a))*
+      *(D116 part 2, builder 11: "Score the images" decodes a run's outputs, agreement with the laptop's int8, S9's
+      figures; Urchinbot's test split allowed and the default (Nick, via lead 6). Next: D115, then D116a)*
 - [ ] before any frame or trained weight goes through RF-DETR's own export (`app/fit/to_int8_rfdetr.py`), its
       network refusal covers the step's child processes too (today it is in-process; onnx2tf starts onnxsim as a
       child), so "0 attempts" counts all of them (QE PR 92 nit 3)
