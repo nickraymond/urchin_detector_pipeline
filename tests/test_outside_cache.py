@@ -91,8 +91,27 @@ def test_qe_pr120_an_unreadable_copy_falls_back_to_the_original_with_one_line(tm
     seen = opened(monkeypatch)
     assert samples._load(src, (300, 225), str(cache)).shape == (225, 300, 3)
     assert seen == [copy.name, "big.JPG"]                                    # the copy failed, the original was read
+    seen.clear()
+    assert samples._load(src, (300, 225), str(cache)).shape == (225, 300, 3)
+    assert seen == [copy.name]                                   # QE 14 (PR 187): the copy was made again and is read
+    with Image.open(copy) as im:
+        assert im.size == (600, 450)
     err = capsys.readouterr().err
-    assert err.count("\n") == 1 and "could not be read" in err and str(copy) in err
+    assert err.count("\n") == 1 and "could not be read" in err and str(copy) in err and "made again" in err
+
+
+def test_qe14_a_bad_copy_that_cannot_be_removed_is_not_used_again(tmp_path, monkeypatch, capsys):
+    src, cache = photo(tmp_path / "big.JPG"), tmp_path / "cache"
+    samples._load(src, (300, 225), str(cache))
+    copy = next(cache.iterdir())
+    copy.write_bytes(b"not a jpeg")
+    monkeypatch.setattr(samples.os, "unlink", lambda p: (_ for _ in ()).throw(PermissionError("read-only")))
+    seen = opened(monkeypatch)
+    for _ in range(3):
+        assert samples._load(src, (300, 225), str(cache)).shape == (225, 300, 3)
+    assert seen == [copy.name, "big.JPG", "big.JPG", "big.JPG"]           # tried once, then never again
+    err = capsys.readouterr().err
+    assert err.count("\n") == 1 and "not used again in this process" in err
 
 
 def test_qe_pr120_a_failed_cache_write_falls_back_and_stops_writing_with_one_line(tmp_path, capsys):

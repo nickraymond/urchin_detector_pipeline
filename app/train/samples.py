@@ -29,6 +29,7 @@ index) always gives the same canvas and boxes, so a run resumed mid-epoch contin
 
 from __future__ import annotations
 
+import os
 import random
 
 import numpy as np
@@ -73,7 +74,14 @@ def _load(path: str, size: tuple[int, int], cache: str | None = None) -> np.ndar
                     return np.asarray(im if im.size == size else im.resize(size, Image.BOX))
             except OSError as e:                 # QE PR 120 (4): an unreadable copy never ends the run
                 _forget(cache, hit)
-                _note(f"shrunk copy {hit} could not be read ({type(e).__name__}: {e}); using the original {path}")
+                try:
+                    os.unlink(hit)               # our own copy (the cache is safe to delete): made again below
+                    again = "it is made again"
+                except OSError:
+                    _BAD.add(str(hit))           # QE 14 (PR 187): never indexed again in this process
+                    again = "it could not be removed, so it is not used again in this process"
+                _note(f"shrunk copy {hit} could not be read ({type(e).__name__}: {e}); using the original {path}; "
+                      + again)
     with Image.open(path) as im:
         stored = im.size                                     # the original's own size, before any draft
         if im.format == "JPEG":
@@ -110,6 +118,9 @@ def cache_key(path: str) -> str:
 # are added; a copy another process wrote meanwhile is found the next time this one lists the folder (a new process).
 _INDEX: dict[str, dict[str, list[tuple[int, int, object]]]] = {}
 _NO_WRITES: set[str] = set()      # cache folders whose writes failed in this process (QE PR 120 (4))
+_BAD: set[str] = set()            # copies that could not be read nor removed (QE 14, PR 187)
+# Two loader threads that start at once may both list a folder and build its index; harmless (the same listing, the
+# last one kept), so there is no lock (QE 14 nit, PR 187).
 
 
 def _note(line: str) -> None:
@@ -132,6 +143,8 @@ def _index(cache: str) -> dict:
 
 
 def _add(found: dict, p) -> None:
+    if str(p) in _BAD:
+        return
     try:
         key, wh = p.stem.rsplit("_", 1)
         w, h = (int(v) for v in wh.split("x"))
