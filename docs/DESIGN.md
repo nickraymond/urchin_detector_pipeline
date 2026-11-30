@@ -1950,6 +1950,14 @@ output with the tiles stacked, as the board returned them, and `images.jsonl` on
 resized size, tile origins, shapes, dtypes, seconds). Pause is taken between images; Resume skips the images on disk.
 The card page shows the images row. Only the fake board answers `infer` (seeded int8 arrays, or a test's own
 function); the Pi, N6 and AE3 routes answer `not_built` until part 3.
+
+**As built, D116 part 3, the Pi** (builder 11; `PiBoard.infer`, the agent's `op_infer`, `bench_agent.tile_input`):
+the tile goes to the agent in the request's JSON line (base64, with its shape and sha256, checked on the Pi:
+`input_differs`); `tile_input` makes the model's input from it (NHWC or NCHW by the input's shape, raw 0-255 RGB as
+D55 calibrates, an integer input quantised by its own scale and zero point, rounded); LiteRT or ONNX Runtime runs it
+and every output goes back base64 with shape and dtype, in the runtime's output order; LiteRT's seeded input is put
+back afterwards. Nothing is written on the Pi (no rig change). Checked on the laptop with real LiteRT: the agent's
+outputs equal the same interpreter's fed `tile_input`, byte for byte. The cameras: D116a.
 ### S5 bite 7 (D45): areas on the whole frame vs tiles; anemone prompts (2026-11-25)
 
 Real SAM 3 on the Apple GPU, 10 frames from 4 videos (Caspar South 2025, Fullers 2022, Mendocino 2025 at
