@@ -25,6 +25,15 @@ dfu-util's line and the udev-rule recovery, not "did not appear within 60 s". Fa
 never appeared.
 **Next:** the udev rule card (lead 6), then 37a again as a new card.
 
+## 2026-11-29 — Sprint S7 — Bite 6c: the several-models headline per camera (S7 builder 6)
+**Branch:** sprint/7-bite6c-headline
+**Done:** "What runs where" and `/fit/report` read every real several-models run. Each combination lists its runs on
+the board, and each camera's headline is "both at once", "one after the other" or "one kind only" where a run
+exists (D108), else "not decided yet" (D107). Fake runs written by hand in the tests.
+**Broke/surprised us:** no several-models run exists on the rig yet, so on real data every camera still says "not
+decided yet"; the rig cards (lead 6) fill it.
+**Next:** the rig cards; S7 bite 7 (power) adds the sequence's energy.
+
 ## 2026-11-29 — Sprint S9 — Bite 6: RF-DETR Nano as a laptop reference (S9 builder 7)
 **Branches:** sprint/9-rfdetr (6a, PR 181, merged), sprint/9-rfdetr-eval (6b, PR 182); before them, sprint/9-compare-shared
 (PR 179, QE's 175 nit: the side by side counts only the classes every model scored)
