@@ -75,5 +75,9 @@ def test_the_page_and_the_still_api(tmp_path, monkeypatch):
     assert f"{n} stills · {n - 1} to check" in client.get("/p/p/owl/boxes").text
     r = client.post(f"/p/p/owl/boxes/still?code={code}&t={t}", json={"boxes": [["urchin", 1, [0.5, 0.5, 0.1, 0.1]]]})
     assert r.status_code == 400
+    img = client.get(f"/p/p/owl/boxes/image?code={code}&t={t}")
+    assert img.status_code == 200 and img.content[:2] == b"\xff\xd8"                     # the still, a JPEG
+    assert client.get(f"/p/p/owl/boxes/image?code={code}&t={t + 0.123}").status_code == 404   # not a still
+    assert 'id="viewer"' in page and "reviewboxes.js" in page and 'data-i="0">Open' in page
     client.post(f"/p/p/owl/boxes/still?code={code}&t={t}", json={"uncheck": True})
     assert f"{n} to check" in client.get("/p/p/owl/boxes").text

@@ -644,7 +644,9 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             return templates.TemplateResponse(request, "review_boxes.html", {
                 "cfg": cfg, "info": info, "rows": rows, "prompts": prompts, "cls": cls if cls in prompts else "",
                 "order": order if order in box_review.ORDERS else "most", "orders": box_review.ORDERS,
-                "n_checked": sum(r["checked"] for r in rows), "error": error})
+                "n_checked": sum(r["checked"] for r in rows), "error": error,
+                "colours": {p: classes.colour(c["id"]) for c in reversed(review_classes(info) or [])
+                            if c["kind"] == "object" for p in c["prompts"]}})
         return with_project(request, name, work)
 
     @app.get("/p/{name}/owl/boxes/still")
@@ -661,6 +663,29 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 return JSONResponse({"error": str(e)}, 409)
             return JSONResponse({"owl": s.get("boxes") or [], "boxes": box_review.boxes(s, checked),
                                  "checked": box_review.ms(t) in checked, "threshold": box_review.BOX_THRESHOLD})
+        return with_project(request, name, work)
+
+    @app.get("/p/{name}/owl/boxes/image")
+    def owl_boxes_image(request: Request, name: str, code: str, t: float):
+        """The still at full size from the original video (read only), for the viewer; only a screened still
+        of an added video, cached in owl_review/img/ (so a web page cannot make the app decode any time)."""
+        def work(cfg, info, conn):
+            video = next((v for v in ingest.added(conn) if v["path_code"] == code), None)
+            ok = video and any(s.get("status") == "screened" and box_review.ms(s["t"]) == box_review.ms(t)
+                               for s in screen_index.read_stills(info["folder"], code))
+            if not ok:
+                return PlainTextResponse("not found", status_code=404)
+            out = box_review.path(info["folder"], code).parent / "img" / f"{code}_{box_review.ms(t)}.jpg"
+            if not out.is_file():
+                try:
+                    im = extract.grab(video["path"], float(t))
+                except RuntimeError as e:
+                    return PlainTextResponse(str(e), status_code=500)
+                out.parent.mkdir(parents=True, exist_ok=True)
+                tmp = out.with_name(out.stem + ".tmp.jpg")
+                im.save(tmp, quality=90)
+                os.replace(tmp, out)
+            return FileResponse(out, media_type="image/jpeg")
         return with_project(request, name, work)
 
     @app.post("/p/{name}/owl/boxes/still")
