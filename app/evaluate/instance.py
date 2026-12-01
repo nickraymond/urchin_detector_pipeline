@@ -129,6 +129,14 @@ def mask_iou(a: tuple, b: tuple) -> float:
 def frame(sample: dict, factor, canvas: int, overlap: int, predictor, nms_iou: float) -> tuple[list, list, int]:
     """One test frame -> (boxes [class index, x, y, w, h, score] in native pixels, mask_iou [[box, true object, IoU]],
     tiles used). The sample needs "polygons" (loaders' outlines=True)."""
+    boxes, ious, n, _ = found(sample, factor, canvas, overlap, predictor, nms_iou)
+    return boxes, ious, n
+
+
+def found(sample: dict, factor, canvas: int, overlap: int, predictor, nms_iou: float) -> tuple[list, list, int, dict]:
+    """`frame`'s work, also returning what a picture needs: {"image" (the resized frame, grey where not fully
+    checked), "masks" [(x0, y0, bool array)] one per box, "truth" [(x0, y0, bool array)] one per true object}, all in
+    the resized frame's pixels."""
     from app.evaluate.worker import cut
     got, (tw, th), cuts = cut(sample, factor, canvas, overlap)
     rows, masks = [], []
@@ -144,7 +152,7 @@ def frame(sample: dict, factor, canvas: int, overlap: int, predictor, nms_iou: f
     s, W, H = got["scale"], sample["width"], sample["height"]
     sx, sy = tw / W, th / H
     truth = [_truth_mask(p, sx, sy, b) for b, p in zip(sample["boxes"], sample.get("polygons") or [])]
-    boxes, ious = [], []
+    boxes, ious, kept = [], [], []
     for cx, cy, w, h, sc, c, at in det:
         x0, y0 = max(0.0, float(cx - w / 2) / s), max(0.0, float(cy - h / 2) / s)
         x1, y1 = min(float(W), float(cx + w / 2) / s), min(float(H), float(cy + h / 2) / s)
@@ -154,7 +162,8 @@ def frame(sample: dict, factor, canvas: int, overlap: int, predictor, nms_iou: f
                 if v > 0:
                     ious.append([len(boxes), t, round(v, 4)])
             boxes.append([int(c), round(x0, 2), round(y0, 2), round(x1 - x0, 2), round(y1 - y0, 2), round(float(sc), 4)])
-    return boxes, ious, len(cuts)
+            kept.append(masks[int(at)])
+    return boxes, ious, len(cuts), {"image": got["image"], "masks": kept, "truth": truth}
 
 
 # ---- the figures ----
