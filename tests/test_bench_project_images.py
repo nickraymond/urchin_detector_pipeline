@@ -98,3 +98,22 @@ def test_an_images_mask_line_and_its_overlay(tmp_path):
     out = tmp_path / "overlays" / "m" / "f.png"
     score.overlay(out, sample, line, pic)
     assert Image.open(out).size[0] > 0
+
+
+def test_a_recipe_without_class_ids_is_labelled_by_its_class_names(proj):
+    """Lead call, lead 8 (cards 53, 54): build_recipe can leave train.class_ids empty; arch.classes names them."""
+    cfg, data, folder, number = proj
+    rec = data / MODEL / "recipe.json"
+    r = json.loads(rec.read_text())
+    r["train"]["class_ids"] = []
+    manifest = json.loads((folder / "datasets" / f"v{number}" / "manifest.json").read_text())
+    obj = next(c for c in manifest["classes"] if c["kind"] == "object")
+    name, cid = obj["name"], obj["id"]
+    r["arch"]["classes"] = [name]
+    rec.write_text(json.dumps(r))
+    f = form(models=f"{MODEL}/int8/model_int8.tflite", images_source=f"p v{number}", images_split="test", images_n="2")
+    assert card.build(data, cfg.bench, f)["images"]["class_ids"] == [cid]
+    r["arch"]["classes"] = ["kraken"]
+    rec.write_text(json.dumps(r))
+    with pytest.raises(card.CardError, match="classes kraken are not classes of p v"):
+        card.build(data, cfg.bench, f)
