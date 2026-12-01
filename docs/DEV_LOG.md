@@ -21,7 +21,7 @@ what broke, what's next.*
 **Branch:** sprint/10-instance-trainer (draft PR, not yet with QE)
 **Done:** the `yoloxproto` trainer (D58) as a train job: YOLOX's trainer plus a cropped mask loss on the anchors
 SimOTA matched, from the version's COCO outlines (moved with their boxes through crop, mosaic and flip); partly
-checked frames per object (builder's reading of D114, for lead 6 to confirm); Nano / Tiny + masks on the Train page.
+checked frames per object (D121, Lead call, lead 8); Nano / Tiny + masks on the Train page.
 **Broke/surprised us:** the Apple GPU check failed at 4.3e3 for the new branch (losses agreed): picking anchors from a
 permuted copy of the coefficients gives wrong gradients on the Apple GPU; indexing in YOLOX's own layout gives 5e-4.
 **Next:** full suite, then QE; then mask validation + the evaluate job (bite 2), Compare (bite 3). Handoff:
