@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from app import sidecars
 from app.sam import classes
 
 BUILT_IN = Path(__file__).with_name("class_sets")
@@ -24,9 +25,9 @@ def saved_dir(data_dir: Path) -> Path:
 
 def list_sets(data_dir: Path) -> list[dict]:
     """[{name, built_in}], built-in sets first, each group by name."""
-    out = [{"name": p.stem, "built_in": True} for p in sorted(BUILT_IN.glob("*.yaml"))]
+    out = [{"name": p.stem, "built_in": True} for p in sorted(sidecars.real(BUILT_IN.glob("*.yaml")))]
     d = saved_dir(data_dir)
-    out += [{"name": p.stem, "built_in": False} for p in sorted(d.glob("*.yaml"))] if d.is_dir() else []
+    out += [{"name": p.stem, "built_in": False} for p in sorted(sidecars.real(d.glob("*.yaml")))] if d.is_dir() else []
     return out
 
 
@@ -62,7 +63,7 @@ def in_use(folder: Path) -> bool:
 
     from app.sam import results
     raw = results.raw_dir(folder)
-    if raw.is_dir() and any(raw.glob("*.json")):
+    if raw.is_dir() and sidecars.real(raw.glob("*.json")):
         return True
     p = Path(folder).absolute() / "state.sqlite"
     if not p.is_file():
@@ -79,7 +80,7 @@ def in_use(folder: Path) -> bool:
 
 
 def load_set(data_dir: Path, folder: Path, name: str) -> None:
-    """Make set `name` this project's classes.yaml. Refused on a project whose classes are in use (Lead call
+    """Make set `name` this project's classes.yaml. Refused on a project whose classes are in use (D125a, Lead call
     on QE 14's PR 228 FAIL: a set renames and drops classes, so tagged masks would leave review and export;
     the spec loads a set "into a new project"). Nothing is written when it is refused."""
     path = _path(data_dir, name)
