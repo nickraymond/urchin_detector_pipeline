@@ -22,7 +22,8 @@ from app.jobctl import JobError, Kind
 from app.train import models, tiles
 
 PREDICTORS = {"yolox": "app.evaluate.yolox:Predictor",      # recipe train.trainer -> its predictor
-              "rfdetr": "app.evaluate.rfdetr:Predictor"}    # S9 bite 6b: runs in RF-DETR's tool environment
+              "rfdetr": "app.evaluate.rfdetr:Predictor",    # S9 bite 6b: runs in RF-DETR's tool environment
+              "yoloxproto": "app.evaluate.instance:Predictor"}   # S10: the instance segmenter, boxes + masks
 THRESHOLD = 0.3          # D91: the figures' score threshold (the trainer's validation one); never tuned on test
 SCORE_FLOOR = 0.01       # predictions are kept down to this score, for mAP50 over all scores (D91)
 NMS_IOU = 0.45           # the trainer's (app/train/yolox.py)
@@ -34,9 +35,11 @@ def eval_dir(folder: Path, model_id: str, key: str) -> Path:
     return models.root(folder) / model_id / "eval" / key
 
 
-def test_frames(folder: Path, version: int, class_ids: list[int]) -> list[dict]:
-    """The test split's frames fully checked for every class of the run (D66)."""
-    full, _ = loaders.run_frames(loaders.detector_samples(folder, version, "test", class_ids)["samples"], class_ids)
+def test_frames(folder: Path, version: int, class_ids: list[int], outlines: bool = False) -> list[dict]:
+    """The test split's frames fully checked for every class of the run (D66); with outlines for an instance
+    segmenter (S10)."""
+    full, _ = loaders.run_frames(loaders.detector_samples(folder, version, "test", class_ids, outlines=outlines)
+                                 ["samples"], class_ids)
     return full
 
 
@@ -183,6 +186,10 @@ def params(folder: Path, model_id: str, predictor: str | None = None, sensor_wid
                            "another model's test set are not built for one.")
         from app.evaluate import segment
         return segment.params(folder, model_id, recipe)
+    instance = recipe.get("arch", {}).get("kind") == "instance"
+    if instance and (sensor_width is not None or test_set):     # S10: the smallest path to the boards first
+        raise JobError("An instance segmenter is evaluated on its own test set at its own scale for now: sensor "
+                       "widths and another model's test set are not built for one.")
     if not predictor and train.get("trainer") not in PREDICTORS:
         raise JobError(f"No evaluation is built for trainer {train.get('trainer')!r} yet.")
     version, ids = int(train["dataset"]["version"]), list(train["class_ids"])
@@ -224,7 +231,7 @@ def params(folder: Path, model_id: str, predictor: str | None = None, sensor_wid
     key = _fresh_key(folder, model_id, mdir, key)
     return {"folder": str(folder), "model_id": model_id, "version": version, "class_ids": ids, "key": key,
             "frames": len(frames), "predictor": predictor or PREDICTORS[train["trainer"]],
-            "trainer": train.get("trainer"),
+            "trainer": train.get("trainer"), **({"kind": "instance"} if instance else {}),
             **on, **(sensor or scale_for(folder, train))}
 
 

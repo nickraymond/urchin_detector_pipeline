@@ -1033,6 +1033,19 @@ round urchins, CPU, seeded): mean mask IoU of matched anchors on the 1/4 grid 0.
 0.81 after 150. Not yet: mask validation and the evaluate job (mask AP / IoU per object, S9's intervals), Compare;
 the Evaluate button refuses it ("no evaluation is built for trainer yoloxproto yet").
 
+**As built, instance segmenter bite 2** (`app/evaluate/instance.py`; `run.PREDICTORS["yoloxproto"]`, the evaluate
+worker's `kind: instance`; `instance.Trainer._validate`): masks out of yoloxproto's outputs (coefficients x prototypes
+at the 1/4 grid, upsampled bilinear to the canvas, cut to the box, > 0), whole frames in tiles as the detector (D90),
+masks pasted at the resized frame's scale, NMS across seams carrying each mask; true outlines drawn at the same scale.
+Figures per class at the figures' threshold (D91): **mask AP50** (COCO AP at mask IoU 0.5, predictions down to the
+score floor) and **mask IoU per object** (each true object's best mask IoU among its class's predictions at the
+threshold, 0 when none: mean and share >= 0.5), with D92's bootstrap; the box figures stay `metrics.figures`'s
+(`metrics.json` adds `masks`; `eval.json` `kind: instance`). Each test line keeps the detector's boxes plus
+`mask_iou` [[box, true object, IoU > 0]], so the figures can be redone without the model. The trainer's validation adds
+`val_mask_ap50` and `val_mask_iou_mean` (means over the run's classes, the same code, no intervals); best.pt is still
+picked by the box score (recall + precision), as YOLOX's. Not yet: sensor widths and another model's test set (refused),
+the per-frame view and Compare, counts and cover from masks.
+
 ### S11 (trained models on the cameras) — as built bite by bite
 
 **As built, item 1a: a trained model through the convert job** (builder 9, PR 202; `app/fit/trained.py`). A trained

@@ -35,6 +35,7 @@ from app.train import yolox
 
 MASK_WEIGHT = 1.0        # the mask loss against YOLOX's total: a first guess, not measured
 MASK_STRIDE = 4          # the prototypes are at 1/4 of the input (D58)
+VAL_FLOOR = 0.01         # validation keeps predictions down to this score, for mask AP50 (the evaluate job's floor)
 
 
 def outline_mask(polys: list[np.ndarray], canvas: int, stride: int = MASK_STRIDE) -> np.ndarray:
@@ -165,6 +166,41 @@ class Trainer(yolox.Trainer):
             boxes.append([self.ids.index(c), cx, cy, w, h])
             masks.append(outline_mask(got.get("polys", {}).get(key, []), self.canvas))
         return img, boxes, not sample.get("boxes_only", False), masks
+
+    @torch.no_grad()
+    def _validate(self, epoch: int, pool) -> dict:
+        """YOLOX's box validation, then the masks on the same whole validation frames in tiles (the evaluate job's
+        code, app/evaluate/instance.py): mask AP50 and mean mask IoU per object, averaged over the run's classes."""
+        from app.evaluate import instance as ev
+        out = super()._validate(epoch, pool)
+        if not self.valid:
+            return out
+        live = {k: v.clone() for k, v in self.model.state_dict().items()}
+        self.model.load_state_dict({k: v.to(live[k].dtype) for k, v in self.ema.items()})
+        self.model.eval()
+        model, n_classes, strides = self.model, len(self.ids), self.arch["outputs"]["strides"]
+
+        class Live:                                      # the evaluate job's predictor, on the weights in memory
+            batch = self.batch
+
+            def predict(_, tiles_):
+                imgs = torch.from_numpy(np.ascontiguousarray(tiles_.transpose(0, 3, 1, 2))).float().to(self.device)
+                *maps, protos = model(imgs)
+                return ev.decode(maps, protos, n_classes, strides, VAL_FLOOR, yolox.NMS_IOU, yolox.MAX_DETECTIONS)
+        try:
+            lines = {}
+            for s in self.valid:
+                boxes, ious, _ = ev.frame(s, self.eval_scale["factor"], self.canvas, self.eval_overlap, Live(),
+                                          yolox.NMS_IOU)
+                lines[s["file"]] = {"boxes": [[self.ids[b[0]], *b[1:]] for b in boxes], "mask_iou": ious}
+        finally:
+            self.model.load_state_dict(live)
+            self.model.train()
+        figs = ev.figures(self.valid, lines, self.ids, yolox.VAL_SCORE, n_draws=0)["classes"]
+        for key in ("mask_ap50", "mask_iou_mean"):
+            vals = [f[key]["value"] for f in figs.values() if f[key]["value"] is not None]
+            out[f"val_{key}"] = round(float(np.mean(vals)), 4) if vals else None
+        return out
 
     def _batch(self, picks: list[int], pool, epoch: int, source: list[dict], train: bool):
         made = list(pool.map(lambda i: self._example(source[i], epoch, i, train), picks))

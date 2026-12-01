@@ -86,6 +86,7 @@ def main() -> None:
     mdir = models.root(folder) / mid
     recipe = models.read_recipe(mdir)
     ids, outside = list(job["class_ids"]), job.get("outside")      # D115: an outside source's own test split
+    instance = job.get("kind") == "instance"   # S10: boxes as a detector's, plus each mask against its outline
     version = None if outside else int(job["version"])
     # S9 bite 5b: on another model's test set, its frames and classes; scored on the ones this model has
     test_ids, scored = list(job.get("test_class_ids") or ids), list(job.get("scored_class_ids") or ids)
@@ -94,7 +95,7 @@ def main() -> None:
         frames = runs.outside_frames(outside["dir"], outside["key"])
         base = runs.outside_key(outside["key"], frames)
     else:
-        frames = runs.test_frames(folder, version, test_ids)
+        frames = runs.test_frames(folder, version, test_ids, outlines=instance)
         base = f"v{version}-{runs.test_hash(frames, test_ids)}" + (f"-w{width}" if width else "")
     if job["key"] != base and not job["key"].startswith(base + "-b"):    # -b<sha>: a re-eval of newer weights
         raise RuntimeError(f"The test set ({outside['label'] if outside else f'version {version}'}) is no longer the "
@@ -126,10 +127,14 @@ def main() -> None:
             return
         t = time.perf_counter()
         f = runs.sensor_factor(s, job["sensor_width"]) if job.get("sensor_width") else factor
-        boxes, k = frame(s, f, canvas, int(job["eval_overlap"]), predictor)
+        if instance:
+            from app.evaluate import instance as inst
+            boxes, ious, k = inst.frame(s, f, canvas, int(job["eval_overlap"]), predictor, runs.NMS_IOU)
+        else:
+            (boxes, k), ious = frame(s, f, canvas, int(job["eval_overlap"]), predictor), None
         used += k
         line = {"file": s["file"], "boxes": [[ids[b[0]], *b[1:]] for b in boxes], "tiles": k,
-                "seconds": round(time.perf_counter() - t, 3)}
+                "seconds": round(time.perf_counter() - t, 3), **({"mask_iou": ious} if instance else {})}
         with open(out / "predictions.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps(line) + "\n")
         jw.emit("item", i=i, n=n, name=s["file"], seconds=line["seconds"])
@@ -137,6 +142,10 @@ def main() -> None:
     scale = {f["file"]: runs.sensor_factor(f, width) for f in frames} if width else factor
     figs = metrics.figures(frames, preds, scored, scale, runs.THRESHOLD,
                            None if outside else runs.test_groups(folder, version))  # D91, D92
+    if instance:                               # S10: mask AP50 and mask IoU per object, D92's intervals
+        from app.evaluate import instance as inst
+        lines = {line["file"]: line for _, line in runs._lines(out)}
+        figs["masks"] = inst.figures(frames, lines, scored, runs.THRESHOLD, runs.test_groups(folder, version))
     if width:                                  # D96: recall by urchin size in pixels at this width
         figs["by_size"] = metrics.recall_by_size(frames, preds, scored, scale, runs.THRESHOLD)
     tmp = out / ".metrics.json.tmp"
@@ -147,7 +156,8 @@ def main() -> None:
             "eval_scale": job["eval_scale"], "eval_scale_source": job["source"], "eval_overlap": job["eval_overlap"],
             "eval_overlap_capped": job["eval_overlap_capped"], "canvas": canvas, "threshold": runs.THRESHOLD,
             "score_floor": runs.SCORE_FLOOR, "nms_iou": runs.NMS_IOU, "predictor": job["predictor"],
-            "device": getattr(predictor, "device", ""), "code": code_version(), "started": started, "ended": _now()}
+            "device": getattr(predictor, "device", ""), "code": code_version(), "started": started, "ended": _now(),
+            **({"kind": "instance"} if instance else {})}
     if hasattr(predictor, "network_attempts"):  # S9 bite 6b: a predictor run with the network refused says so
         body["network_attempts"] = len(predictor.network_attempts)
     if test_ids != ids:                         # S9 bite 5b: class_ids are the test set's (they key its frames)
