@@ -25,8 +25,8 @@ overhaul later (Nick).*
   (Accept, Run, Export) is one primary button pinned at the bottom.
 - Lists (frames, videos, jobs) are tables with a **filter row on top** (class, status) and a sort;
   the count of what is shown ("12 of 2142 frames").
-- Pages flow in the pipeline's order (Ingest → Pick clips → Extract → Labeling → Review → Export),
-  as Roboflow's Upload → Annotate → Generate → Train steps.
+- Pages flow in the pipeline's order (Classes → Ingest → OWL screen → Review boxes → SAM labeling →
+  Review labels → Export; OWL_FLOW_SPEC.md), as Roboflow's Upload → Annotate → Generate → Train steps.
 
 ## 4. Words
 - Fewest words (Nick: "too verbose, less text"): labels of one or two words, numbers over sentences,
