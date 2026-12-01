@@ -1,0 +1,20 @@
+# Reef Check simplified (Nick, 2026-12-01; docs/OWL_FLOW_SPEC.md): one class per group, every urchin one
+# class and every fish one class. Ids follow the starting list (default_classes.yaml); the urchin types
+# (red 2, black 10) are not used here, so a project made from this set never gives those ids to another class.
+settings:
+  model: sam3
+  confidence: 0.4
+  tile_px: 1008
+  tile_overlap: 0.2
+  tile_above_px: 2000
+  min_mask_area_px: 500
+  areas_whole_px: 2016
+classes:
+  - {id: 1, name: urchin, kind: object, prompts: [urchin]}
+  - {id: 3, name: sea star, kind: object, prompts: [sea star]}
+  - {id: 4, name: sunflower sea star, kind: object, prompts: [sunflower sea star]}
+  - {id: 5, name: anemone, kind: object, prompts: [anemone]}
+  - {id: 6, name: fish, kind: object, prompts: [fish]}
+  - {id: 8, name: kelp shoot, kind: object, prompts: [young kelp], seg_as: kelp}
+  - {id: 9, name: kelp, kind: area, prompts: [kelp]}
+  - {id: 7, name: rock/substrate, kind: area, prompts: [rock]}
