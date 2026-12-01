@@ -48,6 +48,8 @@ def raw_path(folder: Path, frame: str) -> Path:
 def unit_settings(unit: dict, settings: dict) -> dict:
     out = {"prompts": list(unit["prompts"]), "kind": unit["kind"],  # kind: areas are unioned
            **{k: settings.get(k) for k in KEY_SETTINGS}}
+    if unit["kind"] == "object" and settings.get("owl_boxes"):   # D125: OWL boxes as prompts too;
+        out["owl_boxes"] = True                                   # absent elsewhere, so old keys stay
     if unit["kind"] == "area" and settings.get("areas_whole_px"):  # D45; absent = S3 tiles,
         out["areas_whole_px"] = settings["areas_whole_px"]         # so object keys never change
     return out
@@ -145,8 +147,15 @@ def read(folder: Path, frame: str) -> dict | None:
                          "labeled again on the next Run.") from e
 
 
+def frame_settings(folder: Path, frame: str, settings: dict) -> dict:
+    """The settings one frame is labeled with: plus owl_boxes when OWL boxed the still it was made from (D125)."""
+    from app.screen import videos   # no model, no torch
+    return {**settings, "owl_boxes": True} if videos.boxes_for_frame(folder, frame) else settings
+
+
 def to_run(folder: Path, frame: str, units: list[dict], settings: dict) -> list[dict]:
     """The units whose saved settings key for this frame differs or is missing."""
+    settings = frame_settings(folder, frame, settings)
     saved = (read(folder, frame) or {}).get("units", {})
     return [u for u in units
             if saved.get(u["key"], {}).get("settings_key") != settings_key(u, settings)]
@@ -163,6 +172,7 @@ def write_frame(folder: Path, frame: str, width: int, height: int, settings: dic
     """Save one frame's results. `done` maps unit key -> {"unit", "seconds", "dets"}, dets
     being detections as made by app.sam.tiles (box + cropped mask). `reviewed_ids`: the mask
     ids state.sqlite marks reviewed on this frame (S5); they are kept with their ids."""
+    settings = frame_settings(folder, frame, settings)
     raw_dir(folder).mkdir(parents=True, exist_ok=True)
     data = read(folder, frame) or assign_ids({"format": FORMAT, "frame": frame, "units": {}})
     data.update(width=width, height=height, model=settings.get("model"))
@@ -174,7 +184,8 @@ def write_frame(folder: Path, frame: str, width: int, height: int, settings: dic
                  if m.get("reviewed") or m["mask_id"] in reviewed_ids]
         masks += [{"mask_id": data["next_mask_id"] + i, "prompt": d["prompt"], "score": round(d["score"], 4), "box": d["box"],
                    "area": int(d["mask"].sum()), "rle": encode(d, width, height),
-                   "class_id": single, "reviewed": False, "from_older_settings": False}
+                   "class_id": single, "reviewed": False, "from_older_settings": False,
+                   **({"source": d["source"]} if d.get("source") else {})}
                   for i, d in enumerate(res["dets"])]
         data["next_mask_id"] += len(res["dets"])
         data["units"][key] = {
