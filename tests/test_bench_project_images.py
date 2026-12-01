@@ -117,3 +117,55 @@ def test_a_recipe_without_class_ids_is_labelled_by_its_class_names(proj):
     rec.write_text(json.dumps(r))
     with pytest.raises(card.CardError, match="classes kraken are not classes of p v"):
         card.build(data, cfg.bench, f)
+
+
+def test_a_project_image_card_runs_and_is_scored_end_to_end(tmp_path):
+    """Lead 8 (card 53a stopped with KeyError 'boxes'): a project-image card through the worker's images stage and the
+    scorer, on the laptop's own board (LiteRT agent, conversion environment), a YOLOX-shaped int8 file."""
+    import subprocess
+    from app.bench import run as runs, worker
+    from app.bench.board import Model
+    from app.bench.pi_board import PiBoard
+    from app.bench.transport import LocalTransport
+    from app.bench.units import Bench
+    from tests.test_bench_images import _Ctl
+    from tests.test_bench_onnxruntime import CONVERT_PY
+    from tests.test_bench_score import YOLOX_LIKE, emitted
+    if not CONVERT_PY.is_file():
+        pytest.skip("no conversion environment (LiteRT, TensorFlow)")
+    data = tmp_path / "data"
+    folder = data / "projects" / "p"
+    fake_export(folder, dive("reef", 1, 6) + dive("cove", 2, 4) + dive("wall", 3, 4))
+    (folder / "project.json").write_text(json.dumps({"name": "p"}))
+    number = versions.freeze(folder)["number"]
+    rel = "projects/p/models/m1-yolox-nano-conv-64-c1/fit/yolox-nano-conv-64-c1"
+    (data / rel / "int8").mkdir(parents=True)
+    subprocess.run([str(CONVERT_PY), "-c", YOLOX_LIKE, str(data / rel / "int8" / "model_int8.tflite")], check=True,
+                   capture_output=True)
+    manifest = json.loads((folder / "datasets" / f"v{number}" / "manifest.json").read_text())
+    obj = next(c for c in manifest["classes"] if c["kind"] == "object")
+    (data / rel / "recipe.json").write_text(json.dumps({"arch": {"family": "yolox", "classes": [obj["name"]]}, "train": {
+        "tile": 64, "eval_scale": {"factor": 0.5}, "eval_overlap": 8, "class_ids": []}}))       # ids by name (D123a)
+    p = tmp_path / "config.local.toml"
+    p.write_text(f'data_dir = "{data}"\nvideo_roots = []\n[bench]\nfield_units = ["f"]\n')
+    cfg = config.load(p)
+    name = f"{rel}/int8/model_int8"
+    c = card.build(data, cfg.bench, form(models=f"{rel}/int8/model_int8.tflite", images_source=f"p v{number}",
+                                         images_split="test", images_n="2"))
+    c["number"] = 1
+    run_folder = runs.run_dir(data, runs.reserve_run_id(data, 1))
+    (run_folder / "card.json").write_text(json.dumps(c))
+    board = PiBoard(Bench().unit("fake"), tmp_path / "pi", LocalTransport(tmp_path / "agent", runtime="litert",
+                                                                          python=str(CONVERT_PY)))
+    try:
+        board.load(Model(name, data / rel / "int8" / "model_int8.tflite"))
+        assert worker._images_stage(board, c, run_folder, _Ctl(after=99)) is False      # no KeyError 'boxes'
+    finally:
+        board.close()
+    job = {"folder": str(run_folder), "data_dir": str(data), "laptop_python": str(CONVERT_PY)}
+    score.run(job, _Ctl(after=999), emitted()[1])
+    got = json.loads((run_folder / score.SCORE_NAME).read_text())
+    m = got["models"][name]
+    assert got["label"] == f"p v{number} test split (your own frames)" and m["images"] == c["images"]["n"]
+    assert all(o["max_abs_diff"] == 0 for o in m["agreement"]["outputs"])   # the same tiles on both sides
+    assert str(obj["id"]) in m["figures"]["board"]["classes"]
