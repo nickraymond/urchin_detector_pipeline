@@ -278,3 +278,23 @@ def test_d122_a_model_of_nicks_frames_is_calibrated_on_its_versions_train_split(
     assert cal["data"] == "project" and cal["outside"] == [] and cal["images"] == len(train_files) > 0
     assert {f["file"] for f in cal["from"]} <= train_files                  # never a valid or test frame
     assert convert.read_fit(Path(p["folder"]), "fakecam")["converts"]
+
+
+@pytest.mark.skipif(not (modeldefs.tools_dir() / "third_party" / "YOLOX" / "yolox" / "__init__.py").is_file(),
+                    reason="YOLOX checkout not found under tools_dir/third_party (set the tools up)")
+def test_d122_a_trained_yoloxproto_loads_into_its_export_with_the_clamp(tmp_path):
+    import torch
+    from app.fit import to_int8
+    from app.modeldefs import yoloxproto
+    a = yoloxproto.arch("nano", 256, ["urchin"])
+    assert trained.arch_at({"arch": a}, 192)["input"] == [192, 192]          # now offered (not "no trained export")
+    model = yoloxproto.build(a)
+    torch.save({"model": model.state_dict()}, tmp_path / "best.pt")
+    w = {"file": str(tmp_path / "best.pt"), "sha256": trained.sha256_file(tmp_path / "best.pt")}
+    loaded = to_int8.load_trained(a, w)
+    x = torch.rand(1, 3, 256, 256) * 255
+    with torch.no_grad():
+        want, got = model(x), loaded(x)
+    assert len(got) == len(yoloxproto.OUTPUT_NAMES) == 4 and all(torch.allclose(p, q) for p, q in zip(want, got))
+    bounds = yolox.clamp_activations(loaded, (np.random.default_rng(0).random((2, 256, 256, 3)) * 255).astype(np.uint8), 99.9)
+    assert len(bounds) > 100                                               # the YOLOX blocks and the proto head
