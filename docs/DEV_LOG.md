@@ -17,6 +17,19 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-30 — Sprint S11 — Nick's frames: a detector from the Urchinbot start, board files, card 53's scorer (builder 9)
+**Branches:** sprint/11-start-other-project (PR 219, D122), sprint/11-yoloxproto-export (PR 220), sprint/11-bench-project-images
+(PR 222, D123)
+**Done:** a run may start from a model of another project (D122). The Urchinbot pre-training (s8_squares with m4) is
+copied into Nick's data folder as urchinbot_pretrain. reefcheck_r1's m2 (ReLU6 Nano from m4, 300 epochs, 33 min) on v1's
+test split: AP50 float 0.831, int8 0.807, against 0.290 / 0.372 int8 for the Urchinbot-only m1 / m4. Board files for m2
+and builder 10's yoloxproto, calibrated on v1's train split, place fully on the N6 and AE3. The bench card takes a
+project version's test split, and yoloxproto board outputs are scored as masks with overlays (D123).
+**Broke/surprised us:** telling yoloxproto's maps from its prototypes by "last axis first" misreads a 16x16 map when
+K = 16; both layouts are now tried and only the one with equal sides is taken. m2's GPU check passed by very little
+(1.523 against 1.528, D65a). onnx2tf without its pre-seed sample file tries a download (card 51's float32 files).
+**Next:** QE on PR 222; card 53 on the rig (lead 8); the evaluate job scoring a TFLite file.
+
 ## 2026-11-30 — Sprint S10 — Instance segmenter: scored, pictured, first real run; OWL screen queued (builder 10)
 **Branches:** sprint/10-instance-trainer (PR 204), sprint/10-instance-eval (PR 218), sprint/10-instance-overlays
 (PR 221), all merged; sprint/10-instance-docs (this entry)
