@@ -81,3 +81,20 @@ def test_the_page_and_the_still_api(tmp_path, monkeypatch):
     assert 'id="viewer"' in page and "reviewboxes.js" in page and 'data-i="0">Open' in page
     client.post(f"/p/p/owl/boxes/still?code={code}&t={t}", json={"uncheck": True})
     assert f"{n} to check" in client.get("/p/p/owl/boxes").text
+
+
+def test_a_box_edit_after_sam_makes_only_that_class_stale(tmp_path):
+    """D125c (lead 8): the SAM key of a class names its boxes on the frame, so Run redoes a class whose boxes
+    were edited on Review boxes after SAM ran, and only that class."""
+    from app.sam import classes, results
+    screened(tmp_path, [{"t": 2.5, "boxes": [["urchin", 0.6, [0.1, 0.1, 0.2, 0.2]], ["sea star", 0.5, [0.5, 0.5, 0.6, 0.6]]]}])
+    units = {u["key"]: u for u in classes.run_units(classes.parse(classes.DEFAULT_FILE.read_text())["classes"])}
+    st = {"model": "sam3", "confidence": 0.4, "tile_px": 1008, "tile_overlap": 0.2, "tile_above_px": 4000,
+          "min_mask_area_px": 50}
+    frame = f"x_{CODE}_2500.jpg"
+    key = lambda k: results.settings_key(units[k], results.frame_settings(tmp_path, frame, st))
+    before = {k: key(k) for k in ("urchin", "sea star")}
+    box_review.save(tmp_path, CODE, 2.5, [["urchin", 0.6, [0.1, 0.1, 0.2, 0.2]], ["sea star", 0.5, [0.5, 0.5, 0.65, 0.6]]])
+    assert key("urchin") == before["urchin"] and key("sea star") != before["sea star"]   # only the moved class
+    box_review.save(tmp_path, CODE, 2.5, [])                      # checked to zero boxes: back to text only
+    assert results.frame_settings(tmp_path, frame, st) == st
