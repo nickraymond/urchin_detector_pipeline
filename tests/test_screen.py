@@ -180,3 +180,20 @@ def test_screen_refuses_no_classes_and_a_second_run(tmp_path, monkeypatch):
 def test_the_job_module_names_the_screen():
     k = screen_job.screen_kind()
     assert k.name == "screen" and k.module == "app.screen.worker" and k.env["HF_HUB_OFFLINE"] == "1"
+
+
+def test_the_screen_stores_owl_boxes_and_box_min_is_part_of_the_settings_key(tmp_path, monkeypatch):
+    """D125 (OWL_FLOW_SPEC step 3): every screened still keeps OWL's boxes from index.BOX_MIN."""
+    import json
+    client, lib, folder = project(tmp_path, monkeypatch, hook="tests.fake_owl:FakeOwlBoxes")
+    client.post("/p/p/clips/screen", data={"v": "", "prompts": "sea urchin"})
+    assert wait_for(lambda: status(client)["job"].get("state") == "done", 60), status(client)
+    idx = json.loads((folder / "screen" / "index.json").read_text())
+    assert idx["box_min"] == index.BOX_MIN
+    recs = [json.loads(l) for l in (folder / "screen" / code_of(folder) / "stills.jsonl").read_text().splitlines()]
+    screened = [r for r in recs if r["status"] == "screened"]
+    assert screened and all("boxes" in r for r in screened)
+    for r in screened:
+        assert all(b[0] == "sea urchin" and b[1] >= index.BOX_MIN and len(b[2]) == 4 for b in r["boxes"])
+    s = {"model_id": index.MODEL_ID, "size": 960, "every_s": 2.5, "top_k": 32}
+    assert index.settings_key({**s, "box_min": 0.1}) != index.settings_key(s)   # an index without boxes is redone

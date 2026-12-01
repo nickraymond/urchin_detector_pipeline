@@ -29,7 +29,8 @@ MODEL_ID = "google/owlv2-base-patch16-ensemble"   # Apache-2.0 (model card), D10
 SIZE = 960            # whole frame, fit into 960 x 960 (D100; OWLv2 base's own input size)
 EVERY_S = 2.5         # one still per window (D100, a setting)
 TOP_K = 32            # patch features kept per still (D101)
-KEY_FIELDS = ("model_id", "size", "every_s", "top_k")
+BOX_MIN = 0.1        # boxes kept from this score (the page shows from BOX_THRESHOLD; D125)
+KEY_FIELDS = ("model_id", "size", "every_s", "top_k", "box_min")
 
 
 def screen_dir(folder: Path) -> Path:
@@ -42,7 +43,7 @@ def video_dir(folder: Path, code: str) -> Path:
 
 def settings_key(settings: dict) -> str:
     """Stills screened under one key can be compared and re-scored together."""
-    text = json.dumps({k: settings[k] for k in KEY_FIELDS}, sort_keys=True)
+    text = json.dumps({k: settings.get(k) for k in KEY_FIELDS}, sort_keys=True)
     return hashlib.sha256(text.encode()).hexdigest()[:12]
 
 
@@ -83,7 +84,7 @@ def open_index(folder: Path, settings: dict, prompts: list[str]) -> dict:
         os.replace(root, moved)
         old = None
     root.mkdir(exist_ok=True)
-    idx = old or {"key": key, **{k: settings[k] for k in KEY_FIELDS},
+    idx = old or {"key": key, **{k: settings.get(k) for k in KEY_FIELDS},
                   "created": datetime.now().isoformat(timespec="seconds"), "runs": []}
     idx["runs"].append({"started": datetime.now().isoformat(timespec="seconds"),
                         "prompts": list(prompts)})

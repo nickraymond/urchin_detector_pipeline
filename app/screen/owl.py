@@ -6,7 +6,8 @@ Reused from the PoC (research/screen/screen_bench.py): the query embedding is th
 pooled output through `text_projection` (transformers 5.x: get_text_features returns an object,
 not a tensor), and a prompt's score on a still is the sigmoid of its highest patch logit from
 `class_predictor` on the image's patch features. That is what Owlv2ForObjectDetection.forward
-computes; the box head is skipped, as the screen needs no boxes. The full forward pass under the
+computes. The box head runs too when `box_min` is set (OWL_FLOW_SPEC step 3, D125): one box per patch with its
+best prompt, kept at score >= box_min, as Owlv2's post_process_object_detection (no NMS; research 2026-12-01). The full forward pass under the
 app's torch 2.10.0 and transformers 5.24.1 gave the PoC's scores to 4 decimals on 6 stills (CPU).
 
 The weights are read from the Hugging Face cache only (HF_HUB_OFFLINE): the screen never
@@ -39,6 +40,8 @@ class Owl:
         self.model = model.to(device).eval()
         self._q = None
         self.prompts: list[str] = []
+        self.box_min: float | None = None   # set: run() also fills last_boxes
+        self.last_boxes: list = []
 
     def set_prompts(self, prompts: list[str]) -> None:
         torch = self.torch
@@ -77,6 +80,18 @@ class Owl:
             idx = torch.topk(obj, min(top_k, obj.shape[0])).indices
             top = feats[0, idx].half().cpu().numpy()
             pooled = torch.nn.functional.normalize(feats[0].float().mean(0), dim=0).cpu().numpy()
+            self.last_boxes = []
+            if self.box_min is not None:   # [prompt, score, [x0, y0, x1, y1] as fractions of the image]
+                pb = self.model.box_predictor(feats, fmap)[0].float().cpu()           # (P, 4) cx cy w h
+                sc, lab = torch.sigmoid(logits[0].float()).max(-1)                   # (P,)
+                W, H = image.size
+                side = max(W, H)   # OWLv2 pads to a square at the bottom / right
+                for i in torch.nonzero(sc >= self.box_min).flatten().tolist():
+                    cx, cy, w, h = pb[i].tolist()
+                    x0, y0, x1, y1 = (cx - w / 2) * side, (cy - h / 2) * side, (cx + w / 2) * side, (cy + h / 2) * side
+                    self.last_boxes.append([self.prompts[int(lab[i])], round(float(sc[i]), 4),
+                                            [round(max(0.0, x0) / W, 4), round(max(0.0, y0) / H, 4),
+                                             round(min(W, x1) / W, 4), round(min(H, y1) / H, 4)]])
         return ({p: round(float(s), 5) for p, s in zip(self.prompts, scores)}, top,
                 pooled.astype(np.float32))
 
