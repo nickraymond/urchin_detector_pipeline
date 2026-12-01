@@ -286,7 +286,8 @@ start 2 minutes ahead with "Keep laptop awake" on, wait, read the summary page.
 **Needs:** S3 (done).
 
 ### SO — OWL boxes → SAM flow  `[ ]`  (spec: docs/OWL_FLOW_SPEC.md, approved by Nick 2026-12-01; build after the Dec 3 reset)
-- [ ] Classes page + saved class sets ("Reef Check v10" from the RCCA manual 10th ed., "Reef Check simplified")
+- [~] Classes page + saved class sets: page, save / load, built-in "Reef Check simplified" (builder 12, bite 1)
+- [ ] built-in "Reef Check v10" set, read from the RCCA manual 10th ed. (not typed from memory)
 - [ ] OWL screen with boxes on the GPU; video list (include / exclude, sort by site / date / diver from file names)
 - [ ] Review boxes (optional): list + viewer like Review labels
 - [ ] SAM from OWL boxes + text prompts; "to check" marks and order on Review labels
