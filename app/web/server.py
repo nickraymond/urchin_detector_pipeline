@@ -44,7 +44,7 @@ from app.bench import pages as bench_pages
 from app.bench import run as bench_run
 from app.evaluate import run as evaluate_run
 from app.fit import setup as fit_setup
-from app.sam import add, classes
+from app.sam import add, class_sets, classes
 from app.screen import index as screen_index
 from app.screen import job as screen_job
 from app.screen import suggest as screen_suggest
@@ -379,6 +379,8 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         return with_project(request, name, lambda cfg, info, conn: templates.TemplateResponse(
             request, "project.html", {
                 "cfg": cfg, "info": info, "stages": stages_with_labels(info, conn),
+                "class_names": [c["name"] for c in (review_classes(info) or [])],
+                "classes_saved": classes.file_path(info["folder"]).is_file(),
                 "waiting": waiting_jobs(cfg, info["name"]),
                 # bite 6b item 8: each job stage row shows its latest job, live
                 "jobs": {k: job_view(jobctl(cfg).latest(k, str(info["folder"])))
@@ -991,6 +993,61 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
 
     # --- SAM labeling (S3): classes.yaml (bite 1, D25) ---
 
+    def class_form(info, cls) -> dict | None:
+        """The class form's data (S3 bite 6), for the Labeling and Classes pages."""
+        data = cls["data"]
+        if not data:
+            return None
+        ids = [c["id"] for c in data["classes"]] + list(cls["used"]) + [0]
+        return {"settings": data["settings"], "classes": data["classes"],
+                "used": {str(k): v for k, v in cls["used"].items()},
+                "next_id": max(ids) + 1, "kinds": list(classes.KINDS),
+                "models": list(classes.MODELS), "untagged": classes.UNTAGGED_COLOUR,
+                "palette": classes.PALETTE, "save": f"/p/{info['name']}/labeling/classes/form"}
+
+    def classes_page_for(request, cfg, info, text=None, errors=None, note="", error="", status=200):
+        """Nick 2026-12-01 (OWL_FLOW_SPEC step 1): classes on their own page, before videos, with saved sets."""
+        cls = classes.read(info["folder"])
+        if text is not None:
+            cls = {**cls, "text": text, "errors": errors or []}
+        data = cls["data"]
+        units = classes.run_units(data["classes"]) if data else []
+        ids = [c["id"] for c in (data["classes"] if data else [])] + list(cls["used"]) + [0]
+        return templates.TemplateResponse(request, "classes.html", {
+            "cfg": cfg, "info": info, "cls": cls, "form": class_form(info, cls), "units": units,
+            "next_id": max(ids) + 1, "untagged": classes.UNTAGGED_COLOUR, "refused": text is not None,
+            "note": note, "error": error, "sets": class_sets.list_sets(cfg.data_dir)}, status_code=status)
+
+    @app.get("/p/{name}/classes", response_class=HTMLResponse)
+    def classes_page(request: Request, name: str, note: str = "", error: str = ""):
+        return with_project(request, name, lambda cfg, info, conn: classes_page_for(
+            request, cfg, info, note=note, error=error))
+
+    @app.post("/p/{name}/classes/sets/save")
+    def classes_set_save(request: Request, name: str, set_name: str = Form("")):
+        def work(cfg, info, conn):
+            try:
+                class_sets.save_set(cfg.data_dir, info["folder"], set_name.strip())
+            except class_sets.SetError as e:
+                return RedirectResponse(f"/p/{name}/classes?" + urlencode({"error": str(e)}), status_code=303)
+            return RedirectResponse(f"/p/{name}/classes?" + urlencode(
+                {"note": f"Saved as set {set_name.strip()!r}."}), status_code=303)
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/classes/sets/load")
+    def classes_set_load(request: Request, name: str, set_name: str = Form("")):
+        def work(cfg, info, conn):
+            try:
+                class_sets.load_set(cfg.data_dir, info["folder"], set_name)
+            except class_sets.SetError as e:
+                return RedirectResponse(f"/p/{name}/classes?" + urlencode({"error": str(e)}), status_code=303)
+            except classes.ClassesError as e:   # ids that clash with this project's SAM results
+                return classes_page_for(request, cfg, info, status=400, error=f"Set {set_name!r} not loaded, nothing "
+                                        "changed: " + "; ".join(m for _, m in e.errors))
+            return RedirectResponse(f"/p/{name}/classes?" + urlencode(
+                {"note": f"Loaded set {set_name!r}."}), status_code=303)
+        return with_project(request, name, work)
+
     def labeling_page_for(request, cfg, info, conn, text=None, errors=None, note="",
                           status=200, n_labeled: int = 48):
         cls = classes.read(info["folder"])
@@ -1030,12 +1087,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             "cfg": cfg, "info": info, "cls": cls, "rows": rows, "note": note, "plan": plan,
             "units": units, "preview": prev, "shown": shown,
             "colours": colours, "legend_units": legend_units, "legend_frames": legend_frames,
-            "form": {"settings": data["settings"], "classes": data["classes"],
-                     "used": {str(k): v for k, v in cls["used"].items()},
-                     "next_id": max(ids) + 1, "kinds": list(classes.KINDS),
-                     "models": list(classes.MODELS), "untagged": classes.UNTAGGED_COLOUR,
-                     "palette": classes.PALETTE,
-                     "save": f"/p/{info['name']}/labeling/classes/form"} if data else None,
+            "form": class_form(info, cls),
             "job": sam_job(cfg, info), "estimate": estimate, "battery": awake.on_battery(),
             "waiting": waiting_jobs(cfg, info["name"]),
             "finish": (finish_time(plan["estimate_s"], sam_job(cfg, info).get("start_at")
