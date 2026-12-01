@@ -58,7 +58,7 @@ def test_an_images_card_freezes_its_public_images_and_each_models_preparation(si
 
 
 @pytest.mark.parametrize("over, outside, why", [
-    ({"images_source": "rf100_underwater"}, True, "from urchinbot only"),
+    ({"images_source": "rf100_underwater"}, True, "from urchinbot or a project version"),
     ({}, False, "outside_data_dir is not set"),
     ({"models": "fit/plain/int8/model_int8.tflite"}, True, "not a model trained in this app"),
     ({"images_n": "0"}, True, "from 1 to 200"),
