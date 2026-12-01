@@ -85,7 +85,9 @@ def screen_video(job: dict, model, v: dict, ctl, counter: dict) -> bool:
                 scores, top, pooled = model.run(im, job["settings"]["top_k"])
                 secs = time.perf_counter() - t0
                 stats["model_s"] += secs
-                index.add_still(folder, code, {**rec, "status": "screened", "scores": scores},
+                boxes = getattr(model, "last_boxes", None)   # D125: OWL's boxes, when the model gives them
+                index.add_still(folder, code, {**rec, "status": "screened", "scores": scores,
+                                               **({"boxes": boxes} if boxes is not None else {})},
                                 top, pooled)
                 anchor = h
                 jw.emit("item", i=counter["i"], n=counter["n"], name=f"{code} {t:.1f} s",
@@ -120,6 +122,8 @@ def main() -> None:
     t0 = time.perf_counter()
     model = owl.make(job)
     model.set_prompts(job["prompts"])
+    if hasattr(model, "box_min"):   # D125: the box head runs from this score
+        model.box_min = job["settings"].get("box_min")
     jw.emit("loaded", seconds=round(time.perf_counter() - t0, 1))
     print(f"device {job.get('device')}, {len(todo)} of {len(job['videos'])} videos to screen, "
           f"prompts {job['prompts']}", flush=True)

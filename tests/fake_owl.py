@@ -49,3 +49,15 @@ def calls(folder):
 
 class HandOwl(FakeOwl):
     delay = 1.5     # slow enough to press Pause by hand in a self-test
+
+
+class FakeOwlBoxes(FakeOwl):
+    """With the box head (D125): one box per prompt, its score the prompt's score, when box_min is set."""
+    box_min = None
+    last_boxes: list = []
+
+    def run(self, image, top_k):
+        scores, feats, pooled = super().run(image, top_k)
+        self.last_boxes = ([[p, s, [0.1, 0.2, 0.3, 0.4]] for p, s in scores.items() if s >= self.box_min]
+                           if self.box_min is not None else [])
+        return scores, feats, pooled
