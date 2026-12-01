@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Review boxes · {{ info.name }}{% endblock %}
+{% block content %}
+<p><a href="/p/{{ info.name }}/owl">&larr; OWL screen</a></p>
+<h1>Review boxes</h1>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<p class="totals" id="rb-totals">{{ rows | length }} stills · {{ rows | length - n_checked }} to check</p>
+<form method="get" class="filters">
+  <label>Class <select name="cls"><option value="">all</option>{% for p in prompts %}<option {% if p == cls %}selected{% endif %}>{{ p }}</option>{% endfor %}</select></label>
+  <label>Order <select name="order">{% for o in orders %}<option value="{{ o }}" {% if o == order %}selected{% endif %}>{{ {"most": "most boxes", "fewest": "fewest boxes", "name": "by name"}[o] }}</option>{% endfor %}</select></label>
+  <button>Show</button>
+</form>
+{% if rows %}
+<table id="rb-list">
+  <tr><th>#</th><th>Still</th><th>Status</th><th>Boxes</th></tr>
+  {% for r in rows %}<tr data-code="{{ r.code }}" data-t="{{ r.t }}" class="{{ 'done' if r.checked else 'todo' }}">
+    <td>{{ loop.index }}</td><td>{{ r.video }} · {{ "%d:%02d" | format(r.t // 60, r.t % 60) }}</td>
+    <td>{{ "checked" if r.checked else "to check" }}</td>
+    <td title="{% for p, n in r.per | dictsort %}{{ p }} {{ n }}{% if not loop.last %}, {% endif %}{% endfor %}">{{ r.n }}</td></tr>{% endfor %}
+</table>
+{% else %}<p>No stills with boxes. <a href="/p/{{ info.name }}/owl">Run OWL</a></p>{% endif %}
+{% endblock %}

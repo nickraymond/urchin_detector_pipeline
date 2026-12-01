@@ -33,7 +33,7 @@
 </form>
 <form method="post" action="/p/{{ info.name }}/owl/frames" id="owl-frames">
   <p><button{% if not n_frames %} disabled{% endif %}>Make frames · {{ n_frames }} stills with boxes</button>
-    <span class="hint">full size, for SAM</span></p>
+    <span class="hint">full size, for SAM</span>{% if n_frames %} · <a href="/p/{{ info.name }}/owl/boxes">Review boxes</a> <span class="hint">optional</span>{% endif %}</p>
 </form>
 <div data-live="/p/{{ info.name }}/live/extract?back={{ ('/p/' ~ info.name ~ '/owl') | urlencode }}">{{ job_panel(extract, "/p/" ~ info.name ~ "/owl") }}</div>
 <div data-live="/p/{{ info.name }}/live/screen?back={{ ('/p/' ~ info.name ~ '/owl') | urlencode }}">{{ job_panel(job, "/p/" ~ info.name ~ "/owl") }}</div>

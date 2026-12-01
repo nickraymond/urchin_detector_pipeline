@@ -10,11 +10,11 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from app.screen import index, jsonfile
+from app.screen import box_review, index, jsonfile
 
 NAME = re.compile(r"^(?P<site>.+?)-(?P<date>\d{2}-\d{2}-\d{2})-(?P<hh>\d{2})(?P<mm>\d{2})-(?P<diver>[^-]+?)"
                   r"(?:-c\d+)?(?:_[0-9a-f]{6})?\.[A-Za-z0-9]+$")
-BOX_THRESHOLD = 0.30   # a still "has boxes" from this score (D125; research 2026-12-01)
+BOX_THRESHOLD = box_review.BOX_THRESHOLD   # a still "has boxes" from this score (D125; research 2026-12-01)
 SPEED = 0.2            # screen time / footage time with boxes on MPS (research: 827 s for 1873 stills, ~80 min)
 
 
@@ -84,9 +84,9 @@ def frame_samples(folder: Path, videos: list[dict], prompts: list[str]) -> list[
     want = set(prompts)
     out = []
     for v in videos:
+        checked = box_review.read(folder, v["path_code"])   # Review boxes (step 4): a checked still's own list
         for s in index.read_stills(folder, v["path_code"]):
-            if s.get("status") == "screened" and any(b[0] in want and b[1] >= BOX_THRESHOLD
-                                                     for b in s.get("boxes") or []):
+            if s.get("status") == "screened" and any(b[0] in want for b in box_review.boxes(s, checked)):
                 out.append({"video": v, "t": float(s["t"])})
     return out
 
@@ -103,5 +103,5 @@ def boxes_for_frame(folder: Path, frame: str) -> list[list]:
     ms = int(m["ms"])
     for s in index.read_stills(folder, m["code"]):
         if s.get("status") == "screened" and round(float(s["t"]) * 1000) == ms:
-            return [b for b in s.get("boxes") or [] if b[1] >= BOX_THRESHOLD]
+            return box_review.boxes(s, box_review.read(folder, m["code"]))   # checked list, else OWL's >= 0.30
     return []

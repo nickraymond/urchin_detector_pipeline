@@ -1,0 +1,79 @@
+"""OWL_FLOW_SPEC step 4 (D125): Review boxes. Nick's checked boxes sit beside OWL's (stills.jsonl untouched) and
+are what Make frames and SAM use."""
+
+import json
+
+import pytest
+
+from app.screen import box_review, jsonfile, videos
+
+CODE = "abc123"
+
+
+def screened(folder, stills):
+    d = folder / "screen" / CODE
+    d.mkdir(parents=True)
+    (d / "stills.jsonl").write_text("".join(json.dumps({"w": i, "status": "screened", "scores": {}, **s}) + "\n"
+                                            for i, s in enumerate(stills)))
+    return [{"path": str(folder / "Example-Reef-25-10-16-1130-DiverA-c1.MP4"), "path_code": CODE}]
+
+
+def test_checked_boxes_replace_owls_for_make_frames_and_sam(tmp_path):
+    vids = screened(tmp_path, [
+        {"t": 2.5, "boxes": [["urchin", 0.6, [0.1, 0.1, 0.2, 0.2]], ["fish", 0.2, [0.5, 0.5, 0.6, 0.6]]]},
+        {"t": 5.0, "boxes": [["urchin", 0.25, [0.1, 0.1, 0.2, 0.2]]]},          # below 0.30: not sent on
+        {"t": 7.5, "boxes": [["urchin", 0.9, [0.3, 0.3, 0.4, 0.4]], ["urchin", 0.4, [0.6, 0.6, 0.7, 0.7]]]}])
+    before = (tmp_path / "screen" / CODE / "stills.jsonl").read_text()
+    rows = box_review.stills(tmp_path, vids, ["urchin", "fish"])
+    assert [(r["t"], r["n"], r["checked"]) for r in rows] == [(7.5, 2, False), (2.5, 1, False)]   # most first
+    assert [r["t"] for r in box_review.stills(tmp_path, vids, ["urchin", "fish"], order="fewest")] == [2.5, 7.5]
+    # 5.0: Nick draws the missed urchin; 7.5: he deletes one box and keeps the other; 2.5: he deletes all
+    box_review.save(tmp_path, CODE, 5.0, [["urchin", 0.25, [0.1, 0.1, 0.2, 0.2]], ["sea star", 1.0, [0.4, 0.4, 0.5, 0.5]]])
+    box_review.save(tmp_path, CODE, 7.5, [["urchin", 0.9, [0.3, 0.3, 0.4, 0.4]]])
+    box_review.save(tmp_path, CODE, 2.5, [])
+    assert [s["t"] for s in videos.frame_samples(tmp_path, vids, ["urchin"])] == [5.0, 7.5]
+    assert videos.boxes_for_frame(tmp_path, f"x_{CODE}_7500.jpg") == [["urchin", 0.9, [0.3, 0.3, 0.4, 0.4]]]
+    assert videos.boxes_for_frame(tmp_path, f"x_{CODE}_2500.jpg") == []
+    rows = box_review.stills(tmp_path, vids, ["urchin", "sea star"])
+    assert all(r["checked"] for r in rows) and {r["t"] for r in rows} == {5.0, 7.5}
+    assert [r["t"] for r in box_review.stills(tmp_path, vids, ["urchin", "sea star"], cls="sea star")] == [5.0]
+    assert (tmp_path / "screen" / CODE / "stills.jsonl").read_text() == before        # OWL's boxes untouched
+    box_review.uncheck(tmp_path, CODE, 7.5)                                              # Undo: OWL's again
+    assert len(videos.boxes_for_frame(tmp_path, f"x_{CODE}_7500.jpg")) == 2
+
+
+def test_bad_input_and_a_damaged_file_change_nothing(tmp_path):
+    screened(tmp_path, [{"t": 2.5, "boxes": []}])
+    with pytest.raises(ValueError):
+        box_review.save(tmp_path, CODE, 9.0, [])                                         # no such still
+    with pytest.raises(ValueError):
+        box_review.save(tmp_path, CODE, 2.5, [["urchin", 1.0, [0.5, 0.5, 0.4, 0.6]]])     # empty box
+    assert not box_review.path(tmp_path, CODE).exists()
+    box_review.path(tmp_path, CODE).parent.mkdir(parents=True)
+    box_review.path(tmp_path, CODE).write_text("{bad")
+    with pytest.raises(jsonfile.Unreadable):
+        box_review.save(tmp_path, CODE, 2.5, [])
+    assert box_review.path(tmp_path, CODE).read_text() == "{bad"                         # shown, never overwritten
+
+
+def test_the_page_and_the_still_api(tmp_path, monkeypatch):
+    from tests.test_screen import code_of, project, status, wait_for
+    client, lib, folder = project(tmp_path, monkeypatch, hook="tests.fake_owl:FakeOwlBoxes")
+    client.post("/p/p/owl/run")
+    assert wait_for(lambda: status(client)["job"].get("state") == "done", 60), status(client)
+    code = code_of(folder)
+    page = client.get("/p/p/owl/boxes").text
+    assert "<h1>Review boxes</h1>" in page and "to check" in page
+    n = page.count("<tr data-code=")
+    assert n and f"{n} stills · {n} to check" in page
+    assert 'href="/p/p/owl/boxes">Review boxes</a>' in client.get("/p/p/owl").text
+    t = float(page.split('data-t="')[1].split('"')[0])
+    got = client.get(f"/p/p/owl/boxes/still?code={code}&t={t}").json()
+    assert got["checked"] is False and got["boxes"] and got["threshold"] == 0.30
+    r = client.post(f"/p/p/owl/boxes/still?code={code}&t={t}", json={"boxes": got["boxes"][:1]})
+    assert r.json()["checked"] is True
+    assert f"{n} stills · {n - 1} to check" in client.get("/p/p/owl/boxes").text
+    r = client.post(f"/p/p/owl/boxes/still?code={code}&t={t}", json={"boxes": [["urchin", 1, [0.5, 0.5, 0.1, 0.1]]]})
+    assert r.status_code == 400
+    client.post(f"/p/p/owl/boxes/still?code={code}&t={t}", json={"uncheck": True})
+    assert f"{n} to check" in client.get("/p/p/owl/boxes").text
