@@ -27,6 +27,57 @@ permuted copy of the coefficients gives wrong gradients on the Apple GPU; indexi
 **Next:** full suite, then QE; then mask validation + the evaluate job (bite 2), Compare (bite 3). Handoff:
 `builder10_handoff.md` in lead 6's notes folder.
 
+## 2026-11-30 — Sprint S5 — Review labels: side bar, close-up per frame, double Enter (builder 12, D119)
+**Branch:** sprint/5-review-sidebar
+**Done:** mock from reefcheck_r1 frames 1-2 shown to Nick in this session's chat, approved (Enter option B); then Nick asked
+for the bar on the left, fewer words and more space (Roboflow, Edge Impulse; layout now, styling later). Panel is a left side bar (viewer.js fits beside it via `data-inset`); close-up cleared on each frame and
+set to the first object; `[` `]` close-up zoom; Space = raw frame; Enter / Enter / Enter = accept, every class fully
+checked, next to do. Self-tested on a scratch app copy (synthetic project, port 8012).
+**Broke/surprised us:** the close-up's `display: block` overrode `hidden`, which is why an old frame's mask stayed and a
+broken icon showed. Enter ticked nothing on reefcheck_r1: its class is plain "urchin", outside D64a.
+Then Tab / Shift+Tab through every object (PR 215) and, stacked on it, the frame list filter by class with
+most / fewest first (D120, sprint/5-review-filter).
+Then Tab keeps its place after X (sprint/5-review-tab-place): Nick lost his place on every delete.
+**Next:** QE 14; Nick re-checks on reefcheck_r1 after merge.
+
+## 2026-11-29 — Sprints S7 and S9 — D116 parts 2-4, D116a and D115: real images on the boards, scored (builder 11)
+**Branches:** sprint/7-bench-images-pi (PR 203), sprint/7-bench-score (PR 205), sprint/7-bench-images-cameras,
+sprint/9-eval-outside-test
+**Done:** the Pi runs a card's real images (a tile in the agent's JSON line, raw outputs back; real LiteRT matches the
+laptop byte for byte). "Score the images" decodes a run's outputs, compares them with the same int8 file on the laptop
+and gives S9's figures, labeled "Urchinbot test split, not your frames" (the test split is now allowed and the default,
+Nick via lead 6). The N6 and AE3 route (D116a) on the fake cameras: exact int8 bytes through predict's callable, one
+exec per image over `mpremote mount`. D115: a model trained on Urchinbot is evaluated on Urchinbot's own test split;
+m1: recall 0.671, precision 0.384, AP50 0.605 on 983 images.
+**Broke/surprised us:** a job parameter named `python` becomes the worker's interpreter (the scoring job started in the
+conversion environment); renamed. The eval image route did not take `images/<name>` files. OpenMV's ndarray input
+truncates instead of rounding, hence the callable. m1's int8 file (builder 9's) misses urchins the float model finds on
+the same tiles.
+**Next:** a 1-image card per camera (lead 6); the int8 gap to builder 9.
+
+## 2026-11-30 — Sprint S11 — 8-bit accuracy of trained models (D118) and the GPU check for ReLU6 (D65a) (builder 9)
+**Branches:** sprint/11-yolox-relu6 (PR 209), sprint/11-int8-clamp (PR 210), sprint/11-relu6-mps (this PR)
+**Done:** m1's full-int8 file scored AP50 0.030 against float's 0.605 on Urchinbot's test split. The cause: SiLU
+activations 30-50x larger on a few calibration tiles set the 8-bit ranges. A clamp per conv block at p99.9, folded into
+the int8 ranges, gives 0.465 with the N6 and AE3 placing it as before (m2 Tiny: 0.656 against 0.710). Int16 activations
+match float (0.605) but compile for the AE3 only. ReLU6 Nano is a model type (PR 209). m3 (ReLU6) failed the trainer's GPU
+check: ReLU6's gradients swing with rounding on any device (CPU float32 vs float64 0.33), the GPU is closer to float64
+than the CPU; the check now measures both against float64 (D65a).
+**Broke/surprised us:** with the clamp ops left in, the N6 ran 334 of 471 epochs in software (fixed by the fold). At 192 px
+m1 still has 2 Swish layers in software on the N6. The scorer for 8-bit files is a scratch script (the evaluate job
+does not load a TFLite file yet).
+**Next:** m3 on the GPU (lead), then convert and score it; the evaluate job scoring a TFLite file.
+
+## 2026-11-29 — Sprint S11 — A trained model converted for Pi / N6 / AE3 (builder 9)
+**Branch:** sprint/11-trained-fit (PR 202)
+**Done:** "Fit to cameras" on the model list: a trained YOLOX detector's best.pt is exported at 192 / 256 / 320 / 416
+px into `models/<id>/fit/<key>/` and calibrated on 100 tiles of its own training split, cut as the evaluate job cuts a
+frame. The Pi's QDQ file uses the same tiles. fit.json names the weights (sha256) and the calibration set. m1: all 12
+cells convert, placement as the untrained Nano at every size.
+**Broke/surprised us:** a 192 px file made a second time (after the pre-seed file fix) has a different sha256; cause
+not known (the pre-seed file or onnx2tf's own run-to-run variation).
+**Next:** m2 and m3 when their training ends; evaluate the 8-bit files on the laptop (S11 item 1's second half).
+
 ## 2026-11-29 — Sprints S10 and S7 — Segmenter (bites 1-2b) and D116 part 1 (S9 builder 7, rotating)
 **Branches:** sprint/10-segmenter (PR 191, merged), sprint/10-segmenter-page (PR 193, merged), sprint/10-segmenter-eval
 (PR 196), sprint/8-gpu-test-import (PR 189), sprint/7-bench-images (PR 199)
@@ -318,6 +369,56 @@ output cells; Vela's estimate about 1.8× plain. Plain Nano's 8-bit files are by
 the P2 rows beside plain Nano (browser). Suite: 802 passed, 3 skipped.
 **Broke/surprised us:** nothing. The N6's compiler memory grows 2.4-3.4× (4.3 MiB at 416 px).
 **Next:** QE PR 171; then the lead's rig cards for P2 beside plain Nano.
+
+## 2026-11-28 — Sprint SC — Bite 4: Re-screen and a threshold from accepts (SC builder)
+**Branch:** sprint/sc-bite4-rescreen (on PR 165's head)
+**Done:** job kind `rescreen` (`app/screen/rescreen_worker.py`): every screened still missing one of the classes'
+prompts gets it from its stored top-32 patch features through OWLv2's class head (`Owl.rescore`), with no decode and no
+image pass; filled prompts are listed in the still's `rescored`; stills.jsonl rewritten atomically per video. The
+threshold offer (D103, `suggest.offer`): the one keeping 90 % of the stills inside accepted spans of the class, shown
+only after at least 5 accepted stills and one reject, with how many rejected stills it would still keep; Apply sets it.
+Re-screen button and job box on Pick clips. 3 tests. Browser self-test on the scratch app with the stand-in model.
+**Broke/surprised us:** my scratch index from an early bite-1 build had `.npy` features (before the `.npz` change), and
+Re-screen stopped on it with a plain error; merged code never wrote `.npy`, so I rebuilt the scratch index rather than
+add a reader for it.
+From QE PR 165's notes: a suggestion counts as decided once decisions of its class cover half of it, measured on the
+suggestion each decision was made on (`of_start_s` / `of_end_s`, recorded when it was trimmed), so a small earlier
+reject no longer hides a much larger later suggestion, while a trimmed accept still settles its own. Rebased on the
+QE fixes of PRs 164 and 165.
+**Next:** QE; the real-OWLv2 run after SAM job 111 ends (D105), with acceptance (a)-(c) timed on the real model.
+
+---
+
+## 2026-11-28 — Sprint SC — Bite 3: review and accept suggestions (SC builder)
+**Branch:** sprint/sc-bite3-accept (on PR 164's head)
+**Done:** `app/screen/accept.py`: accept adds only the parts of a suggestion outside every clip already in clips.json
+(hand-marked or accepted earlier), drops parts under 0.5 s, notes them `auto: <class> <score>`, and never changes a
+clip; reject adds nothing; every decision in `<project>/screen_decisions.json`, so a decided suggestion is not offered
+again (bite 4 reads them, D103). On Pick clips: click a blue suggestion, `I` / `O` trim it, `A` accepts, `X` rejects,
+Esc lets go; "Accept all" per class over every video; one lane per class on the timeline so overlapping classes can
+each be clicked. 6 tests. Browser self-test on the scratch app with the stand-in model (trim + A, X, Accept all).
+**Broke/surprised us:** two classes' bands on one strip hid each other; they have a lane each now.
+QE PR 165 fix: `screen_decisions.json` goes through the same helper as the class list (`app/screen/jsonfile.py`): an
+unreadable file stops A, X and Accept all with its message, is never saved over, and "Set it aside" keeps it as
+`.bad-<time>`; rebased on PR 164's fix.
+**Next:** QE; the real-OWLv2 run after SAM job 111 ends (D105); bite 4.
+
+---
+
+## 2026-11-28 — Sprint SC — Bite 2: suggested clips on the timeline (SC builder)
+**Branch:** sprint/sc-bite2-suggest (on PR 163's head)
+**Done:** `app/screen/suggest.py`: D102's rule (hits at the threshold, default 0.24; joined under 6 s; padded 2 s; at
+least 4 s; inside the video; clips that touch once padded become one); a class scores the best of its prompts; a
+near-duplicate takes the scores of the screened still before it (QE PR 163). The screen's classes in
+`<project>/screen_classes.json` (default: the object classes, one per prompt set, so one "urchin"). The panel on Pick
+clips: name, prompts and a threshold slider per class, "N clips, M min" live, add / remove; Suggest screens the
+classes' prompts; suggestions drawn blue under the hand-marked bands; a Re-screen hint for classes with no scores; the
+last job's wall time with the model load. 8 tests. Browser self-test on the scratch app with the stand-in model.
+**Broke/surprised us:** nothing.
+QE PR 164 fix: an unreadable `screen_classes.json` is shown on the page, never saved over, and kept as `.bad-<time>`
+by "Set it aside" (`app/screen/jsonfile.py`); a broken classes.yaml answers GET /clips/suggest with its message; the
+slider goes to 1.0; TRACKER boxes ticked.
+**Next:** QE; bite 2 merges only after the real-OWLv2 run (D105), first thing after SAM job 111 ends.
 
 ---
 

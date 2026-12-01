@@ -290,6 +290,13 @@ start 2 minutes ahead with "Keep laptop awake" on, wait, read the summary page.
 Design: DESIGN §Planned for S5; Lead calls D40–D46 (they answer SPEC Q9 and Q11). One draft PR per bite, about
 300 lines each. Bites 1–2 are backend only (new files), so they can run while S4's last bites touch the pages.
 
+**Review page fixes from Nick's reefcheck_r1 review (builder 12, D119; Nick 2026-11-30, mock approved)**
+- [~] left side bar that never covers the frame, folds to a strip; sections with short labels; legend inside it
+- [~] close-up emptied on a frame change, then the frame's first object or "No objects on this frame"
+- [~] close-up zoom `[` `]`; Space hides all masks; Enter again ticks every class, once more opens the next to do
+- [~] Tab / Shift+Tab move through every object on the frame (n of N)
+- [~] frame list: filter by class (every ticked class), most / fewest objects first (D120)
+
 **Carried from S4's test (S4 builder, its bite 6c)** (Nick, lead chat 2026-11-25, 9:55–10:14 PM; PR 45)
 - [x] "Labelled so far" on the Labeling page: each frame appears as soon as SAM finishes it, newest first, drawn
       like the preview tiles (overlay, class legend, large viewer with < >), Pause / Cancel next to it; it stays
@@ -389,11 +396,12 @@ Design: D100–D103; the proof of concept and its numbers are in `~/NereusData/u
 beside S5's close-out and Build 2. One draft PR per bite, about 300 lines each.
 
 **Bite 1 — Screen job and index** (D100, D101; PR 163; merges on the stand-in model, D105)
-- [~] OWLv2 (`google/owlv2-base-patch16-ensemble`, Apache-2.0) runs in the app or in a tool environment under
+- [x] OWLv2 (`google/owlv2-base-patch16-ensemble`, Apache-2.0) runs in the app or in a tool environment under
       `tools_dir` (D51), whichever works with the app's torch pin (D7); the builder records which and why, and re-times
       0.63 s per still there (the PoC ran on torch 2.14 / transformers 5.19, not the app's environment)
-      *In the app (D104). Re-time still open (D105): the real-OWLv2 run on ≥ 2 Reef Check videos happens first thing
-      after SAM job 111 ends, before bite 2 merges.*
+      *In the app (D104). Re-timed (D105), 2026-11-29 4:30 AM, real OWLv2 on 4 Reef Check videos: 0.46 s per still in
+      the model, 0.51 s with decode; 0.205× footage time (0.22× with the model load). PR 164's comment
+      issuecomment-7255899098.*
 - [x] weights load from the local Hugging Face cache, offline (no download at screen time, no network); a missing
       cache fails loudly with the one-line fetch the lead runs (constraint 7)
 - [x] `THIRD_PARTY_LICENSES`: OWLv2 weights (Apache-2.0, model card) and transformers if the app now depends on it
@@ -404,13 +412,13 @@ beside S5's close-out and Build 2. One draft PR per bite, about 300 lines each.
 - [x] saved under `<project>/screen/`: per still its video, time, score per class, and the top-32 patch features
       and pooled embedding (D101); a re-run skips stills already done; synthetic tests (a made-up video, a stubbed model)
 
-**Bite 2 — Suggested clips on the timeline** (D102)
-- [ ] per class: stills at or above the class's threshold (default 0.24 for every class, D102) are hits; hits closer than 6 s are joined; each clip is
+**Bite 2 — Suggested clips on the timeline** (D102; PR 164)
+- [x] per class: stills at or above the class's threshold (default 0.24 for every class, D102) are hits; hits closer than 6 s are joined; each clip is
       padded by 2 s, at least 4 s long, inside the video
-- [ ] the Pick clips page shows a "Suggest clips" panel: classes (default: the project's object classes and their
+- [x] the Pick clips page shows a "Suggest clips" panel: classes (default: the project's object classes and their
       prompts; add, remove, reword), Suggest button (the job), a threshold slider per class showing "N clips, M min"
       live; suggestions drawn on the existing timeline in their own color
-- [ ] from QE PR 163 (not blocking there): a duplicate window takes the scores of the screened still before it, so a
+- [x] from QE PR 163 (not blocking there): a duplicate window takes the scores of the screened still before it, so a
       long still scene stays one stretch of hits; a one-line hint that new classes on screened videos come with
       Re-screen (bite 4); the screen's job wall time (with model load) shown beside the per-video sum (acceptance (b))
 
@@ -998,6 +1006,11 @@ this test set" for a model of another version, 5c the page)
       *(5c: the page `/p/<name>/compare`, linked from the model list; the model list and the combined view now load
       `live.js` (their job box never followed an evaluation); DESIGN, As built, bite 5c)*
 
+**D115 — a model trained on outside data, scored on its source's own test split** (Lead call, lead 6; Nick: "Yes,
+you can test split Urchinbot.")
+- [x] Evaluate on Urchinbot's test split from the model list, labeled "Urchinbot test split, not your frames", never
+      among a dataset version's test figures *(builder 11; DESIGN, As built, D115)*
+
 **Bite 6 — RF-DETR Nano as a laptop reference** (D94; time-boxed to one day)
 - [ ] a second trainable detector type, laptop only; starting weights only with their licence recorded
       *(6a, S9 builder 7: RF-DETR Nano on the Train page, trained in its tool environment on the CPU, from scratch;
@@ -1049,13 +1062,25 @@ and the same frames with each model's masks.
 
 ### S11 — Trained models on the cameras  `[ ]`
 **Goal:** spec stages 11 and 12 for trained models: what converting costs, and accuracy on the boards.
-- [ ] a trained model goes through S6's convert job with calibration frames from the training split; the 8-bit
+- [~] a trained model goes through S6's convert job with calibration frames from the training split; the 8-bit
       model is evaluated on the laptop like any model; the compare page shows what converting cost
+      *(1a, builder 9, PR 202: "Fit to cameras" on the model list; a trained YOLOX detector at 192 / 256 / 320 / 416 px,
+      calibrated on 100 tiles of its own training split; m1 converted for Pi, N6 and AE3; DESIGN §S11 "As built, item
+      1a". Next: m2 and m3 when they finish; evaluate the 8-bit files on the laptop; what converting cost on Compare)*
+- [~] full-int8 accuracy (D118): the 8-bit file lost almost all of m1's AP50 (0.605 float, 0.030 int8 min/max on the
+      test split); a p99.9 clamp per conv as the default (0.467); YOLOX-Nano with ReLU6 trained to compare
+      *(builder 9: the ReLU6 model type, PR 209; the clamp default folded into the int8 ranges, PR 210; ReLU6 Nano to train)*
 - [ ] accuracy run on S7's bench runner: send the test frames, read back raw outputs, score as in S9 / S10; the
       gap to the laptop's 8-bit result is shown (a gap means a runtime bug)
       *(D116, part 1, builder 7: a card's models run on Urchinbot's public images after the windows, prepared as the
       evaluate job does; raw outputs saved; fake board only. Next: the Pi / N6 / AE3 routes (part 3); scoring waits
       for Nick's answer on outside data)*
+      *(D116 part 3, the Pi, builder 11: a tile through the bench agent, raw outputs back. Next: part 2's scoring,
+      then the N6 / AE3 route (D116a))*
+      *(D116 part 2, builder 11: "Score the images" decodes a run's outputs, agreement with the laptop's int8, S9's
+      figures; Urchinbot's test split allowed and the default (Nick, via lead 6). Next: D115, then D116a)*
+      *(D116a, builder 11: the N6 and AE3 image route on the fake cameras. Next: a 1-image card per camera (the lead
+      writes them, QE pre-reviews))*
 - [ ] before any frame or trained weight goes through RF-DETR's own export (`app/fit/to_int8_rfdetr.py`), its
       network refusal covers the step's child processes too (today it is in-process; onnx2tf starts onnxsim as a
       child), so "0 attempts" counts all of them (QE PR 92 nit 3)

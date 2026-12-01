@@ -102,6 +102,11 @@ class Board:
         the board returns them (numpy arrays). Each board's route comes with its own bite."""
         raise BoardError(NOT_BUILT, f"this {self.kind} board cannot run real images yet (D116)")
 
+    def infer_tiles(self, name: str, tiles: list) -> list[list]:
+        """D116: every tile of one image, in order (the images stage calls this). One `infer` per tile here; a camera
+        runs all of an image's tiles in one exec (D116a)."""
+        return [self.infer(name, t) for t in tiles]
+
     def _undo(self) -> str:
         return {"pi": "delete the model files from the agent's folder on the Pi",
                 "n6": "write the backup's ROMFS0 partition back (DFU alt 3: the job's own restore, or RESTORE.md "
@@ -177,6 +182,26 @@ class FakeBoard(Board):
             return [np.asarray(o) for o in self.outputs(name, tile)]
         seed = int.from_bytes(hashlib.sha256(np.ascontiguousarray(tile).tobytes()).digest()[:8], "little")
         return [np.random.default_rng(seed).integers(-128, 128, (1, 6, 32, 32), dtype=np.int8)]
+
+    tiles_dir, run_tag = None, ""
+
+    def infer_tiles(self, name: str, tiles: list) -> list[list]:
+        """As a camera (D116a): the run's RAM tile folder is made once, logged as the real one, before the tiles."""
+        if self.kind in ("n6", "ae3") and not self.tiles_dir:
+            with riglog.change(self.data_dir, self.unit.name, "pi", f"make the RAM tile folder urchin_tiles_{self.run_tag}"
+                               " (D116a)", "delete it from the Pi's /dev/shm (or /tmp); a reboot clears it too", fake=True):
+                self.tiles_dir = f"/dev/shm/urchin_tiles_{self.run_tag}"
+        return [self.infer(name, t) for t in tiles]
+
+    def clear_tiles(self) -> dict | None:
+        """The fake camera's tile folder removed, logged as the real one (fail={"clear_tiles": ...} to make it fail)."""
+        if not self.tiles_dir:
+            return None
+        with riglog.change(self.data_dir, self.unit.name, "pi", f"remove the RAM tile folder urchin_tiles_{self.run_tag}"
+                           " (D116a)", "none needed: this removes the card's own tile folder", fake=True):
+            self._maybe_fail("clear_tiles")
+            done, self.tiles_dir = {"dir": self.tiles_dir, "removed": True, "left": False, "fake": True}, None
+        return done
 
     def _load(self, models, files) -> dict:
         self._maybe_fail("load")

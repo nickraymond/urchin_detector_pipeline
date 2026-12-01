@@ -172,6 +172,21 @@ def _close(board) -> None:
         close()
 
 
+def _clear_tiles(board, run: dict):
+    """D116a (lead 6): the run's RAM tile folder removed, rig-logged (`clear_tiles`), on EVERY way out of a run, also
+    when the camera's own restore already failed (unit 1, card 24: that path skipped the end step, so the removal was
+    never asked or logged). Returns a BoardError when it was not removed, else None; asked at most once."""
+    if not getattr(board, "tiles_dir", None):
+        return None
+    try:
+        run["tiles_cleared"] = board.clear_tiles()
+        return None
+    except BoardError as e:
+        board.tiles_dir = None                       # not asked again; the error says it is left
+        run["tiles_cleared"] = {"removed": False, "error": str(e)}
+        return BoardError(RESTORE_FAILED, f"the RAM tile folder was not removed: {e}")
+
+
 def _end_restore(board, run: dict):
     """Lead call (lead 2, PR 123): every N6 card ends with ROMFS0 put back from the backup and read back, pass or
     fail, then a hard reset of the booted board so its own main.py runs again (lead 2, after PR 123): the board is
@@ -180,13 +195,14 @@ def _end_restore(board, run: dict):
         return None
     if not getattr(board, "reached", True) and not getattr(board, "image_on_board", False):
         return None                       # the board never answered: nothing to restore or reset (QE PR 126 nit 2)
+    cleared = _clear_tiles(board, run)              # D116a (lead 6): the run's RAM tile folder goes first
     try:
         if getattr(board, "image_on_board", False):
             board.restore()
         if getattr(board, "ended_in_exec", False):        # Q3 (QE PR 156): a fresh session lists /flash first
             run["end_listing"] = board.end_listing()
         run["finish"] = board.finish()
-        return None
+        return cleared
     except BoardError as e:
         if e.stop != RESTORE_FAILED:
             e = BoardError(e.stop, f"the end-of-card hard reset failed: {e}")
@@ -245,6 +261,7 @@ def _images_stage(board, c: dict, folder: Path, ctl) -> bool:
 
     from app.evaluate.worker import cut
     spec = c["images"]
+    board.run_tag = folder.name                    # D116a: names the run's RAM tile folder on a camera's Pi
     done = {(x.get("model"), x.get("n")) for x in runs.windows_done(folder, "images.jsonl")}
     total, i = len(spec["images"]) * len(c["models"]), len(done)
     for m in c["models"]:
@@ -261,7 +278,7 @@ def _images_stage(board, c: dict, folder: Path, ctl) -> bool:
             sample = {"image": im["path"], "width": im["width"], "height": im["height"],
                       "boxes": [[0, *b] for b in im["boxes"]]}
             got, size, tiles_ = cut(sample, prep["factor"], prep["canvas"], prep["overlap"])
-            outs = [board.infer(m["name"], tile) for _, _, tile in tiles_]
+            outs = board.infer_tiles(m["name"], [tile for _, _, tile in tiles_])
             arrays = {f"out{k}": np.stack([o[k] for o in outs]) for k in range(len(outs[0]))}
             rel = f"outputs/{m['name']}/{n}.npz"
             tmp = folder / f"{rel}.tmp.npz"
@@ -501,6 +518,10 @@ def main() -> None:
             if failed:
                 e = BoardError(failed.stop, f"{e} — and then the end of the card did not finish: {failed}",
                                e.detail)          # QE 11, card 8: run.json keeps the first error's stage
+        else:                                             # card 24: the tile folder still goes, logged
+            left = _clear_tiles(board, run)
+            if left:
+                e = BoardError(e.stop, f"{e} — and {left}", e.detail)
         _close(board)
         if e.detail.get("stage_failed"):                  # the N6's stages: which one, and the last that answered
             run["stage"] = {k: e.detail[k] for k in ("stage_failed", "stage_name", "last_stage", "printed")
@@ -512,6 +533,10 @@ def main() -> None:
                            "The windows already timed are kept.") from None
     except Refused as e:                  # e.g. the alias now resolves to a field unit (QE PR 112 nit 2)
         _stop_meter(locals().get("meter"))
+        try:
+            _clear_tiles(locals().get("board"), run)
+        except Refused:
+            pass
         _close(locals().get("board"))
         run.update(outcome="stopped: refused", ended=_now(), error=str(e))
         _write(folder / "run.json", run)

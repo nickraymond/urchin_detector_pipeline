@@ -259,6 +259,13 @@ def set_checked(conn, frame: str, class_id: int, checked: bool,
     conn.commit()
 
 
+def set_all_checked(conn, frame: str, class_list: list[dict]) -> None:
+    """Enter on an accepted frame (Nick, 2026-11-30): fully checked for every class, one undo step."""
+    _log(conn, frame, "all checked", with_frame=True)
+    _put_frame(conn, frame, checked=json.dumps(sorted(c["id"] for c in class_list)))
+    conn.commit()
+
+
 def undo(conn, frame: str | None = None) -> str | None:
     """`Z`: undo the newest action (on this frame, or anywhere if frame is None). Returns what
     was undone, or None when there is nothing left to undo."""

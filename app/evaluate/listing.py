@@ -75,7 +75,8 @@ def evals(mdir: Path, best_sha: str | None, version: int | None = None) -> list[
         out.append({"key": d.parent.name, "ended": ev.get("ended", ""), "frames": ev.get("frames"),
                     "sensor_width": ev.get("sensor_width"), "scores": scores, "kind": ev.get("kind", "detector"),
                     "stale": bool(best_sha and ev.get("weights_sha256") != best_sha),
-                    "own": ev.get("version") == version and "model_class_ids" not in ev})
+                    "own": ev.get("version") == version and "model_class_ids" not in ev and not ev.get("outside"),
+                    "outside": (ev.get("outside") or {}).get("label")})      # D115: never a version's test figures
     return sorted(out, key=lambda e: (e["ended"], e["key"]), reverse=True)    # a -b re-eval sorts after its base
 
 
@@ -103,6 +104,20 @@ def bench_tested(data_dir, mdir: Path) -> list[str]:
     return out
 
 
+def fitted(mdir: Path) -> list[dict]:
+    """S11: the model's 8-bit files per export size and camera (app/fit/trained.py), Pi / N6 / AE3 order."""
+    order = {"pi": 0, "n6": 1, "ae3": 2}
+    out = []
+    for f in Path(mdir).glob("fit/*/targets/*/fit.json"):
+        try:
+            fit = json.loads(f.read_text())
+        except (OSError, ValueError):
+            continue
+        out.append({"px": (fit.get("input") or [0])[0], "camera": f.parent.name, "converts": bool(fit.get("converts")),
+                    "folder": str(f.parents[2])})
+    return sorted(out, key=lambda r: (r["px"], order.get(r["camera"], 9), r["camera"]))
+
+
 def row(folder: Path, mid: str, data_dir=None) -> dict:
     mdir = models.root(folder) / mid
     try:
@@ -114,7 +129,9 @@ def row(folder: Path, mid: str, data_dir=None) -> dict:
     best_sha = versions.sha256_file(best) if best.is_file() else None
     version = (t.get("dataset") or {}).get("version")
     ev = evals(mdir, best_sha, int(version) if version is not None else None)
-    converted = (mdir / "int8" / "model_int8.tflite").is_file() and any((mdir / "targets").glob("*/fit.json"))
+    fits = fitted(mdir)
+    converted = bool(fits) or ((mdir / "int8" / "model_int8.tflite").is_file()
+                               and any((mdir / "targets").glob("*/fit.json")))
     benched = bench_tested(data_dir, mdir)
     status = ("bench tested" if benched else "converted" if converted else "evaluated" if ev
               else "trained" if best_sha else "training")
@@ -128,7 +145,7 @@ def row(folder: Path, mid: str, data_dir=None) -> dict:
             "date": (recorded[0].get("at") or "")[:16].replace("T", " "),
             "epochs": t.get("epochs"), "done": len(models.read_metrics(mdir)),
             "bytes": best.stat().st_size if best_sha else None, "status": status, "evals": ev,
-            "stale": stale_sets(ev), "converted": converted, "bench_runs": benched,
+            "stale": stale_sets(ev), "converted": converted, "fits": fits, "bench_runs": benched,
             "notes": notes(mdir), "archived": archived(mdir), "attributions": model_attributions(t)}
 
 

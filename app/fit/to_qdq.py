@@ -4,7 +4,7 @@ D55's seeded noise (CALIB_IMAGES images, uniform 0-255, seed 0, as `to_int8.py` 
 layout of our own export). Then it runs once under ONNX Runtime on the laptop, one thread, and prints one JSON line.
 
 Runs INSIDE the conversion environment (D51), started by app/fit/pi.py: `python -m app.fit.to_qdq <model.onnx>
-<out.onnx>`. Imports nothing from the rest of the app. Everything measured here is on the laptop, not on a Pi.
+<out.onnx> [<calibration.npy>]` (the last for a trained model, S11: its training split's tiles instead of noise). Imports nothing from the rest of the app. Everything measured here is on the laptop, not on a Pi.
 """
 
 from __future__ import annotations
@@ -33,11 +33,20 @@ def main(argv: list[str]) -> None:
     src, out = argv[1], argv[2]
     inp = onnx.load(src).graph.input[0]
     dims = [d.dim_value or 1 for d in inp.type.tensor_type.shape.dim]           # a free dimension: batch 1
-    calib = np.random.default_rng(SEED).uniform(0, 255, (CALIB_IMAGES, *dims[1:])).astype(np.float32)
+    if len(argv) > 3:            # S11: a trained model's tiles of its training split (N x H x W x 3 uint8 RGB) -> NCHW
+        calib = np.load(argv[3]).astype(np.float32).transpose(0, 3, 1, 2).copy()
+        if calib.shape[1:] != tuple(dims[1:]):
+            print(f"tool fault: calibration tiles of shape {calib.shape[1:]}, the model takes {dims[1:]}", file=sys.stderr)
+            raise SystemExit(TOOL_FAULT)
+        said = f"{calib.shape[0]} tiles of the model's training split, 0-255, NCHW ({os.path.basename(argv[3])})"
+    else:
+        calib = np.random.default_rng(SEED).uniform(0, 255, (CALIB_IMAGES, *dims[1:])).astype(np.float32)
+        said = f"{CALIB_IMAGES} seeded noise images, 0-255, NCHW (D55)"
+    count = calib.shape[0]
 
     class Noise(CalibrationDataReader):
         def __init__(self):
-            self.it = iter({inp.name: calib[i:i + 1]} for i in range(CALIB_IMAGES))
+            self.it = iter({inp.name: calib[i:i + 1]} for i in range(count))
 
         def get_next(self):
             return next(self.it, None)
@@ -63,7 +72,7 @@ def main(argv: list[str]) -> None:
     for n in onnx.load(out).graph.node:
         ops[n.op_type] = ops.get(n.op_type, 0) + 1
     print(json.dumps({"runtime": "onnxruntime " + ort.__version__, "input": {"name": inp.name, "shape": dims},
-                      "calibration": f"{CALIB_IMAGES} seeded noise images, 0-255, NCHW (D55)",
+                      "calibration": said,
                       "quantization": "onnxruntime quant_pre_process, then QDQ: int8 activations and weights, per-channel weights",
                       "laptop_ms": round(ms, 2), "runs": RUNS, "operator_types": dict(sorted(ops.items()))}))
 

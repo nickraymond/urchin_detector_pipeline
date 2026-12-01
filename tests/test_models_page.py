@@ -36,8 +36,9 @@ def test_the_list_shows_every_model_with_its_status_from_the_files(page):
     assert rows["m1-fake-a-32-c1"]["status"] == "trained" and rows["m1-fake-a-32-c1"]["bytes"] == 7
     assert rows["m2-fake-b-32-c1"]["status"] == "training" and rows["m2-fake-b-32-c1"]["bytes"] is None
     assert "version 1" in html and "outside data (pre-training)" in html and "0.0 MB" in html
-    # Evaluate is offered for a trained project model only
-    assert html.count('/evaluate"') == 1 and 'action="/p/p/models/m1-fake-a-32-c1/evaluate"' in html
+    # Evaluate is offered for a trained model (D115: an outside one too, on its source's test split)
+    assert html.count('/evaluate"') == 2 and 'action="/p/p/models/m1-fake-a-32-c1/evaluate"' in html
+    assert "source&#39;s test split</button>" in html          # D115: the outside model, on Urchinbot's test split
 
 
 def test_evaluate_from_the_list_then_a_changed_best_pt_makes_the_eval_stale(page):

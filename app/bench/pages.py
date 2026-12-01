@@ -100,6 +100,17 @@ def register_cards(app, templates, config_path, dashboard, jobctl) -> None:
             return back(f"/bench/cards/{number}", error=str(e))
         return back(f"/bench/cards/{number}", note="Run queued: progress and the log are on the Jobs page.")
 
+    @app.post("/bench/cards/{number}/runs/{run_id}/score")
+    def run_score(request: Request, number: int, run_id: str):
+        cfg = config.load(config_path)
+        if not cfg.ok:
+            return dashboard(request, status=503)
+        try:
+            jobctl(cfg).submit("bench_score", runs.score_params(cfg, number, run_id))
+        except JobError as e:
+            return back(f"/bench/cards/{number}", error=str(e))
+        return back(f"/bench/cards/{number}", note="Scoring queued: progress is on the Jobs page.")
+
     @app.post("/bench/cards/{number}/review")
     def card_review(request: Request, number: int, reviewed_by: str = Form("")):
         cfg = config.load(config_path)

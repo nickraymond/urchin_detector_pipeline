@@ -74,9 +74,10 @@ def several_runs(dirs: list[Path], own: Path) -> list[dict]:
             if run.get("fake") or not card.get("several"):
                 continue
             v = bench_runs.several_summary(p.parent)
-            # QE 13 (PR 178): only stage 2's "even one alone does not load" (the Pi: "alone does not load"), before any
-            # window completed, is the answer "one kind only"; stage 3's "did not load again" (each did load alone) or a
-            # no_room after completed windows is not a clean end, left out as a stall is
+            # QE 13 (PR 178): only "even one alone does not load" (the Pi: "alone does not load"; on a camera since card
+            # 43b, the sequence's first load in its fresh exec), before any window completed, is the answer "one kind
+            # only"; "did not load again" / "did not load after them" or a no_room after completed windows is not a
+            # clean end, left out as a stall is
             if run.get("outcome") == "stopped: no_room":
                 if "alone does not load" not in (run.get("error") or "") or bench_runs.several_done(p.parent):
                     continue

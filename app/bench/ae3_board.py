@@ -34,7 +34,7 @@ from pathlib import Path
 
 from app.bench import riglog, romfs
 from app.bench.board import LOAD_FAILED, NOT_LOADED, RESTORE_FAILED, BoardError, Model
-from app.bench.n6_board import Backup, camera_several, check_input, image_entries, rom_name
+from app.bench.n6_board import Backup, camera_infer, camera_several, check_input, clear_tiles, image_entries, rom_name
 from app.bench.pi_board import PiBoard
 from app.bench.transport import Transport
 from app.bench.units import Unit
@@ -98,6 +98,8 @@ class AE3Board(PiBoard):
         self.romfs_on_board = False                  # True from the moment a ROMFS0 write may have started
         self.one_exec = one_exec                     # the hang probe (Lead call): every stage in one exec
         self.flash_names: dict[str, str] = {}        # model name -> its file on /flash
+        self.image_io: dict = {}                     # D116a: each model path's tensors, asked once
+        self.tiles_dir, self.run_tag = None, ""      # D116a: the run's RAM tile folder on the Pi, once made
         self.image_on_board = False      # (the worker's name for it) True from a copy's start until removal verifies
         self.reached = False             # the AE3 answered: only then the card ends with a reset
         self.restores: list[dict] = []
@@ -270,6 +272,15 @@ class AE3Board(PiBoard):
 
     def together(self, names: list[str], n: int) -> dict:
         return camera_several(self, "together", self._paths(names), n)
+
+    def infer(self, name: str, tile) -> list:
+        return camera_infer(self, name, [tile])[0]
+
+    def infer_tiles(self, name: str, tiles: list) -> list[list]:
+        return camera_infer(self, name, tiles)
+
+    def clear_tiles(self) -> dict | None:
+        return clear_tiles(self)
 
     def sequence(self, names: list[str], n: int) -> dict:
         return camera_several(self, "sequence", self._paths(names), n)
