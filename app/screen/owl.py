@@ -41,7 +41,7 @@ class Owl:
         self._q = None
         self.prompts: list[str] = []
         self.box_min: float | None = None   # set: run() also fills last_boxes
-        self.last_boxes: list = []
+        self.last_boxes: list | None = None   # None: the box head did not run (no "boxes" key is written)
 
     def set_prompts(self, prompts: list[str]) -> None:
         torch = self.torch
@@ -80,7 +80,7 @@ class Owl:
             idx = torch.topk(obj, min(top_k, obj.shape[0])).indices
             top = feats[0, idx].half().cpu().numpy()
             pooled = torch.nn.functional.normalize(feats[0].float().mean(0), dim=0).cpu().numpy()
-            self.last_boxes = []
+            self.last_boxes = None if self.box_min is None else []
             if self.box_min is not None:   # [prompt, score, [x0, y0, x1, y1] as fractions of the image]
                 pb = self.model.box_predictor(feats, fmap)[0].float().cpu()           # (P, 4) cx cy w h
                 sc, lab = torch.sigmoid(logits[0].float()).max(-1)                   # (P,)
