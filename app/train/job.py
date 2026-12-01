@@ -163,7 +163,10 @@ for _size, _note in (("nano", "S6: placed whole on both NPUs (N6 126 + 3 of 129 
         "variant": "conv", "inputs": [256, 320], "presets": ["standard + blur + haze", "standard", "none"],
         "defaults": {"epochs": 120, "input": 256, "augment": "standard + blur + haze", "seed": 0, "val_every": 5,
                      "mosaic": 0.0},
-        "starts": ("scratch",), "outside": False, "mosaic": True, "licence": "Apache-2.0 (YOLOX) + own code",
+        # D124: it may start from a YOLOX detector pre-trained here of the same size and first layer (SiLU): the
+        # backbone, neck and box head carry over, the mask branch starts fresh
+        "starts": ("scratch", "pretrained"), "start_families": ("yolox", "yoloxproto"),
+        "outside": False, "mosaic": True, "licence": "Apache-2.0 (YOLOX) + own code",
         "why": {"type": f"A box and an outline for each animal: {_note}. Our own design, trained here first (D58).",
                 **{k: _YOLOX_WHY[k] for k in ("input", "val_every", "augment", "mosaic")},
                 "epochs": "YOLOX's own 120 to start; the mask branch is new and not measured yet."}}

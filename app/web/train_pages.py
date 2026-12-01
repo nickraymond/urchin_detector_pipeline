@@ -85,9 +85,12 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
         key, recipe = train_job.build_recipe(model_type, dict(form), manifest, ids, began)
         if began["kind"] == "pretrained":    # the weights must fit: same family, size, first layer
             a, b = recipe["arch"], records[start_model]["arch"]
-            if any(a.get(k) != b.get(k) for k in ("family", "size", "variant")):
-                raise ValueError(f"Model {start_model} is a different model type or size: a run "
-                                 "can only start from a pre-trained model of its own type.")
+            # D124: a model type may name other families it starts from (yoloxproto from a YOLOX detector)
+            families = train_job.MODEL_TYPES[model_type].get("start_families") or (a.get("family"),)
+            if b.get("family") not in families or any(a.get(k) != b.get(k) for k in ("size", "variant")):
+                raise ValueError(f"Model {start_model} is a different model type or size "
+                                 f"({b.get('family')} {b.get('size')} {b.get('variant')}): a run can only start from a "
+                                 f"pre-trained {' or '.join(families)} model of its own size and first layer.")
         if on_outside:
             if not cfg_outside():
                 raise ValueError("outside_data_dir is not set in config.local.toml (or the "

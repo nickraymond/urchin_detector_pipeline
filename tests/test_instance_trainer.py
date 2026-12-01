@@ -260,3 +260,46 @@ def test_the_apple_gpu_gives_the_cpus_gradients_with_the_mask_branch(run):
     d = t.describe()
     assert d["device"] == "mps" and not d["warning"]
     assert d["gpu_check"]["worst_relative_difference"] <= d["gpu_check"]["limit"]
+
+
+def _detector(tmp_path, variant=None):
+    """A YOLOX-Nano detector 'pre-trained here' in another project of the data folder, with best.pt."""
+    from app.modeldefs import yolox as ydef
+    other = tmp_path / "projects" / "pre"
+    a = ydef.arch("nano", 64, ["purple urchin", "sea star"])
+    if variant:
+        a["variant"] = variant
+    mdir = models.create(other, modeldefs.arch_key(a), {"arch": a, "train": {"epochs": 1}})
+    torch.manual_seed(5)
+    torch.save({"model": ydef.build_model(a).state_dict()}, mdir / "checkpoints" / "best.pt")
+    return mdir
+
+
+@needs_yolox
+def test_a_start_from_a_yolox_detector_loads_its_backbone_and_box_head_and_leaves_the_masks_fresh(run, tmp_path):
+    make, _ = run
+    src = _detector(tmp_path)
+    mdir, recipe = make("projects/p", start={"kind": "pretrained", "project": "pre", "model": src.name})
+    t = trainer(mdir, recipe)
+    t.load()
+    used = t.describe()["start_loaded"]
+    assert used["family"] == "yolox" and used["not_used"] == []
+    assert used["fresh"] and all(k.startswith(("proto.", "coef.")) for k in used["fresh"])
+    assert any(k.startswith("backbone.") for k in used["loaded"]) and "head.cls_preds.0.weight" in used["loaded"]
+    want = torch.load(src / "checkpoints" / "best.pt", weights_only=True)["model"]
+    k = "backbone.backbone.stem.conv.weight"
+    assert torch.equal(t.model.state_dict()[k].cpu(), want[k])
+
+
+@needs_yolox
+def test_a_relu6_detector_cannot_start_it(run, tmp_path):
+    make, _ = run
+    src = _detector(tmp_path, {"stem": "conv", "act": "relu6"})
+    mdir, recipe = make("projects/p", start={"kind": "pretrained", "project": "pre", "model": src.name})
+    with pytest.raises(RuntimeError, match="D124"):
+        trainer(mdir, recipe).load()
+
+
+def test_the_instance_segmenter_may_start_from_a_yolox_detector():
+    t = train_job.MODEL_TYPES["yoloxproto-nano-conv"]
+    assert "pretrained" in t["starts"] and t["start_families"] == ("yolox", "yoloxproto")

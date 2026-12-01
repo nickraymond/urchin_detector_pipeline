@@ -146,6 +146,31 @@ class Trainer(yolox.Trainer):
         if self.canvas % (MASK_STRIDE * 8):
             raise RuntimeError(f"The canvas ({self.canvas} px) must be a multiple of {MASK_STRIDE * 8} px.")
 
+    def _load_start(self) -> None:
+        """D124: a start from a model pre-trained here: a YOLOX detector (or a yoloxproto) of this size and first
+        layer. Its backbone, neck and box head go into the same-named tensors (YOLOX's own rule, `yolox._load_start`);
+        the mask branch (`proto.*`, `coef.*`) starts fresh. Any other model (ReLU6, P2, another size) is refused, and
+        every tensor loaded or left fresh is recorded in recipe.json."""
+        from app.train import models
+        base = (self.dir.parents[2] / str(self.start["project"]) / "models") if self.start.get("project") \
+            else self.dir.parent
+        theirs = models.read_recipe(base / str(self.start.get("model")))["arch"]
+        mine = {k: self.arch.get(k) for k in ("size", "variant")}
+        if theirs.get("family") not in ("yolox", "yoloxproto") or {k: theirs.get(k) for k in mine} != mine:
+            raise RuntimeError(
+                f"Model {self.start.get('model')} cannot start this run: it is {theirs.get('family')} "
+                f"{theirs.get('size')} {theirs.get('variant')}, this run is yoloxproto {mine['size']} {mine['variant']} "
+                "(D124: a YOLOX detector of the same size and first layer, SiLU; a ReLU6 or P2 model has other layers).")
+        super()._load_start()
+        have = torch.load(base / str(self.start["model"]) / "checkpoints" / "best.pt", map_location="cpu",
+                          weights_only=True)["model"]
+        state = self.model.state_dict()
+        loaded = sorted(k for k in state if k in have and have[k].shape == state[k].shape
+                        and (theirs.get("classes") == self.arch["classes"] or not k.startswith("head.cls_preds.")))
+        self.start_used.update({"family": theirs.get("family"), "loaded": loaded,
+                                "fresh": sorted(k for k in state if k not in set(loaded)),
+                                "not_used": sorted(k for k in have if k not in set(loaded))})
+
     def _samples(self, folder, version: int, split: str) -> list[dict]:
         return loaders.detector_samples(folder, version, split, self.ids, outlines=True)["samples"]
 
