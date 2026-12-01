@@ -31,6 +31,11 @@
   <p><button class="primary" data-job-lock="queued running pausing"{% if not n_on or not classes %} disabled{% endif %}>Run OWL · {{ n_on }} video{{ "s" if n_on != 1 }}</button>
     <span class="hint">~{{ minutes }} min · boxes from {{ "%.2f" | format(box_threshold) }}</span></p>
 </form>
+<form method="post" action="/p/{{ info.name }}/owl/frames" id="owl-frames">
+  <p><button{% if not n_frames %} disabled{% endif %}>Make frames · {{ n_frames }} stills with boxes</button>
+    <span class="hint">full size, for SAM</span></p>
+</form>
+<div data-live="/p/{{ info.name }}/live/extract?back={{ ('/p/' ~ info.name ~ '/owl') | urlencode }}">{{ job_panel(extract, "/p/" ~ info.name ~ "/owl") }}</div>
 <div data-live="/p/{{ info.name }}/live/screen?back={{ ('/p/' ~ info.name ~ '/owl') | urlencode }}">{{ job_panel(job, "/p/" ~ info.name ~ "/owl") }}</div>
 {% endif %}
 <script src="{{ static('live.js') }}"></script>

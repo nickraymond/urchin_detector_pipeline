@@ -289,6 +289,7 @@ start 2 minutes ahead with "Keep laptop awake" on, wait, read the summary page.
 - [ ] Classes page + saved class sets ("Reef Check v10" from the RCCA manual 10th ed., "Reef Check simplified")
 - [~] OWL screen stores OWL boxes (box head, GPU by the job device) (builder 12, bite 2)
 - [~] OWL screen page: video list (include / exclude, sort by site / date / diver from file names), estimate, Run (builder 12, bite 3)
+- [~] Make frames: OWL stills with boxes become kept frames through the Extract job (builder 12, bite 4)
 - [ ] Review boxes (optional): list + viewer like Review labels
 - [ ] SAM from OWL boxes + text prompts; "to check" marks and order on Review labels
 - [ ] job bar on every page (UI_BRIEF §1)

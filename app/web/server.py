@@ -613,11 +613,13 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 error2 = ""
             on = [r for r in rows if r["included"]]
             cl = review_classes(info) or []
+            n_frames = len(screen_videos.frame_samples(info["folder"], on, owl_prompts(info)))
             return templates.TemplateResponse(request, "owl.html", {
                 "cfg": cfg, "info": info, "rows": rows, "sort": sort if sort in screen_videos.SORTS else "site",
                 "sorts": screen_videos.SORTS, "n_on": len(on), "minutes": screen_videos.estimate_min(on) if on else 0,
                 "classes": [c for c in cl if c["kind"] == "object"], "error": error or error2,
-                "box_threshold": screen_videos.BOX_THRESHOLD,
+                "box_threshold": screen_videos.BOX_THRESHOLD, "n_frames": n_frames,
+                "extract": extract_job(cfg, info),
                 "job": job_view(jobctl(cfg).latest("screen", str(info["folder"]))),
                 "colours": {c["id"]: classes.colour(c["id"]) for c in cl}})
         return with_project(request, name, work)
@@ -666,6 +668,36 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 except JobError:
                     pass
             jc.submit("screen", p, project=str(info["folder"]))
+            return back()
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/owl/frames")
+    def owl_frames(request: Request, name: str):
+        """D125: the stills with boxes become the project's frames, through the Extract job (full size from the
+        original video, the saved blur / duplicate filters, resume). Its plan replaces a clip-based one."""
+        def back(error: str = ""):
+            return RedirectResponse(f"/p/{name}/owl" + ("?" + urlencode({"error": error}) if error else ""),
+                                    status_code=303)
+
+        def work(cfg, info, conn):
+            if extract_busy(cfg, info) or extract_job(cfg, info).get("state") == "scheduled":
+                return back("Frames are already being made (an Extract job is queued, scheduled or running).")
+            try:
+                off = screen_videos.excluded(info["folder"])
+            except screen_files.Unreadable as e:
+                return back(str(e))
+            vids = [v for v in ingest.added(conn) if v["path_code"] not in off]
+            samples = screen_videos.frame_samples(info["folder"], vids, owl_prompts(info))
+            if not samples:
+                return back("No still has a box for these classes yet: run OWL first.")
+            jc = jobctl(cfg)
+            old = extract_job(cfg, info)
+            if old.get("state") in ("paused", "interrupted"):
+                try:
+                    jc.cancel(old["id"])
+                except JobError:
+                    pass
+            jc.submit("extract", extract.job_params(info["folder"], samples), project=str(info["folder"]))
             return back()
         return with_project(request, name, work)
 
