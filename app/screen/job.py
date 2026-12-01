@@ -26,7 +26,8 @@ def params(folder: Path, videos: list[dict], prompts: list[str], every_s: float 
                         "duration_s": float(v["duration_s"] or 0)} for v in videos],
             "prompts": list(dict.fromkeys(prompts)),
             "settings": {"model_id": index.MODEL_ID, "size": index.SIZE,
-                         "every_s": float(every_s), "top_k": index.TOP_K},
+                         "every_s": float(every_s), "top_k": index.TOP_K,
+                         "box_min": index.BOX_MIN},
             "duplicate_distance": int(duplicate_distance),
             "model_hook": MODEL_HOOK}
 
