@@ -91,3 +91,14 @@ def build(a: dict):
             return (*outs, self.proto(fpn[0]))
 
     return YoloxProto(base).eval()
+
+
+def build_model(a: dict):
+    """D122: the trained model for S11's convert route. The trainer trains `build`'s module itself, so its checkpoint
+    keys are build's (builder 10's hand-off); the whole model is also what is exported."""
+    return build(a)
+
+
+def export_module(model):
+    """D122: the trained module exports as it is: the three raw maps and the prototype masks (OUTPUT_NAMES)."""
+    return model.eval()
