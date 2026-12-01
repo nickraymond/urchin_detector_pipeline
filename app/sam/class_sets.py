@@ -56,7 +56,35 @@ def save_set(data_dir: Path, folder: Path, name: str) -> Path:
     return p
 
 
+def in_use(folder: Path) -> bool:
+    """The project already has SAM results or label review state: its classes are in use."""
+    import sqlite3
+
+    from app.sam import results
+    raw = results.raw_dir(folder)
+    if raw.is_dir() and any(raw.glob("*.json")):
+        return True
+    p = Path(folder).absolute() / "state.sqlite"
+    if not p.is_file():
+        return False
+    conn = sqlite3.connect(p.as_uri() + "?mode=ro", uri=True, timeout=10)
+    try:
+        for table in ("mask_review", "frame_review"):
+            if conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (table,)).fetchone() and \
+                    conn.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone():
+                return True
+        return False
+    finally:
+        conn.close()
+
+
 def load_set(data_dir: Path, folder: Path, name: str) -> None:
-    """Make set `name` this project's classes.yaml; raises classes.ClassesError (with lines) when its ids
-    clash with the project's used ids, and nothing is written."""
-    classes.save(folder, _path(data_dir, name).read_text())
+    """Make set `name` this project's classes.yaml. Refused on a project whose classes are in use (Lead call
+    on QE 14's PR 228 FAIL: a set renames and drops classes, so tagged masks would leave review and export;
+    the spec loads a set "into a new project"). Nothing is written when it is refused."""
+    path = _path(data_dir, name)
+    if in_use(folder):
+        raise SetError("This project already has SAM results or reviewed labels, so a set cannot replace its "
+                       "classes (tagged masks would drop out of review and export). Load the set into a new "
+                       "project, or edit the classes below.")
+    classes.save(folder, path.read_text())

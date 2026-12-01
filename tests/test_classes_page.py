@@ -32,13 +32,15 @@ def test_classes_page_project_row_and_saved_sets(tmp_path):
 
 
 
-def test_loading_a_set_into_a_labeled_project_renames_and_keeps_results(tmp_path):
-    """Ids are matched, never renumbered: id 1 (purple urchin, with SAM results) becomes "urchin"; ids not in
-    the set (red 2, black 10) are removed from the list and their results stay on disk (S3 rule)."""
+
+def test_a_set_is_not_loaded_into_a_project_that_has_results(tmp_path):
+    """Lead call on QE 14's PR 228 FAIL: a set would rename purple urchin and drop the red / black types, so
+    their tagged masks would leave review and export. Refused; nothing changes; the message says new project."""
     from tests.test_review_page import labeled
-    client, folder = labeled(tmp_path, 1)
+    client, folder = labeled(tmp_path, 1)          # SAM results exist
+    before = classes.read(folder)["text"]
     r = client.post("/p/p/classes/sets/load", data={"set_name": "Reef Check simplified"}, follow_redirects=False)
-    assert r.status_code == 303
-    by_id = {c["id"]: c["name"] for c in classes.read(folder)["data"]["classes"]}
-    assert by_id[1] == "urchin" and 2 not in by_id and 10 not in by_id
-    assert client.get("/p/p/labels").status_code == 200
+    assert r.status_code == 303 and "new+project" in r.headers["location"]
+    assert classes.read(folder)["text"] == before
+    assert "purple urchin" in [c["name"] for c in classes.read(folder)["data"]["classes"]]
+    assert class_sets.in_use(folder) and not class_sets.in_use(tmp_path / "nothing")
