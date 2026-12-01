@@ -7,7 +7,7 @@
 <link rel="stylesheet" href="{{ static('style.css') }}">
 </head>
 <body>
-<header><a href="/">Urchin labeling tool</a></header>
+<header><a href="/">Urchin labeling tool</a><span id="job-bar" data-live="/live/jobbar">{{ job_bar() }}</span></header>
 <main>
 {% if cfg and cfg.problems %}
 <section class="problem">
@@ -22,5 +22,6 @@
 {% block content %}{% endblock %}
 </main>
 <footer>Settings file: {{ cfg.path if cfg else "?" }}</footer>
+<script src="{{ static('live.js') }}"></script>
 </body>
 </html>

@@ -1,0 +1,9 @@
+{# UI_BRIEF §1: the header's job bar on every page; /live/jobbar re-renders it every 2 s (live.js). #}
+{% set j = bar.now %}
+{% if j %}<a class="job-bar" href="/jobs" title="All jobs" data-state="{{ j.state }}">
+  <span class="jb-what">{{ j.what }}</span>{% if j.project_name %} <span class="jb-project">{{ j.project_name }}</span>{% endif %}
+  {% if j.state == "queued" %}<span class="jb-state">queued</span>
+  {% else %}{% if j.total %}<progress max="100" value="{{ j.percent }}"></progress> {{ j.done }} / {{ j.total }}{% endif %}
+  {% if j.state == "pausing" %} · pausing{% elif j.eta_s %} · ~{{ minutes(j.eta_s) }}{% endif %}{% endif %}
+  {% if bar.queued %}<span class="jb-queued">+{{ bar.queued }} queued</span>{% endif %}
+</a>{% endif %}

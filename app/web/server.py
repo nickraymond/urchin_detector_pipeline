@@ -22,6 +22,8 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
+import jinja2
+import markupsafe
 import uvicorn
 from fastapi import FastAPI, Form, Query, Request
 from fastapi.responses import Response, FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
@@ -70,6 +72,17 @@ def static_url(name: str) -> str:
 
 
 templates.env.globals["static"] = static_url
+
+
+@jinja2.pass_context
+def _job_bar(ctx) -> str:
+    """The header's job bar (UI_BRIEF §1) for any page: the app that renders the page fills it in."""
+    req = ctx.get("request")
+    fn = getattr(getattr(getattr(req, "app", None), "state", None), "job_bar", None)
+    return fn() if fn else ""
+
+
+templates.env.globals["job_bar"] = _job_bar
 JOB_NAMES = {"sam": "SAM labeling", "extract": "Extraction", "playback": "Playback copy",
              "export": "Export", "sam_add": "Add a missed object",
              "freeze": "Freeze a dataset version", "train": "Training",
@@ -231,6 +244,26 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
 
     def live_html(text: str) -> HTMLResponse:
         return HTMLResponse(text, headers={"Cache-Control": "no-store"})
+
+    def job_bar_view(cfg) -> dict:
+        """UI_BRIEF §1: the running job (or the first queued one) and how many wait behind it."""
+        jobs = [job_view(j) for j in jobctl(cfg).list()]
+        running = [j for j in jobs if j["state"] in ("running", "pausing")]
+        queued = sorted((j for j in jobs if j["state"] == "queued"), key=lambda j: j["id"])   # first in line first
+        return {"now": (running or queued or [None])[0], "running": len(running),
+                "queued": len(queued) - (0 if running else 1 if queued else 0)}
+
+    def job_bar_html() -> str:
+        cfg = config.load(config_path)
+        if not cfg.ok:
+            return ""
+        return markupsafe.Markup(templates.env.get_template("_job_bar.html").render(bar=job_bar_view(cfg)))
+
+    app.state.job_bar = job_bar_html
+
+    @app.get("/live/jobbar", response_class=HTMLResponse)
+    def live_job_bar():
+        return live_html(str(job_bar_html()))
 
     @app.get("/live/jobs", response_class=HTMLResponse)
     def live_jobs(request: Request):

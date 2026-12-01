@@ -291,7 +291,7 @@ start 2 minutes ahead with "Keep laptop awake" on, wait, read the summary page.
 - [ ] OWL screen page: video list (include / exclude, sort by site / date / diver from file names), estimate
 - [ ] Review boxes (optional): list + viewer like Review labels
 - [ ] SAM from OWL boxes + text prompts; "to check" marks and order on Review labels
-- [ ] job bar on every page (UI_BRIEF §1)
+- [~] job bar on every page (UI_BRIEF §1) (builder 13)
 
 ### S5 — Review labels and export  `[ ]`
 **Goal:** spec stage 6 and all outputs; the spec's acceptance criteria pass on Nick's videos.
