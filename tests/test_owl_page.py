@@ -66,3 +66,24 @@ def test_make_frames_extracts_the_stills_with_boxes(tmp_path, monkeypatch):
     conn = sqlite3.connect(folder / "state.sqlite")
     ms = sorted(r[0] for r in conn.execute("SELECT timestamp_ms FROM frames"))
     assert ms == sorted(round(t * 1000) for t in expect)
+
+
+
+def test_make_frames_is_refused_on_a_project_that_already_has_frames(tmp_path, monkeypatch):
+    """Lead call on QE 14's PR 231 FAIL: Extract's plan would move this project's frames (and their reviews) to
+    dropped/unplanned/; Make frames only runs in a project with no frames, labels or Extract job, and never
+    touches an existing job."""
+    import sqlite3
+    client, lib, folder = project(tmp_path, monkeypatch, hook="tests.fake_owl:FakeOwlBoxes")
+    client.post("/p/p/owl/run")
+    assert wait_for(lambda: status(client)["job"].get("state") == "done", 60), status(client)
+    conn = sqlite3.connect(folder / "state.sqlite")
+    conn.execute("INSERT INTO frames (file, video, timestamp_ms, status) VALUES ('a_000000_1.jpg', 'v', 1, 'kept')")
+    conn.commit()
+    conn.close()
+    r = client.post("/p/p/owl/frames", follow_redirects=False)
+    assert "new+project" in r.headers["location"]
+    conn = sqlite3.connect(folder / "state.sqlite")
+    assert conn.execute("SELECT COUNT(*) FROM frames").fetchone()[0] == 1          # untouched
+    conn.close()
+    assert not client.get("/p/p/extract/status").json().get("job")                 # no Extract job queued

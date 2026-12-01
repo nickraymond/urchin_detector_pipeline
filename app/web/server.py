@@ -45,6 +45,7 @@ from app.bench import run as bench_run
 from app.evaluate import run as evaluate_run
 from app.fit import setup as fit_setup
 from app.sam import add, classes
+from app.sam import results as sam_results
 from app.screen import index as screen_index
 from app.screen import job as screen_job
 from app.screen import suggest as screen_suggest
@@ -680,8 +681,16 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                                     status_code=303)
 
         def work(cfg, info, conn):
-            if extract_busy(cfg, info) or extract_job(cfg, info).get("state") == "scheduled":
-                return back("Frames are already being made (an Extract job is queued, scheduled or running).")
+            # Lead call on QE 14's PR 231 FAIL: Extract's plan would replace this project's frames (moved to
+            # dropped/unplanned/ with their reviews). Only on a project with no frames, labels or Extract job.
+            n_frames = conn.execute("SELECT COUNT(*) FROM frames").fetchone()[0]
+            raw = sam_results.raw_dir(info["folder"])
+            labels = (raw.is_dir() and any(raw.glob("*.json"))) or any(
+                conn.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone() for t in ("mask_review", "frame_review")
+                if conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (t,)).fetchone())
+            if n_frames or extract_job(cfg, info) or labels:
+                return back("This project already has frames, labels or an Extract job, and Make frames would "
+                            "replace them. Make frames in a new project (add the same videos there).")
             try:
                 off = screen_videos.excluded(info["folder"])
             except screen_files.Unreadable as e:
@@ -690,14 +699,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             samples = screen_videos.frame_samples(info["folder"], vids, owl_prompts(info))
             if not samples:
                 return back("No still has a box for these classes yet: run OWL first.")
-            jc = jobctl(cfg)
-            old = extract_job(cfg, info)
-            if old.get("state") in ("paused", "interrupted"):
-                try:
-                    jc.cancel(old["id"])
-                except JobError:
-                    pass
-            jc.submit("extract", extract.job_params(info["folder"], samples), project=str(info["folder"]))
+            jobctl(cfg).submit("extract", extract.job_params(info["folder"], samples), project=str(info["folder"]))
             return back()
         return with_project(request, name, work)
 
