@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import os
 from datetime import datetime, timezone
 from pathlib import Path
@@ -56,7 +57,10 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-IMAGE_SOURCES = ("urchinbot",)     # D116: public outside images only; Nick's own frames never leave the laptop
+IMAGE_SOURCES = ("urchinbot",)     # D116: the public outside source
+# D123 (Lead call, lead 8; Nick approved sending his frames to the bench boards): a project's own dataset version, as
+# "<project> v<n>", its test split only; the frames go to the bench units only (SPEC constraint 1's bench exception)
+PROJECT_SOURCE = re.compile(r"^([A-Za-z0-9_.-]+) v(\d+)$")
 DEFAULT_IMAGES_N, IMAGES_MAX = 20, 200
 # D116: Nick, in lead 6's chat (2026-11-29, 8:50 PM): "Yes, you can test split Urchinbot." The test split is the
 # default; it is Urchinbot's own test split, never Nick's frames
@@ -71,8 +75,11 @@ def _images(data_dir, outside_dir, form: dict, models: list[dict], problems: lis
     source = str(form.get("images_source", "") or "urchinbot").strip()
     split = str(form.get("images_split", "") or DEFAULT_IMAGE_SPLIT).strip()
     n = _int(form.get("images_n"), DEFAULT_IMAGES_N)
+    if PROJECT_SOURCE.match(source):
+        return _project_images(data_dir, source, split, n, models, problems)
     if source not in IMAGE_SOURCES:
-        problems.append(f"images come from {', '.join(IMAGE_SOURCES)} only (D116), not {source!r}")
+        problems.append(f"images come from {', '.join(IMAGE_SOURCES)} or a project version as \"<project> v<n>\" "
+                        f"(D116, D123), not {source!r}")
     if split not in IMAGE_SPLITS:
         problems.append(f"the split is {', '.join(IMAGE_SPLITS)}, not {split!r}")
     if n is None or not 1 <= n <= IMAGES_MAX:
@@ -99,6 +106,55 @@ def _images(data_dir, outside_dir, form: dict, models: list[dict], problems: lis
             continue
         images.append({"file": r["file"], "path": str(p), "bytes": p.stat().st_size, "sha256": sha256_file(p),
                        "width": r["w"], "height": r["h"], "boxes": r["boxes"]})
+    prep = _prep(models, problems)
+    return {"source": source, "split": split, "n": len(images), "images": images, "prep": prep}
+
+
+def _project_images(data_dir, source: str, split: str, n, models: list[dict], problems: list) -> dict | None:
+    """D123: the first `images_n` test frames of a project's dataset version (fully checked for the first model's
+    classes, D66; with outlines for an instance segmenter), each frozen by path, size and sha256, with its labels; only
+    files inside that project's datasets/images are sent."""
+    from app.evaluate import run as eruns
+    name, version = PROJECT_SOURCE.match(source).groups()
+    if split != "test":
+        problems.append("a project's images come from its test split only (D123)")
+    if n is None or not 1 <= n <= IMAGES_MAX:
+        problems.append(f"the number of images is a whole number from 1 to {IMAGES_MAX}")
+    if not models:
+        problems.append("an images card sends them through model files: list at least one")
+    folder = Path(data_dir) / "projects" / name
+    if not (folder / "project.json").is_file():
+        problems.append(f"no project {name!r} in the data folder")
+    prep = _prep(models, problems)
+    if problems:
+        return None
+    recipe = json.loads(Path(next(iter(prep.values()))["recipe"]).read_text())
+    ids = [int(i) for i in recipe["train"].get("class_ids") or []]
+    if not ids:
+        problems.append(f"{next(iter(prep))}: its recipe names no classes of {name!r} (trained on outside data?)")
+        return None
+    try:
+        frames = eruns.test_frames(folder, int(version), ids, outlines=True)[:n]
+    except Exception as e:                       # a missing or changed version: said, not a stack trace
+        problems.append(f"{source}: {e}")
+        return None
+    root = (folder / "datasets" / "images").resolve()
+    images = []
+    for f in frames:
+        p = Path(f["image"]).resolve()
+        if not p.is_relative_to(root) or not p.is_file():          # SPEC constraint 1: only the version's own frames
+            problems.append(f"{f['image']} is not a file inside {root}: not sent")
+            continue
+        images.append({"file": f["file"], "path": str(p), "bytes": p.stat().st_size, "sha256": sha256_file(p),
+                       "width": f["width"], "height": f["height"], "labels": f["boxes"],
+                       "polygons": f.get("polygons"), "ignore": f.get("ignore", [])})
+    if not images:
+        problems.append(f"{source}'s test split has no frame fully checked for {ids}")
+    return {"source": source, "project": name, "version": int(version), "class_ids": ids, "split": "test",
+            "n": len(images), "images": images, "prep": prep}
+
+
+def _prep(models: list[dict], problems: list) -> dict:
     prep = {}
     for m in models:
         recipe = next((d / "recipe.json" for d in Path(m["path"]).parents if (d / "recipe.json").is_file()), None)
@@ -109,7 +165,7 @@ def _images(data_dir, outside_dir, form: dict, models: list[dict], problems: lis
             continue
         prep[m["name"]] = {"canvas": int(t["tile"]), "factor": t["eval_scale"]["factor"],
                            "overlap": int(t.get("eval_overlap", 0)), "recipe": str(recipe)}
-    return {"source": source, "split": split, "n": len(images), "images": images, "prep": prep}
+    return prep
 
 
 def build(data_dir, bench: units.Bench, form: dict, outside_dir=None) -> dict:

@@ -77,6 +77,68 @@ def decode_tile(outs, quants, arch: dict) -> np.ndarray:
     return trainer.decode([torch.from_numpy(m) for m in maps], strides=strides, score=eruns.SCORE_FLOOR)[0]
 
 
+def is_instance(arch: dict) -> bool:
+    return arch.get("family") == "yoloxproto"
+
+
+def decode_instance_tile(outs, quants, arch: dict):
+    """D123: a yoloxproto tile's board outputs -> (detections, masks) as `app.evaluate.instance.Predictor` returns them:
+    the three maps (4 + 1 + classes + K coefficients) and the K prototype masks, told apart by their channel count."""
+    import torch
+
+    from app.evaluate import instance
+    from app.evaluate import run as eruns
+    k = int(arch["outputs"]["protos"])
+    width = 5 + len(arch["classes"]) + k
+    maps, protos = [], None
+    for q, quant in zip(outs, quants):
+        x = dequant(np.asarray(q), quant)
+        x = x.reshape((1, *x.shape[-3:]))
+        # NHWC (LiteRT) or NCHW (ONNX): the reading whose two sides are equal and whose channels are a map's or K
+        nhwc = x.shape[1] == x.shape[2] and x.shape[3] in (width, k)
+        nchw = x.shape[2] == x.shape[3] and x.shape[1] in (width, k)
+        if nhwc == nchw:
+            raise ScoreError(f"an output of shape {list(q.shape)} is neither a map ({width} channels) nor the "
+                             f"prototypes ({k}), or it reads both ways")
+        if nhwc:
+            x = x.transpose(0, 3, 1, 2)
+        c = x.shape[1]
+        if c == width:
+            maps.append(np.ascontiguousarray(x))
+        elif c == k:
+            protos = np.ascontiguousarray(x)
+        else:
+            raise ScoreError(f"an output of shape {list(q.shape)} is neither a map ({width} channels) nor the "
+                             f"prototypes ({k})")
+    if protos is None or len(maps) != len(arch["outputs"]["strides"]):
+        raise ScoreError(f"{len(maps)} maps and {'no' if protos is None else 'the'} prototypes: not a yoloxproto output")
+    maps = [torch.from_numpy(m) for m in sorted(maps, key=lambda m: -m.shape[2])]
+    return instance.decode(maps, torch.from_numpy(protos), len(arch["classes"]), arch["outputs"]["strides"],
+                           eruns.SCORE_FLOOR, eruns.NMS_IOU, 100)[0]
+
+
+def image_instances(sample: dict, prep: dict, dets: list, ids: list[int]):
+    """D123: the tiles' (detections, masks) through the evaluate job's own frame step: ({"boxes", "mask_iou"} in export
+    class ids, the drawing data of app/evaluate/overlays.py)."""
+    from app.evaluate import instance
+    from app.evaluate import run as eruns
+    boxes, ious, _, pic = instance.found(sample, prep["factor"], prep["canvas"], prep["overlap"], Replay(dets),
+                                         eruns.NMS_IOU)
+    return {"boxes": [[ids[int(b[0])], *b[1:]] for b in boxes], "mask_iou": ious}, pic
+
+
+def overlay(path: Path, sample: dict, line: dict, pic: dict) -> None:
+    """D123: the board's masks (yellow) over the true outlines (white), as app/evaluate/overlays.py draws them."""
+    from app.evaluate import overlays
+    from app.evaluate import run as eruns
+    sc = pic["image"].shape[1] / sample["width"]
+    drawn = [[b[0], b[1] * sc, b[2] * sc, b[3] * sc, b[4] * sc, b[5]] for b in line["boxes"]]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp")
+    overlays.picture(pic["image"], pic["truth"], pic["masks"], drawn, eruns.THRESHOLD).save(tmp, format="PNG")
+    os.replace(tmp, path)
+
+
 class Replay:
     """Stands in for the evaluate job's predictor: the tiles' detections, already decoded, in tile order."""
 
@@ -129,11 +191,17 @@ def laptop_board(data_dir: Path, python: Path, model_path: Path, name: str, work
 
 
 def label(images: dict) -> str:
-    """What every page says the figures are of: an outside source's split, never Nick's frames (D115, D116)."""
+    """What every page says the figures are of: an outside source's split, not Nick's frames (D115, D116); or a
+    project version's own test split (D123)."""
+    if images.get("project"):
+        return f"{images['project']} v{images['version']} test split (your own frames)"
     return f"{images['source'].capitalize()} {images['split']} split, not your frames"
 
 
 def _sample(im: dict) -> dict:
+    if "labels" in im:                       # D123: a project frame, with its own class ids and outlines
+        return {"file": im["file"], "image": im["path"], "width": im["width"], "height": im["height"],
+                "boxes": im["labels"], "polygons": im.get("polygons") or [], "ignore": im.get("ignore") or []}
     return {"file": im["file"], "image": im["path"], "width": im["width"], "height": im["height"],
             "boxes": [[0, *b] for b in im["boxes"]]}
 
@@ -148,6 +216,8 @@ def score_model(folder: Path, c: dict, m: dict, lines: list[dict], board, io: di
     prep, quants = c["images"]["prep"][m["name"]], quants_of(io)
     recipe = json.loads(Path(prep["recipe"]).read_text())
     arch = recipe["arch"]
+    inst = is_instance(arch)
+    ids = list(c["images"].get("class_ids") or [0])          # D123: a project's own class ids; outside data: 0
     by_n = {x["n"]: x for x in lines if x["model"] == m["name"]}
     images = c["images"]["images"]
     diff = {}                                   # output k -> [max |board - laptop| in steps, values differing, values]
@@ -171,6 +241,7 @@ def score_model(folder: Path, c: dict, m: dict, lines: list[dict], board, io: di
         if [[ox, oy] for ox, oy, _ in tiles_] != line["tiles"]:
             raise ScoreError(f"image {n + 1}: its tiles are not the ones the run sent (the preparation changed)")
         bd, ld = [], []
+        dec = decode_instance_tile if inst else decode_tile
         for t, (_, _, tile) in enumerate(tiles_):
             mine = board.infer(m["name"], tile)
             theirs = [o[t] for o in board_outs]
@@ -179,11 +250,19 @@ def score_model(folder: Path, c: dict, m: dict, lines: list[dict], board, io: di
                 d = np.abs(a.astype(np.float64) - b.astype(np.float64))
                 old = diff.get(k, [0.0, 0, 0])
                 diff[k] = [max(old[0], float(d.max()) if d.size else 0.0), old[1] + int((d > 0).sum()), old[2] + d.size]
-            bd.append(decode_tile(theirs, quants, arch))
-            ld.append(decode_tile(mine, quants, arch))
-        preds["board"][im["file"]] = image_boxes(sample, prep, bd)
-        preds["laptop_int8"][im["file"]] = image_boxes(sample, prep, ld)
-        got = box_agreement(preds["board"][im["file"]], preds["laptop_int8"][im["file"]], eruns.THRESHOLD)
+            bd.append(dec(theirs, quants, arch))
+            ld.append(dec(mine, quants, arch))
+        if inst:                             # D123: masks, scored as the evaluate job does, and the board's picture
+            preds["board"][im["file"]], pic = image_instances(sample, prep, bd, ids)
+            preds["laptop_int8"][im["file"]], _ = image_instances(sample, prep, ld, ids)
+            overlay(folder / "overlays" / _safe(m["name"]) / (Path(im["file"]).stem + ".png"), sample,
+                    preds["board"][im["file"]], pic)
+            boards, laptops = preds["board"][im["file"]]["boxes"], preds["laptop_int8"][im["file"]]["boxes"]
+        else:
+            preds["board"][im["file"]] = [[ids[int(b[0])], *b[1:]] for b in image_boxes(sample, prep, bd)]
+            preds["laptop_int8"][im["file"]] = [[ids[int(b[0])], *b[1:]] for b in image_boxes(sample, prep, ld)]
+            boards, laptops = preds["board"][im["file"]], preds["laptop_int8"][im["file"]]
+        got = box_agreement(boards, laptops, eruns.THRESHOLD)
         agree = {k: agree[k] + got[k] for k in agree}
         done[0] += 1
         emit("item", i=done[0], n=done[1], name=f"image {n + 1}, {m['name']}")
@@ -193,14 +272,26 @@ def score_model(folder: Path, c: dict, m: dict, lines: list[dict], board, io: di
         "boxes": {**agree, "match_rate": agree["matched"] / agree["laptop_boxes"] if agree["laptop_boxes"] else None,
                   "iou": MATCH_IOU, "threshold": eruns.THRESHOLD}},
         "predictions": preds}
-    if len(arch["classes"]) != 1:
-        out["not_scored"] = (f"the model has {len(arch['classes'])} classes; the outside labels have one, "
-                             "\"urchin\": agreement only")
+    if len(arch["classes"]) != len(ids):
+        out["not_scored"] = (f"the model has {len(arch['classes'])} classes; the labels have {len(ids)}: "
+                             "agreement only")
         return out
     frames = [_sample(images[n]) for n in scored]
-    out["figures"] = {side: metrics.figures(frames, p, [0], prep["factor"], eruns.THRESHOLD, None)
-                      for side, p in preds.items()}
+    if inst:
+        from app.evaluate import instance
+        out["figures"] = {side: {**metrics.figures(frames, {f: v["boxes"] for f, v in p.items()}, ids, prep["factor"],
+                                                   eruns.THRESHOLD, None),
+                                 "masks": instance.figures(frames, p, ids, eruns.THRESHOLD, None)}
+                          for side, p in preds.items()}
+        out["overlays"] = str((folder / "overlays" / _safe(m["name"])).relative_to(folder))
+    else:
+        out["figures"] = {side: metrics.figures(frames, p, ids, prep["factor"], eruns.THRESHOLD, None)
+                          for side, p in preds.items()}
     return out
+
+
+def _safe(name: str) -> str:
+    return "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in name)
 
 
 def reference_file(board: str, model_path) -> tuple[Path, str]:
