@@ -1154,7 +1154,8 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             "n_label": len(files),
             "labeled": labeled_view(info, conn, n_labeled),
             "next_id": max(ids) + 1, "untagged": classes.UNTAGGED_COLOUR,
-            "kept": review.summary(conn), "refused": text is not None}, status_code=status)
+            "kept": review.summary(conn), "refused": text is not None,
+            "sources": sam_results.sources(info["folder"])}, status_code=status)
 
     @app.get("/p/{name}/labeling", response_class=HTMLResponse)
     def labeling_page(request: Request, name: str, note: str = "", n: int = 48):
@@ -1488,6 +1489,23 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                              keep_awake=bool(keep_awake))
             return RedirectResponse(f"/p/{name}/labeling" + (
                 "?" + urlencode({"note": note}) if note else ""), status_code=303)
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/labeling/sources")
+    def labeling_sources(request: Request, name: str, owl_boxes: str = Form(""), text: str = Form("")):
+        """The SAM page's two ticks (D125 step 5): prompt SAM with OWL boxes, text prompts or both. Refused while a
+        SAM job is queued or running (its frames would mix both settings) and with both off."""
+        def work(cfg, info, conn):
+            if sam_busy(cfg, info):
+                note = "Not changed: a SAM job is queued or running."
+            else:
+                try:
+                    sam_results.save_sources(info["folder"], bool(owl_boxes), bool(text))
+                    note = ""
+                except ValueError as e:
+                    note = f"Not changed: {e}"
+            return RedirectResponse(f"/p/{name}/labeling" + (
+                "?" + urlencode({"note": note}) if note else "") + "#run", status_code=303)
         return with_project(request, name, work)
 
     @app.get("/p/{name}/labeling/status")

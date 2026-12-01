@@ -51,3 +51,52 @@ def test_a_frame_made_from_an_owl_still_gets_its_boxes_and_its_own_settings_key(
     assert "owl_boxes" not in results.frame_settings(folder, "other_abc999_1.jpg", SETTINGS)
     u = units()[0]
     assert results.settings_key(u, {**SETTINGS, "owl_boxes": True}) != results.settings_key(u, SETTINGS)
+
+
+def test_text_off_uses_boxes_only_and_marks_nothing_to_check(tmp_path):
+    p = tmp_path / "f.png"
+    synthetic_frame(p)
+    im = Image.open(p).convert("RGB")
+    W, H = im.size
+    f = lambda x0, y0, x1, y1: [x0 / W, y0 / H, x1 / W, y1 / H]
+    owl = [["urchin", 0.7, f(950, 290, 1070, 410)]]
+    out = worker.label_frame(FakeBoxPredictor({}), im, units(), {**SETTINGS, "no_text": True}, owl)
+    assert len(out["urchin"]["dets"]) == 1 and "source" not in out["urchin"]["dets"][0]   # the boxed urchin only
+    assert out["sea star"]["dets"] == []                    # no box, text off: nothing
+
+
+def test_the_sam_page_ticks(tmp_path):
+    folder = tmp_path
+    code = "abc123"
+    (folder / "screen" / code).mkdir(parents=True)
+    (folder / "screen" / code / "stills.jsonl").write_text(json.dumps(
+        {"w": 3, "t": 7.5, "status": "screened", "scores": {}, "boxes": [["urchin", 0.5, [0.1, 0.1, 0.2, 0.2]]]}) + "\n")
+    frame = f"Example-Reef-25-10-16-1130-A-c1_{code}_7500.jpg"
+    assert results.sources(folder) == {"owl_boxes": True, "text": True}       # no file: both on
+    both = results.frame_settings(folder, frame, SETTINGS)
+    results.save_sources(folder, True, False)
+    boxes_only = results.frame_settings(folder, frame, SETTINGS)
+    assert boxes_only["no_text"] is True
+    u = units()[0]
+    assert results.settings_key(u, boxes_only) != results.settings_key(u, both)   # a tick change re-runs the frame
+    assert "no_text" not in results.frame_settings(folder, "other_abc999_1.jpg", SETTINGS)   # no boxes: text always
+    results.save_sources(folder, False, True)
+    assert results.frame_settings(folder, frame, SETTINGS) == SETTINGS           # boxes off: as before D125
+    import pytest
+    with pytest.raises(ValueError):
+        results.save_sources(folder, False, False)
+    assert results.sources(folder) == {"owl_boxes": False, "text": True}       # the refused save wrote nothing
+    (folder / results.SOURCES_FILE).write_text("{bad")
+    assert results.sources(folder) == {"owl_boxes": True, "text": True}       # damaged: both on
+
+
+def test_the_ticks_on_the_sam_page(tmp_path):
+    from tests.test_class_form import start
+    client, folder = start(tmp_path)
+    page = client.get("/p/p/labeling").text
+    assert 'name="owl_boxes" value="1"' in page and page.count("checked") >= 2
+    r = client.post("/p/p/labeling/sources", data={"owl_boxes": "1"}, follow_redirects=False)
+    assert r.status_code == 303 and "note" not in r.headers["location"]
+    assert results.sources(folder) == {"owl_boxes": True, "text": False}
+    r = client.post("/p/p/labeling/sources", data={}, follow_redirects=False)       # both off: refused
+    assert "Not+changed" in r.headers["location"] and results.sources(folder)["owl_boxes"] is True

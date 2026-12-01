@@ -58,7 +58,12 @@
   "base": "/p/" ~ info.name ~ "/labeling/overlay/",
   "units": legend_units,
   "frames": legend_frames if preview else []} | tojson }}</script>
-<h2>Run</h2>
+<h2 id="run">Run</h2>
+<form method="post" action="/p/{{ info.name }}/labeling/sources" class="inline" id="sources">
+  Prompts:
+  <label title="SAM from OWL's boxes, on frames made from OWL stills"><input type="checkbox" name="owl_boxes" value="1" onchange="this.form.submit()" data-job-lock="queued running pausing" {% if sources.owl_boxes %}checked{% endif %} {% if job.active %}disabled{% endif %}> OWL boxes</label>
+  <label title="Off: frames with OWL boxes use boxes only; other frames always use text"><input type="checkbox" name="text" value="1" onchange="this.form.submit()" data-job-lock="queued running pausing" {% if sources.text %}checked{% endif %} {% if job.active %}disabled{% endif %}> Text</label>
+</form>
 <p class="hint">Labels every kept frame; a class runs only where it has no results yet or its prompts or settings
   changed. Pause finishes the frame in progress; Cancel stops at once. Finished frames are always kept.</p>
 {% if plan %}
