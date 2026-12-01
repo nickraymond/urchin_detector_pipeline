@@ -50,6 +50,7 @@ from app.screen import job as screen_job
 from app.screen import suggest as screen_suggest
 from app.screen import jsonfile as screen_files
 from app.screen import accept as screen_accept
+from app.screen import videos as screen_videos
 from app.review import state as review_state
 from app.stages import clips, extract, ingest, label, review, review_labels
 
@@ -590,6 +591,81 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                     pass
             jc.submit("screen", p, project=str(info["folder"]), start_at=start_at,
                       stop_by=stop_by, keep_awake=bool(keep_awake))
+            return back()
+        return with_project(request, name, work)
+
+    # ---- OWL screen page (OWL_FLOW_SPEC step 3, D125): classes, video list, include / exclude, Run ----
+
+    def owl_prompts(info) -> list[str]:
+        cl = review_classes(info) or []
+        return list(dict.fromkeys(p for c in cl if c["kind"] == "object" for p in c["prompts"]))
+
+    @app.get("/p/{name}/owl", response_class=HTMLResponse)
+    def owl_page(request: Request, name: str, sort: str = "site", error: str = ""):
+        def work(cfg, info, conn):
+            vids = ingest.added(conn)
+            try:
+                rows = screen_videos.rows(info["folder"], vids, sort)
+            except screen_files.Unreadable as e:
+                rows, error2 = [dict(v, **screen_videos.meta(v["path"]), included=True, stills=None,
+                                     with_boxes=None, name=Path(v["path"]).name) for v in vids], str(e)
+            else:
+                error2 = ""
+            on = [r for r in rows if r["included"]]
+            cl = review_classes(info) or []
+            return templates.TemplateResponse(request, "owl.html", {
+                "cfg": cfg, "info": info, "rows": rows, "sort": sort if sort in screen_videos.SORTS else "site",
+                "sorts": screen_videos.SORTS, "n_on": len(on), "minutes": screen_videos.estimate_min(on) if on else 0,
+                "classes": [c for c in cl if c["kind"] == "object"], "error": error or error2,
+                "box_threshold": screen_videos.BOX_THRESHOLD,
+                "job": job_view(jobctl(cfg).latest("screen", str(info["folder"]))),
+                "colours": {c["id"]: classes.colour(c["id"]) for c in cl}})
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/owl/include")
+    async def owl_include(request: Request, name: str):
+        """The include boxes: every video not ticked is left out (kept in the list, greyed)."""
+        form = await request.form()
+        on = set(form.getlist("on"))
+
+        def work(cfg, info, conn):
+            codes = {v["path_code"] for v in ingest.added(conn)}
+            try:
+                screen_videos.set_excluded(info["folder"], codes - on)
+            except screen_files.Unreadable as e:
+                return RedirectResponse(f"/p/{name}/owl?" + urlencode({"error": str(e)}), status_code=303)
+            return RedirectResponse(f"/p/{name}/owl?" + urlencode({"sort": form.get("sort", "site")}), status_code=303)
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/owl/run")
+    def owl_run(request: Request, name: str):
+        """Run OWL (with boxes) on the included videos, for the project's object classes (Classes page)."""
+        def back(error: str = ""):
+            return RedirectResponse(f"/p/{name}/owl" + ("?" + urlencode({"error": error}) if error else ""),
+                                    status_code=303)
+
+        def work(cfg, info, conn):
+            jc = jobctl(cfg)
+            old = job_view(jc.latest("screen", str(info["folder"])))
+            if old.get("active") or old.get("state") == "scheduled":
+                return back("OWL is already queued, scheduled or running.")
+            try:
+                off = screen_videos.excluded(info["folder"])
+            except screen_files.Unreadable as e:
+                return back(str(e))
+            vids = [v for v in ingest.added(conn) if v["path_code"] not in off]
+            st = {**project.DEFAULT_SETTINGS, **info["settings"]}
+            try:
+                p = screen_job.params(info["folder"], vids, owl_prompts(info),
+                                      duplicate_distance=st["duplicate_distance"])
+            except ValueError as e:
+                return back(str(e))
+            if old.get("state") in ("paused", "interrupted"):
+                try:
+                    jc.cancel(old["id"])
+                except JobError:
+                    pass
+            jc.submit("screen", p, project=str(info["folder"]))
             return back()
         return with_project(request, name, work)
 
