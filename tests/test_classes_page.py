@@ -44,3 +44,18 @@ def test_a_set_is_not_loaded_into_a_project_that_has_results(tmp_path):
     assert classes.read(folder)["text"] == before
     assert "purple urchin" in [c["name"] for c in classes.read(folder)["data"]["classes"]]
     assert class_sets.in_use(folder) and not class_sets.in_use(tmp_path / "nothing")
+
+
+def test_reef_check_v10_is_the_manuals_species_list(tmp_path):
+    """The built-in "Reef Check v10" set: one object class per row of the RCCA manual's Tables 3-5 (33 + 11 + 35)."""
+    data = classes.parse((class_sets.BUILT_IN / "Reef Check v10.yaml").read_text())
+    cls = data["classes"]
+    assert len(cls) == 79 and all(c["kind"] == "object" for c in cls)
+    ids = {c["name"]: c["id"] for c in cls}
+    assert (ids["purple urchin"], ids["red urchin"], ids["sunflower sea star"]) == (1, 2, 4)   # the starting list's ids
+    assert {"crowned urchin", "garibaldi", "giant kelp", "largemouth blenny", "Caulerpa"} <= set(ids)
+    client, folder = make_project(tmp_path, 1)
+    assert "Reef Check v10 (built in)" in client.get("/p/p/classes").text
+    r = client.post("/p/p/classes/sets/load", data={"set_name": "Reef Check v10"}, follow_redirects=False)
+    assert "Loaded+set" in r.headers["location"]
+    assert len(classes.read(folder)["data"]["classes"]) == 79
