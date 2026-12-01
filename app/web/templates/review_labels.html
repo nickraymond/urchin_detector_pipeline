@@ -47,6 +47,7 @@
     <option value=""{% if not sort %} selected{% endif %}>by name</option>
     <option value="most"{% if sort == "most" %} selected{% endif %}>most objects first</option>
     <option value="fewest"{% if sort == "fewest" %} selected{% endif %}>fewest objects first</option>
+    <option value="check"{% if sort == "check" %} selected{% endif %}>to check first</option>
     {% for c in class_list if c.kind == "object" %}<option value="sam-{{ c.id }}"{% if sort == "sam-" ~ c.id %} selected{% endif %}>most SAM objects first: {{ c.name }}</option>{% endfor %}
   </select></label> <button class="small">Show</button></p></form>
 {% if listed %}
@@ -65,12 +66,12 @@
   order would give{% if b.class.sam_group %}; "up to +N" is the untagged urchins of those frames, which tagging may add{% endif %}. Nothing here
   changes a frame; "fully checked" is set in the viewer as before.</p>{% endif %}
 <table class="stages" id="label-frames">
-  <thead><tr><th>#</th><th>Frame</th><th>Status</th>{% if listed %}<th>Objects</th>{% endif %}{% if by_sam %}<th>{{ by_sam.class.name }} objects</th><th>Counts now</th><th>Running</th>{% endif %}<th></th></tr></thead>
+  <thead><tr><th>#</th><th>Frame</th><th>Status</th>{% if listed %}<th>Objects</th>{% endif %}{% if sort == "check" %}<th>To check</th>{% endif %}{% if by_sam %}<th>{{ by_sam.class.name }} objects</th><th>Counts now</th><th>Running</th>{% endif %}<th></th></tr></thead>
   <tbody>
   {% for f in frames %}
   <tr data-file="{{ f.file }}"{% if by_sam and by_sam.reach.get(by_sam.target[0]) == loop.index0 %} class="sam-reach"{% endif %}><td>{{ loop.index }}</td><td>{{ f.file }}</td>
     <td class="st">{% if f.accepted %}accepted{% else %}to do{% endif %}</td>
-    {% if listed %}<td class="n-count">{{ f.count }}</td>{% endif %}
+    {% if listed %}<td class="n-count">{{ f.count }}</td>{% endif %}{% if sort == "check" %}<td class="n-check">{{ f.to_check }}</td>{% endif %}
     {% if by_sam %}<td>{{ f.objects }}{% if f.untagged %} <span class="hint">({{ f.tagged }} tagged, {{ f.untagged }} untagged)</span>{% endif %}</td>
     <td>{% if f.counted %}yes{% else %}<span class="hint">no</span>{% endif %}</td>
     <td>{{ f.running }}{% if f.up_to %} <span class="hint">(up to +{{ f.up_to }})</span>{% endif %}{% if by_sam.reach.get(by_sam.target[0]) == loop.index0 %} <b>· {{ by_sam.target[0] }} reached</b>{% endif %}{% if by_sam.reach.get(by_sam.target[1]) == loop.index0 %} <b>· {{ by_sam.target[1] }} reached</b>{% endif %}</td>{% endif %}

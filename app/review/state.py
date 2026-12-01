@@ -96,7 +96,10 @@ def final(folder: Path, conn: sqlite3.Connection, frame: str, class_list: list[d
              "score": o["mask"]["score"], "box": o["mask"]["box"], "area": o["mask"]["area"],
              "flag": o["flag"], "reviewed": bool(o["mask"].get("reviewed")),
              "from_older_settings": bool(o["mask"].get("from_older_settings")),
-             "added": o["unit"] == overlap.ADDED}
+             "added": o["unit"] == overlap.ADDED,
+             # D125: on a frame made from an OWL still, found by only SAM's text or only an OWL box
+             "to_check": o["mask"].get("source") in ("text", "box") and not o["mask"].get("reviewed"),
+             "source": o["mask"].get("source")}
             for o in overlap.objects(raw, class_list)]
     area_ids = {c["id"] for c in class_list if c["kind"] == "area"}
     area_units = {u["key"] for u in overlap.classes_mod.run_units(class_list)

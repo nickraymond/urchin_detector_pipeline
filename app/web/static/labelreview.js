@@ -35,13 +35,15 @@
     return data.colours[id] || "#888";
   }
   // Tab (bite 4b): the next untagged urchin after the selected mask in reading order, wrapping
+  // Tab: untagged urchins and, on frames made from OWL stills, masks to check (one source only; D125)
+  function pending() { return view ? view.untagged.concat(view.to_check || []) : []; }
   function nextUntagged() {
-    if (!view || !view.untagged.length) return null;
+    if (!view || !pending().length) return null;
     const order = view.order;
     const start = sel != null ? order.indexOf(sel) : place != null ? place - 1 : -1;
     for (let k = 1; k <= order.length; k++) {
       const id = order[(start + k + order.length) % order.length];
-      if (view.untagged.includes(id)) return id;
+      if (pending().includes(id)) return id;
     }
     return null;
   }
@@ -77,7 +79,7 @@
     const n = m ? view.order.indexOf(m.id) : -1;
     $("rv-selected").textContent = m
       ? (n >= 0 ? (n + 1) + " of " + view.order.length + " · " : "") + m.name + (m.score != null ? " · " + m.score.toFixed(2) : "") + (m.flag ? " · overlaps" : "") +
-        (m.added ? " · added" : "")
+        (m.added ? " · added" : "") + (m.to_check ? " · to check: " + m.source + " only" : "")
       : "";
     const box = $("rv-class");
     box.disabled = !m;
@@ -115,7 +117,8 @@
     viewer.querySelector('[data-rv="accept"]').hidden = st.accepted;
     viewer.querySelector('[data-rv="reopen"]').hidden = !st.accepted;
     $("rv-status").textContent = (st.accepted ? "Accepted" : "To do") +
-      (view.untagged.length ? " · " + view.untagged.length + " untagged" : "");
+      (view.untagged.length ? " · " + view.untagged.length + " untagged" : "") +
+      ((view.to_check || []).length ? " · " + view.to_check.length + " to check" : "");
     $("rv-status").classList.toggle("done", st.accepted);
     // legend: this frame's masks per class
     const counts = {};

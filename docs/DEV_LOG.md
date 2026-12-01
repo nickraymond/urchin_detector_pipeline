@@ -17,6 +17,17 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-01 — Sprint SO — OWL boxes → SAM flow: spec approved, bites 1-6 built (builder 12)
+**Branches:** sprint/so-classes (PR 228), sprint/so-owl-boxes (229), sprint/so-owl-page (230), sprint/so-owl-frames (231),
+sprint/so-sam-boxes (232), sprint/so-to-check (this); 230-233 stacked in that order.
+**Done:** research on reefcheck_r1 (OWL boxes MPS 0.4 s / still; SAM text vs OWL boxes on 50 stills: 495 both, 72 / 93
+one-sided; box counts as an empty filter), mocks with Nick to an approved spec (PR 227, D125); then Classes page + class
+sets, OWL boxes stored by the screen, OWL screen page, Make frames (stills → Extract), SAM from boxes + text with a
+source per mask, "to check" on Review labels.
+**Broke/surprised us:** whole-still OWL scores keep 87 % of stills (fish fires on open water); SAM 3's box head needs
+the MPS CPU fallback; the main checkout's .venv lacks transformers (research ran in another worktree's venv).
+**Next:** Review boxes page (step 4), SAM page ticks, job bar on every page, "Reef Check v10" set from the RCCA manual.
+
 ## 2026-11-30 — Sprint S11 — Nick's frames: a detector from the Urchinbot start, board files, card 53's scorer (builder 9)
 **Branches:** sprint/11-start-other-project (PR 219, D122), sprint/11-yoloxproto-export (PR 220), sprint/11-bench-project-images
 (PR 222, D123)

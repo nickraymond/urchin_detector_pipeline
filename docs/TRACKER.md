@@ -292,7 +292,8 @@ start 2 minutes ahead with "Keep laptop awake" on, wait, read the summary page.
 - [~] Make frames: OWL stills with boxes become kept frames through the Extract job (builder 12, bite 4)
 - [ ] Review boxes (optional): list + viewer like Review labels
 - [~] SAM from OWL boxes + text prompts on frames made from OWL stills; masks marked both / text / box (builder 12, bite 5)
-- [ ] "to check" (text- or box-only masks) order on Review labels; SAM page ticks (boxes / text)
+- [~] "to check" (text- or box-only masks): marks, Tab first, "to check first" order on Review labels (builder 12, bite 6)
+- [ ] SAM page ticks (OWL boxes / text prompts); both on today
 - [ ] job bar on every page (UI_BRIEF §1)
 
 ### S5 — Review labels and export  `[ ]`
