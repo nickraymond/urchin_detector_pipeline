@@ -285,6 +285,13 @@ start it again, resume: the frame counter continues with no frame repeated or sk
 start 2 minutes ahead with "Keep laptop awake" on, wait, read the summary page.
 **Needs:** S3 (done).
 
+### SO — OWL boxes → SAM flow  `[ ]`  (spec: docs/OWL_FLOW_SPEC.md, approved by Nick 2026-12-01; build after the Dec 3 reset)
+- [ ] Classes page + saved class sets ("Reef Check v10" from the RCCA manual 10th ed., "Reef Check simplified")
+- [ ] OWL screen with boxes on the GPU; video list (include / exclude, sort by site / date / diver from file names)
+- [ ] Review boxes (optional): list + viewer like Review labels
+- [ ] SAM from OWL boxes + text prompts; "to check" marks and order on Review labels
+- [ ] job bar on every page (UI_BRIEF §1)
+
 ### S5 — Review labels and export  `[ ]`
 **Goal:** spec stage 6 and all outputs; the spec's acceptance criteria pass on Nick's videos.
 Design: DESIGN §Planned for S5; Lead calls D40–D46 (they answer SPEC Q9 and Q11). One draft PR per bite, about
