@@ -175,6 +175,16 @@ def _ids_by_name(folder: Path, version: int, names: list[str], model: str, probl
     return [by_name[n] for n in names]
 
 
+def image_sample(im: dict) -> dict:
+    """One frozen card image as the evaluate job's sample, the same for the run (worker) and the score, so the board and
+    the laptop get the same tiles: an outside image's boxes as class 0; a project frame's own labels, outlines and
+    not-fully-checked regions (D123), which the cut greys out."""
+    base = {"file": im["file"], "image": im["path"], "width": im["width"], "height": im["height"]}
+    if "labels" in im:
+        return {**base, "boxes": im["labels"], "polygons": im.get("polygons") or [], "ignore": im.get("ignore") or []}
+    return {**base, "boxes": [[0, *b] for b in im["boxes"]]}
+
+
 def _prep(models: list[dict], problems: list) -> dict:
     prep = {}
     for m in models:

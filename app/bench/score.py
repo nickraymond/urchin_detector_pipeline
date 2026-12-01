@@ -199,11 +199,7 @@ def label(images: dict) -> str:
 
 
 def _sample(im: dict) -> dict:
-    if "labels" in im:                       # D123: a project frame, with its own class ids and outlines
-        return {"file": im["file"], "image": im["path"], "width": im["width"], "height": im["height"],
-                "boxes": im["labels"], "polygons": im.get("polygons") or [], "ignore": im.get("ignore") or []}
-    return {"file": im["file"], "image": im["path"], "width": im["width"], "height": im["height"],
-            "boxes": [[0, *b] for b in im["boxes"]]}
+    return cards.image_sample(im)            # the run's own sample (worker), so the tiles are the ones it sent
 
 
 def score_model(folder: Path, c: dict, m: dict, lines: list[dict], board, io: dict, emit, done: list,

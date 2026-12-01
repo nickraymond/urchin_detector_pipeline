@@ -275,8 +275,7 @@ def _images_stage(board, c: dict, folder: Path, ctl) -> bool:
             if cards.sha256_file(im["path"]) != im["sha256"]:
                 raise RuntimeError(f"image {im['path']} changed since card {c['number']} was written; write a new card")
             t0 = time.perf_counter()
-            sample = {"image": im["path"], "width": im["width"], "height": im["height"],
-                      "boxes": [[0, *b] for b in im["boxes"]]}
+            sample = cards.image_sample(im)            # D123: a project frame's own labels and greyed regions
             got, size, tiles_ = cut(sample, prep["factor"], prep["canvas"], prep["overlap"])
             outs = board.infer_tiles(m["name"], [tile for _, _, tile in tiles_])
             arrays = {f"out{k}": np.stack([o[k] for o in outs]) for k in range(len(outs[0]))}
