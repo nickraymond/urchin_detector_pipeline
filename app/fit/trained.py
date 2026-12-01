@@ -10,8 +10,10 @@ input size, calibrated on tiles from the model's own training split instead of D
 
 YOLOX is fully convolutional, so one set of weights exports at any multiple of 32; the training size is recorded beside
 the export size. The tiles are cut as the evaluate job cuts a frame (D90: the model's eval factor, then tiles of the
-export size), so they show the model urchins at the scale it learned. Only YOLOX detectors trained on outside data for
-now: a model trained on Nick's frames waits for the first such model (S8)."""
+export size), so they show the model urchins at the scale it learned. A model trained on outside data is calibrated on
+the outside training images (D117); one trained on Nick's frames on its version's own train split, on the laptop (Lead
+call D122, lead 8). Any family whose model definition has build_model and export_module (YOLOX today; yoloxproto once
+it has them)."""
 
 from __future__ import annotations
 
@@ -44,10 +46,13 @@ def fit_folder(mdir: Path, arch: dict) -> Path:
 
 def arch_at(recipe: dict, px: int) -> dict:
     """The model's arch at another square input size; refused for what cannot be exported that way."""
+    import importlib
     arch = copy.deepcopy(recipe.get("arch") or {})
-    if arch.get("family") != "yolox" or arch.get("kind") != "detector":
-        raise JobError("Only YOLOX detectors can be fitted to the cameras from trained weights so far "
-                       f"(this model is {arch.get('family')!r} {arch.get('kind')!r}).")
+    mod = modeldefs.FAMILIES.get(arch.get("family"))
+    fam = importlib.import_module(mod) if mod else None
+    if fam is None or not (hasattr(fam, "build_model") and hasattr(fam, "export_module")):
+        raise JobError(f"Model family {arch.get('family')!r} has no trained export yet (its model definition needs "
+                       "build_model and export_module), so it cannot be fitted to the cameras from trained weights.")
     arch["input"] = [int(px), int(px)]
     problems = modeldefs.check(arch)
     if problems:
@@ -65,19 +70,16 @@ def params(project_folder: Path, model_id: str, px: int, camera: str, tools_dir:
     if not best.is_file():
         raise JobError(f"{model_id} has no checkpoints/best.pt (no validated epoch yet): nothing to convert.")
     t = recipe.get("train") or {}
-    if t.get("data") != "outside":
-        raise JobError(f"{model_id} was not trained on outside data: calibration from Nick's frames comes with the "
-                       "first model trained on them.")
     if not (t.get("eval_scale") or {}).get("factor") or not t.get("tile"):
         raise JobError(f"{model_id}'s recipe has no eval factor or tile size, so its calibration tiles cannot be cut "
                        "as the evaluate job cuts frames (D90).")
-    if not outside_dir:
+    if t.get("data") == "outside" and not outside_dir:
         raise JobError("outside_data_dir is not set in config.local.toml: the calibration tiles need it.")
     arch = arch_at(recipe, px)
     p = convert.params(arch, camera, project_folder, tools_dir, redo=redo, fit=fit)
     p["folder"] = str(fit_folder(mdir, arch))
     p["trained"] = {"project": str(project_folder), "model": model_id, "weights": str(best),
-                    "sha256": sha256_file(best), "trained_px": int(t["tile"]), "outside_dir": str(outside_dir),
+                    "sha256": sha256_file(best), "trained_px": int(t["tile"]), "outside_dir": str(outside_dir) if outside_dir else None,
                     "tiles": CALIB_TILES, "seed": CALIB_SEED}
     return p
 
@@ -110,7 +112,16 @@ def prepare(job: dict, folder: Path) -> dict:
     px = int(arch["input"][0])
     if sha256_file(Path(tr["weights"])) != tr["sha256"]:
         raise RuntimeError(f"{tr['weights']} changed since this job was queued (the run went on?): queue it again.")
-    got, used = trainer.outside_samples(project, int(t["dataset"]["version"]), tr["outside_dir"])
+    version = int(t["dataset"]["version"])
+    if t.get("data") == "outside":
+        got, used = trainer.outside_samples(project, version, tr["outside_dir"])
+    else:            # D117 lifted (Lead call, lead 8): the version's own train split of Nick's frames, on the laptop
+        from app.datasets import loaders
+        ids = [int(i) for i in t.get("class_ids") or []]
+        full, boxes_only = loaders.run_frames(loaders.detector_samples(project, version, "train", ids)["samples"], ids)
+        got, used = {"train": full + boxes_only}, []
+        if not got["train"]:
+            raise RuntimeError(f"Dataset version {version} has no training frame for {tr['model']}'s classes.")
     factor = t["eval_scale"]["factor"]
     overlap = ttiles.overlap(got["train"], factor, px)
     calib, where = _pick(got["train"], factor, px, overlap, int(tr["tiles"]), int(tr["seed"]))

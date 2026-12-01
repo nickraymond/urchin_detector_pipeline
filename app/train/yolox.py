@@ -266,7 +266,9 @@ class Trainer:
     def _load_start(self) -> None:
         """A fresh run that starts from a model pre-trained here: its best EMA weights go into
         every tensor of the same name and shape."""
-        src = self.dir.parent / str(self.start.get("model")) / "checkpoints" / "best.pt"
+        # a start from another project of the same data folder (Lead call, lead 8) names it; else this project
+        base = (self.dir.parents[2] / str(self.start["project"]) / "models") if self.start.get("project") else self.dir.parent
+        src = base / str(self.start.get("model")) / "checkpoints" / "best.pt"
         if not src.is_file():
             raise RuntimeError(f"The starting model's weights are missing: {src}.")
         have = torch.load(src, map_location="cpu", weights_only=True)["model"]

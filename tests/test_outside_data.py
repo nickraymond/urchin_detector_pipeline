@@ -187,3 +187,12 @@ def test_starting_weights_are_a_checked_recorded_choice():
     with pytest.raises(starting.StartError, match="Unknown starting weights"):
         starting.record({"kind": "magic"})
     assert not starting.PUBLISHED and len(starting.NOT_OFFERED) == 2
+
+
+def test_d122_a_pretrained_start_may_name_a_model_of_another_project():
+    from app.train import starting
+    models = {"urchinbot_pretrain/m4-yolox-nano-relu6-conv-256-c1": {
+        "outside": [{"key": "urchinbot", "licence": "CC-BY-4.0"}], "start": {"kind": "scratch"}, "version": 2}}
+    got = starting.record({"kind": "pretrained", "model": "urchinbot_pretrain/m4-yolox-nano-relu6-conv-256-c1"}, models)
+    assert got["project"] == "urchinbot_pretrain" and got["model"] == "m4-yolox-nano-relu6-conv-256-c1"
+    assert got["version"] == 2 and got["licences"] == ["CC-BY-4.0"] and got["sources"][0]["key"] == "urchinbot"

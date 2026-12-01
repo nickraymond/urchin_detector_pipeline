@@ -137,7 +137,10 @@ def main(argv: list[str]) -> None:
     if weights:                  # D118: full int8 with a clamp per conv block at CLAMP_PCT of the training tiles
         import importlib
         tiles = np.load(out / TILES_FILE)
-        bounds = importlib.import_module(modeldefs.FAMILIES[arch["family"]]).clamp_activations(model, tiles, CLAMP_PCT)
+        from app.modeldefs import yolox as ydef
+        fam = importlib.import_module(modeldefs.FAMILIES[arch["family"]])
+        # YOLOX's clamp works on any model built from YOLOX's BaseConv blocks (yoloxproto included)
+        bounds = getattr(fam, "clamp_activations", ydef.clamp_activations)(model, tiles, CLAMP_PCT)
         (out / CLAMP_FILE).write_text(json.dumps(bounds, indent=1))
         b = [x["bound"] for x in bounds]
         clamp = {"percentile": CLAMP_PCT, "where": "after each conv block (conv, BN, activation)",

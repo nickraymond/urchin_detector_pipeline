@@ -37,7 +37,7 @@
   <td>{{ m.status }}{% if m.status == "training" %} ({{ m.done }} / {{ m.epochs }} epochs){% endif %}
     {% if m.fits %}<div class="hint fits">8-bit files, trained at {{ m.input }} px:{% for f in m.fits %}<div title="{{ f.folder }}">{{ f.px }} px · {{ {"pi": "Pi", "n6": "N6", "ae3": "AE3"}.get(f.camera, f.camera) }}: {{ "converts" if f.converts else "does not convert" }}</div>{% endfor %}</div>{% endif %}</td>
   <td>{% if m.status != "training" %}<form method="post" action="/p/{{ info.name }}/models/{{ m.id }}/evaluate" class="inline"><button>{{ "Evaluate on its source's test split" if m.data == "outside" else "Evaluate" }}</button></form>{% endif %}
-    {% if m.status != "training" and m.kind == "detector" and m.type.startswith("yolox") %}<form method="post" action="/p/{{ info.name }}/models/{{ m.id }}/fit" class="inline" title="8-bit files for the Pi, N6 and AE3 at 192, 256, 320 and 416 px, calibrated on tiles of the model's own training split"><button>Fit to cameras</button></form>{% endif %}
+    {% if m.status != "training" and m.type.startswith("yolox") %}<form method="post" action="/p/{{ info.name }}/models/{{ m.id }}/fit" class="inline" title="8-bit files for the Pi, N6 and AE3 at 192, 256, 320 and 416 px, calibrated on tiles of the model's own training split"><button>Fit to cameras</button></form>{% endif %}
     <form method="post" action="/p/{{ info.name }}/models/{{ m.id }}/archive" class="inline"><input type="hidden" name="archive" value="{{ 0 if m.archived else 1 }}"><button>{{ "Unarchive" if m.archived else "Archive" }}</button></form></td>
   {% endif %}</tr>
 <tr class="notes"><td></td><td colspan="7"><form method="post" action="/p/{{ info.name }}/models/{{ m.id }}/notes" class="inline">

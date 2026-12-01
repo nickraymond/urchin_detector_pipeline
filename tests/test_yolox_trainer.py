@@ -463,6 +463,17 @@ def test_a_run_on_outside_data_and_a_run_that_starts_from_it(run, tmp_path, monk
     t.save(0, 1)
     again = trainer(mdir, start)
     assert again.load() == (0, 1) and again.describe()["start_loaded"]["note"] == "loaded at the run's first start"
+    # D122 (Lead call, lead 8): a start from another project of the same data folder reads that project's model
+    import shutil
+    other = tmp_path / "other" / "models" / pre_dir.name
+    shutil.copytree(pre_dir, other)
+    marked = {k: (v + 1 if k == "backbone.backbone.stem.conv.weight" else v) for k, v in best.items()}
+    torch.save({"model": marked}, other / "checkpoints" / "best.pt")
+    cross = {**recipe, "train": {**recipe["train"], "start": {"kind": "pretrained", "project": "other",
+                                                              "model": pre_dir.name}}}
+    t2 = trainer(models.create(tmp_path / "a", modeldefs.arch_key(recipe["arch"]), cross), cross)
+    t2.load()
+    assert torch.equal(t2.model.state_dict()["backbone.backbone.stem.conv.weight"], marked["backbone.backbone.stem.conv.weight"])
     # one class to one class, but another class: the class scores are not taken over (QE PR 90)
     star = {"arch": ydef.arch("nano", 96, ["sea star"]),
             "train": {**recipe["train"], "class_ids": [3], "start": {"kind": "pretrained", "model": pre_dir.name}}}
