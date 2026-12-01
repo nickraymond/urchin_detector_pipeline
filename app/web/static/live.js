@@ -5,6 +5,8 @@
 // (the Labeling page then shows the new results and Run plan); its buttons follow the job too.
 (function () {
   "use strict";
+  if (window.liveLoaded) return;   // base.html loads it for the job bar; a page may load it too
+  window.liveLoaded = true;
   const ACTIVE = ["queued", "running", "pausing"];
   let pressed = false;   // never swap a button away between mouse down and click
   document.addEventListener("pointerdown", () => { pressed = true; });
