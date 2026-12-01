@@ -130,8 +130,11 @@ def _project_images(data_dir, source: str, split: str, n, models: list[dict], pr
         return None
     recipe = json.loads(Path(next(iter(prep.values()))["recipe"]).read_text())
     ids = [int(i) for i in recipe["train"].get("class_ids") or []]
+    if not ids:                  # Lead call, lead 8 (cards 53, 54): a recipe without class ids, by its class names
+        ids = _ids_by_name(folder, int(version), recipe["arch"].get("classes") or [], next(iter(prep)), problems)
     if not ids:
-        problems.append(f"{next(iter(prep))}: its recipe names no classes of {name!r} (trained on outside data?)")
+        if not problems:
+            problems.append(f"{next(iter(prep))}: its recipe names no classes of {name!r} (trained on outside data?)")
         return None
     try:
         frames = eruns.test_frames(folder, int(version), ids, outlines=True)[:n]
@@ -152,6 +155,24 @@ def _project_images(data_dir, source: str, split: str, n, models: list[dict], pr
         problems.append(f"{source}'s test split has no frame fully checked for {ids}")
     return {"source": source, "project": name, "version": int(version), "class_ids": ids, "split": "test",
             "n": len(images), "images": images, "prep": prep}
+
+
+def _ids_by_name(folder: Path, version: int, names: list[str], model: str, problems: list) -> list[int]:
+    """The model's class names as the version's class ids (its frozen manifest: ids never change, D6); every name must
+    be there, or nothing is sent."""
+    from app.datasets import loaders
+    try:
+        manifest, _ = loaders.load(folder, version)
+    except loaders.DatasetError as e:
+        problems.append(str(e))
+        return []
+    by_name = {c["name"]: int(c["id"]) for c in manifest["classes"]}
+    missing = [n for n in names if n not in by_name]
+    if missing:
+        problems.append(f"{model}: its classes {', '.join(missing)} are not classes of {folder.name} v{version} "
+                        f"({', '.join(sorted(by_name))}): its images cannot be labelled")
+        return []
+    return [by_name[n] for n in names]
 
 
 def _prep(models: list[dict], problems: list) -> dict:
