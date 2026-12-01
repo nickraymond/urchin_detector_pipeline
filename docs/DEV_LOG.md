@@ -17,6 +17,21 @@ what broke, what's next.*
 
 ---
 
+## 2026-11-30 — Sprint S10 — Instance segmenter: scored, pictured, first real run; OWL screen queued (builder 10)
+**Branches:** sprint/10-instance-trainer (PR 204), sprint/10-instance-eval (PR 218), sprint/10-instance-overlays
+(PR 221), all merged; sprint/10-instance-docs (this entry)
+**Done:** mask decode, mask validation and the evaluate job for `yoloxproto` (mask AP50, mask IoU per object, D92's
+intervals); overlay pictures per test frame (`python -m app.evaluate.overlays`); masks upsampled from the cells around
+each box only. On :8000: reefcheck_r1 exported (136 frames, 3,010 urchins), v1 frozen (95/28/13), yoloxproto-nano
+256 trained 300 epochs (33 min, Apple GPU), test mask AP50 0.25 [0.19, 0.34], box AP50 0.23; overlays written beside
+the eval; handed to builder 9. Reef Check California v10 manual's indicator species read into 21 OWL screen classes
+(lead 6's notes, `reefcheck_owl_classes.md`); job 160 screened all 29 videos: 1,886 stills in 962 s, 0.20x footage time.
+**Broke/surprised us:** validation slowed from 13 s to 89 s a pass as the model began to find urchins (each mask was
+upsampled over the whole tile): fixed in PR 221. The first screen job failed: :8000 ran on a venv without
+transformers (lead 8 restarted it on a synced one). A first real model's masks are mostly box-shaped.
+**Next:** Compare and the per-frame view for instance models; an overlays button; "Fit to cameras" for instance
+models (builder 9); a longer or tiled-differently run once more frames are reviewed.
+
 ## 2026-11-29 — Sprint S10 — Instance segmenter trainer, bite 1 (S10 builder 10, paused for budget)
 **Branch:** sprint/10-instance-trainer (draft PR, not yet with QE)
 **Done:** the `yoloxproto` trainer (D58) as a train job: YOLOX's trainer plus a cropped mask loss on the anchors

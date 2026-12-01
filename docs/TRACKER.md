@@ -1055,7 +1055,14 @@ the same test frames, and which frames each one gets wrong.
       and cover scored like the other two
       *(instance bite 1, S10 builder 10: the `yoloxproto` trainer (D58) as a train job, from the version's COCO
       outlines, partly checked frames per object (D121); YOLOX Nano / Tiny + masks on the Train page;
-      DESIGN §S10 "As built, instance segmenter bite 1". Next: mask validation and the evaluate job, then Compare)*
+      DESIGN §S10 "As built, instance segmenter bite 1". PR 204)*
+      *(instance bite 2, PR 218: mask decode, mask validation, evaluate (mask AP50, mask IoU per object, D92's
+      intervals); PR 221: test-frame overlay pictures (a command) and faster mask decode. First real run 2026-11-30:
+      reefcheck_r1 v1, `m1-yoloxproto-nano-conv-256-c1`, test mask AP50 0.25 [0.19, 0.34] on 238 urchins; masks
+      mostly box-shaped. Next: Compare and the per-frame view for instance models, counts and cover from masks)*
+- [ ] overlay pictures of an instance model's test frames from a page (a button on the model list or the eval view)
+      instead of only `python -m app.evaluate.overlays` (QE 14, PR 221 nit)
+- [ ] an instance model gets "Fit to cameras" on the model list (models.html offers it to YOLOX detectors only)
 **Demo (Nick):** train a segmenter and an instance segmenter; the compare page shows % cover error per class
 and the same frames with each model's masks.
 **Needs:** S9; S6–S7's table.
