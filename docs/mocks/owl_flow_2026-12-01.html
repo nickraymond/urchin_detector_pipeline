@@ -1,0 +1,329 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Final flow mock</title><style>/* One plain stylesheet; no fonts or files from the internet (DESIGN D12). */
+body { font-family: -apple-system, system-ui, sans-serif; margin: 0; color: #222; background: #fafafa; }
+header { background: #1f4e5f; padding: 10px 20px; }
+header a { color: #fff; text-decoration: none; font-weight: 600; }
+main { max-width: 1280px; margin: 20px auto; padding: 0 16px; }
+footer { max-width: 960px; margin: 30px auto; padding: 0 16px; color: #777; font-size: 13px; }
+.problem { background: #fde8e8; border: 2px solid #c62828; padding: 8px 16px; border-radius: 6px; }
+.problem h2 { color: #c62828; font-size: 18px; }
+.warning { background: #fff6dd; border: 1px solid #d49b00; padding: 4px 16px; border-radius: 6px; }
+.error { background: #fde8e8; border-left: 4px solid #c62828; padding: 8px 12px; }
+.hint { color: #666; font-size: 14px; }
+input { font-size: 16px; padding: 4px 8px; }
+button { font-size: 16px; padding: 4px 14px; }
+table { border-collapse: collapse; width: 100%; background: #fff; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #ddd; }
+.state-done td:nth-child(3) { color: #2e7d32; font-weight: 600; }
+.state-in-progress td:nth-child(3) { color: #d49b00; font-weight: 600; }
+.state-not-started td:nth-child(3) { color: #888; }
+tr.added td { background: #eef7ee; }
+tr.bad td { background: #fdf0f0; }
+.error-text { color: #c62828; }
+.subfolders { columns: 3; }
+table.videos td, table.videos th { font-size: 14px; padding: 5px 6px; }
+td.thumb img { width: 160px; height: auto; display: block; border-radius: 3px; background: #ddd; }
+.clips-layout { display: flex; gap: 20px; align-items: flex-start; }
+.video-list { list-style: none; padding: 0; margin: 0; width: 230px; flex: none; }
+.video-list li { padding: 6px; border-radius: 4px; margin-bottom: 6px; background: #fff; font-size: 13px; }
+.video-list li.current { outline: 2px solid #1f4e5f; }
+.video-list a { color: inherit; text-decoration: none; display: block; word-break: break-all; }
+.video-list img { width: 100%; display: block; border-radius: 3px; background: #ddd; }
+.video-list .job { color: #666; }
+.player { flex: 1; min-width: 0; }
+.player video { width: 100%; background: #000; }
+.strip { display: flex; overflow-x: auto; gap: 2px; padding: 4px 0; }
+.strip img { width: 120px; flex: none; cursor: pointer; opacity: .75; border: 2px solid transparent; }
+.strip img.here { opacity: 1; border-color: #d49b00; }
+.progress-box progress { width: 60%; }
+.prepare { margin: 8px 0 16px; }
+.totals { font-size: 16px; background: #fff; padding: 8px 12px; border-left: 4px solid #1f4e5f; }
+.timeline { position: relative; height: 22px; background: #e4e8ea; margin: 8px 0 2px; cursor: pointer; border-radius: 3px; }
+.timeline .band { position: absolute; top: 0; bottom: 0; background: #2e7d32; opacity: .65; }
+.timeline .playhead { position: absolute; top: -3px; bottom: -3px; width: 2px; background: #c62828; z-index: 2; }
+.timeline .pending { position: absolute; top: 0; bottom: 0; width: 3px; background: #d49b00; z-index: 1; }
+.keys b { background: #eee; border: 1px solid #ccc; border-radius: 3px; padding: 0 4px; font-weight: 600; }
+#clip-table input { width: 100%; box-sizing: border-box; font-size: 14px; }
+#clip-table td:last-child { white-space: nowrap; }
+#clip-table button { font-size: 13px; padding: 2px 6px; }
+.timeline .sband { position: absolute; bottom: 0; height: 48%; background: #1565c0; opacity: .55; }
+.timeline .sband.chosen { opacity: .95; outline: 2px solid #0d3c75; z-index: 1; }
+.timeline .band.selected { background: #d49b00; opacity: .95; outline: 2px solid #8a6500; z-index: 1; }
+#clip-table tr.selected td { background: #fff3cf; }
+#clip-table tbody tr { cursor: pointer; }
+#clip-table img.cthumb { width: 96px; display: block; border-radius: 3px; background: #ddd; }
+.extract-form label { margin-right: 18px; }
+.extract-form input[type=number] { width: 90px; }
+.frame-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.frame-grid img { width: 100%; display: block; border-radius: 3px; background: #ddd; }
+.frame-grid a { cursor: zoom-in; }
+.viewer { position: fixed; inset: 0; background: #000; z-index: 10; overflow: hidden; user-select: none; }
+.viewer[hidden] { display: none; }
+.viewer img { position: absolute; left: 0; top: 0; max-width: none; cursor: zoom-in; touch-action: none; }
+.viewer img.zoomed { cursor: grab; }
+.viewer img.zoomed:active { cursor: grabbing; }
+.viewer button { position: absolute; z-index: 1; background: rgba(0, 0, 0, .45); color: #fff; border: 0; border-radius: 6px; cursor: pointer; }
+.viewer button:hover { background: rgba(0, 0, 0, .75); }
+.viewer .v-prev, .viewer .v-next { top: 50%; transform: translateY(-50%); font-size: 40px; padding: 10px 16px; }
+.viewer .v-prev { left: 12px; }
+.viewer .v-next { right: 12px; }
+.viewer .v-close { top: 12px; right: 12px; font-size: 16px; padding: 6px 14px; }
+.viewer .v-caption { position: absolute; z-index: 1; bottom: 10px; left: 50%; transform: translateX(-50%); margin: 0; padding: 3px 10px; border-radius: 4px; background: rgba(0, 0, 0, .45); color: #eee; font-size: 14px; white-space: nowrap; }
+body.viewing { overflow: hidden; }
+.filter-form label { display: block; margin: 6px 0; }
+.filter-form input[type=range] { width: 220px; vertical-align: middle; }
+.drop-row { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 8px; }
+.drop-row a { flex: 0 0 160px; cursor: zoom-in; font-size: 12px; color: #555; text-decoration: none; }
+.drop-row img { width: 160px; aspect-ratio: 16 / 9; object-fit: contain; display: block; border-radius: 3px; background: #ddd; }
+.review-bar { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; margin: 8px 0; }
+.review-bar input[type=range] { width: 160px; vertical-align: middle; }
+form.inline { display: inline; }
+.review-msg { min-height: 1.3em; color: #444; font-size: 14px; margin: 4px 0; }
+.review-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.review-grid a { position: relative; display: block; cursor: zoom-in; border: 3px solid transparent; border-radius: 4px; }
+.review-grid img { width: 100%; height: auto; aspect-ratio: auto 16 / 9; object-fit: contain; display: block; border-radius: 2px; background: #ddd; }
+.review-grid a.selected { border-color: #d49b00; }
+.review-grid .r-label { position: absolute; left: 4px; top: 4px; font-size: 12px; padding: 1px 6px; border-radius: 3px; color: #fff; background: rgba(0, 0, 0, .6); }
+.review-grid .r-label:empty { display: none; }
+.review-grid a.st-rejected img { opacity: .35; }
+.review-grid a.st-rejected .r-label { background: #c62828; }
+.review-grid a.st-dropped_blur img, .review-grid a.st-dropped_duplicate img { opacity: .6; }
+.review-grid a.st-kept_hand .r-label { background: #2e7d32; }
+.state-skipped td:nth-child(3) { color: #888; font-style: italic; }
+button.small { font-size: 12px; padding: 1px 8px; margin-left: 8px; }
+/* Labeling page (S3) */
+.swatch { display: inline-block; width: 18px; height: 18px; border-radius: 3px; vertical-align: middle; border: 1px solid #0003; }
+table.classes td, table.classes th { font-size: 14px; padding: 5px 8px; }
+textarea.yaml { width: 100%; font-family: ui-monospace, Menlo, monospace; font-size: 14px; box-sizing: border-box; }
+a.button { display: inline-block; font-size: 16px; padding: 4px 14px; border: 1px solid #888; border-radius: 3px; background: #eee; color: #222; text-decoration: none; }
+.preview-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 10px; }
+.preview-grid figure { margin: 0; background: #fff; padding: 6px; }
+.preview-grid img { width: 100%; display: block; }
+.preview-grid figcaption { font-size: 13px; color: #444; word-break: break-all; }
+.count { display: inline-block; margin-right: 10px; white-space: nowrap; }
+/* Class legend (S3 bite 5): on the Labeling page and along the bottom of the large viewer */
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 8px 0; font-size: 14px; }
+.legend .lg-item { display: inline-flex; white-space: nowrap; }
+.legend button { font: inherit; padding: 3px 8px; border: 1px solid #0003; background: #fff; color: #222; cursor: pointer; }
+.legend .lg-class { border-radius: 4px 0 0 4px; }
+.legend .lg-only { border-radius: 0 4px 4px 0; border-left: 0; color: #555; }
+.legend .lg-item.off .lg-class { opacity: .45; text-decoration: line-through; }
+.legend button:disabled { opacity: .5; cursor: default; }
+.legend .lg-note { color: #666; font-size: 13px; }
+.viewer .v-legend { position: absolute; z-index: 1; left: 8px; right: 8px; bottom: 8px; margin: 0; gap: 4px 6px; justify-content: center; padding: 5px 8px; border-radius: 6px; background: rgba(0, 0, 0, .6); color: #eee; font-size: 13px; }
+.viewer .v-legend button { padding: 2px 6px; }
+.viewer .v-legend .lg-note { color: #ccc; }
+.viewer .v-legend button { position: static; background: rgba(255, 255, 255, .92); color: #222; }
+.viewer .v-legend button:hover { background: #fff; }
+.viewer.has-legend .v-caption { top: 12px; bottom: auto; left: 12px; transform: none; max-width: calc(100% - 120px); overflow: hidden; text-overflow: ellipsis; }
+/* Class editor form (S3 bite 6) */
+.cf-table td { vertical-align: top; }
+.cf-table select, .cf-table input { font: inherit; font-size: 14px; }
+.cf-table tr.bad td { background: #fdecea; }
+.chip { display: inline-flex; align-items: center; gap: 2px; margin: 0 4px 4px 0; padding: 1px 2px 1px 8px; border-radius: 12px; background: #e6eef7; font-size: 13px; white-space: nowrap; }
+.chip button { border: 0; background: none; cursor: pointer; font-size: 14px; padding: 0 5px; color: #555; }
+.cf-actions { white-space: nowrap; }
+.cf-actions button { font-size: 13px; padding: 1px 6px; }
+.lock { display: block; color: #666; font-size: 12px; }
+.cf-settings { border: 1px solid #ccc; margin: 10px 0; }
+.cf-settings label { display: grid; grid-template-columns: 210px 110px 1fr; gap: 8px; align-items: center; margin: 4px 0; }
+.cf-settings label.bad { background: #fdecea; }
+.cf-settings small { color: #666; }
+.cf-errors { padding: 8px 8px 8px 28px; }
+pre.yaml { background: #fff; padding: 6px; font-size: 13px; overflow-x: auto; }
+table.jobs td, table.jobs th { font-size: 14px; padding: 5px 6px; vertical-align: top; }
+form.limits { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; background: #fff; padding: 10px 12px; }
+form.limits input[type=number] { width: 5em; }
+.warn-text { color: #8a5a00; }
+/* Run panel (S4 bite 6): time, finish, then what will run as a small table */
+#run-plan p { margin: 2px 0; }
+table.plan { border-collapse: collapse; margin-top: 6px; width: auto; min-width: 280px; }
+table.plan td, table.plan th { font-size: 14px; padding: 2px 12px 2px 0; text-align: left; }
+table.plan td + td, table.plan th + th { text-align: right; }
+/* Job boxes (S4 bite 6b): state, buttons, bar, a moving sign while running, time left */
+.job-panel { background: #f4f6f8; border-left: 4px solid #8a9aa8; padding: 6px 10px; margin: 8px 0; line-height: 1.8; }
+.job-panel.job-running { border-left-color: #2e7d32; }
+.job-panel.job-pausing, .job-panel.job-paused, .job-panel.job-interrupted { border-left-color: #d49b00; }
+.job-panel.job-error { border-left-color: #c62828; }
+.job-panel.compact { background: none; border: 0; padding: 0; margin: 2px 0 0; font-size: 13px; line-height: 1.6; }
+.job-panel .job-state { font-weight: 600; text-transform: uppercase; font-size: 12px; letter-spacing: .04em; }
+.job-panel .job-bar progress { width: 240px; vertical-align: middle; }
+.job-panel.compact .job-bar progress { width: 110px; }
+.job-panel .job-line, .job-panel .job-bar, .job-panel .job-actions { margin-right: 10px; }
+.job-panel .job-line { display: inline-block; }
+/* S8 Demo rehearsal: Cancel stood right after Pause in a block that re-renders; keep it apart. */
+.job-actions .job-cancel { margin-left: 28px; }
+.job-actions .job-cancel button { color: #b71c1c; }
+table.jobs progress { width: 110px; }
+.running-sign { display: inline-block; width: 10px; height: 10px; border-radius: 50%; border: 2px solid #2e7d32;
+  border-right-color: transparent; vertical-align: -1px; animation: job-spin 1s linear infinite; }
+@keyframes job-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .running-sign { animation-duration: 3s; } }
+button.primary { background: #2e7d32; color: #fff; border-color: #2e7d32; font-weight: 600; }
+.job-banner { margin: 8px 0; }
+/* Label review (S5 bite 3a): the review panel inside the large viewer */
+/* Review labels side panel (D119, Nick 2026-11-30): a left side bar beside the frame, never over it.
+   viewer.js fits the picture in the width right of it (data-inset, data-side); --side moves the
+   buttons on the image clear of it. */
+.viewer.has-side { --rv-bg: #1c1d21; --rv-line: #2e3036; --rv-ctl: #2a2c31; --rv-ctl-hi: #34373e; --rv-bd: #3c3f46;
+  --rv-text: #e8e9eb; --rv-muted: #9a9ea6; --rv-accent: #2f7cf6; --rv-danger: #f26b6b; }
+.viewer.has-side .v-prev { left: calc(var(--side, 0px) + 12px); }
+.viewer.has-side.has-legend .v-caption { left: calc(var(--side, 0px) + 12px); max-width: calc(100% - var(--side, 0px) - 320px); }
+.viewer.has-side .v-masks { top: 12px; right: 112px; font-size: 14px; padding: 6px 12px; }
+.viewer.has-side > button, .viewer.has-side .v-caption { background: rgba(28, 29, 33, .82); border: 1px solid rgba(255, 255, 255, .12); color: var(--rv-text); }
+.viewer.has-side > button:hover { background: rgba(52, 55, 62, .95); }
+.viewer .v-review { position: absolute; z-index: 3; top: 0; left: 0; bottom: 0; width: 320px; box-sizing: border-box; display: flex; flex-direction: column;
+  background: var(--rv-bg); border-right: 1px solid var(--rv-line); color: var(--rv-text); font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; user-select: none; }
+.viewer .v-review button { position: static; }
+.viewer .v-review kbd { display: inline-block; min-width: 1.4em; padding: 0 4px; border: 1px solid var(--rv-bd); border-bottom-width: 2px; border-radius: 4px;
+  background: #15161a; color: var(--rv-muted); font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; text-align: center; }
+.viewer .v-review .rv-head, .viewer .v-review .rv-foot { max-width: none; margin: 0; background: var(--rv-bg); color: inherit; font-size: inherit; }   /* not the page header / footer */
+.viewer .v-review .rv-head { display: flex; align-items: center; gap: 10px; height: 52px; flex: none; padding: 0 12px 0 20px; border-bottom: 1px solid var(--rv-line); }
+.viewer .v-review .rv-title { font-size: 14px; font-weight: 600; }
+.viewer .v-review .rv-badge { padding: 1px 8px; border-radius: 999px; background: var(--rv-ctl); color: var(--rv-muted); font-size: 12px; }
+.viewer .v-review .rv-badge.done { background: rgba(46, 160, 67, .18); color: #6fdd8b; }
+.viewer .v-review .rv-icon { margin-left: auto; width: 28px; height: 28px; padding: 0; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--rv-muted); font-size: 16px; cursor: pointer; }
+.viewer .v-review .rv-icon:hover { background: var(--rv-ctl); color: var(--rv-text); }
+.viewer .v-review .rv-body { flex: 1; overflow-y: auto; }
+.viewer .v-review .rv-sec:last-child { border-bottom: 0; }
+.viewer .v-review .rv-sec { padding: 22px 20px; border-bottom: 1px solid var(--rv-line); }
+.viewer .v-review h3 { margin: 0 0 14px; color: var(--rv-muted); font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.viewer .v-review .rv-sub { margin: 18px 0 8px; color: var(--rv-muted); font-size: 12px; }
+.viewer .v-review .rv-sub:first-of-type { margin-top: 0; }
+.viewer .v-review .rv-line { display: flex; align-items: center; gap: 10px; margin: 12px 0 0; }
+.viewer .v-review .rv-label { flex: none; width: 52px; color: var(--rv-muted); }
+.viewer .v-review .rv-keys { margin-left: auto; display: flex; gap: 3px; }
+.viewer .v-review .rv-closewrap { aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: #111214; border: 1px solid var(--rv-line); }
+.viewer .v-review img.rv-closeup { position: static; transform: none; display: block; width: 100%; height: 100%; object-fit: cover; cursor: default; }
+.viewer .v-review img.rv-closeup[hidden] { display: none; }   /* else display: block shows an old or broken picture */
+.viewer .v-review .rv-noobj { display: flex; height: 100%; margin: 0; align-items: center; justify-content: center; padding: 0 16px; color: var(--rv-muted); text-align: center; }
+.viewer .v-review .rv-noobj[hidden] { display: none; }
+.viewer .v-review .rv-selected { margin: 12px 0 0; font-weight: 500; }
+.viewer .v-review .rv-selected:empty { display: none; }
+.viewer .v-review .rv-types { margin-top: 12px; }
+.viewer .v-review .rv-btn, .viewer .v-review .rv-types button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 12px;
+  border: 1px solid var(--rv-bd); border-radius: 6px; background: var(--rv-ctl); color: var(--rv-text); font: inherit; cursor: pointer; white-space: nowrap; }
+.viewer .v-review .rv-btn:hover:not(:disabled), .viewer .v-review .rv-types button:hover:not(:disabled) { background: var(--rv-ctl-hi); }
+.viewer .v-review button:disabled { opacity: .45; cursor: default; }
+.viewer .v-review .rv-wide { width: 100%; margin: 12px 0 0; }
+.viewer .v-review .rv-wide[hidden] { display: none; }
+.viewer .v-review .rv-danger { color: var(--rv-danger); }
+.viewer .v-review .rv-primary { flex: 1; height: 36px; border-color: var(--rv-accent); background: var(--rv-accent); color: #fff; font-weight: 600; }
+.viewer .v-review .rv-primary:hover:not(:disabled) { background: #4a8ff8; }
+.viewer .v-review .rv-primary kbd { border-color: rgba(255, 255, 255, .35); background: rgba(0, 0, 0, .18); color: #fff; }
+.viewer .v-review .rv-btn[hidden] { display: none; }
+.viewer .v-review .rv-add.on { border-color: #e0a526; background: rgba(224, 165, 38, .18); color: #ffd479; white-space: normal; height: auto; padding: 4px 10px; }
+.viewer .v-review .rv-types { display: grid; gap: 6px; }   /* a class list, as in Roboflow: swatch, name, key */
+.viewer .v-review .rv-types button { justify-content: flex-start; gap: 8px; }
+.viewer .v-review .rv-types kbd { margin-left: auto; }
+.viewer .v-review .rv-types:empty { display: none; }
+.viewer .v-review .rv-type .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.viewer .v-review input[type=search], .viewer .v-review select { flex: 1; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 8px;
+  border: 1px solid var(--rv-bd); border-radius: 6px; background: #15161a; color: var(--rv-text); font: inherit; }
+.viewer .v-review input[type=search]:focus, .viewer .v-review select:focus { outline: 2px solid var(--rv-accent); outline-offset: -1px; }
+.viewer .v-review input[type=range] { flex: 1; accent-color: var(--rv-accent); }
+.viewer .v-review .rv-seg { display: inline-flex; padding: 2px; border: 1px solid var(--rv-bd); border-radius: 7px; background: #15161a; }
+.viewer .v-review .rv-seg-full { display: flex; }
+.viewer .v-review .rv-seg button, .viewer .v-review .rv-seg label { flex: 1; }
+.viewer .v-review .rv-seg button, .viewer .v-review .rv-seg span { display: block; padding: 3px 9px; border: 0; border-radius: 5px; background: none; color: var(--rv-muted); font: inherit; text-align: center; cursor: pointer; white-space: nowrap; }
+.viewer .v-review .rv-seg input { position: absolute; opacity: 0; pointer-events: none; }
+.viewer .v-review .rv-seg button.on, .viewer .v-review .rv-seg input:checked + span { background: var(--rv-ctl-hi); color: var(--rv-text); box-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
+.viewer .v-review .rv-seg input:focus-visible + span { outline: 2px solid var(--rv-accent); }
+.viewer .v-review .rv-switch { position: relative; width: 34px; height: 20px; padding: 0; border: 0; border-radius: 999px; background: var(--rv-bd); cursor: pointer; }
+.viewer .v-review .rv-switch span { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .12s; }
+.viewer .v-review .rv-switch[aria-checked=true] { background: var(--rv-accent); }
+.viewer .v-review .rv-switch[aria-checked=true] span { left: 16px; }
+.viewer .v-review .rv-checks { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
+.viewer .v-review .rv-checks label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.viewer .v-review input[type=checkbox] { accent-color: var(--rv-accent); }
+.viewer .v-review .v-legend { position: static; display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 4px 12px; margin: 10px 0 0; padding: 0; background: none; color: var(--rv-muted); font-size: 12px; }
+.viewer .v-review .v-legend .lg-note { display: none; }
+.viewer .v-review .v-legend .swatch { width: 10px; height: 10px; border-radius: 2px; vertical-align: 0; }
+.viewer .v-review .rv-foot { flex: none; padding: 16px 20px 20px; border-top: 1px solid var(--rv-line); }
+.viewer .v-review .rv-actions { display: flex; gap: 10px; }
+.viewer .v-review .rv-actions .rv-btn { height: 36px; }
+.viewer .v-review .rv-msg { margin-bottom: 10px; color: #ffd479; font-size: 12px; }
+.viewer .v-review .rv-msg.ok { color: #6fdd8b; }
+.viewer .v-review .rv-msg:empty { display: none; }
+.viewer .v-review .rv-hint { margin: 8px 0 0; color: var(--rv-muted); font-size: 11px; }
+.viewer .v-review.collapsed { width: 44px; }
+.viewer .v-review.collapsed .rv-body, .viewer .v-review.collapsed .rv-foot, .viewer .v-review.collapsed .rv-title, .viewer .v-review.collapsed .rv-badge { display: none; }
+.viewer .v-review.collapsed .rv-head { padding: 0 7px; }
+#label-frames tr.current td { background: #fff7d6; }
+#label-totals progress { width: 120px; }
+/* Export page (S5 bite 6) */
+.pass { color: #1a7f37; }
+.fail { color: #b42318; }
+tr.state-failed td { background: #fde8e8; }
+.viewer .v-band { position: absolute; z-index: 2; border: 2px dashed #fff; background: rgba(255, 255, 255, .12); pointer-events: none; }
+/* What runs where (S6 bite 4) */
+table.fit td, table.fit th { padding: 8px 10px; vertical-align: top; border: 1px solid #ddd; }
+table.fit-detail td, table.fit-detail th { font-size: 14px; padding: 5px 6px; vertical-align: top; }
+.fit-runs { background: #e9f6ec; } .fit-partly { background: #fff6dd; } .fit-no { background: #fde8e8; }
+.fit-not_tried { background: #f3f3f3; }
+pre.fit-error { font-size: 12px; white-space: pre-wrap; margin: 4px 0 0; max-width: 46em; }
+/* Train page: validation frames with boxes drawn, under the curves */
+.val-frames { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.val-frames img { border: 1px solid #999; image-rendering: pixelated; }
+/* S9 bite 5c: Compare page */
+.charts { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 8px 0 12px; }
+.charts figure { margin: 0; }
+.charts figcaption { font-size: 12px; color: #555; }
+table.figures td { white-space: nowrap; }
+#pick fieldset { display: flex; flex-wrap: wrap; gap: 4px 16px; border: 1px solid #ccc; }
+ body{background:#eee} .wrap{max-width:1180px;margin:0 auto;padding:10px 20px 40px}</style></head><body><div class="wrap">
+<p class="hint">Real pages, app styles. Placeholder pictures; numbers are examples. Dropped: Mark empty.</p>
+<div style="font-size:13px;color:#555;text-transform:uppercase;letter-spacing:.05em;margin:28px 0 8px">Project page</div><div style="border:1px solid #ccc;border-radius:6px;overflow:hidden;margin:0 0 6px;background:#fafafa"><header><div class="job-panel job-running" style="float:right;margin:-4px 0;padding:2px 10px;line-height:1.5;color:#222"><span class="job-state">running</span> <b>SAM 480 / 1062 · ~5 min</b></div><a href="#">Urchin labeling tool</a></header><main style="margin:12px auto"><h1>Project: reefcheck_r1</h1>
+<table class="stages"><thead><tr><th>#</th><th>Stage</th><th>Status</th><th>Counts</th><th></th></tr></thead><tbody>
+<tr><td>1</td><td><a href="#">Classes</a></td><td>done</td><td>urchin · sea star · fish</td><td><b style="color:#2e7d32">new</b></td></tr>
+<tr><td>2</td><td><a href="#">Ingest</a></td><td>done</td><td>29 videos</td><td><span class="hint">as today</span></td></tr>
+<tr><td>3</td><td><a href="#">OWL screen</a></td><td>done</td><td>1873 stills · 1062 with boxes</td><td><b style="color:#b26a00">changed</b> (was Pick clips)</td></tr>
+<tr><td>4</td><td><a href="#">Review boxes</a> <button class="small">Skip</button></td><td>optional</td><td>120 of 1062 checked</td><td><b style="color:#2e7d32">new</b></td></tr>
+<tr><td>5</td><td><a href="#">SAM labeling</a></td><td>running</td><td>480 of 1062 stills</td><td><b style="color:#b26a00">changed</b>: boxes + text</td></tr>
+<tr><td>6</td><td><a href="#">Review labels</a> · <a href="#">export</a></td><td>optional</td><td>165 to check</td><td><span class="hint">as today</span> + "to check" sort</td></tr>
+<tr style="opacity:.55"><td></td><td>More frames: Pick clips · Extract · Review frames</td><td>optional</td><td>—</td><td>kept, off the main path</td></tr>
+</tbody></table></main></div>
+<div style="font-size:13px;color:#555;text-transform:uppercase;letter-spacing:.05em;margin:28px 0 8px">1 · Classes (new page, before videos)</div><div style="border:1px solid #ccc;border-radius:6px;overflow:hidden;margin:0 0 6px;background:#fafafa"><header><a href="#">Urchin labeling tool</a></header><main style="margin:12px auto"><p><a href=#>&larr; Project reefcheck_r1</a></p><h1>Classes</h1>
+<p class="hint">Used by OWL and SAM. Set before adding videos; change any time.</p>
+<table class="stages"><thead><tr><th>Class</th><th>Look for (prompts)</th><th>Kind</th><th>Color</th><th></th></tr></thead><tbody>
+<tr><td>urchin</td><td><input value="sea urchin" size="24"></td><td>object</td><td><span class="swatch" style="background:#e6194b"></span></td><td><button class="small">Remove</button></td></tr>
+<tr><td>sea star</td><td><input value="sea star, starfish" size="24"></td><td>object</td><td><span class="swatch" style="background:#ffe119"></span></td><td><button class="small">Remove</button></td></tr>
+<tr><td>fish</td><td><input value="fish" size="24"></td><td>object</td><td><span class="swatch" style="background:#911eb4"></span></td><td><button class="small">Remove</button></td></tr>
+<tr><td><input placeholder="name" size="12"></td><td><input placeholder="prompts" size="24"></td><td><select><option>object</option><option>area</option></select></td><td></td><td><button class="small primary">Add</button></td></tr></tbody></table></main></div>
+<div style="font-size:13px;color:#555;text-transform:uppercase;letter-spacing:.05em;margin:28px 0 8px">2 · Ingest (as today)</div><div style="border:1px solid #ccc;border-radius:6px;overflow:hidden;margin:0 0 6px;background:#fafafa"><header><a href="#">Urchin labeling tool</a></header><main style="margin:12px auto"><p><a href=#>&larr; Project reefcheck_r1</a></p><h1>Ingest: pick videos</h1>
+<p class="hint">Videos stay where they are (only read); nothing is uploaded off the laptop.</p>
+<p><b>Folder:</b> /Volumes/…/ReefCheck/2025-10 · <a href="#">up one folder</a> · <button class="small">Open folder</button></p>
+<p><b>Videos in this folder (29)</b> <button class="primary">Add 29 videos</button></p>
+<p class="hint">As today.</p></main></div>
+<div style="font-size:13px;color:#555;text-transform:uppercase;letter-spacing:.05em;margin:28px 0 8px">3 · OWL screen (replaces Pick clips)</div><div style="border:1px solid #ccc;border-radius:6px;overflow:hidden;margin:0 0 6px;background:#fafafa"><header><a href="#">Urchin labeling tool</a></header><main style="margin:12px auto"><p><a href=#>&larr; Project reefcheck_r1</a></p><h1>OWL screen</h1>
+<p><b>Classes</b> <span class="chip">urchin</span><span class="chip">sea star</span><span class="chip">fish</span> <a href="#">edit</a></p>
+<p><b>Videos</b> 27 / 29 · <select><option>site</option><option>date</option><option>diver</option><option>name</option></select> · <a href="#">List</a> · Grid</p>
+<table class="stages"><thead><tr><th></th><th>Site</th><th>Date</th><th>Diver</th><th>Length</th><th>Stills</th><th>With boxes</th></tr></thead><tbody>
+<tr><td><input type="checkbox" checked></td><td>Caspar South</td><td>25-10-16 11:30</td><td>diver A</td><td>3:12</td><td>76</td><td>42</td></tr>
+<tr style="opacity:.4"><td><input type="checkbox"></td><td>Caspar South</td><td>25-10-16 11:42</td><td>diver A</td><td>2:05</td><td>—</td><td>—</td></tr>
+<tr><td><input type="checkbox" checked></td><td>Van Damme</td><td>25-10-18 09:10</td><td>diver B</td><td>4:40</td><td>112</td><td>58</td></tr></tbody></table>
+<p><button class="primary">Run OWL · 27 videos</button> <span class="hint">~15 min</span> &nbsp; Box ≥ <input type="number" value="0.30" step="0.05" style="width:56px"></p></main></div><section class="warning"><p>? Site / date / diver from file names?</p></section>
+<div style="font-size:13px;color:#555;text-transform:uppercase;letter-spacing:.05em;margin:28px 0 8px">4 · Review boxes: list (optional)</div><div style="border:1px solid #ccc;border-radius:6px;overflow:hidden;margin:0 0 6px;background:#fafafa"><header><a href="#">Urchin labeling tool</a></header><main style="margin:12px auto"><p><a href=#>&larr; Project reefcheck_r1</a></p><h1>Review boxes</h1>
+<p class="hint">Optional. Skipped stills go to SAM as OWL boxed them.</p>
+<p><b>1062</b> stills with boxes · <b>942</b> to check · <button>Review the next to check</button></p>
+<form class="inline"><p>Stills with <label><input type="checkbox" checked> urchin</label> <label><input type="checkbox"> sea star</label> <label><input type="checkbox"> fish</label></p>
+<p><label>Order <select><option>most boxes first</option><option>fewest boxes first</option><option>by name</option></select></label> <button class="small">Show</button></p></form>
+<table class="stages"><thead><tr><th>#</th><th>Still</th><th>Status</th><th>Boxes</th><th></th></tr></thead><tbody>
+<tr><td>1</td><td>video_08 · 0:45</td><td>to check</td><td>30</td><td><button class="small">Open</button></td></tr>
+<tr><td>2</td><td>video_03 · 7:22</td><td>checked</td><td>17</td><td><button class="small">Open</button></td></tr>
+<tr><td>3</td><td>video_11 · 2:10</td><td>to check</td><td>14</td><td><button class="small">Open</button></td></tr></tbody></table></main></div>
+<div style="font-size:13px;color:#555;text-transform:uppercase;letter-spacing:.05em;margin:28px 0 8px">4 · Review boxes: viewer (same as Review labels)</div><div class="viewer has-legend has-side" style="position:relative;inset:auto;z-index:auto;height:520px;--side:320px" data-inset="320"><button class="v-close" style="position:absolute;right:22px;top:22px">&times; Close</button><aside class="v-review"><header class="rv-head"><span class="rv-title">Review</span><span class="rv-badge">To check</span><button class="rv-toggle rv-icon">&laquo;</button></header><div class="rv-body">
+<section class="rv-sec"><h3>Selected</h3><div class="rv-closewrap" style="background:linear-gradient(135deg,#2b4b55,#4b6a5a);position:relative"><div style="position:absolute;left:30%;top:25%;width:40%;height:50%;border:2px solid #fff"></div></div>
+<div class="rv-line"><span class="rv-label">Zoom</span><div class="rv-seg"><button class="on">1×</button><button>2×</button><button>4×</button><button>8×</button></div><span class="rv-keys"><kbd>[</kbd><kbd>]</kbd></span></div>
+<p class="rv-selected">4 of 17 · fish · 0.41</p>
+<div class="rv-line"><select style="flex:1"><option>fish</option><option>urchin</option><option>sea star</option></select><button class="rv-btn rv-danger">Delete <kbd>X</kbd></button></div></section>
+<section class="rv-sec"><h3>View</h3><div class="rv-line"><span class="rv-label">Boxes</span><button class="rv-switch" aria-checked="true"><span></span></button><span class="rv-keys"><kbd>Space</kbd></span></div>
+<div class="rv-line"><span class="rv-label">Score</span><input type="range"><span>.30</span></div>
+<div class="legend v-legend"><span class="lg-item"><span class="swatch" style="background:#e6194b"></span> urchin 12</span><span class="lg-item"><span class="swatch" style="background:#ffe119"></span> sea star 2</span><span class="lg-item"><span class="swatch" style="background:#911eb4"></span> fish 3</span></div></section>
+<section class="rv-sec"><h3>Add</h3><div class="rv-line"><select><option>urchin</option></select><button class="rv-btn">+ Box <kbd>B</kbd></button></div></section>
+</div><footer class="rv-foot"><div class="rv-actions"><button class="rv-btn rv-primary">Accept <kbd>Enter</kbd></button><button class="rv-btn">Undo <kbd>Z</kbd></button></div></footer></aside><div style="position:absolute;left:330px;right:10px;top:10px;bottom:10px;background:linear-gradient(135deg,#2b4b55,#3d6a64 60%,#586f4f)"><div style="position:absolute;left:12%;top:58%;width:6%;height:9%;border:2px solid #e6194b"><span style="position:absolute;top:-17px;left:-2px;background:#e6194b;font-size:11px;padding:0 4px">urchin .64</span></div><div style="position:absolute;left:24%;top:66%;width:7%;height:10%;border:2px solid #e6194b"><span style="position:absolute;top:-17px;left:-2px;background:#e6194b;font-size:11px;padding:0 4px">urchin .58</span></div><div style="position:absolute;left:60%;top:48%;width:14%;height:15%;border:2px solid #ffe119"><span style="position:absolute;top:-17px;left:-2px;background:#ffe119;font-size:11px;padding:0 4px">sea star .71</span></div><div style="position:absolute;left:44%;top:70%;width:9%;height:9%;border:3px solid #fff"><span style="position:absolute;top:-17px;left:-2px;background:#911eb4;font-size:11px;padding:0 4px">fish .41</span></div><div style="position:absolute;left:30%;top:12%;width:6%;height:6%;border:2px solid #911eb4"><span style="position:absolute;top:-17px;left:-2px;background:#911eb4;font-size:11px;padding:0 4px">fish .75</span></div><span class="v-caption" style="left:12px;top:12px;position:absolute">2 of 1062 · video_03 · 7:22</span></div></div>
+<div style="font-size:13px;color:#555;text-transform:uppercase;letter-spacing:.05em;margin:28px 0 8px">5 · SAM labeling</div><div style="border:1px solid #ccc;border-radius:6px;overflow:hidden;margin:0 0 6px;background:#fafafa"><header><div class="job-panel job-running" style="float:right;margin:-4px 0;padding:2px 10px;line-height:1.5;color:#222"><span class="job-state">running</span> <b>SAM 480 / 1062 · ~5 min</b></div><a href="#">Urchin labeling tool</a></header><main style="margin:12px auto"><p><a href=#>&larr; Project reefcheck_r1</a></p><h1>SAM labeling</h1><p>Stills to label: <b>1062</b> (OWL boxes, reviewed or not).</p>
+<p><label><input type="checkbox" checked> Use OWL boxes</label> <label><input type="checkbox" checked> Use text prompts</label> <span class="hint">both: overlaps merged; one-sided masks marked "to check"</span></p>
+<p><button class="primary">Run</button> <button>Estimate</button></p><p class="hint">Rest of the page as today (Preview, Labeled so far).</p></main></div>
+<div style="font-size:13px;color:#555;text-transform:uppercase;letter-spacing:.05em;margin:28px 0 8px">6 · Review labels (optional)</div><div style="border:1px solid #ccc;border-radius:6px;overflow:hidden;margin:0 0 6px;background:#fafafa"><header><a href="#">Urchin labeling tool</a></header><main style="margin:12px auto"><p><a href=#>&larr; Project reefcheck_r1</a></p><h1>Review labels</h1><p class="hint">As today, plus: Order "to check first" puts masks found by only one of boxes / text first; Tab goes to them.</p>
+<p><label>Order <select><option>to check first</option><option>by name</option><option>most objects first</option></select></label></p></main></div>
+</div></body></html>
