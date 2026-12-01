@@ -56,18 +56,29 @@ def decode(maps, protos, n_classes: int, strides, score: float, nms_iou: float, 
         xyxy = torch.cat([p[:, :2] - p[:, 2:4] / 2, p[:, :2] + p[:, 2:4] / 2], 1)
         k = batched_nms(xyxy, conf, cls, nms_iou)[:keep]
         det = torch.cat([p[k, :4], conf[k, None], cls[k, None].float()], 1).numpy()
-        masks = []
-        if len(k):
-            logits = (p[k, 5 + n_classes:] @ pr.flatten(1)).view(len(k), *pr.shape[1:])
-            up = torch.nn.functional.interpolate(logits[None], size=(canvas, canvas), mode="bilinear",
-                                                 align_corners=False)[0] > 0
-            for (cx, cy, bw, bh), m in zip(det[:, :4], up.numpy()):
-                # clipped first: an untrained head can give boxes of infinite size
-                x0, x1 = (int(np.clip(v, 0, canvas)) for v in (np.floor(cx - bw / 2), np.ceil(cx + bw / 2)))
-                y0, y1 = (int(np.clip(v, 0, canvas)) for v in (np.floor(cy - bh / 2), np.ceil(cy + bh / 2)))
-                masks.append((x0, y0, m[y0:max(y0, y1), x0:max(x0, x1)].copy()))
+        masks = [_mask(c, pr, box, canvas) for c, box in zip(p[k, 5 + n_classes:], det[:, :4])]
         found.append((det, masks))
     return found
+
+
+def _mask(coef: torch.Tensor, protos: torch.Tensor, box, canvas: int) -> tuple[int, int, np.ndarray]:
+    """One box's mask (x0, y0, bool array) in canvas pixels: its logits on the prototype cells around the box (one cell
+    of margin, so the bilinear upsampling gives the same pixels as upsampling the whole grid), x MASK_STRIDE, > 0."""
+    cx, cy, bw, bh = (float(v) for v in box)
+    # clipped first: an untrained head can give boxes of infinite size
+    x0, x1 = (int(np.clip(v, 0, canvas)) for v in (np.floor(cx - bw / 2), np.ceil(cx + bw / 2)))
+    y0, y1 = (int(np.clip(v, 0, canvas)) for v in (np.floor(cy - bh / 2), np.ceil(cy + bh / 2)))
+    g = protos.shape[-1]
+    gx0, gy0 = max(0, x0 // MASK_STRIDE - 1), max(0, y0 // MASK_STRIDE - 1)
+    gx1, gy1 = min(g, -(-x1 // MASK_STRIDE) + 1), min(g, -(-y1 // MASK_STRIDE) + 1)
+    if x1 <= x0 or y1 <= y0 or gx1 <= gx0 or gy1 <= gy0:
+        return x0, y0, np.zeros((max(0, y1 - y0), max(0, x1 - x0)), bool)
+    part = protos[:, gy0:gy1, gx0:gx1]
+    logits = (coef @ part.flatten(1)).view(1, 1, *part.shape[1:])
+    up = torch.nn.functional.interpolate(logits, scale_factor=MASK_STRIDE, mode="bilinear", align_corners=False)
+    up = up[0, 0].numpy() > 0
+    ox, oy = gx0 * MASK_STRIDE, gy0 * MASK_STRIDE
+    return x0, y0, up[y0 - oy:y1 - oy, x0 - ox:x1 - ox].copy()
 
 
 class Predictor:
@@ -110,6 +121,12 @@ def _truth_mask(polys, sx: float, sy: float, box) -> tuple[int, int, np.ndarray]
         if len(pts) >= 3:
             d.polygon([tuple(map(float, q)) for q in pts], fill=1)
     return x0, y0, np.asarray(im, bool)
+
+
+def _touch(a: tuple, b: tuple) -> bool:
+    """Do two masks' rectangles overlap? (x0, y0, bool array) each."""
+    (ax, ay, am), (bx, by, bm) = a, b
+    return ax < bx + bm.shape[1] and bx < ax + am.shape[1] and ay < by + bm.shape[0] and by < ay + am.shape[0]
 
 
 def mask_iou(a: tuple, b: tuple) -> float:
@@ -157,8 +174,11 @@ def found(sample: dict, factor, canvas: int, overlap: int, predictor, nms_iou: f
         x0, y0 = max(0.0, float(cx - w / 2) / s), max(0.0, float(cy - h / 2) / s)
         x1, y1 = min(float(W), float(cx + w / 2) / s), min(float(H), float(cy + h / 2) / s)
         if x1 > x0 and y1 > y0:
+            pm = masks[int(at)]
             for t, tm in enumerate(truth):
-                v = mask_iou(masks[int(at)], tm)
+                if not _touch(pm, tm):                 # most pairs: no overlap, no arrays made
+                    continue
+                v = mask_iou(pm, tm)
                 if v > 0:
                     ious.append([len(boxes), t, round(v, 4)])
             boxes.append([int(c), round(x0, 2), round(y0, 2), round(x1 - x0, 2), round(y1 - y0, 2), round(float(sc), 4)])
