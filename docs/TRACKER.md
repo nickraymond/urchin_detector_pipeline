@@ -287,7 +287,7 @@ start 2 minutes ahead with "Keep laptop awake" on, wait, read the summary page.
 
 ### SO — OWL boxes → SAM flow  `[ ]`  (spec: docs/OWL_FLOW_SPEC.md, approved by Nick 2026-12-01; build after the Dec 3 reset)
 - [ ] Classes page + saved class sets ("Reef Check v10" from the RCCA manual 10th ed., "Reef Check simplified")
-- [~] OWL screen stores OWL boxes (box head, GPU by the job device) (builder 12, bite 2)
+- [x] OWL screen stores OWL boxes (box head, GPU by the job device) (PR 229). Cost: the first screen after it redoes every screened video (index key gains box_min), about 0.2 × footage
 - [~] OWL screen page: video list (include / exclude, sort by site / date / diver from file names), estimate, Run (builder 12, bite 3)
 - [ ] Review boxes (optional): list + viewer like Review labels
 - [ ] SAM from OWL boxes + text prompts; "to check" marks and order on Review labels
