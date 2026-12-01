@@ -29,7 +29,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app import config, db, project
+from app import config, db, project, sidecars
 from app.train import job as train_job
 from app.web import datasets_pages, models_pages, train_pages
 from app.jobctl import JobControl, JobError
@@ -681,11 +681,11 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                                     status_code=303)
 
         def work(cfg, info, conn):
-            # Lead call on QE 14's PR 231 FAIL: Extract's plan would replace this project's frames (moved to
+            # D125a (Lead call on QE 14's PR 231 FAIL): Extract's plan would replace this project's frames (moved to
             # dropped/unplanned/ with their reviews). Only on a project with no frames, labels or Extract job.
             n_frames = conn.execute("SELECT COUNT(*) FROM frames").fetchone()[0]
             raw = sam_results.raw_dir(info["folder"])
-            labels = (raw.is_dir() and any(raw.glob("*.json"))) or any(
+            labels = (raw.is_dir() and bool(sidecars.real(raw.glob("*.json")))) or any(
                 conn.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone() for t in ("mask_review", "frame_review")
                 if conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (t,)).fetchone())
             if n_frames or extract_job(cfg, info) or labels:
