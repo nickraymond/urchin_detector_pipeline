@@ -73,6 +73,9 @@ def record(choice: dict | None, models: dict[str, dict] | None = None) -> dict:
         chain = {}
         for s in [*sources, *(parent.get("sources") or [])]:
             chain.setdefault(s["key"], outside.attribution_of(s["key"]))
-        return {"kind": "pretrained", "model": choice["model"], "licences": licences,
-                "sources": list(chain.values())}
+        out = {"kind": "pretrained", "model": choice["model"], "licences": licences, "sources": list(chain.values())}
+        if "/" in choice["model"]:          # Lead call, lead 8: a model of another project, "<project>/<model id>"
+            out["project"], out["model"] = choice["model"].split("/", 1)
+            out["version"] = run.get("version")
+        return out
     raise StartError(f"Unknown starting weights {kind!r}. Pick one of: {', '.join(KINDS)}.")

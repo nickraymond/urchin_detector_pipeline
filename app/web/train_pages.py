@@ -45,7 +45,15 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
         return rows
 
     def start_records(folder: Path) -> dict[str, dict]:
-        """model id -> what starting.record needs, for models that finished training."""
+        """model id -> what starting.record needs, for models that finished training; models of the data folder's other
+        projects as "<project>/<model id>" (Lead call, lead 8: e.g. Urchinbot pre-training kept in its own project)."""
+        out = dict(_finished(folder))
+        for other in sorted(Path(folder).parent.iterdir()):
+            if other.is_dir() and other != Path(folder) and (other / "project.json").is_file():
+                out.update({f"{other.name}/{mid}": r for mid, r in _finished(other).items()})
+        return out
+
+    def _finished(folder: Path) -> dict[str, dict]:
         out = {}
         for mid in models.list_ids(folder):
             try:
@@ -59,7 +67,8 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
                 # (once each: a paused run has one record per start)
                 used = list({s["key"]: s for r in t.get("recorded", [])
                              for s in r.get("outside_used", [])}.values())
-                out[mid] = {"outside": used, "start": t.get("start"), "arch": rec.get("arch", {})}
+                out[mid] = {"outside": used, "start": t.get("start"), "arch": rec.get("arch", {}),
+                            "version": (t.get("dataset") or {}).get("version")}
         return out
 
     def plan(folder: Path, version: int, form, model_type: str, start_kind: str,

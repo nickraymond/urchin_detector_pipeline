@@ -78,7 +78,6 @@ def test_params_put_each_size_in_the_models_own_fit_folder_with_its_weights(site
 
 
 @pytest.mark.parametrize("change, why", [
-    ({"data": "version"}, "not trained on outside data"),
     ({"best": False}, "no checkpoints/best.pt"),
     ({"outside": None}, "outside_data_dir is not set"),
     ({"px": 200}, "multiples of 32"),
@@ -92,8 +91,8 @@ def test_what_cannot_be_converted_is_refused_with_the_reason(tmp_path, change, w
                        None if "outside" in change else outside)
 
 
-def test_a_segmenter_is_refused():
-    with pytest.raises(JobError, match="Only YOLOX detectors"):
+def test_a_family_without_a_trained_export_is_refused():
+    with pytest.raises(JobError, match="has no trained export yet"):
         trained.arch_at({"arch": {"family": "plainseg", "kind": "segmenter"}}, 256)
 
 
@@ -256,3 +255,26 @@ def test_d118_folds_each_clamp_into_the_int8_range_of_the_tensor_it_clamps(tmp_p
     assert got["folded"] == 1 and got["left_in_place"] == 0
     assert got["min_before"] and not got["min_after"]          # the MINIMUM op is gone
     assert got["max_step_diff"] <= 1                           # same outputs to within one int8 step
+
+
+def test_d122_a_model_of_nicks_frames_is_calibrated_on_its_versions_train_split(tmp_path, jc):
+    """D122 (Lead call, lead 8): no outside data needed; the tiles come from the version's own train split."""
+    folder = tmp_path / "data" / "projects" / "p"
+    fake_export(folder, dive("reef", 1, 6) + dive("cove", 2, 2) + dive("wall", 3, 1))
+    number = versions.freeze(folder)["number"]
+    from app.datasets import loaders
+    train = loaders.run_frames(loaders.detector_samples(folder, number, "train", [1, 3])["samples"], [1, 3])
+    train_files = {s["file"] for part in train for s in part}
+    mdir = folder / "models" / "m1-yolox-nano-conv-256-c2"
+    (mdir / "checkpoints").mkdir(parents=True)
+    (mdir / "checkpoints" / "best.pt").write_bytes(b"trained on Nick's frames")
+    (mdir / "recipe.json").write_text(json.dumps({"arch": yolox.arch("nano", 256, ["purple urchin", "sea star"]), "train": {
+        "model_type": "yolox-nano-conv", "trainer": "yolox", "data": "project", "tile": 256, "seed": 0,
+        "class_ids": [1, 3], "dataset": {"version": number, "hash": "h"},
+        "eval_scale": {"raw": 1.0, "factor": 1.0}, "eval_overlap": 32}}))
+    p = trained.params(folder, mdir.name, 192, "fakecam", tmp_path / "tools", None)    # no outside_data_dir needed
+    assert wait_done(jc, jc.submit("convert", fake(p)))["state"] == "done"
+    cal = json.loads((Path(p["folder"]) / "int8" / trained.CALIB_RECORD).read_text())
+    assert cal["data"] == "project" and cal["outside"] == [] and cal["images"] == len(train_files) > 0
+    assert {f["file"] for f in cal["from"]} <= train_files                  # never a valid or test frame
+    assert convert.read_fit(Path(p["folder"]), "fakecam")["converts"]
