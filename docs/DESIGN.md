@@ -1046,6 +1046,13 @@ threshold, 0 when none: mean and share >= 0.5), with D92's bootstrap; the box fi
 picked by the box score (recall + precision), as YOLOX's. Not yet: sensor widths and another model's test set (refused),
 the per-frame view and Compare, counts and cover from masks.
 
+**As built, instance segmenter overlays** (`app/evaluate/overlays.py`; Nick, via lead 8, 2026-11-30: "a visual from
+each board of what their instance segmentation looks like compared to the test data"): `python -m
+app.evaluate.overlays --config <config> <project> <model id> [<eval key>]` draws each test frame of an instance
+model's evaluation at its eval scale, true outlines as white edges, predicted masks at the figures' threshold (0.3)
+filled yellow with their box, at most 1600 px on the longer side, into `eval/<key>/overlays/<frame>.png`; the same
+`instance.found` the figures use. A command, not a page, for now: the laptop's reference pictures for the boards'.
+
 ### S11 (trained models on the cameras) — as built bite by bite
 
 **As built, item 1a: a trained model through the convert job** (builder 9, PR 202; `app/fit/trained.py`). A trained

@@ -159,3 +159,15 @@ def test_validation_and_the_evaluate_job_score_the_masks(proj, tmp_path):
     assert json.loads((out / "eval.json").read_text())["kind"] == "instance"
     lines = [json.loads(x) for x in (out / "predictions.jsonl").read_text().splitlines()]
     assert len(lines) == p["frames"] and all("mask_iou" in x for x in lines)
+
+
+def test_a_mask_made_from_the_cells_around_its_box_equals_the_whole_grid_upsampled():
+    rng = np.random.default_rng(3)
+    protos, canvas = torch.from_numpy(rng.normal(size=(16, 16, 16)).astype(np.float32)), 64
+    for _ in range(40):
+        coef = torch.from_numpy(rng.normal(size=16).astype(np.float32))
+        cx, cy, w, h = rng.uniform(0, 64), rng.uniform(0, 64), rng.uniform(1, 60), rng.uniform(1, 60)
+        x0, y0, m = ev._mask(coef, protos, (cx, cy, w, h), canvas)
+        full = torch.nn.functional.interpolate((coef @ protos.flatten(1)).view(1, 1, 16, 16), size=(64, 64),
+                                               mode="bilinear", align_corners=False)[0, 0].numpy() > 0
+        assert np.array_equal(m, full[y0:y0 + m.shape[0], x0:x0 + m.shape[1]])
