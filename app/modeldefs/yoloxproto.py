@@ -8,7 +8,7 @@ repository is MIT, but its models use ResNet-50 / -101 or Darknet-53 backbones, 
 2026-11-27, and are not small). It is a candidate for "what
 runs where", with only layer types YOLOX-Nano already uses (conv, SiLU, nearest upsampling), so it shows
 whether a conv instance segmenter can sit fully on an NPU (DESIGN D58). It is not a published
-architecture and has no training code yet (S10 would add the mask loss).
+architecture; S10 trains it (app/train/instance.py, the mask loss), and a trained model's arch says so (`train_arch`).
 
 Outputs: the three YOLOX maps, each with K more channels (4 box + objectness + classes + K
 coefficients), and `protos` (1, K, H/4, W/4).
@@ -39,6 +39,15 @@ def arch(size: str, input_px: int, classes: list[str]) -> dict:
         "code": dict(CODE), "licence": LICENCE, "licence_mark": None,
         "note": NOTE,
     }
+
+
+TRAINED_NOTE = ("our own design (D58), trained here: not a published model with a known accuracy; its scores are "
+                "the evaluate job's")
+
+
+def train_arch(size: str, input_px: int, classes: list[str]) -> dict:
+    """The arch of a model the Train page makes (S10): the candidate's, with a note that fits a trained model."""
+    return {**arch(size, input_px, classes), "note": TRAINED_NOTE}
 
 
 def candidates() -> list[dict]:

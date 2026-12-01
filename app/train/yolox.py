@@ -212,11 +212,10 @@ class Trainer:
             self._outside_samples(folder, version, job.get("outside_dir"))
         else:
             full, boxes_only = loaders.run_frames(
-                loaders.detector_samples(folder, version, "train", self.ids)["samples"], self.ids)
+                self._samples(folder, version, "train"), self.ids)
             self.no_background = loaders.background_warning(full, boxes_only)
             self.train = full + [{**s, "boxes_only": True} for s in boxes_only]
-            self.valid, out_valid = loaders.usable(
-                loaders.detector_samples(folder, version, "valid", self.ids)["samples"], self.ids)
+            self.valid, out_valid = loaders.usable(self._samples(folder, version, "valid"), self.ids)
             self.boxes_only, self.left_out = len(boxes_only), {"train": 0, "valid": out_valid}
             loaders.need_validation(self.valid)
             if not self.train:
@@ -305,9 +304,16 @@ class Trainer:
 
     # ---- model, optimizer, schedule ----
 
+    def _samples(self, folder: Path, version: int, split: str) -> list[dict]:
+        return loaders.detector_samples(folder, version, split, self.ids)["samples"]
+
+    def _build_model(self):
+        """The network to train (S10: the instance segmenter's trainer returns YOLOX plus its mask branch)."""
+        return ydef.build_model(self.arch)
+
     def load(self) -> tuple[int, int]:
         torch.manual_seed(self.seed)
-        model = ydef.build_model(self.arch)
+        model = self._build_model()
         yolox_mps.apply()
         model.head.bcewithlog_loss = BoxesOnlyBCE()   # no weights of its own: checkpoints unchanged
         for m in model.modules():
@@ -405,7 +411,8 @@ class Trainer:
 
     # ---- data ----
 
-    def _example(self, sample: dict, epoch: int, index: int, train: bool):
+    def _made(self, sample: dict, epoch: int, index: int, train: bool) -> tuple[dict, np.ndarray]:
+        """samples.make's canvas, and its image with the regions not fully checked painted grey."""
         on = train and self.mosaic > 0 and epoch < self.epochs - self.mosaic_off_last
         got = samples.make(sample, self.canvas, self.seed, epoch, index,
                            self.preset if train else "crop only",
@@ -414,6 +421,10 @@ class Trainer:
         for cx, cy, w, h in got["ignore"]:            # not fully checked here: no lesson from it
             img[max(0, int(cy - h / 2)):int(cy + h / 2) + 1,
                 max(0, int(cx - w / 2)):int(cx + w / 2) + 1] = GREY
+        return got, img
+
+    def _example(self, sample: dict, epoch: int, index: int, train: bool):
+        got, img = self._made(sample, epoch, index, train)
         boxes = [[self.ids.index(c), cx, cy, w, h] for c, cx, cy, w, h in got["boxes"]][:MAX_BOXES]
         return img, boxes, not sample.get("boxes_only", False)
 
