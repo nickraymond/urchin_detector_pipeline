@@ -286,3 +286,26 @@ def test_frame_list_filter_by_class_and_order_by_count(tmp_path):
     assert "No object class with id 99" in client.get("/p/p/labels?has=99").text
     page = client.get("/p/p/labels?has=4").text   # sunflower sea star: on no frame
     assert "<b>0</b> frames with sunflower sea star" in page and "run SAM on the" not in page
+
+
+def test_masks_found_by_one_source_only_are_to_check_until_reviewed(tmp_path):
+    """D125: on a frame made from an OWL still, a mask SAM found by only its text or only an OWL box is
+    "to check": listed in the view (Tab goes there first), counted by the "to check first" order."""
+    from app.sam import results
+    client, folder = labeled(tmp_path)
+    p = results.raw_path(folder, F)
+    raw = json.loads(p.read_text())
+    masks = [m for u in raw["units"].values() for m in u["masks"]]
+    masks[0]["source"], masks[1]["source"] = "box", "both"
+    p.write_text(json.dumps(raw))
+    v = client.get(f"/p/p/labels/frame/{F}").json()
+    assert v["to_check"] == [masks[0]["mask_id"]]
+    m = next(x for x in v["masks"] if x["id"] == masks[0]["mask_id"])
+    assert m["to_check"] and m["source"] == "box"
+    page = client.get("/p/p/labels?sort=check").text
+    assert "<th>To check</th>" in page
+    rows = page.split('id="label-frames"')[1]
+    assert rows.index(F) < rows.index("v_aaaaaa_1.png") and 'class="n-check">1<' in rows
+    # a decision on the mask (here: its class) clears it
+    client.post(f"/p/p/labels/act/{F}", json={"action": "class", "mask_ids": [masks[0]["mask_id"]], "class_id": 3})
+    assert client.get(f"/p/p/labels/frame/{F}").json()["to_check"] == []
