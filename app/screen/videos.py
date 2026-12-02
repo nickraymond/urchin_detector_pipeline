@@ -1,0 +1,77 @@
+"""The OWL screen page's video list (OWL_FLOW_SPEC step 3, D125): site / date / time / diver read from the
+file name, which videos are left out, and the counts per video. Nothing here decodes a video or loads a model.
+
+File names like `Example-Reef-North-25-10-16-1130-DiverA-c1.MP4` give site "Example Reef
+North", date "25-10-16", time "11:30", diver "DiverA"; a name that does not fit gives blanks
+(Nick: "data comes from file name, else show blank"), never a guess."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from app.screen import index, jsonfile
+
+NAME = re.compile(r"^(?P<site>.+?)-(?P<date>\d{2}-\d{2}-\d{2})-(?P<hh>\d{2})(?P<mm>\d{2})-(?P<diver>[^-]+?)"
+                  r"(?:-c\d+)?(?:_[0-9a-f]{6})?\.[A-Za-z0-9]+$")
+BOX_THRESHOLD = 0.30   # a still "has boxes" from this score (D125; research 2026-12-01)
+SPEED = 0.2            # screen time / footage time with boxes on MPS (research: 827 s for 1873 stills, ~80 min)
+
+
+def meta(path: str) -> dict:
+    m = NAME.match(Path(path).name)
+    if not m:
+        return {"site": "", "date": "", "time": "", "diver": ""}
+    return {"site": m["site"].replace("-", " "), "date": m["date"], "time": f"{m['hh']}:{m['mm']}",
+            "diver": m["diver"]}
+
+
+def excluded_path(folder: Path) -> Path:
+    return Path(folder) / "owl_excluded.json"
+
+
+def _check(d):
+    if not isinstance(d, dict) or not all(isinstance(c, str) for c in d.get("codes", [])):
+        raise ValueError("expected {\"codes\": [video codes]}")
+    return d
+
+
+def excluded(folder: Path) -> set[str]:
+    """Raises jsonfile.Unreadable for a damaged file (shown on the page, never overwritten)."""
+    data = jsonfile.read(excluded_path(folder), _check)
+    return set(data.get("codes", [])) if data else set()
+
+
+def set_excluded(folder: Path, codes: set[str]) -> None:
+    jsonfile.write(excluded_path(folder), {"codes": sorted(codes)}, _check)
+
+
+def counts(folder: Path, code: str) -> dict:
+    """Screened stills and those with a box >= BOX_THRESHOLD (None when this index has no boxes)."""
+    stills = [s for s in index.read_stills(folder, code) if s.get("status") == "screened"]
+    if not stills:
+        return {"stills": None, "with_boxes": None}
+    if any("boxes" not in s for s in stills):
+        return {"stills": len(stills), "with_boxes": None}
+    return {"stills": len(stills),
+            "with_boxes": sum(1 for s in stills if any(b[1] >= BOX_THRESHOLD for b in s["boxes"]))}
+
+
+SORTS = ("site", "date", "diver", "name")
+
+
+def rows(folder: Path, videos: list[dict], sort: str = "site") -> list[dict]:
+    out = []
+    off = excluded(folder)
+    for v in videos:
+        out.append({**v, **meta(v["path"]), **counts(folder, v["path_code"]), "name": Path(v["path"]).name,
+                    "included": v["path_code"] not in off})
+    key = {"site": lambda r: (r["site"] or "~", r["date"], r["time"], r["name"]),
+           "date": lambda r: (r["date"] or "~", r["time"], r["name"]),
+           "diver": lambda r: (r["diver"] or "~", r["date"], r["time"], r["name"]),
+           "name": lambda r: r["name"]}[sort if sort in SORTS else "site"]
+    return sorted(out, key=key)
+
+
+def estimate_min(videos: list[dict]) -> int:
+    return max(1, round(sum(float(v.get("duration_s") or 0) for v in videos) * SPEED / 60))
