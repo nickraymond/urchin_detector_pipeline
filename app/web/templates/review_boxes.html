@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Review boxes · {{ info.name }}{% endblock %}
+{% block content %}
+<p><a href="/p/{{ info.name }}/owl">&larr; OWL screen</a></p>
+<h1>Review boxes</h1>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<p class="totals" id="rb-totals">{{ rows | length }} stills · {{ rows | length - n_checked }} to check{% if rows | length > n_checked %} <button type="button" class="primary" id="rb-next">Next to check</button>{% endif %}</p>
+<form method="get" class="filters">
+  <label>Class <select name="cls"><option value="">all</option>{% for p in prompts %}<option {% if p == cls %}selected{% endif %}>{{ p }}</option>{% endfor %}</select></label>
+  <label>Order <select name="order">{% for o in orders %}<option value="{{ o }}" {% if o == order %}selected{% endif %}>{{ {"most": "most boxes", "fewest": "fewest boxes", "name": "by name"}[o] }}</option>{% endfor %}</select></label>
+  <button>Show</button>
+</form>
+{% if rows %}
+<table id="rb-list">
+  <tr><th>#</th><th>Still</th><th>Status</th><th>Boxes</th><th></th></tr>
+  {% for r in rows %}<tr data-code="{{ r.code }}" data-t="{{ r.t }}" class="{{ 'done' if r.checked else 'todo' }}">
+    <td>{{ loop.index }}</td><td>{{ r.video }} · {{ "%d:%02d" | format(r.t // 60, r.t % 60) }}</td>
+    <td>{{ "checked" if r.checked else "to check" }}</td>
+    <td title="{% for p, n in r.per | dictsort %}{{ p }} {{ n }}{% if not loop.last %}, {% endif %}{% endfor %}">{{ r.n }}</td>
+    <td><a href="#" data-i="{{ loop.index0 }}">Open</a></td></tr>{% endfor %}
+</table>
+<div class="viewer has-side" id="viewer" hidden>
+  <button class="v-close" data-v="close" title="Close (Esc)">&times; Close</button>
+  <button class="v-prev" data-v="prev" title="Previous still (&larr;)">&lsaquo;</button>
+  <img alt="">
+  <svg class="rb-boxes" id="rb-svg" viewBox="0 0 1 1" preserveAspectRatio="none"></svg>
+  <button class="v-next" data-v="next" title="Next still (&rarr;)">&rsaquo;</button>
+  <p class="v-caption"></p>
+  <aside class="v-review" aria-label="Review boxes">
+    <header class="rv-head"><span class="rv-title">Boxes</span><span class="rv-badge" id="rb-status"></span>
+      <button type="button" class="rv-toggle rv-icon" title="Hide the panel (`)" aria-label="Hide the panel">&laquo;</button></header>
+    <div class="rv-body">
+      <section class="rv-sec"><h3>Selected</h3>
+        <div class="rv-closewrap"><canvas class="rv-closeup" id="rb-closeup" width="280" height="200"></canvas></div>
+        <div class="rv-line"><span class="rv-label">Zoom</span>
+          <div class="rv-seg" id="rb-cz">{% for z in [1, 2, 4, 8] %}<button type="button" data-czi="{{ loop.index0 }}"{% if loop.first %} class="on"{% endif %}>{{ z }}×</button>{% endfor %}</div>
+          <span class="rv-keys"><kbd>[</kbd><kbd>]</kbd></span></div>
+        <p class="rv-selected" id="rb-selected"></p>
+        <div class="rv-line"><select id="rb-class">{% for p in prompts %}<option>{{ p }}</option>{% endfor %}</select>
+          <button type="button" class="rv-btn rv-danger" id="rb-delete">Delete <kbd>X</kbd></button></div>
+      </section>
+      <section class="rv-sec"><h3>View</h3>
+        <div class="rv-line"><span class="rv-label">Boxes</span><button type="button" class="rv-switch" id="rb-show" role="switch" aria-checked="true"><span></span></button><span class="rv-keys"><kbd>Space</kbd></span></div>
+        <div class="rv-line"><span class="rv-label">Score</span><input type="range" id="rb-thr" min="0.05" max="0.9" step="0.01"><span id="rb-thr-v"></span></div>
+        <div class="legend v-legend" id="rb-legend"></div>
+      </section>
+      <section class="rv-sec"><h3>Add</h3>
+        <div class="rv-line"><select id="rb-add-class">{% for p in prompts %}<option>{{ p }}</option>{% endfor %}</select>
+          <button type="button" class="rv-btn rv-add" id="rb-add">+ Box <kbd>B</kbd></button></div>
+      </section>
+    </div>
+    <footer class="rv-foot"><div class="rv-msg" id="rb-msg" role="status"></div>
+      <div class="rv-actions">
+        <button type="button" class="rv-btn rv-primary" id="rb-accept">Accept <kbd>Enter</kbd></button>
+        <button type="button" class="rv-btn" id="rb-undo">Undo <kbd>Z</kbd></button>
+      </div></footer>
+  </aside>
+</div>
+<script type="application/json" id="frame-list">{{ {"base": "", "frames": []} | tojson }}</script>
+<script type="application/json" id="rb-data">{{ {
+  "base": "/p/" ~ info.name ~ "/owl/boxes/",
+  "stills": rows, "colours": colours} | tojson }}</script>
+<script src="{{ static('viewer.js') }}"></script>
+<script src="{{ static('reviewboxes.js') }}"></script>
+{% else %}<p>No stills with boxes. <a href="/p/{{ info.name }}/owl">Run OWL</a></p>{% endif %}
+{% endblock %}

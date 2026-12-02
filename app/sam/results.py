@@ -49,7 +49,10 @@ def unit_settings(unit: dict, settings: dict) -> dict:
     out = {"prompts": list(unit["prompts"]), "kind": unit["kind"],  # kind: areas are unioned
            **{k: settings.get(k) for k in KEY_SETTINGS}}
     if unit["kind"] == "object" and settings.get("owl_boxes"):   # D125: OWL boxes as prompts too;
-        out["owl_boxes"] = True                                   # absent elsewhere, so old keys stay
+        # absent elsewhere, so old keys stay. The value names this unit's boxes on the frame (D125c): a box
+        # checked, moved or deleted on Review boxes after SAM ran makes this class stale, and Run redoes it.
+        mine = sorted(json.dumps(b) for b in settings.get("owl_box_list") or [] if b[0] in unit["prompts"])
+        out["owl_boxes"] = hashlib.sha1("\n".join(mine).encode()).hexdigest()[:12]
         if settings.get("no_text"):                               # SAM page tick "Text" off: boxes only
             out["text"] = False
     if unit["kind"] == "area" and settings.get("areas_whole_px"):  # D45; absent = S3 tiles,
@@ -180,9 +183,10 @@ def frame_settings(folder: Path, frame: str, settings: dict) -> dict:
     boxes always uses its text prompts (they are its only prompts), whatever the ticks say."""
     from app.screen import videos   # no model, no torch
     src = sources(folder)
-    if not (src["owl_boxes"] and videos.boxes_for_frame(folder, frame)):
+    boxes = videos.boxes_for_frame(folder, frame) if src["owl_boxes"] else []
+    if not boxes:
         return settings
-    return {**settings, "owl_boxes": True, **({} if src["text"] else {"no_text": True})}
+    return {**settings, "owl_boxes": True, "owl_box_list": boxes, **({} if src["text"] else {"no_text": True})}
 
 
 def to_run(folder: Path, frame: str, units: list[dict], settings: dict) -> list[dict]:

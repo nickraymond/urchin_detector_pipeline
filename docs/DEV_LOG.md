@@ -17,6 +17,18 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-01 — Sprint SO — the rest of the OWL flow: SAM ticks, job bar, Reef Check v10, Review boxes (builder 13)
+**Branches:** sprint/so-sam-ticks (PR 234, on 233), sprint/so-job-bar (on main), sprint/so-reefcheck-v10 (235, on 228),
+sprint/so-review-boxes (236, on 234, this).
+**Done:** SAM page ticks OWL boxes / Text (sam_sources.json; Text off = boxes only on OWL frames, no "to check");
+one job bar in every page's header (live.js now in base.html, guarded); "Reef Check v10" = 79 classes, one per row of
+the RCCA manual's Tables 3-5, read from the manual's text; Review boxes: checked boxes in owl_review/ beside OWL's
+(stills.jsonl untouched), used by Make frames and SAM; list + viewer on viewer.js with an SVG overlay.
+**Broke/surprised us:** builder 12 had already pushed PR 231's sidecar fix and merged it down 232-233 (54eeeec,
+ead90a9, 46b1ebd). The list row did not update after Accept (data-t "0.0" vs "0"); fixed in the self-test.
+**Next:** QE on 228-236 + job bar; then merge main down the stack as each lands; run the whole flow once on a copy
+of a real project (lead's test build).
+
 ## 2026-12-01 — Sprint SO — OWL boxes → SAM flow: spec approved, bites 1-6 built (builder 12)
 **Branches:** sprint/so-classes (PR 228), sprint/so-owl-boxes (229), sprint/so-owl-page (230), sprint/so-owl-frames (231),
 sprint/so-sam-boxes (232), sprint/so-to-check (this); 230-233 stacked in that order.

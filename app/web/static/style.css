@@ -277,3 +277,9 @@ header a.job-bar { font-weight: 400; font-size: 14px; display: inline-flex; alig
 .job-bar progress { width: 120px; }
 .job-bar .jb-what { font-weight: 600; }
 .job-bar .jb-queued, .job-bar .jb-state { opacity: .8; }
+/* Review boxes (OWL_FLOW_SPEC step 4): OWL's boxes over the still, never taking a click from it */
+.viewer svg.rb-boxes { position: absolute; pointer-events: none; overflow: visible; }
+.viewer.drawing img { cursor: crosshair; }
+.viewer .v-review canvas.rv-closeup { display: block; width: 100%; height: auto; background: #111; }
+#rb-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 4px; border-radius: 2px; }
+#rb-list tr.done td { color: #777; }

@@ -54,6 +54,7 @@ from app.screen import suggest as screen_suggest
 from app.screen import jsonfile as screen_files
 from app.screen import accept as screen_accept
 from app.screen import videos as screen_videos
+from app.screen import box_review
 from app.review import state as review_state
 from app.stages import clips, extract, ingest, label, review, review_labels
 
@@ -658,6 +659,84 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "extract": extract_job(cfg, info),
                 "job": job_view(jobctl(cfg).latest("screen", str(info["folder"]))),
                 "colours": {c["id"]: classes.colour(c["id"]) for c in cl}})
+        return with_project(request, name, work)
+
+    def included_videos(info, conn) -> list[dict]:
+        off = screen_videos.excluded(info["folder"])
+        return [v for v in ingest.added(conn) if v["path_code"] not in off]
+
+    @app.get("/p/{name}/owl/boxes", response_class=HTMLResponse)
+    def owl_boxes_page(request: Request, name: str, cls: str = "", order: str = "most"):
+        """Review boxes (OWL_FLOW_SPEC step 4): the stills that go on to Make frames, to check or checked."""
+        def work(cfg, info, conn):
+            prompts = owl_prompts(info)
+            error, rows = "", []
+            try:
+                rows = box_review.stills(info["folder"], included_videos(info, conn), prompts,
+                                         cls if cls in prompts else "", order)
+            except screen_files.Unreadable as e:
+                error = str(e)
+            return templates.TemplateResponse(request, "review_boxes.html", {
+                "cfg": cfg, "info": info, "rows": rows, "prompts": prompts, "cls": cls if cls in prompts else "",
+                "order": order if order in box_review.ORDERS else "most", "orders": box_review.ORDERS,
+                "n_checked": sum(r["checked"] for r in rows), "error": error,
+                "colours": {p: classes.colour(c["id"]) for c in reversed(review_classes(info) or [])
+                            if c["kind"] == "object" for p in c["prompts"]}})
+        return with_project(request, name, work)
+
+    @app.get("/p/{name}/owl/boxes/still")
+    def owl_boxes_still(request: Request, name: str, code: str, t: float):
+        """One still's boxes for the viewer: OWL's (every score, for the slider) and the ones it goes on with."""
+        def work(cfg, info, conn):
+            s = next((s for s in screen_index.read_stills(info["folder"], code)
+                      if s.get("status") == "screened" and box_review.ms(s["t"]) == box_review.ms(t)), None)
+            if s is None:
+                return JSONResponse({"error": f"No screened still at {t} s in video {code}."}, 404)
+            try:
+                checked = box_review.read(info["folder"], code)
+            except screen_files.Unreadable as e:
+                return JSONResponse({"error": str(e)}, 409)
+            return JSONResponse({"owl": s.get("boxes") or [], "boxes": box_review.boxes(s, checked),
+                                 "checked": box_review.ms(t) in checked, "threshold": box_review.BOX_THRESHOLD})
+        return with_project(request, name, work)
+
+    @app.get("/p/{name}/owl/boxes/image")
+    def owl_boxes_image(request: Request, name: str, code: str, t: float):
+        """The still at full size from the original video (read only), for the viewer; only a screened still
+        of an added video, cached in owl_review/img/ (so a web page cannot make the app decode any time)."""
+        def work(cfg, info, conn):
+            video = next((v for v in ingest.added(conn) if v["path_code"] == code), None)
+            ok = video and any(s.get("status") == "screened" and box_review.ms(s["t"]) == box_review.ms(t)
+                               for s in screen_index.read_stills(info["folder"], code))
+            if not ok:
+                return PlainTextResponse("not found", status_code=404)
+            out = box_review.path(info["folder"], code).parent / "img" / f"{code}_{box_review.ms(t)}.jpg"
+            if not out.is_file():
+                try:
+                    im = extract.grab(video["path"], float(t))
+                except RuntimeError as e:
+                    return PlainTextResponse(str(e), status_code=500)
+                out.parent.mkdir(parents=True, exist_ok=True)
+                tmp = out.with_name(out.stem + ".tmp.jpg")
+                im.save(tmp, quality=90)
+                os.replace(tmp, out)
+            return FileResponse(out, media_type="image/jpeg")
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/owl/boxes/still")
+    async def owl_boxes_save(request: Request, name: str, code: str, t: float):
+        """Accept a still: body {"boxes": [[prompt, score, [x0, y0, x1, y1]], ...]} (fractions); {"uncheck": true}
+        puts it back to OWL's boxes."""
+        body = await request.json()
+
+        def work(cfg, info, conn):
+            try:
+                if body.get("uncheck"):
+                    box_review.uncheck(info["folder"], code, t)
+                    return JSONResponse({"checked": False})
+                return JSONResponse({"checked": True, "boxes": box_review.save(info["folder"], code, t, body.get("boxes"))})
+            except (ValueError, TypeError) as e:   # jsonfile.Unreadable is a ValueError
+                return JSONResponse({"error": str(e)}, 400)
         return with_project(request, name, work)
 
     @app.post("/p/{name}/owl/include")
