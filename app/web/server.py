@@ -31,7 +31,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app import config, db, project
+from app import config, db, project, sidecars
 from app.train import job as train_job
 from app.web import datasets_pages, models_pages, train_pages
 from app.jobctl import JobControl, JobError
@@ -47,6 +47,7 @@ from app.bench import run as bench_run
 from app.evaluate import run as evaluate_run
 from app.fit import setup as fit_setup
 from app.sam import add, class_sets, classes
+from app.sam import results as sam_results
 from app.screen import index as screen_index
 from app.screen import job as screen_job
 from app.screen import suggest as screen_suggest
@@ -648,11 +649,13 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 error2 = ""
             on = [r for r in rows if r["included"]]
             cl = review_classes(info) or []
+            n_frames = len(screen_videos.frame_samples(info["folder"], on, owl_prompts(info)))
             return templates.TemplateResponse(request, "owl.html", {
                 "cfg": cfg, "info": info, "rows": rows, "sort": sort if sort in screen_videos.SORTS else "site",
                 "sorts": screen_videos.SORTS, "n_on": len(on), "minutes": screen_videos.estimate_min(on) if on else 0,
                 "classes": [c for c in cl if c["kind"] == "object"], "error": error or error2,
-                "box_threshold": screen_videos.BOX_THRESHOLD,
+                "box_threshold": screen_videos.BOX_THRESHOLD, "n_frames": n_frames,
+                "extract": extract_job(cfg, info),
                 "job": job_view(jobctl(cfg).latest("screen", str(info["folder"]))),
                 "colours": {c["id"]: classes.colour(c["id"]) for c in cl}})
         return with_project(request, name, work)
@@ -701,6 +704,37 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 except JobError:
                     pass
             jc.submit("screen", p, project=str(info["folder"]))
+            return back()
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/owl/frames")
+    def owl_frames(request: Request, name: str):
+        """D125: the stills with boxes become the project's frames, through the Extract job (full size from the
+        original video, the saved blur / duplicate filters, resume). Its plan replaces a clip-based one."""
+        def back(error: str = ""):
+            return RedirectResponse(f"/p/{name}/owl" + ("?" + urlencode({"error": error}) if error else ""),
+                                    status_code=303)
+
+        def work(cfg, info, conn):
+            # D125a (Lead call on QE 14's PR 231 FAIL): Extract's plan would replace this project's frames (moved to
+            # dropped/unplanned/ with their reviews). Only on a project with no frames, labels or Extract job.
+            n_frames = conn.execute("SELECT COUNT(*) FROM frames").fetchone()[0]
+            raw = sam_results.raw_dir(info["folder"])
+            labels = (raw.is_dir() and bool(sidecars.real(raw.glob("*.json")))) or any(
+                conn.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone() for t in ("mask_review", "frame_review")
+                if conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (t,)).fetchone())
+            if n_frames or extract_job(cfg, info) or labels:
+                return back("This project already has frames, labels or an Extract job, and Make frames would "
+                            "replace them. Make frames in a new project (add the same videos there).")
+            try:
+                off = screen_videos.excluded(info["folder"])
+            except screen_files.Unreadable as e:
+                return back(str(e))
+            vids = [v for v in ingest.added(conn) if v["path_code"] not in off]
+            samples = screen_videos.frame_samples(info["folder"], vids, owl_prompts(info))
+            if not samples:
+                return back("No still has a box for these classes yet: run OWL first.")
+            jobctl(cfg).submit("extract", extract.job_params(info["folder"], samples), project=str(info["folder"]))
             return back()
         return with_project(request, name, work)
 

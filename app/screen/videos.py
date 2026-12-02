@@ -75,3 +75,17 @@ def rows(folder: Path, videos: list[dict], sort: str = "site") -> list[dict]:
 
 def estimate_min(videos: list[dict]) -> int:
     return max(1, round(sum(float(v.get("duration_s") or 0) for v in videos) * SPEED / 60))
+
+
+def frame_samples(folder: Path, videos: list[dict], prompts: list[str]) -> list[dict]:
+    """OWL_FLOW_SPEC step 3 → 5 (D125): Extract's samples ({"video", "t"}) for every screened still with a
+    box >= BOX_THRESHOLD for one of `prompts` (the Classes page's object prompts), in video then time order.
+    A still without boxes (an index made before boxes) never counts."""
+    want = set(prompts)
+    out = []
+    for v in videos:
+        for s in index.read_stills(folder, v["path_code"]):
+            if s.get("status") == "screened" and any(b[0] in want and b[1] >= BOX_THRESHOLD
+                                                     for b in s.get("boxes") or []):
+                out.append({"video": v, "t": float(s["t"])})
+    return out
