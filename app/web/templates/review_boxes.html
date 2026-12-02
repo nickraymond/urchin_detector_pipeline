@@ -4,9 +4,9 @@
 <p><a href="/p/{{ info.name }}/owl">&larr; OWL screen</a></p>
 <h1>Review boxes</h1>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
-<p class="totals" id="rb-totals">{{ rows | length }} stills · {{ rows | length - n_checked }} to check{% if rows | length > n_checked %} <button type="button" class="primary" id="rb-next">Next to check</button>{% endif %}</p>
+<p class="totals" id="rb-totals">{{ rows | length }} stills · {{ rows | length - n_checked }} to check{% if n_big %} · {{ n_big }} large boxes not sent to SAM{% endif %}{% if rows | length > n_checked %} <button type="button" class="primary" id="rb-next">Next to check</button>{% endif %}</p>
 <form method="get" class="filters">
-  <label>Class <select name="cls"><option value="">all</option>{% for p in prompts %}<option {% if p == cls %}selected{% endif %}>{{ p }}</option>{% endfor %}</select></label>
+  <label>Class <select name="cls"><option value="">all</option>{% for p in prompts %}<option value="{{ p }}" {% if p == cls %}selected{% endif %}>{{ names.get(p, p) }}</option>{% endfor %}</select></label>
   <label>Order <select name="order">{% for o in orders %}<option value="{{ o }}" {% if o == order %}selected{% endif %}>{{ {"most": "most boxes", "fewest": "fewest boxes", "name": "by name"}[o] }}</option>{% endfor %}</select></label>
   <button>Show</button>
 </form>
@@ -16,7 +16,7 @@
   {% for r in rows %}<tr data-code="{{ r.code }}" data-t="{{ r.t }}" class="{{ 'done' if r.checked else 'todo' }}">
     <td>{{ loop.index }}</td><td>{{ r.video }} · {{ "%d:%02d" | format(r.t // 60, r.t % 60) }}</td>
     <td>{{ "checked" if r.checked else "to check" }}</td>
-    <td title="{% for p, n in r.per | dictsort %}{{ p }} {{ n }}{% if not loop.last %}, {% endif %}{% endfor %}">{{ r.n }}</td>
+    <td title="{% for p, n in r.per | dictsort %}{{ names.get(p, p) }} {{ n }}{% if not loop.last %}, {% endif %}{% endfor %}">{{ r.n }}{% if r.big %} <span class="hint" title="covering 10 % of the still or more: not sent to SAM">({{ r.big }} large)</span>{% endif %}</td>
     <td><a href="#" data-i="{{ loop.index0 }}">Open</a></td></tr>{% endfor %}
 </table>
 <div class="viewer has-side" id="viewer" hidden>
@@ -36,7 +36,7 @@
           <div class="rv-seg" id="rb-cz">{% for z in [1, 2, 4, 8] %}<button type="button" data-czi="{{ loop.index0 }}"{% if loop.first %} class="on"{% endif %}>{{ z }}×</button>{% endfor %}</div>
           <span class="rv-keys"><kbd>[</kbd><kbd>]</kbd></span></div>
         <p class="rv-selected" id="rb-selected"></p>
-        <div class="rv-line"><select id="rb-class">{% for p in prompts %}<option>{{ p }}</option>{% endfor %}</select>
+        <div class="rv-line"><select id="rb-class">{% for p in prompts %}<option value="{{ p }}">{{ names.get(p, p) }}</option>{% endfor %}</select>
           <button type="button" class="rv-btn rv-danger" id="rb-delete">Delete <kbd>X</kbd></button></div>
       </section>
       <section class="rv-sec"><h3>View</h3>
@@ -45,7 +45,7 @@
         <div class="legend v-legend" id="rb-legend"></div>
       </section>
       <section class="rv-sec"><h3>Add</h3>
-        <div class="rv-line"><select id="rb-add-class">{% for p in prompts %}<option>{{ p }}</option>{% endfor %}</select>
+        <div class="rv-line"><select id="rb-add-class">{% for p in prompts %}<option value="{{ p }}">{{ names.get(p, p) }}</option>{% endfor %}</select>
           <button type="button" class="rv-btn rv-add" id="rb-add">+ Box <kbd>B</kbd></button></div>
       </section>
     </div>

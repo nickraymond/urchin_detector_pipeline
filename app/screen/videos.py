@@ -103,5 +103,6 @@ def boxes_for_frame(folder: Path, frame: str) -> list[list]:
     ms = int(m["ms"])
     for s in index.read_stills(folder, m["code"]):
         if s.get("status") == "screened" and round(float(s["t"]) * 1000) == ms:
-            return box_review.boxes(s, box_review.read(folder, m["code"]))   # checked list, else OWL's >= 0.30
+            # checked list, else OWL's >= 0.30; a box over 10 % of the still is not a SAM prompt (D125d)
+            return box_review.prompt_boxes(box_review.boxes(s, box_review.read(folder, m["code"])))
     return []

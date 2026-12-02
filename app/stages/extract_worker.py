@@ -33,6 +33,8 @@ def main() -> None:
             jw.rest(ctl, job)                   # D36: pause between frames (wakes on pause)
 
     blur, dup = extract.saved_filters(Path(job["folder"]))   # as saved now (QE PR 34)
+    if job.get("owl"):   # D125d: Make frames: OWL already kept one sharp still per window, near-duplicates skipped
+        blur, dup = 0, 0
     new = extract.run(Path(job["folder"]), job["samples"],
                       blur_percent=blur, duplicate_distance=dup,
                       should_pause=ctl.pause_requested, on_item=item)
