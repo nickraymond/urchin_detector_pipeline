@@ -15,6 +15,17 @@ from app.screen import index, jsonfile
 
 BOX_THRESHOLD = 0.30   # the same as videos.BOX_THRESHOLD (a still "has boxes" from this score)
 ORDERS = ("most", "fewest", "name")
+MAX_PROMPT_AREA = 0.10   # D125d: a box covering >= 10 % of the still is not sent to SAM (it fills the box: e2e test)
+
+
+def area(b) -> float:
+    x0, y0, x1, y1 = b[2]
+    return (x1 - x0) * (y1 - y0)
+
+
+def prompt_boxes(bx: list) -> list:
+    """The boxes SAM is prompted with: those under MAX_PROMPT_AREA of the still."""
+    return [b for b in bx if area(b) < MAX_PROMPT_AREA]
 
 
 def path(folder: Path, code: str) -> Path:
@@ -101,7 +112,8 @@ def stills(folder: Path, videos: list[dict], prompts: list[str], cls: str = "", 
             for b in bx:
                 per[b[0]] = per.get(b[0], 0) + 1
             out.append({"code": code, "video": Path(v["path"]).name, "t": float(s["t"]), "n": len(bx),
-                        "per": per, "checked": ms(s["t"]) in checked})
+                        "per": per, "checked": ms(s["t"]) in checked,
+                        "big": len(bx) - len(prompt_boxes(bx))})
     key = {"most": lambda r: (-r["n"], r["video"], r["t"]), "fewest": lambda r: (r["n"], r["video"], r["t"]),
            "name": lambda r: (r["video"], r["t"])}[order if order in ORDERS else "most"]
     return sorted(out, key=key)

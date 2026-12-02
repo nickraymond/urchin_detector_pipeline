@@ -89,7 +89,7 @@ templates.env.globals["job_bar"] = _job_bar
 JOB_NAMES = {"sam": "SAM labeling", "extract": "Extraction", "playback": "Playback copy",
              "export": "Export", "sam_add": "Add a missed object",
              "freeze": "Freeze a dataset version", "train": "Training",
-             "screen": "Screen videos (Suggest clips)", "rescreen": "Re-screen (Suggest clips)"}
+             "screen": "OWL screen", "rescreen": "Re-screen (Suggest clips)"}
 AWAKE_CMD: list[str] | None = None   # tests: a fake keep-awake command (D38); None = the real one
 # A duration as the pages show it: "7 min", or "2.5 h" from 90 min on.
 templates.env.globals["minutes"] = lambda s: (
@@ -396,6 +396,23 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         finally:
             conn.close()
 
+    def owl_status(info, conn) -> dict:
+        """The OWL screen row (D125d): the latest screen job's state, else what the index holds; {} when OWL never ran."""
+        cfg = config.load(config_path)
+        j = job_view(jobctl(cfg).latest("screen", str(info["folder"]))) if cfg.ok else {}
+        try:
+            rows = [screen_videos.counts(info["folder"], v["path_code"]) for v in ingest.added(conn)]
+        except (OSError, ValueError):
+            rows = []
+        stills = sum(r["stills"] or 0 for r in rows)
+        boxed = sum(r["with_boxes"] or 0 for r in rows)
+        if not j and not stills:
+            return {}
+        state = ("done" if j.get("state") in (None, "done") else j["state"]) if stills or j else "not started"
+        if j.get("active"):
+            state = "in progress"
+        return {"state": state, "counts": f"{stills} stills · {boxed} with boxes" if stills else ""}
+
     def stages_with_labels(info, conn) -> list[dict]:
         """The stage table, with SAM labeling counted from the results on disk (bite 6c, Nick:
         a finished run still said "not started"): a kept frame counts once it has a results
@@ -404,7 +421,10 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         stages = db.stage_statuses(conn)
         files = label.frames_to_label(conn)
         n = len(label.labeled_frames(info["folder"], files))
+        owl = owl_status(info, conn)
         for s in stages:
+            if s["stage"] == "clips" and owl:   # e2e test: the OWL screen row said "not started" after a run
+                s.update(owl)
             if s["stage"] == "labeling" and files and n:
                 s.update(state="done" if n == len(files) else "in progress",
                          counts=f"{n} of {len(files)} frames labeled")
@@ -680,6 +700,9 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "cfg": cfg, "info": info, "rows": rows, "prompts": prompts, "cls": cls if cls in prompts else "",
                 "order": order if order in box_review.ORDERS else "most", "orders": box_review.ORDERS,
                 "n_checked": sum(r["checked"] for r in rows), "error": error,
+                "n_big": sum(r["big"] for r in rows),
+                "names": {p: c["name"] for c in reversed(review_classes(info) or [])
+                          if c["kind"] == "object" for p in c["prompts"]},
                 "colours": {p: classes.colour(c["id"]) for c in reversed(review_classes(info) or [])
                             if c["kind"] == "object" for p in c["prompts"]}})
         return with_project(request, name, work)
@@ -813,7 +836,8 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             samples = screen_videos.frame_samples(info["folder"], vids, owl_prompts(info))
             if not samples:
                 return back("No still has a box for these classes yet: run OWL first.")
-            jobctl(cfg).submit("extract", extract.job_params(info["folder"], samples), project=str(info["folder"]))
+            jobctl(cfg).submit("extract", {**extract.job_params(info["folder"], samples), "owl": True},
+                               project=str(info["folder"]))
             return back()
         return with_project(request, name, work)
 
