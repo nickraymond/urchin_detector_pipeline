@@ -50,6 +50,8 @@ def unit_settings(unit: dict, settings: dict) -> dict:
            **{k: settings.get(k) for k in KEY_SETTINGS}}
     if unit["kind"] == "object" and settings.get("owl_boxes"):   # D125: OWL boxes as prompts too;
         out["owl_boxes"] = True                                   # absent elsewhere, so old keys stay
+        if settings.get("no_text"):                               # SAM page tick "Text" off: boxes only
+            out["text"] = False
     if unit["kind"] == "area" and settings.get("areas_whole_px"):  # D45; absent = S3 tiles,
         out["areas_whole_px"] = settings["areas_whole_px"]         # so object keys never change
     return out
@@ -147,10 +149,40 @@ def read(folder: Path, frame: str) -> dict | None:
                          "labeled again on the next Run.") from e
 
 
+SOURCES_FILE = "sam_sources.json"   # the SAM page's two ticks (D125 step 5); absent = both on
+
+
+def sources(folder: Path) -> dict:
+    """{"owl_boxes": bool, "text": bool}: the SAM page's ticks; a missing or damaged file means both on."""
+    try:
+        d = json.loads((Path(folder) / SOURCES_FILE).read_text())
+    except (OSError, ValueError):
+        d = {}
+    d = d if isinstance(d, dict) else {}
+    return {k: d.get(k) is not False for k in ("owl_boxes", "text")}
+
+
+def save_sources(folder: Path, owl_boxes: bool, text: bool) -> dict:
+    """Save the ticks. Both off is refused (nothing would prompt SAM); returns what was saved."""
+    if not (owl_boxes or text):
+        raise ValueError("Tick OWL boxes, Text or both.")
+    d = {"owl_boxes": bool(owl_boxes), "text": bool(text)}
+    p = Path(folder) / SOURCES_FILE
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(json.dumps(d))
+    tmp.replace(p)
+    return d
+
+
 def frame_settings(folder: Path, frame: str, settings: dict) -> dict:
-    """The settings one frame is labeled with: plus owl_boxes when OWL boxed the still it was made from (D125)."""
+    """The settings one frame is labeled with: plus owl_boxes when OWL boxed the still it was made from and the
+    "OWL boxes" tick is on (D125); plus no_text when the "Text" tick is off on such a frame. A frame without OWL
+    boxes always uses its text prompts (they are its only prompts), whatever the ticks say."""
     from app.screen import videos   # no model, no torch
-    return {**settings, "owl_boxes": True} if videos.boxes_for_frame(folder, frame) else settings
+    src = sources(folder)
+    if not (src["owl_boxes"] and videos.boxes_for_frame(folder, frame)):
+        return settings
+    return {**settings, "owl_boxes": True, **({} if src["text"] else {"no_text": True})}
 
 
 def to_run(folder: Path, frame: str, units: list[dict], settings: dict) -> list[dict]:

@@ -152,9 +152,12 @@ def label_frame(pred, image, units: list[dict], settings: dict, boxes: list | No
     px = [(unit_of[b[0]], b[0], [b[2][0] * W, b[2][1] * H, b[2][2] * W, b[2][3] * H])
           for b in boxes or [] if b[0] in unit_of]
     boxed = {u["key"]: [] for u in units}
+    no_text = bool(px) and settings.get("no_text")   # SAM page tick "Text" off: objects from boxes only
     for region in regions if tile_units else []:
         state = pred.set_image(image.crop(region) if tiled else image)
         for u in tile_units:
+            if no_text and u["kind"] == "object":
+                continue
             t = time.perf_counter()
             for prompt in u["prompts"]:
                 for mask, score in pred.find(state, prompt):
@@ -180,8 +183,9 @@ def label_frame(pred, image, units: list[dict], settings: dict, boxes: list | No
                 else [d for d in tiles.remove_duplicates(found[u["key"]], W, H)
                       if tiles.area(d) >= smallest])
         if u["kind"] == "object" and px:   # D125: this frame has OWL boxes
-            dets = merge_sources(dets, [d for d in tiles.remove_duplicates(boxed[u["key"]], W, H)
-                                        if tiles.area(d) >= smallest])
+            box_dets = [d for d in tiles.remove_duplicates(boxed[u["key"]], W, H) if tiles.area(d) >= smallest]
+            # one source only (Text off): nothing to compare, so no mask is marked "to check"
+            dets = sorted(box_dets, key=lambda d: -d["score"]) if no_text else merge_sources(dets, box_dets)
         out[u["key"]] = {"unit": u, "seconds": secs[u["key"]], "dets": dets}
     return out
 
@@ -230,7 +234,8 @@ def main(job: dict) -> None:
         report_cpu_fallback()
     units = [{**u, "classes": {int(k): v for k, v in u["classes"].items()}} for u in job["units"]]
     from app.screen import videos   # D125: OWL's boxes per frame (none for frames not made from OWL stills)
-    owl = {fr["file"]: videos.boxes_for_frame(folder, fr["file"]) for fr in job["frames"]}
+    use_boxes = results.sources(folder)["owl_boxes"]   # the SAM page's "OWL boxes" tick
+    owl = {fr["file"]: videos.boxes_for_frame(folder, fr["file"]) if use_boxes else [] for fr in job["frames"]}
     job = {**job, "owl_boxes": any(owl.values())}
     ctl = jw.listen()
     t = time.perf_counter()
