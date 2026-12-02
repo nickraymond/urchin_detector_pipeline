@@ -1,0 +1,89 @@
+"""OWL_FLOW_SPEC step 3 (D125): the OWL screen page: file-name details, include / exclude, Run with boxes."""
+
+import json
+
+from app.screen import videos
+from tests.test_screen import code_of, project, status, wait_for
+
+
+def test_site_date_time_diver_from_the_file_name_else_blank():
+    m = videos.meta("/x/Example-Reef-North-25-10-16-1130-DiverA-c1.MP4")
+    assert m == {"site": "Example Reef North", "date": "25-10-16", "time": "11:30", "diver": "DiverA"}
+    assert videos.meta("/x/Test-Cove-25-10-18-0910-DiverB.mov")["diver"] == "DiverB"
+    assert videos.meta("/x/GX010234.MP4") == {"site": "", "date": "", "time": "", "diver": ""}
+    assert videos.estimate_min([{"duration_s": 600}, {"duration_s": 300}]) == 3   # 0.2 x footage
+
+
+def test_owl_page_include_exclude_and_run_with_boxes(tmp_path, monkeypatch):
+    client, lib, folder = project(tmp_path, monkeypatch, hook="tests.fake_owl:FakeOwlBoxes")
+    page = client.get("/p/p/owl").text
+    assert "<h1>OWL screen</h1>" in page and 'id="owl-videos"' in page and "Run OWL · 1 video<" in page
+    assert "urchin" in page                                   # the project's classes (starting list)
+    code = page.split('data-code="')[1].split('"')[0]
+    # untick it: greyed, Run off, nothing to run
+    r = client.post("/p/p/owl/include", data={"sort": "site"}, follow_redirects=False)
+    assert r.status_code == 303
+    assert json.loads((folder / "owl_excluded.json").read_text()) == {"codes": [code]}
+    page = client.get("/p/p/owl").text
+    assert 'class="off"' in page and "Run OWL · 0 videos" in page
+    r = client.post("/p/p/owl/run", follow_redirects=False)
+    assert "error=" in r.headers["location"]                  # no video to screen
+    # tick it again and run: boxes are stored, the page counts them
+    client.post("/p/p/owl/include", data={"on": code})
+    client.post("/p/p/owl/run")
+    assert wait_for(lambda: status(client)["job"].get("state") == "done", 60), status(client)
+    recs = [json.loads(l) for l in (folder / "screen" / code_of(folder) / "stills.jsonl").read_text().splitlines()]
+    assert any(r.get("boxes") is not None for r in recs if r["status"] == "screened")
+    row = client.get("/p/p/owl").text.split(f'data-code="{code}"')[1].split("</tr>")[0]
+    assert "—" not in row.split("<td>")[6]                    # Stills counted
+    assert 'href="/p/p/owl">OWL screen</a>' in client.get("/p/p").text
+
+
+def test_make_frames_extracts_the_stills_with_boxes(tmp_path, monkeypatch):
+    """D125: stills with a box >= 0.30 for the classes become kept frames through the Extract job."""
+    import sqlite3
+    client, lib, folder = project(tmp_path, monkeypatch, hook="tests.fake_owl:FakeOwlBoxes")
+    r = client.post("/p/p/owl/frames", follow_redirects=False)
+    assert "run+OWL+first" in r.headers["location"]            # nothing screened yet
+    client.post("/p/p/owl/run")
+    assert wait_for(lambda: status(client)["job"].get("state") == "done", 60), status(client)
+    code = code_of(folder)
+    want = videos.frame_samples(folder, [{"path": str(lib / "a.MP4"), "path_code": code}],
+                                ["urchin"])
+    stills = [json.loads(l) for l in (folder / "screen" / code / "stills.jsonl").read_text().splitlines()]
+    expect = [s["t"] for s in stills if s["status"] == "screened" and any(b[1] >= 0.30 for b in s["boxes"])]
+    assert [w["t"] for w in want] == expect
+    page = client.get("/p/p/owl").text
+    assert f"Make frames · {len(expect)} stills with boxes" in page
+    assert expect, "the fake's boxes (red level) should pass 0.30 on testsrc"
+    client.post("/p/p/owl/frames")
+    def done():
+        conn = sqlite3.connect(folder / "state.sqlite")
+        n = conn.execute("SELECT COUNT(*) FROM frames WHERE timestamp_ms IS NOT NULL").fetchone()[0]
+        conn.close()
+        return n == len(expect)
+    assert wait_for(done, 60)
+    conn = sqlite3.connect(folder / "state.sqlite")
+    ms = sorted(r[0] for r in conn.execute("SELECT timestamp_ms FROM frames"))
+    assert ms == sorted(round(t * 1000) for t in expect)
+
+
+
+def test_make_frames_is_refused_on_a_project_that_already_has_frames(tmp_path, monkeypatch):
+    """Lead call on QE 14's PR 231 FAIL: Extract's plan would move this project's frames (and their reviews) to
+    dropped/unplanned/; Make frames only runs in a project with no frames, labels or Extract job, and never
+    touches an existing job."""
+    import sqlite3
+    client, lib, folder = project(tmp_path, monkeypatch, hook="tests.fake_owl:FakeOwlBoxes")
+    client.post("/p/p/owl/run")
+    assert wait_for(lambda: status(client)["job"].get("state") == "done", 60), status(client)
+    conn = sqlite3.connect(folder / "state.sqlite")
+    conn.execute("INSERT INTO frames (file, video, timestamp_ms, status) VALUES ('a_000000_1.jpg', 'v', 1, 'kept')")
+    conn.commit()
+    conn.close()
+    r = client.post("/p/p/owl/frames", follow_redirects=False)
+    assert "new+project" in r.headers["location"]
+    conn = sqlite3.connect(folder / "state.sqlite")
+    assert conn.execute("SELECT COUNT(*) FROM frames").fetchone()[0] == 1          # untouched
+    conn.close()
+    assert not client.get("/p/p/extract/status").json().get("job")                 # no Extract job queued

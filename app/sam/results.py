@@ -48,6 +48,13 @@ def raw_path(folder: Path, frame: str) -> Path:
 def unit_settings(unit: dict, settings: dict) -> dict:
     out = {"prompts": list(unit["prompts"]), "kind": unit["kind"],  # kind: areas are unioned
            **{k: settings.get(k) for k in KEY_SETTINGS}}
+    if unit["kind"] == "object" and settings.get("owl_boxes"):   # D125: OWL boxes as prompts too;
+        # absent elsewhere, so old keys stay. The value names this unit's boxes on the frame (D125c): a box
+        # checked, moved or deleted on Review boxes after SAM ran makes this class stale, and Run redoes it.
+        mine = sorted(json.dumps(b) for b in settings.get("owl_box_list") or [] if b[0] in unit["prompts"])
+        out["owl_boxes"] = hashlib.sha1("\n".join(mine).encode()).hexdigest()[:12]
+        if settings.get("no_text"):                               # SAM page tick "Text" off: boxes only
+            out["text"] = False
     if unit["kind"] == "area" and settings.get("areas_whole_px"):  # D45; absent = S3 tiles,
         out["areas_whole_px"] = settings["areas_whole_px"]         # so object keys never change
     return out
@@ -145,8 +152,46 @@ def read(folder: Path, frame: str) -> dict | None:
                          "labeled again on the next Run.") from e
 
 
+SOURCES_FILE = "sam_sources.json"   # the SAM page's two ticks (D125 step 5); absent = both on
+
+
+def sources(folder: Path) -> dict:
+    """{"owl_boxes": bool, "text": bool}: the SAM page's ticks; a missing or damaged file means both on."""
+    try:
+        d = json.loads((Path(folder) / SOURCES_FILE).read_text())
+    except (OSError, ValueError):
+        d = {}
+    d = d if isinstance(d, dict) else {}
+    return {k: d.get(k) is not False for k in ("owl_boxes", "text")}
+
+
+def save_sources(folder: Path, owl_boxes: bool, text: bool) -> dict:
+    """Save the ticks. Both off is refused (nothing would prompt SAM); returns what was saved."""
+    if not (owl_boxes or text):
+        raise ValueError("Tick OWL boxes, Text or both.")
+    d = {"owl_boxes": bool(owl_boxes), "text": bool(text)}
+    p = Path(folder) / SOURCES_FILE
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(json.dumps(d))
+    tmp.replace(p)
+    return d
+
+
+def frame_settings(folder: Path, frame: str, settings: dict) -> dict:
+    """The settings one frame is labeled with: plus owl_boxes when OWL boxed the still it was made from and the
+    "OWL boxes" tick is on (D125); plus no_text when the "Text" tick is off on such a frame. A frame without OWL
+    boxes always uses its text prompts (they are its only prompts), whatever the ticks say."""
+    from app.screen import videos   # no model, no torch
+    src = sources(folder)
+    boxes = videos.boxes_for_frame(folder, frame) if src["owl_boxes"] else []
+    if not boxes:
+        return settings
+    return {**settings, "owl_boxes": True, "owl_box_list": boxes, **({} if src["text"] else {"no_text": True})}
+
+
 def to_run(folder: Path, frame: str, units: list[dict], settings: dict) -> list[dict]:
     """The units whose saved settings key for this frame differs or is missing."""
+    settings = frame_settings(folder, frame, settings)
     saved = (read(folder, frame) or {}).get("units", {})
     return [u for u in units
             if saved.get(u["key"], {}).get("settings_key") != settings_key(u, settings)]
@@ -163,6 +208,7 @@ def write_frame(folder: Path, frame: str, width: int, height: int, settings: dic
     """Save one frame's results. `done` maps unit key -> {"unit", "seconds", "dets"}, dets
     being detections as made by app.sam.tiles (box + cropped mask). `reviewed_ids`: the mask
     ids state.sqlite marks reviewed on this frame (S5); they are kept with their ids."""
+    settings = frame_settings(folder, frame, settings)
     raw_dir(folder).mkdir(parents=True, exist_ok=True)
     data = read(folder, frame) or assign_ids({"format": FORMAT, "frame": frame, "units": {}})
     data.update(width=width, height=height, model=settings.get("model"))
@@ -174,7 +220,8 @@ def write_frame(folder: Path, frame: str, width: int, height: int, settings: dic
                  if m.get("reviewed") or m["mask_id"] in reviewed_ids]
         masks += [{"mask_id": data["next_mask_id"] + i, "prompt": d["prompt"], "score": round(d["score"], 4), "box": d["box"],
                    "area": int(d["mask"].sum()), "rle": encode(d, width, height),
-                   "class_id": single, "reviewed": False, "from_older_settings": False}
+                   "class_id": single, "reviewed": False, "from_older_settings": False,
+                   **({"source": d["source"]} if d.get("source") else {})}
                   for i, d in enumerate(res["dets"])]
         data["next_mask_id"] += len(res["dets"])
         data["units"][key] = {

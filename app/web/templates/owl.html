@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}OWL screen · {{ info.name }}{% endblock %}
+{% block content %}
+{% from "_job.html" import job_panel %}
+<p><a href="/p/{{ info.name }}">&larr; Project {{ info.name }}</a></p>
+<h1>OWL screen</h1>
+{% if error %}<section class="problem" id="owl-error"><p>{{ error }}</p></section>{% endif %}
+<p id="owl-classes"><b>Classes</b> {% for c in classes %}<span class="chip"><span class="swatch" style="background: {{ colours[c.id] }}; width: 10px; height: 10px"></span>&nbsp;{{ c.name }}&nbsp;</span>{% else %}<span class="hint">none</span>{% endfor %}
+  <a href="/p/{{ info.name }}/classes">edit</a></p>
+{% if not rows %}
+<p>No videos yet. <a href="/p/{{ info.name }}/ingest">Add videos on the Ingest page.</a></p>
+{% else %}
+<form method="post" action="/p/{{ info.name }}/owl/include" id="owl-include">
+  <input type="hidden" name="sort" value="{{ sort }}">
+  <p><b>Videos</b> {{ n_on }} / {{ rows | length }} ·
+    {% for s in sorts %}{% if s == sort %}<b>{{ s }}</b>{% else %}<a href="?sort={{ s }}">{{ s }}</a>{% endif %}{{ " · " if not loop.last }}{% endfor %}</p>
+  <table class="stages" id="owl-videos">
+    <thead><tr><th></th><th>Site</th><th>Date</th><th>Time</th><th>Diver</th><th>Length</th><th>Stills</th><th>With boxes</th><th>File</th></tr></thead>
+    <tbody>{% for r in rows %}
+    <tr data-code="{{ r.path_code }}"{% if not r.included %} class="off" style="opacity: .4"{% endif %}>
+      <td><input type="checkbox" name="on" value="{{ r.path_code }}"{% if r.included %} checked{% endif %} onchange="this.form.submit()"></td>
+      <td>{{ r.site }}</td><td>{{ r.date }}</td><td>{{ r.time }}</td><td>{{ r.diver }}</td>
+      <td>{{ "%d:%02d" | format((r.duration_s or 0) // 60, (r.duration_s or 0) % 60) }}</td>
+      <td>{{ r.stills if r.stills is not none else "—" }}</td><td>{{ r.with_boxes if r.with_boxes is not none else "—" }}</td>
+      <td class="hint">{{ r.name }}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  <noscript><button>Save</button></noscript>
+</form>
+<form method="post" action="/p/{{ info.name }}/owl/run" id="owl-run">
+  <p><button class="primary" data-job-lock="queued running pausing"{% if not n_on or not classes %} disabled{% endif %}>Run OWL · {{ n_on }} video{{ "s" if n_on != 1 }}</button>
+    <span class="hint">~{{ minutes }} min · boxes from {{ "%.2f" | format(box_threshold) }}</span></p>
+</form>
+<form method="post" action="/p/{{ info.name }}/owl/frames" id="owl-frames">
+  <p><button{% if not n_frames %} disabled{% endif %}>Make frames · {{ n_frames }} stills with boxes</button>
+    <span class="hint">full size, for SAM</span>{% if n_frames %} · <a href="/p/{{ info.name }}/owl/boxes">Review boxes</a> <span class="hint">optional</span>{% endif %}</p>
+</form>
+<div data-live="/p/{{ info.name }}/live/extract?back={{ ('/p/' ~ info.name ~ '/owl') | urlencode }}">{{ job_panel(extract, "/p/" ~ info.name ~ "/owl") }}</div>
+<div data-live="/p/{{ info.name }}/live/screen?back={{ ('/p/' ~ info.name ~ '/owl') | urlencode }}">{{ job_panel(job, "/p/" ~ info.name ~ "/owl") }}</div>
+{% endif %}
+<script src="{{ static('live.js') }}"></script>
+{% endblock %}

@@ -40,6 +40,8 @@ class SamPredictor:
     """SAM 3 image model, loaded once per job."""
 
     def __init__(self, job: dict):
+        if job.get("owl_boxes"):   # D125: SAM 3's box head calls aten::_assert_async, not on MPS (research 2026-12-01)
+            os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
         from app.sam_test import device_patch
         device = job["device"]
         device_patch.apply(device)
@@ -58,12 +60,20 @@ class SamPredictor:
                                f"once, in a terminal: uvx hf download {job['repo_id']} "
                                f"{job['checkpoint']} config.json") from e
         with contextlib.redirect_stdout(sys.stderr):
-            model = build_sam3_image_model(device=device, checkpoint_path=ckpt,
-                                           load_from_HF=False)
+            model = build_sam3_image_model(device=device, checkpoint_path=ckpt, load_from_HF=False,
+                                           enable_inst_interactivity=bool(job.get("owl_boxes")))
             model = model.to(device)
+        self.model = model
         self.proc = Sam3Processor(model, device=device,
                                   confidence_threshold=job["settings"]["confidence"])
         self.peak_gpu = 0
+
+    def box(self, state, box):
+        """D125: one mask from a box prompt (SAM 3's interactive head, as Add a missed object), or None."""
+        with contextlib.redirect_stdout(sys.stderr):
+            masks, scores, _ = self.model.predict_inst(state, box=np.array(box), multimask_output=False)
+        m = np.asarray(masks[0]) > 0
+        return (m, float(scores[0])) if m.any() else None
 
     def set_image(self, image):
         with contextlib.redirect_stdout(sys.stderr):
@@ -87,7 +97,27 @@ def make_predictor(job: dict):
     return SamPredictor(job)
 
 
-def label_frame(pred, image, units: list[dict], settings: dict) -> dict[str, dict]:
+def _iou(a: dict, b: dict) -> float:
+    i = tiles.intersection(a, b)
+    return i / (tiles.area(a) + tiles.area(b) - i) if i else 0.0
+
+
+def merge_sources(text: list[dict], boxed: list[dict], iou: float = 0.5) -> list[dict]:
+    """D125: SAM's text masks and its masks from OWL boxes, one unit: a pair with IoU >= iou is one object
+    (the text mask kept, source "both"); the rest keep their source ("text" or "box": to check in review)."""
+    out, used = [], set()
+    for t in text:
+        j = max(((_iou(t, b), k) for k, b in enumerate(boxed) if k not in used), default=(0.0, None))
+        if j[1] is not None and j[0] >= iou:
+            used.add(j[1])
+            out.append({**t, "source": "both"})
+        else:
+            out.append({**t, "source": "text"})
+    out += [{**b, "source": "box"} for k, b in enumerate(boxed) if k not in used]
+    return sorted(out, key=lambda d: -d["score"])
+
+
+def label_frame(pred, image, units: list[dict], settings: dict, boxes: list | None = None) -> dict[str, dict]:
     """All units on one upright image: whole if its longer side is at most tile_above_px,
     else in tiles (the image encoder runs once per tile, every prompt reuses it, D23).
     Returns {unit key: {"unit", "seconds", "dets"}}: objects after tile-edge duplicates and
@@ -117,9 +147,17 @@ def label_frame(pred, image, units: list[dict], settings: dict) -> dict[str, dic
                         found[u["key"]].append(det)
             secs[u["key"]] += time.perf_counter() - t + load / len(areas_whole)
     tile_units = [u for u in units if u not in areas_whole]
+    # D125: OWL's boxes (fractions of the image) in pixels, each with the object unit of its prompt
+    unit_of = {p: u for u in tile_units if u["kind"] == "object" for p in u["prompts"]}
+    px = [(unit_of[b[0]], b[0], [b[2][0] * W, b[2][1] * H, b[2][2] * W, b[2][3] * H])
+          for b in boxes or [] if b[0] in unit_of]
+    boxed = {u["key"]: [] for u in units}
+    no_text = bool(px) and settings.get("no_text")   # SAM page tick "Text" off: objects from boxes only
     for region in regions if tile_units else []:
         state = pred.set_image(image.crop(region) if tiled else image)
         for u in tile_units:
+            if no_text and u["kind"] == "object":
+                continue
             t = time.perf_counter()
             for prompt in u["prompts"]:
                 for mask, score in pred.find(state, prompt):
@@ -127,12 +165,27 @@ def label_frame(pred, image, units: list[dict], settings: dict) -> dict[str, dic
                     if det is not None:
                         found[u["key"]].append(det)
             secs[u["key"]] += time.perf_counter() - t
+        x0r, y0r, x1r, y1r = region
+        for u, prompt, (bx0, by0, bx1, by1) in px:   # a box goes to the tile holding its centre
+            cx, cy = (bx0 + bx1) / 2, (by0 + by1) / 2
+            if not (x0r <= cx < x1r and y0r <= cy < y1r):
+                continue
+            t = time.perf_counter()
+            got = pred.box(state, [max(bx0, x0r) - x0r, max(by0, y0r) - y0r, min(bx1, x1r) - x0r, min(by1, y1r) - y0r])
+            det = tiles.from_region(got[0], got[1], prompt, region) if got else None
+            if det is not None:
+                boxed[u["key"]].append(det)
+            secs[u["key"]] += time.perf_counter() - t
     smallest = settings.get("min_mask_area_px") or 0
     out = {}
     for u in units:
         dets = (tiles.union_by_prompt(found[u["key"]]) if u["kind"] == "area"
                 else [d for d in tiles.remove_duplicates(found[u["key"]], W, H)
                       if tiles.area(d) >= smallest])
+        if u["kind"] == "object" and px:   # D125: this frame has OWL boxes
+            box_dets = [d for d in tiles.remove_duplicates(boxed[u["key"]], W, H) if tiles.area(d) >= smallest]
+            # one source only (Text off): nothing to compare, so no mask is marked "to check"
+            dets = sorted(box_dets, key=lambda d: -d["score"]) if no_text else merge_sources(dets, box_dets)
         out[u["key"]] = {"unit": u, "seconds": secs[u["key"]], "dets": dets}
     return out
 
@@ -180,6 +233,10 @@ def main(job: dict) -> None:
     if job.get("device") == "mps":
         report_cpu_fallback()
     units = [{**u, "classes": {int(k): v for k, v in u["classes"].items()}} for u in job["units"]]
+    from app.screen import videos   # D125: OWL's boxes per frame (none for frames not made from OWL stills)
+    use_boxes = results.sources(folder)["owl_boxes"]   # the SAM page's "OWL boxes" tick
+    owl = {fr["file"]: videos.boxes_for_frame(folder, fr["file"]) if use_boxes else [] for fr in job["frames"]}
+    job = {**job, "owl_boxes": any(owl.values())}
     ctl = jw.listen()
     t = time.perf_counter()
     pred = make_predictor(job)
@@ -201,7 +258,8 @@ def main(job: dict) -> None:
             continue
         t = time.perf_counter()
         image = images.open_upright(Path(fr["path"])).convert("RGB")
-        done = label_frame(pred, image, todo, settings)
+        done = label_frame(pred, image, todo, results.frame_settings(folder, fr["file"], settings),
+                           owl.get(fr["file"]) or None)
         results.write_frame(folder, fr["file"], image.width, image.height, settings, done,
                             review_state.reviewed_ids(folder, fr["file"]))
         recs.append({**rec, "seconds": round(time.perf_counter() - t, 2),

@@ -44,7 +44,7 @@ def view(folder: Path, conn, frame: str, class_list: list[dict]) -> dict:
               "name": names.get(o["class_id"], "urchin (untagged)"),
               "colour": colour_of(o["class_id"]), "box": o["box"], "score": o["score"],
               "flag": o["flag"], "reviewed": o["reviewed"], "older": o["from_older_settings"],
-              "added": o["added"]} for o in fin["objects"]]
+              "added": o["added"], "to_check": o["to_check"], "source": o["source"]} for o in fin["objects"]]
     masks += [{"id": a["mask_id"], "kind": "area", "class_id": a["class_id"],
                "name": names.get(a["class_id"], "?"), "colour": colour_of(a["class_id"]),
                "box": a["box"], "reviewed": a["reviewed"]} for a in fin["areas"]]
@@ -60,6 +60,8 @@ def view(folder: Path, conn, frame: str, class_list: list[dict]) -> dict:
                                           key=lambda o: (o["box"][1], o["box"][0], o["mask_id"]))]
     return {"frame": frame, "width": fin["width"], "height": fin["height"],
             "state": state.frame_state(conn, frame), "untagged": fin["untagged"],
+            "to_check": [o["mask_id"] for o in sorted(fin["objects"], key=lambda o: (o["box"][1], o["box"][0]))
+                         if o["to_check"]],
             "masks": masks, "types": types, "order": order}
 
 
@@ -237,7 +239,12 @@ def totals(folder: Path, conn, class_list: list[dict]) -> list[dict]:
             for c in class_list if c["kind"] == "object"]
 
 
-ORDERS = ("most", "fewest")
+ORDERS = ("most", "fewest", "check")   # check: frames with masks to check first (D125)
+
+
+def to_check_count(folder: Path, conn, frame: str, class_list: list[dict]) -> int:
+    """D125: masks on this frame found by only SAM's text or only an OWL box, not yet reviewed."""
+    return sum(1 for o in state.final(folder, conn, frame, class_list)["objects"] if o["to_check"])
 
 
 def filter_order(folder: Path, conn, class_list: list[dict], has: list[int], order: str = "") -> list[dict]:
@@ -262,7 +269,11 @@ def filter_order(folder: Path, conn, class_list: list[dict], has: list[int], ord
             continue
         groups = {obj[i]["sam_group"] for i in want if obj[i].get("sam_group")}
         rows.append({**f, "count": sum(counts.get(i, 0) for i in want) + sum(units.get(g, 0) for g in groups)})
-    if order in ORDERS:
+    if order == "check":
+        for r in rows:
+            r["to_check"] = to_check_count(folder, conn, r["file"], class_list)
+        rows.sort(key=lambda r: (-r["to_check"], r["file"]))
+    elif order in ORDERS:
         rows.sort(key=lambda r: (r["count"] if order == "fewest" else -r["count"], r["file"]))
     return rows
 

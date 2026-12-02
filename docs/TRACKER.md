@@ -285,14 +285,17 @@ start it again, resume: the frame counter continues with no frame repeated or sk
 start 2 minutes ahead with "Keep laptop awake" on, wait, read the summary page.
 **Needs:** S3 (done).
 
-### SO — OWL boxes → SAM flow  `[ ]`  (spec: docs/OWL_FLOW_SPEC.md, approved by Nick 2026-12-01; build after the Dec 3 reset)
-- [~] Classes page + saved class sets: page, save / load, built-in "Reef Check simplified" (builder 12, bite 1)
-- [ ] built-in "Reef Check v10" set, read from the RCCA manual 10th ed. (not typed from memory)
-- [~] OWL screen stores OWL boxes (box head, GPU by the job device) (builder 12, bite 2)
-- [ ] OWL screen page: video list (include / exclude, sort by site / date / diver from file names), estimate
-- [ ] Review boxes (optional): list + viewer like Review labels
-- [ ] SAM from OWL boxes + text prompts; "to check" marks and order on Review labels
-- [~] job bar on every page (UI_BRIEF §1) (builder 13)
+### SO — OWL boxes → SAM flow  `[~]`  (spec: docs/OWL_FLOW_SPEC.md, approved by Nick 2026-12-01)
+- [x] Classes page + saved class sets: page, save / load, built-in "Reef Check simplified" (PR 228)
+- [~] built-in "Reef Check v10" set, read from the RCCA manual 10th ed. (not typed from memory): 79 classes, Tables 3-5 (combined PR)
+- [x] OWL screen stores OWL boxes (box head, GPU by the job device) (PR 229). Cost: the first screen after it redoes every screened video (index key gains box_min), about 0.2 × footage
+- [~] OWL screen page: video list (include / exclude, sort by site / date / diver from file names), estimate, Run (combined PR)
+- [~] Make frames: OWL stills with boxes become kept frames through the Extract job (combined PR)
+- [~] Review boxes (optional): list + viewer like Review labels; edits beside stills.jsonl, an edit after SAM makes that class stale (D125c) (combined PR)
+- [~] SAM from OWL boxes + text prompts on frames made from OWL stills; masks marked both / text / box (combined PR)
+- [~] "to check" (text- or box-only masks): marks, Tab first, "to check first" order on Review labels (combined PR)
+- [~] SAM page ticks (OWL boxes / text prompts); both on by default (D125b) (combined PR)
+- [x] job bar on every page (UI_BRIEF §1) (PR 237)
 
 ### S5 — Review labels and export  `[ ]`
 **Goal:** spec stage 6 and all outputs; the spec's acceptance criteria pass on Nick's videos.
