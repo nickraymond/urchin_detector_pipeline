@@ -89,3 +89,19 @@ def frame_samples(folder: Path, videos: list[dict], prompts: list[str]) -> list[
                                                      for b in s.get("boxes") or []):
                 out.append({"video": v, "t": float(s["t"])})
     return out
+
+
+FRAME = re.compile(r"^.+_(?P<code>[0-9a-f]{6})_(?P<ms>\d+)\.jpg$")
+
+
+def boxes_for_frame(folder: Path, frame: str) -> list[list]:
+    """OWL's boxes (score >= BOX_THRESHOLD) of the still a frame was made from (Make frames: the frame name
+    is <stem>_<code>_<ms>.jpg), as [prompt, score, [x0, y0, x1, y1] fractions]; [] for any other frame."""
+    m = FRAME.match(frame)
+    if not m:
+        return []
+    ms = int(m["ms"])
+    for s in index.read_stills(folder, m["code"]):
+        if s.get("status") == "screened" and round(float(s["t"]) * 1000) == ms:
+            return [b for b in s.get("boxes") or [] if b[1] >= BOX_THRESHOLD]
+    return []

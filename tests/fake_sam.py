@@ -25,6 +25,27 @@ class FakePredictor:
         return [(labels == i, 0.9 - i / 100) for i in range(1, n + 1)]
 
 
+def _box_blob(a, box):
+    """The largest pure-colour blob inside an int box of array `a`, or None (the fakes' box prompt)."""
+    x0, y0, x1, y1 = (int(round(v)) for v in box)
+    best = None
+    for colour in COLOURS.values():
+        labels, n = ndimage.label(np.abs(a - colour).sum(axis=2) < 30)
+        for i in range(1, n + 1):
+            m = labels == i
+            inside = m[y0:y1, x0:x1].sum()
+            if inside and inside == m.sum() and (best is None or inside > best.sum()):
+                best = m
+    return best
+
+
+class FakeBoxPredictor(FakePredictor):
+    """D125: also answers OWL box prompts (SAM's interactive head): the blob inside the box."""
+    def box(self, state, box):
+        m = _box_blob(state, box)
+        return (m, 0.88) if m is not None else None
+
+
 class FakeClickPredictor:
     """Add a missed object (S5 bite 5): the blob of one pure colour under the click, or the
     largest such blob inside the box; None on water."""
