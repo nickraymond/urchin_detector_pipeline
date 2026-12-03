@@ -78,12 +78,12 @@ def test_make_frames_is_refused_on_a_project_that_already_has_frames(tmp_path, m
     client.post("/p/p/owl/run")
     assert wait_for(lambda: status(client)["job"].get("state") == "done", 60), status(client)
     conn = sqlite3.connect(folder / "state.sqlite")
-    conn.execute("INSERT INTO frames (file, video, timestamp_ms, status) VALUES ('a_000000_1.jpg', 'v', 1, 'kept')")
-    conn.commit()
+    n = conn.execute("SELECT COUNT(*) FROM frames").fetchone()[0]           # Run OWL made them (D125g)
     conn.close()
+    assert n
     r = client.post("/p/p/owl/frames", follow_redirects=False)
     assert "new+project" in r.headers["location"]
     conn = sqlite3.connect(folder / "state.sqlite")
-    assert conn.execute("SELECT COUNT(*) FROM frames").fetchone()[0] == 1          # untouched
+    assert conn.execute("SELECT COUNT(*) FROM frames").fetchone()[0] == n          # untouched
     conn.close()
     assert not client.get("/p/p/extract/status").json().get("job")                 # no Extract job queued

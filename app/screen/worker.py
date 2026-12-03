@@ -138,7 +138,53 @@ def main() -> None:
               f"wall {d['wall_s']} s for {v['duration_s']:.0f} s of video", flush=True)
     s = index.summary(folder, job["videos"])
     ratio = f", {s['ratio']:.2f}x footage time" if s["ratio"] is not None else ""
-    jw.emit("done", message=f"{s['done']} videos screened, {s['stills']} stills{ratio}")
+    made = ""
+    if job.get("make_frames"):   # D125g: Run OWL also makes the frames (no separate Make frames step)
+        n = make_frames(job, ctl)
+        if n is None:
+            jw.emit("paused")
+            return
+        made = f", {n[0]} frames ({n[1]} with boxes, {n[2]} empty)"
+    jw.emit("done", message=f"{s['done']} videos screened, {s['stills']} stills{ratio}{made}")
+
+
+def make_frames(job: dict, ctl) -> tuple[int, int, int] | None:
+    """The stills with boxes plus ~10 % empty ones become frames at full size from the original video, through
+    Extract's own code (resume, one file per frame). The plan also lists every timed frame the project already
+    has, so no frame is ever moved out (D125a's concern); OWL stills skip the blur / duplicate drop (D125d)."""
+    from app import db
+    from app.screen import videos as owl_videos
+    from app.stages import extract
+    folder = Path(job["folder"])
+    boxed = owl_videos.frame_samples(folder, job["videos"], job["prompts"])
+    empty = owl_videos.empty_samples(folder, job["videos"], job["prompts"])
+    from app.stages import ingest
+    conn = db.connect(folder / "state.sqlite")
+    try:   # every timed frame the project has, of any added video, stays in the plan: none is ever moved out
+        by_path = {v["path"]: {"path": v["path"], "path_code": v["path_code"]} for v in ingest.added(conn)}
+        rows = conn.execute("SELECT video, timestamp_ms FROM frames WHERE timestamp_ms IS NOT NULL").fetchall()
+    finally:
+        conn.close()
+    have = [{"video": by_path[r[0]], "t": r[1] / 1000} for r in rows if r[0] in by_path]
+    if len(have) < len(rows):   # a frame of a video no longer added: Extract would move it out, so do nothing
+        print(f"{len(rows) - len(have)} frames belong to videos no longer added; frames not made", flush=True)
+        return (0, len(boxed), len(empty))
+    seen, samples = set(), []
+    for smp in boxed + empty + have:
+        k = (smp["video"]["path_code"], round(smp["t"] * 1000))
+        if k not in seen:
+            seen.add(k)
+            samples.append(smp)
+    n = len(samples)
+    jw.emit("item", i=0, n=n, name="making frames", counts={})
+
+    def item(i, n_, name, new):
+        jw.emit("item", i=i, n=n_, name=name, new=new, counts={"new": int(new)})
+    new = extract.run(folder, samples, blur_percent=0, duplicate_distance=0,
+                      should_pause=ctl.pause_requested, on_item=item)
+    if new is None:
+        return None
+    return (len(boxed) + len(empty), len(boxed), len(empty))
 
 
 if __name__ == "__main__":

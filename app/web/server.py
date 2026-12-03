@@ -805,7 +805,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                     jc.cancel(old["id"])
                 except JobError:
                     pass
-            jc.submit("screen", p, project=str(info["folder"]))
+            jc.submit("screen", {**p, "make_frames": True}, project=str(info["folder"]))   # D125g: frames too
             return back()
         return with_project(request, name, work)
 
