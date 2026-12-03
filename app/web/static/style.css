@@ -283,3 +283,50 @@ header a.job-bar { font-weight: 400; font-size: 14px; display: inline-flex; alig
 .viewer .v-review canvas.rv-closeup { display: block; width: 100%; height: auto; background: #111; }
 #rb-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 4px; border-radius: 2px; }
 #rb-list tr.done td { color: #777; }
+
+/* ===== Nereus style (Nick 2026-12-02: round 2 option 2, Fuchsia; DESIGN D125f) =====
+   Light grey ground, square edges, 1 px rules, no cards; fuchsia for actions and "running", teal for done.
+   System fonts only (D12): SF Pro / Inter-like text, SF Mono for labels and numbers. */
+:root { --bg: #f3f3f5; --ink: #141414; --mut: #6b6b70; --rule: #dcdce1; --pri: #c026d3; --pri-ink: #fff;
+  --tint: #fae5fc; --ok: #0f9f8c; --ok-tint: #d6f2ed; --side: #f3f3f5;
+  --sans: Inter, -apple-system, "SF Pro Text", system-ui, sans-serif;
+  --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace; }
+body { font-family: var(--sans); background: var(--bg); color: var(--ink); font-variant-numeric: tabular-nums; }
+header { background: var(--bg); border-bottom: 1px solid var(--rule); padding: 0 0 0 20px; height: 52px; }
+header > a:first-child { color: var(--ink); font-weight: 700; font-size: 15px; display: inline-flex; align-items: center; gap: 9px; }
+header > a:first-child::before { content: ""; width: 16px; height: 16px; background: conic-gradient(#e0218a 0 33%, #7c3aed 0 66%, #0f9f8c 0); }
+#job-bar { align-self: stretch; display: flex; align-items: center; }
+header a.job-bar { color: var(--ink); font: 12px var(--mono); text-transform: uppercase; letter-spacing: .03em;
+  border-left: 1px solid var(--rule); height: 100%; padding: 0 20px; gap: 12px; }
+.job-bar progress { appearance: none; -webkit-appearance: none; height: 4px; width: 120px; border: 0; background: var(--rule); }
+.job-bar progress::-webkit-progress-bar { background: var(--rule); }
+.job-bar progress::-webkit-progress-value { background: var(--pri); }
+.job-bar .jb-what { font-weight: 500; }
+main { margin-top: 26px; }
+h1 { font-weight: 600; font-size: 30px; letter-spacing: -.01em; margin: 0 0 6px; }
+h2 { font-weight: 600; letter-spacing: -.01em; }
+a { color: var(--ink); text-underline-offset: 3px; }
+button:not([class*="rv-"]):not([class^="v-"]), .button { font: 600 14px var(--sans); border: 1px solid #bdbdc3; background: #fff; color: var(--ink);
+  padding: 8px 16px; border-radius: 0; cursor: pointer; }
+button.primary:not([class*="rv-"]), .button.primary { background: var(--pri); border-color: var(--pri); color: var(--pri-ink); }
+button.small { font-size: 12px; padding: 3px 10px; }
+button:disabled { opacity: .45; cursor: default; }
+input, select, textarea { font: 14px var(--sans); border: 1px solid #bdbdc3; border-radius: 0; padding: 6px 8px; background: #fff; }
+table { background: transparent; }
+th { font: 500 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--mut); border-bottom: 1px solid var(--rule); }
+td { border-bottom: 1px solid var(--rule); }
+.hint, .note { color: var(--mut); }
+.totals { background: transparent; border-left: 3px solid var(--pri); }
+.warning { background: var(--tint); border: 0; border-left: 3px solid var(--pri); border-radius: 0; }
+.problem, .error { border-radius: 0; }
+.state-done td:nth-child(3) { color: var(--ok); }
+.state-in-progress td:nth-child(3) { color: var(--pri); }
+/* the project step rail (left; Render-style) */
+.shell { display: grid; grid-template-columns: 220px 1fr; min-height: calc(100vh - 53px); }
+.shell > main { margin: 26px 0; max-width: 1280px; padding: 0 28px; width: 100%; box-sizing: border-box; }
+.rail { border-right: 1px solid var(--rule); padding: 8px 0; background: var(--side); }
+.rail .grp { font: 500 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--mut); padding: 14px 18px 6px; }
+.rail a { display: flex; gap: 10px; align-items: baseline; padding: 8px 18px; text-decoration: none; border-left: 3px solid transparent; }
+.rail a b { font: 500 11px var(--mono); color: var(--mut); width: 18px; }
+.rail a.on { background: var(--tint); border-left-color: var(--pri); font-weight: 600; }
+.rail .old { font-size: 13px; color: var(--mut); }
