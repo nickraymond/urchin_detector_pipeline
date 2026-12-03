@@ -166,3 +166,29 @@ def test_tab_moves_only_the_closeup():
     from pathlib import Path
     js = (Path(__file__).parents[1] / "app" / "web" / "static" / "reviewboxes.js").read_text()
     assert "viewerFocus" not in js and 'if (k === "Tab") nextBox();' in js
+
+
+def test_thumbnails_come_from_the_made_frame_without_decoding_the_video(tmp_path, monkeypatch):
+    """D125q (Nick: Review boxes thumbnails took 3-7 s each): a still that Run OWL made into a frame is shown from that
+    frame file (JPEG draft decode), so ffmpeg never runs for it; a still with no frame is scaled by ffmpeg itself."""
+    from app.stages import extract
+    from tests.test_screen import code_of, project, status, wait_for
+    client, lib, folder = project(tmp_path, monkeypatch, hook="tests.fake_owl:FakeOwlBoxes")
+    client.post("/p/p/owl/run")
+    assert wait_for(lambda: status(client)["job"].get("state") == "done", 60), status(client)
+    code = code_of(folder)
+    page = client.get("/p/p/owl/boxes").text
+    t = float(page.split('data-t="')[1].split('"')[0])
+    assert extract.find_file(folder, extract.frame_name(str(lib / "a.MP4"), code, t))   # Run OWL made its frame
+
+    def no_ffmpeg(*a, **k):
+        raise AssertionError("ffmpeg ran for a still that has a frame")
+    monkeypatch.setattr(extract, "grab", no_ffmpeg)
+    monkeypatch.setattr(extract, "grab_small", no_ffmpeg)
+    small = client.get(f"/p/p/owl/boxes/image?code={code}&t={t}&w=320")
+    assert small.status_code == 200 and small.content[:2] == b"\xff\xd8"
+    from PIL import Image
+    import io
+    assert max(Image.open(io.BytesIO(small.content)).size) <= 320
+    full = client.get(f"/p/p/owl/boxes/image?code={code}&t={t}")
+    assert full.status_code == 200 and full.content[:2] == b"\xff\xd8"

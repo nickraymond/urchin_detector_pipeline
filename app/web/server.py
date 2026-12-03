@@ -840,6 +840,31 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             if not ok:
                 return PlainTextResponse("not found", status_code=404)
             out = box_review.path(info["folder"], code).parent / "img" / f"{code}_{box_review.ms(t)}.jpg"
+            # D125q (Nick: thumbnails took 3-7 s each): the frame Run OWL made from this still is the same picture
+            # at full size, already on disk; use it instead of decoding the 4K video again
+            frame = extract.find_file(info["folder"], extract.frame_name(video["path"], code, float(t)))
+            if w == 320:   # the thumbnail grid (flow mock v5): a small copy, cached beside the full one
+                small = out.with_name(out.stem + "_320.jpg")
+                if not small.is_file():
+                    from PIL import Image
+                    src = frame or (out if out.is_file() else None)
+                    try:
+                        if src:
+                            with Image.open(src) as im:
+                                im.draft("RGB", (320, 320))   # JPEG decodes at 1/8 size: ~0.02 s for 4K
+                                im = im.convert("RGB")
+                        else:
+                            im = extract.grab_small(video["path"], float(t))
+                    except (OSError, RuntimeError) as e:
+                        return PlainTextResponse(str(e), status_code=500)
+                    im.thumbnail((320, 320))
+                    small.parent.mkdir(parents=True, exist_ok=True)
+                    tmp = small.with_name(small.stem + ".tmp.jpg")
+                    im.save(tmp, quality=80)
+                    os.replace(tmp, small)
+                return FileResponse(small, media_type="image/jpeg")
+            if frame and not out.is_file():
+                return FileResponse(frame, media_type="image/jpeg")
             if not out.is_file():
                 try:
                     im = extract.grab(video["path"], float(t))
@@ -849,16 +874,6 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 tmp = out.with_name(out.stem + ".tmp.jpg")
                 im.save(tmp, quality=90)
                 os.replace(tmp, out)
-            if w == 320:   # the thumbnail grid (flow mock v5): a small copy, cached beside the full one
-                small = out.with_name(out.stem + "_320.jpg")
-                if not small.is_file():
-                    from PIL import Image
-                    with Image.open(out) as im:
-                        im.thumbnail((320, 320))
-                        tmp = small.with_name(small.stem + ".tmp.jpg")
-                        im.save(tmp, quality=80)
-                    os.replace(tmp, small)
-                return FileResponse(small, media_type="image/jpeg")
             return FileResponse(out, media_type="image/jpeg")
         return with_project(request, name, work)
 

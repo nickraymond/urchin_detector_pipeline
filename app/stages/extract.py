@@ -125,6 +125,19 @@ def grab(video_path: str, t: float) -> Image.Image:
         return im.convert("RGB")
 
 
+def grab_small(video_path: str, t: float, width: int = 320) -> Image.Image:
+    """grab(), scaled to `width` by ffmpeg itself (no full-size image on the pipe): thumbnails of stills that have no
+    frame file (D125q)."""
+    r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", video_path, "-frames:v", "1",
+                        "-vf", f"scale={width}:-2", "-f", "image2pipe", "-c:v", "ppm", "-"],
+                       capture_output=True, timeout=120)
+    if r.returncode != 0 or not r.stdout.startswith(b"P6"):
+        raise RuntimeError(f"ffmpeg could not read a frame at {t:.2f} s of {video_path}: "
+                           f"{r.stderr.decode(errors='replace').strip()[-300:] or 'no data'}")
+    with Image.open(io.BytesIO(r.stdout)) as im:
+        return im.convert("RGB")
+
+
 def blur_score(im: Image.Image) -> float:
     """Variance of the Laplacian on a 1024 px wide grey copy: higher = sharper."""
     h = max(1, round(BLUR_WIDTH * im.height / im.width))
