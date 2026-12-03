@@ -174,6 +174,7 @@ def label_frame(pred, image, units: list[dict], settings: dict, boxes: list | No
           for b in boxes or [] if b[0] in unit_of]
     boxed = {u["key"]: [] for u in units}
     no_text = bool(px) and settings.get("no_text")   # SAM page tick "Text" off: objects from boxes only
+    wide = []   # D23c: OWL boxes that stick out of the tile holding their centre
     for region in regions if tile_units else []:
         state = pred.set_image(image.crop(region) if tiled else image)
         for u in tile_units:
@@ -191,12 +192,26 @@ def label_frame(pred, image, units: list[dict], settings: dict, boxes: list | No
             cx, cy = (bx0 + bx1) / 2, (by0 + by1) / 2
             if not (x0r <= cx < x1r and y0r <= cy < y1r):
                 continue
+            if tiled and not (x0r <= bx0 and y0r <= by0 and bx1 <= x1r and by1 <= y1r):
+                wide.append((u, prompt, (bx0, by0, bx1, by1)))   # D23c: sticks out of its tile: own region below
+                continue
             t = time.perf_counter()
             got = pred.box(state, [max(bx0, x0r) - x0r, max(by0, y0r) - y0r, min(bx1, x1r) - x0r, min(by1, y1r) - y0r])
             det = tiles.from_region(got[0], got[1], prompt, region) if got else None
             if det is not None:
                 boxed[u["key"]].append(det)
             secs[u["key"]] += time.perf_counter() - t
+    for u, prompt, (bx0, by0, bx1, by1) in wide:   # D23c: one region holding the whole box, so SAM sees it uncut
+        t = time.perf_counter()
+        box = [int(bx0), int(by0), int(min(W, bx1 + 1)), int(min(H, by1 + 1))]
+        reg = tiles.relook_region({"box": box, "region": (0, 0, W, H)}, W, H, settings["tile_px"])
+        state = pred.set_image(image.crop(reg))
+        got = pred.box(state, [max(bx0, reg[0]) - reg[0], max(by0, reg[1]) - reg[1],
+                               min(bx1, reg[2]) - reg[0], min(by1, reg[3]) - reg[1]])
+        det = tiles.from_region(got[0], got[1], prompt, reg) if got else None
+        if det is not None:
+            boxed[u["key"]].append(det)
+        secs[u["key"]] += time.perf_counter() - t
     smallest = settings.get("min_mask_area_px") or 0
     out, looks = {}, {u["key"]: 0 for u in units}
     for u in units:
