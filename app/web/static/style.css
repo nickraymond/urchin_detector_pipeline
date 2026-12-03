@@ -419,6 +419,7 @@ details.more > summary { cursor: pointer; font: 500 12px var(--mono); letter-spa
 .rg-row1 .run:first-of-type { margin-left: 0; } .rg-row1 .rb-tools { margin-left: auto; }
 .rg-filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
 .rg-filters .lbl { margin: 0 0 0 8px; } .rg-filters .lbl:first-child { margin-left: 0; }
+p.rg-filters, form.rg-filters { margin-bottom: 0; }
 .rb-tools, .rb-tools button, .rb-tools .est { white-space: nowrap; flex-shrink: 0; }
 #export-top .run:first-of-type { margin-left: 0; } #export-files { width: auto; margin-left: auto; }
 

@@ -54,7 +54,7 @@ def test_make_frames_extracts_the_stills_with_boxes(tmp_path, monkeypatch):
     expect = [s["t"] for s in stills if s["status"] == "screened" and any(b[1] >= 0.30 for b in s["boxes"])]
     assert [w["t"] for w in want] == expect
     page = client.get("/p/p/owl").text
-    assert f"of {len(expect)} stills left to check" in page                  # the Review line (flow mock v5)
+    assert f"of {len(expect)} frames</span>" in page                          # the Review line (Nick 2026-12-03: "N of M frames")
     assert expect, "the fake's boxes (red level) should pass 0.30 on testsrc"
     client.post("/p/p/owl/frames")
     def done():
@@ -110,3 +110,15 @@ def test_videos_are_added_on_the_videos_owl_page(tmp_path):
     assert 'id="owl-videos"' in page and '<span class="st done">added</span>' in page
     page = client.get("/p/p/owl").text                       # videos in the project: the picker waits for Add videos
     assert 'id="pick-videos"' not in page and 'href="?add=1#add"' in page
+
+
+def test_step_pages_put_filters_on_a_sub_line_under_the_main_action():
+    """Nick 2026-12-03 (point 5): "the primary action of review or run is always on top, then filtering is a sub-line
+    below that": Videos + OWL's Sort and Frames + SAM's Prompts sit in the band under Run, before any table."""
+    from pathlib import Path
+    t = Path(__file__).parents[1] / "app" / "web" / "templates"
+    owl, sam = (t / "owl.html").read_text(), (t / "labeling.html").read_text()
+    assert owl.index('id="owl-run"') < owl.index('id="owl-sort"') < owl.index('id="owl-videos"')
+    assert 'class="rg-filters" id="owl-sort"' in owl and "stills left to check" not in owl
+    assert sam.index(">Run SAM</button>") < sam.index('id="sources"') < sam.index('id="sam-classes"')
+    assert 'class="rg-filters" id="sources"' in sam
