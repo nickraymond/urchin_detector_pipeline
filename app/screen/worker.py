@@ -144,7 +144,8 @@ def main() -> None:
         if n is None:
             jw.emit("paused")
             return
-        made = f", {n[0]} frames ({n[1]} with boxes, {n[2]} empty)"
+        made = (", frames not made: this project has frames from clips or Extract (use a new project)" if n[1] < 0
+                else f", {n[0]} frames ({n[1]} with boxes, {n[2]} empty)")
     jw.emit("done", message=f"{s['done']} videos screened, {s['stills']} stills{ratio}{made}")
 
 
@@ -165,10 +166,15 @@ def make_frames(job: dict, ctl) -> tuple[int, int, int] | None:
         rows = conn.execute("SELECT video, timestamp_ms FROM frames WHERE timestamp_ms IS NOT NULL").fetchall()
     finally:
         conn.close()
-    have = [{"video": by_path[r[0]], "t": r[1] / 1000} for r in rows if r[0] in by_path]
-    if len(have) < len(rows):   # a frame of a video no longer added: Extract would move it out, so do nothing
-        print(f"{len(rows) - len(have)} frames belong to videos no longer added; frames not made", flush=True)
-        return (0, len(boxed), len(empty))
+    conn = db.connect(folder / "state.sqlite")
+    try:
+        foreign = owl_videos.foreign_frames(folder, conn)   # D125a: never re-filter or move clip frames
+    finally:
+        conn.close()
+    if foreign:
+        print(f"{foreign} frames come from clips / Extract or were filtered; frames not made", flush=True)
+        return (0, -1, -1)
+    have = [{"video": by_path[r[0]], "t": r[1] / 1000} for r in rows]
     seen, samples = set(), []
     for smp in boxed + empty + have:
         k = (smp["video"]["path_code"], round(smp["t"] * 1000))
