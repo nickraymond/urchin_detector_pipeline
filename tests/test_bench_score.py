@@ -198,6 +198,13 @@ def test_the_card_page_offers_scoring_and_shows_the_score(site):
     assert "<b>1 of 2 images</b>" in part and "only the images with complete outputs are scored" in part
     assert "1 step" in html and "3 of 90 values differ" in html and "4 of 5 matched (80.0 %)" in html
     assert html.count("0.500") == 8
+    # lead 8, card 64: a card scored on class 1 only (a class-1 model) rendered HTTP 500 ("0" was hard-coded)
+    sc = json.loads((folder / score.SCORE_NAME).read_text())
+    for side in ("board", "laptop_int8"):
+        sc["models"]["m"]["figures"][side] = {"classes": {"1": sc["models"]["m"]["figures"][side]["classes"]["0"]}}
+    (folder / score.SCORE_NAME).write_text(json.dumps(sc))
+    r = client.get(f"/bench/cards/{n}")
+    assert r.status_code == 200 and "<td>class 1</td>" in r.text and r.text.count("0.500") == 8
     r = client.post(f"/bench/cards/{n}/runs/20261129-000000-card99/score", follow_redirects=False)
     assert r.status_code == 303 and "error" in r.headers["location"]          # another card's run
     assert client.post(f"/bench/cards/{n}/runs/..%2F..%2Fx/score").status_code == 404    # never a path
