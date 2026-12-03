@@ -25,7 +25,7 @@ def test_estimate_through_the_page_keeps_its_results_and_times_five_frames(tmp_p
     client, folder = make_project(tmp_path, n=12)
     files = sorted(f"v_aaaaaa_{i}.png" for i in range(12))      # name order, as the app
     page = client.get("/p/p/labeling").text
-    assert "/labeling/estimate" in page and "Takes: not known yet: press Estimate" in page
+    assert "/labeling/estimate" in page and "Takes: not known yet: Time 5 frames" in page and ">Time 5 frames</button>" in page
     client.post("/p/p/labeling/estimate", data={})
     assert wait_for(lambda: status(client)["state"] == "done", 60)
     st = status(client)
@@ -39,8 +39,8 @@ def test_estimate_through_the_page_keeps_its_results_and_times_five_frames(tmp_p
     assert est["warmup"]["file"] == picked[0] and len(est["frames"]) == 5
     assert est["seconds_per_frame"] > 0
     page = client.get("/p/p/labeling").text
-    assert f"Estimate: <b>{est['seconds_per_frame']} s / frame</b>" in page
-    assert "<b>6 of 12</b>" in page and "from Estimate" in page
+    assert f"Timed: <b>{est['seconds_per_frame']} s / frame</b>" in page
+    assert "<b>6 of 12</b>" in page and "from 5 timed frames)" in page
     # bite 6 (Nick): how long, then when it finishes, then what runs (the table)
     assert page.index("Takes: about") < page.index("Finishes: about") < page.index('<table class="plan">')
     monkeypatch.setattr(label, "PREDICTOR", FAKE)
@@ -52,11 +52,34 @@ def test_an_estimate_goes_out_of_date_when_the_classes_change(tmp_path, monkeypa
     client, folder = make_project(tmp_path, n=8)
     client.post("/p/p/labeling/estimate", data={})
     assert wait_for(lambda: status(client)["state"] == "done", 60)
-    assert "from Estimate" in client.get("/p/p/labeling").text
+    assert "from 5 timed frames)" in client.get("/p/p/labeling").text
     text = (folder / "classes.yaml").read_text().replace("prompts: [fish]", "prompts: [rock]")
     assert client.post("/p/p/labeling/classes", data={"text": text}).status_code == 200
     page = client.get("/p/p/labeling").text
-    assert "made with other classes or settings" in page and "from Estimate" not in page
+    # D125m (Nick 2026-12-02): not thrown away: its 5 timed frames are rescaled to the classes now
+    assert "rescaled to these classes" in page and "Takes: about" in page and "made with other classes" not in page
+
+
+def test_unticking_a_class_lowers_the_time_at_once(tmp_path, monkeypatch):
+    """D125m (Nick: "unclicking one updates the time estimate since there is less to compute")."""
+    from app.sam import classes
+    monkeypatch.setattr(label, "PREDICTOR", SLOW)
+    client, folder = make_project(tmp_path, n=8)
+    client.post("/p/p/labeling/estimate", data={})
+    assert wait_for(lambda: status(client)["state"] == "done", 60)
+    units = classes.run_units(classes.read(folder)["data"]["classes"])
+    st = classes.read(folder)["data"]["settings"]
+    files = sorted(f"v_aaaaaa_{i}.png" for i in range(8))
+    est = label.read_estimate(folder)
+    # the 2 frames not timed yet, with every class, then with one class fewer
+    all_ = label.run_plan(folder, files, units, st, None, est)
+    fewer = label.run_plan(folder, files, units[1:], st, None, est)
+    assert all_["estimate_from"] == "estimate" and fewer["estimate_from"] == "rescaled"
+    assert all_["frames"] == fewer["frames"] == 2 and fewer["estimate_s"] > 0
+    # the rescale is a fixed cost per frame plus a cost per class run (the fake's classes cost ~0 s, so set them)
+    monkeypatch.setattr(label, "frame_costs", lambda folder, timed: (10.0, 5.0) if timed is est else None)
+    n = lambda us: label.run_plan(folder, files, us, st, None, est)["estimate_s"]
+    assert n(units[1:]) == 2 * 10 + 2 * 5 * (len(units) - 1) and n(units[2:]) == n(units[1:]) - 2 * 5
 
 
 def test_nothing_to_estimate_when_every_frame_is_current(tmp_path, monkeypatch):

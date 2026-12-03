@@ -32,7 +32,7 @@ def test_run_labels_every_kept_frame_then_only_a_new_class(tmp_path, monkeypatch
     client, folder = make_project(tmp_path)
     page = client.get("/p/p/labeling").text
     assert "<tr><td>urchin</td><td>4</td></tr>" in page
-    assert "Takes: not known yet: press Estimate" in page
+    assert "Takes: not known yet: Time 5 frames" in page
     assert run_and_wait(client) == "labeled 4 frames, 0 already current"
     assert all(results.read(folder, f"v_aaaaaa_{i}.png") for i in range(4))
     page = client.get("/p/p/labeling").text
