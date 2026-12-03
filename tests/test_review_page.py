@@ -322,3 +322,13 @@ def test_review_opens_on_thumbnails_and_a_frame_can_be_dropped(tmp_path):
     r = client.post("/p/p/review/act", json={"file": files[0], "key": "D"})
     assert r.status_code == 200 and r.json()["status"] == "rejected"
     assert client.post("/p/p/review/act", json={"file": "", "key": "Z"}).json()["status"] != "rejected"
+
+
+def test_review_names_the_classes_sam_did_not_mask(tmp_path):
+    """QE nit on 245: classes unticked on Frames + SAM are named on Review labels (D66: fully checked means looked for)."""
+    from app.sam import results
+    client, folder = labeled(tmp_path)
+    assert 'id="skipped-classes"' not in client.get("/p/p/labels").text
+    results.save_sources(folder, True, True, ["fish"])
+    page = client.get("/p/p/labels").text
+    assert 'id="skipped-classes"' in page and "<b>fish</b>" in page
