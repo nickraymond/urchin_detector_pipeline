@@ -9,8 +9,9 @@
 <form method="post" action="/p/{{ info.name }}/classes/sets/load" class="inline" id="set-load">
   <label>Set <select name="set_name">{% for s in sets %}<option value="{{ s.name }}">{{ s.name }}{% if s.built_in %} (built in){% endif %}</option>{% endfor %}</select></label>
   <button>Load</button></form>
-<form method="post" action="/p/{{ info.name }}/classes/sets/save" class="inline" id="set-save">
-  <input name="set_name" placeholder="set name" size="18"> <button>Save as set</button></form>
+<form method="post" action="/p/{{ info.name }}/classes/sets/save" class="inline" id="set-save"
+      onsubmit="if (window.classFormPayload) this.elements.data.value = window.classFormPayload()">
+  <input type="hidden" name="data"><input name="set_name" placeholder="set name" size="18"> <button>Save as set</button></form>
 {% include "_classes.html" %}
 <p><a href="/p/{{ info.name }}/classes" class="button">Reload from file</a></p>
 <script src="{{ static('classform.js') }}"></script>

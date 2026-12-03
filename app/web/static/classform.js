@@ -57,6 +57,7 @@
       return o;
     })};
   }
+  window.classFormPayload = () => JSON.stringify(payload());   // Save as set takes what is on screen (D125e)
   function post(url) {
     return fetch(url, {method: "POST", headers: {"Content-Type": "application/json"},
                        body: JSON.stringify(payload())})

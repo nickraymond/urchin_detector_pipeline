@@ -1307,10 +1307,12 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             request, cfg, info, note=note, error=error))
 
     @app.post("/p/{name}/classes/sets/save")
-    def classes_set_save(request: Request, name: str, set_name: str = Form("")):
+    def classes_set_save(request: Request, name: str, set_name: str = Form(""), data: str = Form("")):
+        """Save as set: the classes as shown on the page (`data`, the class form's edits, saved or not; D125e),
+        else the project's classes.yaml."""
         def work(cfg, info, conn):
             try:
-                class_sets.save_set(cfg.data_dir, info["folder"], set_name.strip())
+                class_sets.save_set(cfg.data_dir, info["folder"], set_name.strip(), data or None)
             except class_sets.SetError as e:
                 return RedirectResponse(f"/p/{name}/classes?" + urlencode({"error": str(e)}), status_code=303)
             return RedirectResponse(f"/p/{name}/classes?" + urlencode(
