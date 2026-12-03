@@ -61,7 +61,7 @@
   function post(url) {
     return fetch(url, {method: "POST", headers: {"Content-Type": "application/json"},
                        body: JSON.stringify(payload())})
-      .then(r => r.json().then(j => ({ok: r.ok, errors: j.errors || []})))
+      .then(r => r.json().then(j => ({ok: r.ok, errors: j.errors || [], note: j.note || ""})))
       .catch(() => ({ok: false, errors: [{row: null, setting: null,
                                           msg: "the app did not answer; is it still running?"}]}));
   }
@@ -71,7 +71,7 @@
   function save() {
     clearTimeout(timer);
     post(F.save).then(r => {
-      if (r.ok) { dirty = false; location.href = location.pathname + "?note=Saved+classes.yaml."; }
+      if (r.ok) { dirty = false; location.href = location.pathname + "?note=" + encodeURIComponent(r.note || "Saved classes.yaml."); }
       else { errors = r.errors; showErrors(); }
     });
   }
