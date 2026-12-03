@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Review labels · {{ info.name }}{% endblock %}
 {% block content %}
+{% import "_review_grid.html" as rg %}
 <h1>Review masks + labels</h1>
 {% if skipped %}<p class="warning" id="skipped-classes">Not masked by SAM (unticked on Frames + SAM): <b>{{ skipped | join(", ") }}</b>.
   Don't tick "fully checked" for them unless you looked for them yourself.</p>{% endif %}
@@ -19,27 +20,22 @@
 {% elif not any_frames %}
 <p>No labeled frames yet: run SAM on the <a href="/p/{{ info.name }}/labeling">Labeling page</a> first.</p>
 {% else %}
-{# D125p: the same band as every step page; keys show in the viewer's panel #}
-<div class="band" id="lg-top">
-  <div class="run"><button type="button" class="primary" id="next-todo"{% if not todo %} disabled{% endif %}>Review next</button>
-    <span class="est">{{ frames | length }} labeled frames · <b id="todo-count">{{ todo }}</b> to do</span></div>
-<form method="get" action="/p/{{ info.name }}/labels" class="inline" id="label-sort">
-  <p id="label-has"><span class="lbl">With</span> {% for c in class_list if c.kind == "object" %}<label><input type="checkbox" onchange="this.form.submit()" name="has" value="{{ c.id }}"{% if c.id in has %} checked{% endif %}> {{ c.name }}</label>&nbsp; {% endfor %}</p>
-  <p><label><span class="lbl">Order</span> <select name="sort" onchange="this.form.submit()">
+{% call rg.band(frames | rejectattr("accepted") | list | length, frames | length) %}
+  <span class="lbl">Class</span><select name="has" onchange="this.form.submit()"><option value="">all</option>{% for c in class_list if c.kind == "object" %}<option value="{{ c.id }}"{% if c.id in has %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select>
+  <span class="lbl">Order</span><select name="sort" onchange="this.form.submit()">
     <option value=""{% if not sort %} selected{% endif %}>by name</option>
     <option value="most"{% if sort == "most" %} selected{% endif %}>most objects first</option>
     <option value="fewest"{% if sort == "fewest" %} selected{% endif %}>fewest objects first</option>
     <option value="check"{% if sort == "check" %} selected{% endif %}>to check first</option>
     {% for c in class_list if c.kind == "object" %}<option value="sam-{{ c.id }}"{% if sort == "sam-" ~ c.id %} selected{% endif %}>most SAM objects first: {{ c.name }}</option>{% endfor %}
-  </select></label> <noscript><button class="small">Show</button></noscript></p></form>
-  <div class="run row rb-tools"><span class="est" id="lg-sel">0 selected</span>
-    <button type="button" id="lg-drop-sel" disabled>Drop selected <kbd>X</kbd></button>
-    <button type="button" id="lg-undo" disabled>Undo <kbd>Z</kbd></button></div>
-</div>
-{% if listed %}
-<p id="filter-note"><b>{{ frames | length }}</b> frames{% if has %} with {% for c in class_list if c.id in has %}{{ c.name }}{% if not loop.last %} and {% endif %}{% endfor %}{% endif %}.
-  <span class="hint">Objects = {% if has %}the ticked classes{% else %}every object class{% endif %} after review (an urchin type also counts untagged urchins); reload to re-sort after edits.</span></p>
-{% endif %}
+  </select>
+{% endcall %}
+{% call rg.grid("masks", "/p/" ~ info.name ~ "/", "accepted", "to do", "label-grid") %}
+  {% for f in frames %}{% set cap = ([[f.count ~ (" object" if f.count == 1 else " objects"), ""]] if f.count is defined else []) + ([[f.to_check ~ " to check", "masks found by one source only"]] if f.to_check else []) %}
+  {{ rg.tile(loop.index0, f.file, "/p/" ~ info.name ~ "/labeling/overlay/" ~ (f.file | urlencode), cap,
+             "accepted" if f.accepted else "to do", f.accepted) }}{% endfor %}
+{% endcall %}
+<details class="more"><summary>More</summary>
 {% if by_sam %}{% set b = by_sam %}
 <p id="sam-sort-note"><b>{{ b.class.name }}</b>: <b>{{ b.have }}</b> objects already on frames that count (accepted, fully
   checked for {{ b.class.name }}, split check not "no"), against the target of {{ b.target[0] }}–{{ b.target[1] }}.
@@ -51,16 +47,7 @@
   "Running" adds each frame's tagged {{ b.class.name }} not counted yet, from the top: what checking them in this
   order would give{% if b.class.sam_group %}; "up to +N" is the untagged urchins of those frames, which tagging may add{% endif %}. Nothing here
   changes a frame; "fully checked" is set in the viewer as before.</p>{% endif %}
-<div class="tgrid" id="label-grid">{% for f in frames %}
-  <div class="tile {{ 'done' if f.accepted else 'todo' }}" data-i="{{ loop.index0 }}" data-file="{{ f.file }}">
-    <div class="pic"><img src="/p/{{ info.name }}/labeling/overlay/{{ f.file | urlencode }}" alt="" loading="lazy">
-      <label class="sel" title="Select (Shift: a range)"><input type="checkbox"></label>
-      <button type="button" class="x" title="Drop this frame (moved to rejected/, never erased)">&times;</button></div>
-    <div class="cap"><span>{{ loop.index }}</span>{% if listed %}<span>{{ f.count }} objects</span>{% endif %}{% if f.to_check %}<span>{{ f.to_check }} to check</span>{% endif %}
-      <span class="st {{ 'done' if f.accepted else '' }}">{{ "accepted" if f.accepted else "to do" }}</span></div>
-  </div>{% endfor %}
-</div>
-<details class="more"><summary>List</summary>
+<h2>List</h2>
 <table class="stages" id="label-frames">
   <thead><tr><th>#</th><th>Frame</th><th>Status</th>{% if listed %}<th>Objects</th>{% endif %}{% if sort == "check" %}<th>To check</th>{% endif %}{% if by_sam %}<th>{{ by_sam.class.name }} objects</th><th>Counts now</th><th>Running</th>{% endif %}<th></th></tr></thead>
   <tbody>
@@ -75,7 +62,6 @@
   {% endfor %}
   </tbody>
 </table>
-</details>
 <h2>Running totals (accepted frames)</h2>
 <table class="data" id="label-totals">
   <thead><tr><th>Class</th><th>Objects</th><th>Frames</th><th>Toward 150</th><th>On split-no frames</th></tr></thead>
@@ -86,6 +72,7 @@
     <td class="n-no">{{ t.split_no }}</td></tr>{% endfor %}
   </tbody>
 </table>
+</details>
 
 <div class="viewer has-legend has-side" id="viewer" hidden>
   <button class="v-close" data-v="close" title="Close (Esc)">&times; Close</button>
@@ -174,6 +161,6 @@
   "colours": colours} | tojson }}</script>
 <script src="{{ static('viewer.js') }}"></script>
 <script src="{{ static('labelreview.js') }}"></script>
-<script src="{{ static('labelgrid.js') }}"></script>
+<script src="{{ static('reviewgrid.js') }}"></script>
 {% endif %}
 {% endblock %}

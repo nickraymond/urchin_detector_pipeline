@@ -412,10 +412,12 @@ details.more > summary { cursor: pointer; font: 500 12px var(--mono); letter-spa
 #sources { display: flex; gap: 14px; align-items: center; margin: 4px 0 14px; }
 #sources .lbl { margin: 0; }
 #owl-top .run:first-of-type { margin-left: 0; }   /* D125p: Run on the left, as Run SAM */
-#rb-top .run:first-of-type { margin-left: 0; } #rb-top .rb-tools { margin-left: auto; align-self: flex-end; }
-#rb-top table.form { margin: 0; } #rb-top table.form td { padding-bottom: 0; }
-#lg-top .run:first-of-type { margin-left: 0; } #lg-top .rb-tools { margin-left: auto; align-self: flex-end; }
-#label-sort p { margin: 0 0 6px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-#label-sort .lbl { margin: 0; }
+/* the review module's band (_review_grid.html): row 1 = Review next + its line, selection tools at the right;
+   row 2 = the filters on a sub-line (Nick 2026-12-03, point 5) */
+.rg-band { flex-direction: column; align-items: stretch; gap: 0; padding-bottom: 10px; }
+.rg-row1 { display: flex; align-items: flex-start; gap: 14px; }
+.rg-row1 .run:first-of-type { margin-left: 0; } .rg-row1 .rb-tools { margin-left: auto; }
+.rg-filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+.rg-filters .lbl { margin: 0 0 0 8px; } .rg-filters .lbl:first-child { margin-left: 0; }
 .rb-tools, .rb-tools button, .rb-tools .est { white-space: nowrap; flex-shrink: 0; }
 #export-top .run:first-of-type { margin-left: 0; } #export-files { width: auto; margin-left: auto; }

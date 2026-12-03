@@ -142,16 +142,9 @@
     }));
     const row = document.querySelector('#label-frames tr[data-file="' + CSS.escape(view.frame) + '"]');
     if (row) row.querySelector(".st").textContent = st.accepted ? "accepted" : "to do";
-    // Nick 2026-12-03: the thumbnail tile follows too (it kept saying "to do" after Accept)
-    const tile = document.querySelector('#label-grid .tile[data-file="' + CSS.escape(view.frame) + '"]');
-    if (tile && !tile.classList.contains("dropped")) {
-      tile.classList.toggle("done", st.accepted); tile.classList.toggle("todo", !st.accepted);
-      const s = tile.querySelector(".st");
-      s.textContent = st.accepted ? "accepted" : "to do"; s.classList.toggle("done", st.accepted);
-    }
+    // Nick 2026-12-03: the thumbnail tile and the "N of M frames" line follow (one call for both review pages)
     frames[at].accepted = st.accepted;
-    if (!document.getElementById("filter-note"))   // a filtered list holds only some frames
-      $("todo-count").textContent = frames.filter(f => !f.accepted).length;
+    if (window.reviewGrid) window.reviewGrid.mark(view.frame, st.accepted);
   }
   // never show a mask of another frame (Nick, 2026-11-30): the close-up is emptied first
   function clearCloseup(text) {
@@ -296,10 +289,7 @@
     const i = frames.findIndex((f, k) => !f.accepted && k > at);
     return i >= 0 ? i : frames.findIndex(f => !f.accepted);
   }
-  $("next-todo").addEventListener("click", () => {
-    const j = nextTodo();
-    if (j >= 0) open(j); else alert("Every frame is accepted.");
-  });
+  window.reviewOpen = open;   // the grid (reviewgrid.js) opens a frame here: a tile click or Review next
   // Enter (Nick, 2026-11-30, option B): accept; on an accepted frame, fully checked for every class;
   // when that is done too, the next frame to do
   async function enter() {

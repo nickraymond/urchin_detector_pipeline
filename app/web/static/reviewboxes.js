@@ -84,10 +84,8 @@
     const d = await r.json();
     if (!r.ok) { msg(d.error || "Not saved.", true); return; }
     s.checked = true;
-    const tile = document.querySelectorAll("#rb-list .tile")[at];   // the tiles are the stills, in order
-    if (tile) { tile.className = "tile done"; tile.querySelector(".st").textContent = "checked"; }
-    const tot = $("rb-totals").firstChild;   // "N stills · M to check"
-    if (tot) tot.textContent = stills.length + " stills · " + stills.filter(x => !x.checked).length + " to check ";
+    const tile = document.querySelector('.rgrid .tile[data-i="' + at + '"]');   // the tiles are the stills, in order
+    if (tile && window.reviewGrid) window.reviewGrid.mark(tile.dataset.file, true);   // the tile and the "N of M" line
     const next = stills.findIndex((x, j) => j > at && !x.checked);
     const any = next >= 0 ? next : stills.findIndex(x => !x.checked);
     if (any >= 0) window.viewerShow(any); else { checked = true; msg("All stills checked."); draw(); }
@@ -162,62 +160,6 @@
     e.preventDefault();
   });
 
-  const first = () => Math.max(0, stills.findIndex(s => !s.checked));
-  // the thumbnail grid: click opens the detailed view; × drops a still; select several and X; Z undoes the last drop
-  const grid = document.getElementById("rb-list"), tiles = () => Array.from(grid.querySelectorAll(".tile"));
-  let lastSel = -1;
-  const dropped = [];
-  const selected = () => tiles().filter(t => t.classList.contains("selected"));
-  function showSel() {
-    const n = selected().length;
-    $("rb-sel").textContent = n + " selected";
-    $("rb-drop-sel").disabled = !n;
-    $("rb-undo-drop").disabled = !dropped.length;
-  }
-  async function setDrop(tile, on) {
-    const s = stills[Number(tile.dataset.i)];
-    const r = await fetch(url("still", s), {method: "POST", headers: {"Content-Type": "application/json"},
-                                            body: JSON.stringify(on ? {drop: true} : {uncheck: true})});
-    if (!r.ok) return false;
-    tile.classList.toggle("dropped", on);
-    tile.classList.remove("selected", "done");
-    tile.querySelector(".sel input").checked = false;
-    tile.querySelector(".st").textContent = on ? "dropped" : "to check";
-    s.checked = on;
-    return true;
-  }
-  async function dropTiles(list) {
-    const done = [];
-    for (const t of list) if (await setDrop(t, true)) done.push(t);
-    if (done.length) dropped.push(done);
-    showSel();
-  }
-  grid.addEventListener("click", e => {
-    const t = e.target instanceof Element && e.target.closest(".tile");
-    if (!t) return;
-    const i = Number(t.dataset.i);
-    if (e.target.closest(".x")) { e.preventDefault(); dropTiles([t]); return; }
-    if (e.target.closest(".sel")) {
-      const on = t.querySelector(".sel input").checked;
-      if (e.shiftKey && lastSel >= 0) tiles().slice(Math.min(lastSel, i), Math.max(lastSel, i) + 1)
-        .forEach(x => { x.classList.toggle("selected", on); x.querySelector(".sel input").checked = on; });
-      else t.classList.toggle("selected", on);
-      lastSel = i; showSel(); return;
-    }
-    if (t.classList.contains("dropped")) return;
-    e.preventDefault(); window.openViewer(list, i);
-  });
-  $("rb-drop-sel").addEventListener("click", () => dropTiles(selected()));
-  $("rb-undo-drop").addEventListener("click", async () => {
-    const last = dropped.pop();
-    if (last) for (const t of last) await setDrop(t, false);
-    showSel();
-  });
-  document.addEventListener("keydown", e => {
-    if (!viewer.hidden || e.metaKey || e.ctrlKey || (e.target instanceof Element && e.target.closest("input:not([type=checkbox]), select, textarea"))) return;
-    if ((e.key === "x" || e.key === "X") && selected().length) { e.preventDefault(); dropTiles(selected()); }
-    else if ((e.key === "z" || e.key === "Z") && dropped.length) { e.preventDefault(); $("rb-undo-drop").click(); }
-  });
-  const nx = $("rb-next");
-  if (nx) nx.addEventListener("click", () => window.openViewer(list, first()));
+  // the grid (reviewgrid.js) opens a still here: a tile click or Review next
+  window.reviewOpen = i => window.openViewer(list, i);
 })();

@@ -1,0 +1,37 @@
+{# The review grid (review module, Nick 2026-12-03: "those review pages should be the same module, just showing the
+   different data sets"). Review boxes (OWL) and Review masks + labels (SAM) both use these two macros and
+   static/reviewgrid.js; only the data differs. Row 1: Review next with its "N of M frames" line, the selection
+   tools at the right. Row 2: the filters (Nick's point 5: filters on a sub-line under the main action).
+
+   band(todo, total): `caller()` gives the filter cells (label + select pairs) inside a GET form.
+   grid(kind, base, done_word, todo_word, grid_id): `caller()` gives the tiles (tile() below).
+   tile(i, key, src, cap, status, ...): cap = list of [text, title] pairs; no file or video names (Nick's point b). #}
+
+{% macro band(todo, total) %}
+<div class="band rg-band" id="rg-top">
+  <div class="rg-row1">
+    <div class="run"><button type="button" class="primary" id="rg-next"{% if not todo %} disabled{% endif %}>Review next</button>
+      <span class="est" id="rg-line"><b id="todo-count">{{ todo }}</b> of <span id="rg-total">{{ total }}</span> frames</span></div>
+    <div class="run row rb-tools"><span class="est" id="rg-sel">0 selected</span>
+      <button type="button" id="rg-drop-sel" disabled>Drop selected <kbd>X</kbd></button>
+      <button type="button" id="rg-undo" disabled>Undo <kbd>Z</kbd></button></div>
+  </div>
+  <form method="get" class="rg-filters" id="rg-filters">{{ caller() }}<noscript><button>Show</button></noscript></form>
+</div>
+{% endmacro %}
+
+{% macro grid(kind, base, done_word, todo_word, grid_id="review-grid") %}
+<div class="tgrid rgrid" id="{{ grid_id }}" data-kind="{{ kind }}" data-base="{{ base }}"
+     data-done="{{ done_word }}" data-todo="{{ todo_word }}">{{ caller() }}</div>
+{% endmacro %}
+
+{% macro tile(i, key, src, cap, status, done=False, dropped=False, boxes=None, colours={}) %}
+<div class="tile {{ 'dropped' if dropped else ('done' if done else 'todo') }}" data-i="{{ i }}" data-file="{{ key }}">
+  <div class="pic"><img src="{{ src }}" alt="" loading="lazy">
+    {%- if boxes %}<svg viewBox="0 0 1 1" preserveAspectRatio="none">{% for bx in boxes %}<rect x="{{ bx[2][0] }}" y="{{ bx[2][1] }}" width="{{ bx[2][2] - bx[2][0] }}" height="{{ bx[2][3] - bx[2][1] }}" stroke="{{ colours.get(bx[0], '#ffcc00') }}" vector-effect="non-scaling-stroke"/>{% endfor %}</svg>{% endif %}
+    <label class="sel" title="Select (Shift: a range)"><input type="checkbox"></label>
+    <button type="button" class="x" title="Drop (no frame; moved to rejected/, never erased)">&times;</button></div>
+  <div class="cap">{% for text, title in cap %}<span{% if title %} title="{{ title }}"{% endif %}>{{ text }}</span>{% endfor %}
+    <span class="st {{ 'done' if done and not dropped else '' }}">{{ "dropped" if dropped else status }}</span></div>
+</div>
+{% endmacro %}
