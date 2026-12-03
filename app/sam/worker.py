@@ -117,6 +117,27 @@ def merge_sources(text: list[dict], boxed: list[dict], iou: float = 0.5) -> list
     return sorted(out, key=lambda d: -d["score"])
 
 
+def relook(pred, image, dets: list[dict], settings: dict) -> tuple[list[dict], int]:
+    """D23b (Nick 2026-12-02, a fish's head cut off at a tile seam): an object mask still cut by an inner tile edge
+    after the seam merge is looked at again in a tile reaching past the cut (tiles.relook_region), where SAM sees the whole object. The new
+    mask of the same prompt that covers at least half of the cut one replaces it (unioned with it); otherwise the
+    cut mask stays. Returns (masks, tiles looked at again)."""
+    W, H = image.size
+    out, looks = list(dets), 0
+    for i in sorted(range(len(out)), key=lambda k: -tiles.area(out[k])):
+        d = out[i]
+        if not tiles.touches_inner_edge(d, W, H):
+            continue
+        reg = tiles.relook_region(d, W, H, settings["tile_px"])
+        looks += 1
+        state = pred.set_image(image.crop(reg))
+        new = [n for m, s in pred.find(state, d["prompt"]) if (n := tiles.from_region(m, s, d["prompt"], reg))]
+        best = max(new, key=lambda n: tiles.intersection(n, d), default=None)
+        if best is not None and tiles.intersection(best, d) >= 0.5 * tiles.area_in(d, reg) > 0:
+            out[i] = {**tiles.union_by_prompt([best, d])[0], "score": max(best["score"], d["score"]), "region": reg}
+    return out, looks
+
+
 def label_frame(pred, image, units: list[dict], settings: dict, boxes: list | None = None) -> dict[str, dict]:
     """All units on one upright image: whole if its longer side is at most tile_above_px,
     else in tiles (the image encoder runs once per tile, every prompt reuses it, D23).
@@ -179,9 +200,16 @@ def label_frame(pred, image, units: list[dict], settings: dict, boxes: list | No
     smallest = settings.get("min_mask_area_px") or 0
     out = {}
     for u in units:
-        dets = (tiles.union_by_prompt(found[u["key"]]) if u["kind"] == "area"
-                else [d for d in tiles.remove_duplicates(found[u["key"]], W, H)
-                      if tiles.area(d) >= smallest])
+        if u["kind"] == "area":
+            dets = tiles.union_by_prompt(found[u["key"]])
+        else:
+            dets = tiles.remove_duplicates(found[u["key"]], W, H)
+            if tiled and dets:   # D23b: masks cut at a tile seam, once more in a tile centred on them
+                t = time.perf_counter()
+                dets, _ = relook(pred, image, dets, settings)
+                dets = tiles.remove_duplicates(dets, W, H)
+                secs[u["key"]] += time.perf_counter() - t
+            dets = [d for d in dets if tiles.area(d) >= smallest]
         if u["kind"] == "object" and px:   # D125: this frame has OWL boxes
             box_dets = [d for d in tiles.remove_duplicates(boxed[u["key"]], W, H) if tiles.area(d) >= smallest]
             # one source only (Text off): nothing to compare, so no mask is marked "to check"
