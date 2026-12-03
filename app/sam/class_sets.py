@@ -24,17 +24,19 @@ def saved_dir(data_dir: Path) -> Path:
 
 
 def list_sets(data_dir: Path) -> list[dict]:
-    """[{name, built_in}], built-in sets first, each group by name."""
-    out = [{"name": p.stem, "built_in": True} for p in sorted(sidecars.real(BUILT_IN.glob("*.yaml")))]
+    """[{name, built_in, edited}], built-in sets first, each group by name. A built-in set Nick edited (saved under
+    its name, D125k) is listed once, as edited: the saved copy is the one loaded."""
     d = saved_dir(data_dir)
-    out += [{"name": p.stem, "built_in": False} for p in sorted(sidecars.real(d.glob("*.yaml")))] if d.is_dir() else []
-    return out
+    saved = [p.stem for p in sorted(sidecars.real(d.glob("*.yaml")))] if d.is_dir() else []
+    built = [p.stem for p in sorted(sidecars.real(BUILT_IN.glob("*.yaml")))]
+    return ([{"name": n, "built_in": True, "edited": n in saved} for n in built]
+            + [{"name": n, "built_in": False, "edited": False} for n in saved if n not in built])
 
 
 def _path(data_dir: Path, name: str) -> Path:
     if not NAME.match(name or ""):
         raise SetError("A set name is 1-60 letters, digits, spaces, dots, dashes or underscores.")
-    for p in (BUILT_IN / f"{name}.yaml", saved_dir(data_dir) / f"{name}.yaml"):
+    for p in (saved_dir(data_dir) / f"{name}.yaml", BUILT_IN / f"{name}.yaml"):   # an edited built-in set first
         if p.is_file():
             return p
     raise SetError(f"No class set named {name!r}.")
@@ -43,11 +45,11 @@ def _path(data_dir: Path, name: str) -> Path:
 def save_set(data_dir: Path, folder: Path, name: str, shown: str | None = None) -> Path:
     """Save set `name` (a saved set of that name is replaced): the classes as shown on the Classes page when
     `shown` is given (the class form's JSON {settings, classes}, checked as a save would be), else the project's
-    classes.yaml. The project's own file is not changed."""
+    classes.yaml. The project's own file is not changed. A built-in set's name is allowed (Nick 2026-12-02, "do
+    not lock them, just let me edit and modify them", D125k): the copy goes to the data dir and is the one listed
+    and loaded from then on; the built-in file in the app is never changed."""
     if not NAME.match(name or ""):
         raise SetError("A set name is 1-60 letters, digits, spaces, dots, dashes or underscores.")
-    if (BUILT_IN / f"{name}.yaml").is_file():
-        raise SetError(f"{name!r} is a built-in set; save under another name.")
     if shown is not None:
         import json
         try:
@@ -68,6 +70,25 @@ def save_set(data_dir: Path, folder: Path, name: str, shown: str | None = None) 
     tmp.write_text(classes.dump(data))
     tmp.replace(p)
     return p
+
+
+CURRENT = "class_set.json"   # D125k: the set this project's classes came from (loaded or saved), shown selected
+
+
+def current(folder: Path) -> str:
+    import json
+    try:
+        return str(json.loads((Path(folder) / CURRENT).read_text()).get("name") or "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def remember(folder: Path, name: str) -> None:
+    import json
+    p = Path(folder) / CURRENT
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(json.dumps({"name": name}))
+    tmp.replace(p)
 
 
 def in_use(folder: Path) -> bool:
@@ -102,3 +123,4 @@ def load_set(data_dir: Path, folder: Path, name: str) -> None:
                        "classes (tagged masks would drop out of review and export). Load the set into a new "
                        "project, or edit the classes below.")
     classes.save(folder, path.read_text())
+    remember(folder, name)

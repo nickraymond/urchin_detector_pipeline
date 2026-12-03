@@ -1331,8 +1331,12 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         data = cls["data"]
         units = classes.run_units(data["classes"]) if data else []
         ids = [c["id"] for c in (data["classes"] if data else [])] + list(cls["used"]) + [0]
+        form = class_form(info, cls)
+        chosen = class_sets.current(info["folder"])
+        if form and chosen:   # D125k: Save also saves the classes under the set shown in the list
+            form = {**form, "save": form["save"] + "?" + urlencode({"set": chosen})}
         return templates.TemplateResponse(request, "classes.html", {
-            "cfg": cfg, "info": info, "cls": cls, "form": class_form(info, cls), "units": units,
+            "cfg": cfg, "info": info, "cls": cls, "form": form, "units": units, "chosen": chosen,
             "next_id": max(ids) + 1, "untagged": classes.UNTAGGED_COLOUR, "refused": text is not None,
             "note": note, "error": error, "sets": class_sets.list_sets(cfg.data_dir)}, status_code=status)
 
@@ -1348,6 +1352,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         def work(cfg, info, conn):
             try:
                 class_sets.save_set(cfg.data_dir, info["folder"], set_name.strip(), data or None)
+                class_sets.remember(info["folder"], set_name.strip())   # D125k: the list shows it from now on
             except class_sets.SetError as e:
                 return RedirectResponse(f"/p/{name}/classes?" + urlencode({"error": str(e)}), status_code=303)
             return RedirectResponse(f"/p/{name}/classes?" + urlencode(
@@ -1440,10 +1445,11 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         return with_project(request, name, work)
 
     @app.post("/p/{name}/labeling/classes/form")
-    async def labeling_form(request: Request, name: str, check: str = ""):
+    async def labeling_form(request: Request, name: str, check: str = "", set: str = ""):
         """The class form (bite 6, SPEC Q17): JSON {settings, classes}. ?check=1 only checks
         (the form asks after every change); else it saves classes.yaml when every check
-        passes. Answers {"errors": [{row, setting, msg}]}, 400 when there are any."""
+        passes. Answers {"errors": [{row, setting, msg}]}, 400 when there are any. ?set=<name> (the Classes
+        page, D125k): a save also saves the classes as that set, so an edited set loads as edited."""
         try:
             body = await request.json()
         except ValueError:
@@ -1454,6 +1460,12 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 errors = classes.form_check(info["folder"], body)[1]
             else:
                 errors = classes.form_save(info["folder"], body)
+                if not errors and set:
+                    try:
+                        class_sets.save_set(cfg.data_dir, info["folder"], set, json.dumps(body))
+                    except class_sets.SetError as e:   # classes.yaml is saved; say the set was not
+                        return JSONResponse({"errors": [], "note": f"Saved classes.yaml; set {set!r} not saved: {e}"})
+                    return JSONResponse({"errors": [], "note": f"Saved classes.yaml and set {set!r}."})
             return JSONResponse({"errors": errors}, 400 if errors else 200)
         return with_project(request, name, work)
 
