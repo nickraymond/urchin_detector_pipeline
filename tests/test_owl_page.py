@@ -17,7 +17,7 @@ def test_site_date_time_diver_from_the_file_name_else_blank():
 def test_owl_page_include_exclude_and_run_with_boxes(tmp_path, monkeypatch):
     client, lib, folder = project(tmp_path, monkeypatch, hook="tests.fake_owl:FakeOwlBoxes")
     page = client.get("/p/p/owl").text
-    assert "<h1>OWL screen</h1>" in page and 'id="owl-videos"' in page and "Run OWL · 1 video<" in page
+    assert "<h1>Videos + OWL</h1>" in page and 'id="owl-videos"' in page and ">Run OWL</button>" in page and "1 video · ~" in page
     assert "urchin" in page                                   # the project's classes (starting list)
     code = page.split('data-code="')[1].split('"')[0]
     # untick it: greyed, Run off, nothing to run
@@ -25,7 +25,7 @@ def test_owl_page_include_exclude_and_run_with_boxes(tmp_path, monkeypatch):
     assert r.status_code == 303
     assert json.loads((folder / "owl_excluded.json").read_text()) == {"codes": [code]}
     page = client.get("/p/p/owl").text
-    assert 'class="off"' in page and "Run OWL · 0 videos" in page
+    assert 'class="off"' in page and "no videos included" in page
     r = client.post("/p/p/owl/run", follow_redirects=False)
     assert "error=" in r.headers["location"]                  # no video to screen
     # tick it again and run: boxes are stored, the page counts them
@@ -54,7 +54,7 @@ def test_make_frames_extracts_the_stills_with_boxes(tmp_path, monkeypatch):
     expect = [s["t"] for s in stills if s["status"] == "screened" and any(b[1] >= 0.30 for b in s["boxes"])]
     assert [w["t"] for w in want] == expect
     page = client.get("/p/p/owl").text
-    assert f"Make frames · {len(expect)} stills with boxes" in page
+    assert f"of {len(expect)} stills left to check" in page                  # the Review line (flow mock v5)
     assert expect, "the fake's boxes (red level) should pass 0.30 on testsrc"
     client.post("/p/p/owl/frames")
     def done():
@@ -78,12 +78,12 @@ def test_make_frames_is_refused_on_a_project_that_already_has_frames(tmp_path, m
     client.post("/p/p/owl/run")
     assert wait_for(lambda: status(client)["job"].get("state") == "done", 60), status(client)
     conn = sqlite3.connect(folder / "state.sqlite")
-    conn.execute("INSERT INTO frames (file, video, timestamp_ms, status) VALUES ('a_000000_1.jpg', 'v', 1, 'kept')")
-    conn.commit()
+    n = conn.execute("SELECT COUNT(*) FROM frames").fetchone()[0]           # Run OWL made them (D125g)
     conn.close()
+    assert n
     r = client.post("/p/p/owl/frames", follow_redirects=False)
     assert "new+project" in r.headers["location"]
     conn = sqlite3.connect(folder / "state.sqlite")
-    assert conn.execute("SELECT COUNT(*) FROM frames").fetchone()[0] == 1          # untouched
+    assert conn.execute("SELECT COUNT(*) FROM frames").fetchone()[0] == n          # untouched
     conn.close()
     assert not client.get("/p/p/extract/status").json().get("job")                 # no Extract job queued

@@ -106,3 +106,35 @@ def boxes_for_frame(folder: Path, frame: str) -> list[list]:
             # checked list, else OWL's >= 0.30; a box over 10 % of the still is not a SAM prompt (D125d)
             return box_review.prompt_boxes(box_review.boxes(s, box_review.read(folder, m["code"])))
     return []
+
+
+EMPTY_SHARE = 0.10   # D125g (Nick, 2026-12-02): keep ~10 % of the stills with no box as empty examples
+
+
+def empty_samples(folder: Path, videos: list[dict], prompts: list[str], share: float = EMPTY_SHARE) -> list[dict]:
+    """Every 1/share-th screened still with no box for `prompts` (per video, in time order): empty examples."""
+    want, every = set(prompts), max(1, round(1 / share)) if share > 0 else 0
+    out = []
+    if not every:
+        return out
+    for v in videos:
+        checked = box_review.read(folder, v["path_code"])
+        empty = [s for s in index.read_stills(folder, v["path_code"])
+                 if s.get("status") == "screened" and "boxes" in s and not box_review.is_dropped(s, checked)
+                 and not any(b[0] in want for b in box_review.boxes(s, checked))]
+        out += [{"video": v, "t": float(s["t"])} for s in empty[every // 2::every]]
+    return out
+
+
+def foreign_frames(folder: Path, conn) -> int:
+    """D125a on Run OWL (QE 14 / lead 8 on PR 242): how many of the project's timed frames were not made from a
+    screened still of an added video, or were dropped by Extract's filters. Run OWL makes frames only when 0:
+    Extract re-applies its filters to every frame, so clip frames would be changed."""
+    vids = {r["path"]: r["path_code"] for r in conn.execute("SELECT path, path_code FROM videos")}
+    stills = {(c, round(float(s["t"]) * 1000)) for c in vids.values()
+              for s in index.read_stills(folder, c) if s.get("status") == "screened"}
+    n = 0
+    for video, ms, status in conn.execute("SELECT video, timestamp_ms, status FROM frames WHERE timestamp_ms IS NOT NULL"):
+        if video not in vids or (vids[video], ms) not in stills or status in ("dropped_blur", "dropped_duplicate"):
+            n += 1
+    return n

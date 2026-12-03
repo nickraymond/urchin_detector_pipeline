@@ -253,8 +253,13 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         jobs = [job_view(j) for j in jobctl(cfg).list()]
         running = [j for j in jobs if j["state"] in ("running", "pausing")]
         queued = sorted((j for j in jobs if j["state"] == "queued"), key=lambda j: j["id"])   # first in line first
+        paused = [j for j in jobs if j["state"] in ("paused", "interrupted")]
+        newest = max(running + queued, key=lambda j: j["id"], default=None)
+        # mock v5: the job just pressed answers at once with its place in line, behind the running one
+        just = ({"what": newest["what"], "place": queued.index(newest) + 1} if running and newest in queued else None)
         return {"now": (running or queued or [None])[0], "running": len(running),
-                "queued": len(queued) - (0 if running else 1 if queued else 0)}
+                "queued": len(queued) - (0 if running else 1 if queued else 0),
+                "just": just, "paused": paused[0] if paused and not (running or queued) else None}
 
     def job_bar_html() -> str:
         cfg = config.load(config_path)
@@ -671,7 +676,14 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             on = [r for r in rows if r["included"]]
             cl = review_classes(info) or []
             n_frames = len(screen_videos.frame_samples(info["folder"], on, owl_prompts(info)))
+            try:   # Review's "left to check" (flow mock v5)
+                rb = box_review.stills(info["folder"], on, owl_prompts(info))
+            except screen_files.Unreadable:
+                rb = []
+            todo = [r for r in on if r["stills"] is None]
             return templates.TemplateResponse(request, "owl.html", {
+                "to_check": sum(not r["checked"] for r in rb), "n_review": len(rb),
+                "minutes_todo": screen_videos.estimate_min(todo) if todo else 0, "n_todo": len(todo),
                 "cfg": cfg, "info": info, "rows": rows, "sort": sort if sort in screen_videos.SORTS else "site",
                 "sorts": screen_videos.SORTS, "n_on": len(on), "minutes": screen_videos.estimate_min(on) if on else 0,
                 "classes": [c for c in cl if c["kind"] == "object"], "error": error or error2,
@@ -724,7 +736,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         return with_project(request, name, work)
 
     @app.get("/p/{name}/owl/boxes/image")
-    def owl_boxes_image(request: Request, name: str, code: str, t: float):
+    def owl_boxes_image(request: Request, name: str, code: str, t: float, w: int = 0):
         """The still at full size from the original video (read only), for the viewer; only a screened still
         of an added video, cached in owl_review/img/ (so a web page cannot make the app decode any time)."""
         def work(cfg, info, conn):
@@ -743,6 +755,16 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 tmp = out.with_name(out.stem + ".tmp.jpg")
                 im.save(tmp, quality=90)
                 os.replace(tmp, out)
+            if w == 320:   # the thumbnail grid (flow mock v5): a small copy, cached beside the full one
+                small = out.with_name(out.stem + "_320.jpg")
+                if not small.is_file():
+                    from PIL import Image
+                    with Image.open(out) as im:
+                        im.thumbnail((320, 320))
+                        tmp = small.with_name(small.stem + ".tmp.jpg")
+                        im.save(tmp, quality=80)
+                    os.replace(tmp, small)
+                return FileResponse(small, media_type="image/jpeg")
             return FileResponse(out, media_type="image/jpeg")
         return with_project(request, name, work)
 
@@ -751,14 +773,31 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         """Accept a still: body {"boxes": [[prompt, score, [x0, y0, x1, y1]], ...]} (fractions); {"uncheck": true}
         puts it back to OWL's boxes."""
         body = await request.json()
+        if not isinstance(body, dict):   # QE nit on PR 236: a non-object body is a 400, not a 500
+            return JSONResponse({"error": "expected a JSON object"}, 400)
 
         def work(cfg, info, conn):
             try:
+                # D125i (lead 8 on QE 14's PR 244 FAIL): the frame Run OWL made from this still follows the drop:
+                # rejected (moved to rejected/, never erased) so SAM never sees it; Undo keeps it again
+                video = next((v for v in ingest.added(conn) if v["path_code"] == code), None)
+                made = extract.frame_name(video["path"], code, t) if video else ""
+                row = conn.execute("SELECT status FROM frames WHERE file = ?", (made,)).fetchone() if made else None
+                if body.get("drop"):
+                    box_review.drop(info["folder"], code, t)
+                    if row:
+                        review.act(conn, info["folder"], made, "D")
+                    return JSONResponse({"checked": True, "dropped": True, "frame": made if row else None})
                 if body.get("uncheck"):
+                    was_dropped = any(box_review.is_dropped(s, box_review.read(info["folder"], code))
+                                      for s in screen_index.read_stills(info["folder"], code)
+                                      if box_review.ms(s["t"]) == box_review.ms(t))
                     box_review.uncheck(info["folder"], code, t)
+                    if row and was_dropped and row[0] == "rejected":
+                        review.act(conn, info["folder"], made, "K")
                     return JSONResponse({"checked": False})
                 return JSONResponse({"checked": True, "boxes": box_review.save(info["folder"], code, t, body.get("boxes"))})
-            except (ValueError, TypeError) as e:   # jsonfile.Unreadable is a ValueError
+            except (ValueError, TypeError, review.ReviewError) as e:   # jsonfile.Unreadable is a ValueError
                 return JSONResponse({"error": str(e)}, 400)
         return with_project(request, name, work)
 
@@ -794,6 +833,9 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             except screen_files.Unreadable as e:
                 return back(str(e))
             vids = [v for v in ingest.added(conn) if v["path_code"] not in off]
+            if screen_videos.foreign_frames(info["folder"], conn):   # D125a (lead 8 on PR 242): new projects only
+                return back("This project already has frames, labels or an Extract job, and Make frames would "
+                            "replace them. Make frames in a new project (add the same videos there).")
             st = {**project.DEFAULT_SETTINGS, **info["settings"]}
             try:
                 p = screen_job.params(info["folder"], vids, owl_prompts(info),
@@ -805,7 +847,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                     jc.cancel(old["id"])
                 except JobError:
                     pass
-            jc.submit("screen", p, project=str(info["folder"]))
+            jc.submit("screen", {**p, "make_frames": True}, project=str(info["folder"]))   # D125g: frames too
             return back()
         return with_project(request, name, work)
 
@@ -1326,7 +1368,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         files = label.frames_to_label(conn)
         estimate = label.read_estimate(info["folder"])
         try:
-            plan = (label.run_plan(info["folder"], files, units, data["settings"], prev,
+            plan = (label.run_plan(info["folder"], files, sam_results.active_units(info["folder"], units), data["settings"], prev,
                                    estimate)
                     if data else None)
         except ValueError:
@@ -1638,7 +1680,8 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         if estimate:   # D35: 1 warm-up + 5 frames spread over the frames Run would label
             cls = classes.ensure(info["folder"])
             work = label.frames_with_work(info["folder"], files,
-                                          classes.run_units(cls["classes"]), cls["settings"])
+                                          sam_results.active_units(info["folder"], classes.run_units(cls["classes"])),
+                                          cls["settings"])
             if not work:
                 return "Nothing to estimate: every class is current on every kept frame."
             picks = label.estimate_frames(work)
@@ -1682,15 +1725,26 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         return with_project(request, name, work)
 
     @app.post("/p/{name}/labeling/sources")
-    def labeling_sources(request: Request, name: str, owl_boxes: str = Form(""), text: str = Form("")):
+    async def labeling_sources(request: Request, name: str):
         """The SAM page's two ticks (D125 step 5): prompt SAM with OWL boxes, text prompts or both. Refused while a
         SAM job is queued or running (its frames would mix both settings) and with both off."""
+        form = await request.form()
+        owl_boxes, text = form.get("owl_boxes", ""), form.get("text", "")
+        ticked = set(form.getlist("cls")) if form.get("classes_form") else None   # D125h: classes to mask
+
         def work(cfg, info, conn):
             if sam_busy(cfg, info):
                 note = "Not changed: a SAM job is queued or running."
             else:
                 try:
-                    sam_results.save_sources(info["folder"], bool(owl_boxes), bool(text))
+                    skip = None
+                    if ticked is not None:
+                        data = classes.read(info["folder"])["data"]
+                        keys = [u["key"] for u in classes.run_units(data["classes"])] if data else []
+                        skip = [k for k in keys if k not in ticked]
+                        if keys and len(skip) == len(keys):
+                            raise ValueError("Tick at least one class.")
+                    sam_results.save_sources(info["folder"], bool(owl_boxes), bool(text), skip)
                     note = ""
                 except ValueError as e:
                     note = f"Not changed: {e}"

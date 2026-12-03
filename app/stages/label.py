@@ -56,8 +56,9 @@ def build_job(params: dict) -> dict:
     predictor = params.get("predictor")
     cfg = classes.ensure(folder)
     settings = cfg["settings"]
+    from app.sam import results
     units = [{**u, "classes": {str(k): v for k, v in u["classes"].items()}}
-             for u in classes.run_units(cfg["classes"])]
+             for u in results.active_units(folder, classes.run_units(cfg["classes"]))]   # D125h: ticked only
     frames = []
     for f in params["files"]:
         p = extract.find_file(folder, f)
@@ -87,7 +88,7 @@ def progress(params: dict) -> tuple[int, int]:
         cfg = classes.ensure(folder)
     except classes.ClassesError:
         return 0, len(files)
-    units = classes.run_units(cfg["classes"])
+    units = results.active_units(folder, classes.run_units(cfg["classes"]))
     done = 0
     for f in files:
         try:

@@ -11,14 +11,20 @@
   <button>Show</button>
 </form>
 {% if rows %}
-<table id="rb-list">
-  <tr><th>#</th><th>Still</th><th>Status</th><th>Boxes</th><th></th></tr>
-  {% for r in rows %}<tr data-code="{{ r.code }}" data-t="{{ r.t }}" class="{{ 'done' if r.checked else 'todo' }}">
-    <td>{{ loop.index }}</td><td>{{ r.video }} · {{ "%d:%02d" | format(r.t // 60, r.t % 60) }}</td>
-    <td>{{ "checked" if r.checked else "to check" }}</td>
-    <td title="{% for p, n in r.per | dictsort %}{{ names.get(p, p) }} {{ n }}{% if not loop.last %}, {% endif %}{% endfor %}">{{ r.n }}{% if r.big %} <span class="hint" title="covering 10 % of the still or more: not sent to SAM">({{ r.big }} large)</span>{% endif %}</td>
-    <td><a href="#" data-i="{{ loop.index0 }}">Open</a></td></tr>{% endfor %}
-</table>
+<div class="row rb-tools"><span class="hint" id="rb-sel">0 selected</span>
+  <button type="button" id="rb-drop-sel" disabled>Drop selected <kbd>X</kbd></button>
+  <button type="button" id="rb-undo-drop" disabled>Undo <kbd>Z</kbd></button></div>
+<div class="tgrid" id="rb-list">
+  {% for r in rows %}<div class="tile {{ 'dropped' if r.dropped else ('done' if r.checked else 'todo') }}" data-code="{{ r.code }}" data-t="{{ r.t }}" data-i="{{ loop.index0 }}">
+    <div class="pic"><img src="/p/{{ info.name }}/owl/boxes/image?code={{ r.code }}&t={{ r.t }}&w=320" alt="" loading="lazy">
+      <svg viewBox="0 0 1 1" preserveAspectRatio="none">{% for bx in r.boxes %}<rect x="{{ bx[2][0] }}" y="{{ bx[2][1] }}" width="{{ bx[2][2] - bx[2][0] }}" height="{{ bx[2][3] - bx[2][1] }}" stroke="{{ colours.get(bx[0], '#ffcc00') }}" vector-effect="non-scaling-stroke"/>{% endfor %}</svg>
+      <label class="sel" title="Select (Shift: a range)"><input type="checkbox"></label>
+      <button type="button" class="x" title="Drop this still (no frame)">&times;</button></div>
+    <div class="cap"><span>{{ r.video }} · {{ "%d:%02d" | format(r.t // 60, r.t % 60) }}</span>
+      <span title="{% for p, n in r.per | dictsort %}{{ names.get(p, p) }} {{ n }}{% if not loop.last %}, {% endif %}{% endfor %}">{{ r.n }} boxes{% if r.big %} · {{ r.big }} large{% endif %}</span>
+      <span class="st {{ 'done' if r.checked and not r.dropped else '' }}">{{ "dropped" if r.dropped else ("checked" if r.checked else "to check") }}</span></div>
+  </div>{% endfor %}
+</div>
 <div class="viewer has-side" id="viewer" hidden>
   <button class="v-close" data-v="close" title="Close (Esc)">&times; Close</button>
   <button class="v-prev" data-v="prev" title="Previous still (&larr;)">&lsaquo;</button>

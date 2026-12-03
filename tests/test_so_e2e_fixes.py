@@ -10,20 +10,14 @@ from tests.test_screen import code_of, project, status, wait_for
 
 def test_make_frames_keeps_every_owl_still_even_with_a_blur_filter(tmp_path, monkeypatch):
     client, lib, folder = project(tmp_path, monkeypatch, hook="tests.fake_owl:FakeOwlBoxes", seconds=30)
-    client.post("/p/p/owl/run")
-    assert wait_for(lambda: status(client)["job"].get("state") == "done", 60), status(client)
-    client.post("/p/p/extract/filter", data={"blur": "50", "dup": "10"})      # after OWL (the screen uses dup)
-    n = int(client.get("/p/p/owl").text.split("Make frames · ")[1].split(" ")[0])
-    assert n >= 4                                                                  # enough for a 50 % blur drop
-    client.post("/p/p/owl/frames")
-
-    def kept():
-        conn = sqlite3.connect(folder / "state.sqlite")
-        rows = dict(conn.execute("SELECT status, COUNT(*) FROM frames GROUP BY status").fetchall())
-        conn.close()
-        return rows
-    assert wait_for(lambda: sum(kept().values()) == n, 60), kept()
-    assert not any("dropped" in k for k in kept()), kept()
+    from app import project as proj
+    proj.update_settings(folder, blur_percent=50)   # a saved blur filter that would drop half
+    client.post("/p/p/owl/run")                                          # D125g: Run OWL makes the frames too
+    assert wait_for(lambda: status(client)["job"].get("state") == "done", 90), status(client)
+    conn = sqlite3.connect(folder / "state.sqlite")
+    rows = dict(conn.execute("SELECT status, COUNT(*) FROM frames GROUP BY status").fetchall())
+    conn.close()
+    assert sum(rows.values()) >= 4 and not any("dropped" in k for k in rows), rows
     # the project page's OWL row and the job's name
     page = client.get("/p/p").text
     assert "stills ·" in page and "with boxes" in page

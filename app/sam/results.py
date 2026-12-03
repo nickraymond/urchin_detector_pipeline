@@ -162,19 +162,29 @@ def sources(folder: Path) -> dict:
     except (OSError, ValueError):
         d = {}
     d = d if isinstance(d, dict) else {}
-    return {k: d.get(k) is not False for k in ("owl_boxes", "text")}
+    skip = d.get("skip") if isinstance(d.get("skip"), list) else []
+    return {**{k: d.get(k) is not False for k in ("owl_boxes", "text")},
+            "skip": [k for k in skip if isinstance(k, str)]}   # classes (unit keys) left out of SAM runs (D125h)
 
 
-def save_sources(folder: Path, owl_boxes: bool, text: bool) -> dict:
-    """Save the ticks. Both off is refused (nothing would prompt SAM); returns what was saved."""
+def save_sources(folder: Path, owl_boxes: bool, text: bool, skip: list[str] | None = None) -> dict:
+    """Save the ticks. Both off is refused (nothing would prompt SAM); returns what was saved. `skip`: the classes
+    (unit keys) not ticked on the SAM page; None keeps the saved ones."""
     if not (owl_boxes or text):
         raise ValueError("Tick OWL boxes, Text or both.")
-    d = {"owl_boxes": bool(owl_boxes), "text": bool(text)}
+    d = {"owl_boxes": bool(owl_boxes), "text": bool(text),
+         "skip": sorted(set(skip)) if skip is not None else sources(folder)["skip"]}
     p = Path(folder) / SOURCES_FILE
     tmp = p.with_name(p.name + ".tmp")
     tmp.write_text(json.dumps(d))
     tmp.replace(p)
     return d
+
+
+def active_units(folder: Path, units: list[dict]) -> list[dict]:
+    """The units SAM runs: all but the classes unticked on the SAM page (D125h)."""
+    skip = set(sources(folder)["skip"])
+    return [u for u in units if u["key"] not in skip]
 
 
 def frame_settings(folder: Path, frame: str, settings: dict) -> dict:

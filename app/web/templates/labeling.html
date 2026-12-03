@@ -4,8 +4,23 @@
 <p><a href="/p/{{ info.name }}">&larr; Project {{ info.name }}</a></p>
 {% from "_job.html" import job_panel, waiting_banner %}
 <div data-live="/live/banner?project={{ info.name | urlencode }}&back={{ ('/p/' ~ info.name ~ '/labeling') | urlencode }}">{{ waiting_banner(waiting, "/p/" ~ info.name ~ "/labeling") }}</div>
-<h1>SAM labeling</h1>
+<h1>Frames + SAM</h1>
 <p class="hint">Frames to label: {{ kept }}.</p>
+{# Flow mock v5 (D125h): tick the classes to mask, Run SAM with its estimate under it, then Review #}
+<div class="band" id="sam-top">
+  <form method="post" action="/p/{{ info.name }}/labeling/sources" id="sam-classes">
+    <input type="hidden" name="classes_form" value="1">
+    {% if sources.owl_boxes %}<input type="hidden" name="owl_boxes" value="1">{% endif %}{% if sources.text %}<input type="hidden" name="text" value="1">{% endif %}
+    <div class="lbl">Classes to mask</div>
+    <p class="cls">{% for u in units %}<label><input type="checkbox" name="cls" value="{{ u.key }}" onchange="this.form.submit()" data-job-lock="queued running pausing"{% if u.key not in sources.skip %} checked{% endif %}{% if job.active %} disabled{% endif %}> <i style="background: {{ colours[u.key] }}"></i>{{ u.key }}</label> {% endfor %}</p>
+  </form>
+  <form method="post" action="/p/{{ info.name }}/labeling/run" class="run">
+    <button class="primary" data-job-lock="queued running pausing scheduled" {% if plan and not plan.frames %}data-off-anyway{% endif %} {% if job.active or job.state == "scheduled" or (plan and not plan.frames) %}disabled{% endif %}>Run SAM</button>
+    <span class="est">{% if job.active %}running{% elif plan and not plan.total %}no frames yet{% elif plan and not plan.frames %}complete{% elif plan and plan.estimate_s %}{{ plan.frames }} frames · ~{{ minutes(plan.estimate_s) }}{% elif plan %}{{ plan.frames }} frames · press Estimate below{% else %}—{% endif %}</span>
+  </form>
+</div>
+<div class="run row" id="sam-review"><a class="button primary{% if not labeled.total %} off{% endif %}" href="/p/{{ info.name }}/labels">Review</a>
+  <span class="est">{% if labeled.total %}{{ labeled.total }} of {{ labeled.kept }} frames labeled · masks and labels to review{% else %}run SAM first{% endif %}</span></div>
 {% if note %}<p class="totals">{{ note }}</p>{% endif %}
 
 <h2>Preview</h2>
