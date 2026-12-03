@@ -174,3 +174,28 @@ def test_a_missing_frame_file_is_named(tmp_path):
     folder, files = project_with_frames(tmp_path, n=1)
     with pytest.raises(label.LabelError, match="v_gone_1.png is missing"):
         label.build_job({"folder": str(folder), "files": files + ["v_gone_1.png"]})
+
+
+def test_a_mask_cut_at_a_tile_seam_is_looked_at_again_centred_on_it():
+    """D23b (Nick 2026-12-02: a fish's head cut off at a seam): the left tile does not find the front of a long
+    object, so the seam merge has nothing to join; a tile reaching past the cut sees it whole."""
+    from app.sam import worker
+
+    W, H = 3000, 1200
+    obj = (600, 400, 1600, 700)                               # 1000 px long, wider than the 202 px overlap
+    img = Image.new("RGB", (W, H), (0, 60, 90))
+    ImageDraw.Draw(img).rectangle([obj[0], obj[1], obj[2] - 1, obj[3] - 1], fill=COLOURS["urchin"])
+    from tests.fake_sam import FakePredictor
+    fake = FakePredictor({})
+
+    class Partial(FakePredictor):   # SAM 3 on a tile: a blob cut at the tile's left edge is not "urchin" at all
+        def find(self, state, prompt):
+            return [(m, s) for m, s in super().find(state, prompt) if not m[:, 0].any() or m.shape[1] > 1100]
+
+    cut = det((806, 400, 1600, 700), (806, 0, 1814, 1008))   # the piece the tiles found: cut at x = 806
+    dets, looks = worker.relook(Partial({}), img, [cut], {"tile_px": 1008})
+    assert looks == 1 and dets[0]["box"] == [600, 400, 1600, 700] and tiles.area(dets[0]) == 1000 * 300
+    region = tiles.relook_region(cut, W, H, 1008)
+    assert region == (528, 0, 1719, 1191)          # 1.5 × the longer side; the room on the cut (left) side
+    whole = det((2000, 100, 2100, 200), (1612, 0, 2620, 1008))   # not cut: not looked at again
+    assert worker.relook(fake, img, [whole], {"tile_px": 1008}) == ([whole], 0)

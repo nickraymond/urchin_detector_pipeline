@@ -99,6 +99,35 @@ def intersection(a: dict, b: dict) -> int:
     return int((ma & mb).sum())
 
 
+def area_in(det: dict, region) -> int:
+    """Pixels of a detection inside a region (x0, y0, x1, y1), frame pixels."""
+    x0, y0 = max(det["box"][0], region[0]), max(det["box"][1], region[1])
+    x1, y1 = min(det["box"][2], region[2]), min(det["box"][3], region[3])
+    if x0 >= x1 or y0 >= y1:
+        return 0
+    return int(det["mask"][y0 - det["box"][1]:y1 - det["box"][1], x0 - det["box"][0]:x1 - det["box"][0]].sum())
+
+
+def relook_region(det: dict, width: int, height: int, tile: int, grow: float = 1.5) -> tuple[int, int, int, int]:
+    """D23b: the square region a mask cut at a tile seam is looked at again in: the tile size, or `grow` × the
+    mask's longer side if bigger, never bigger than the frame's shorter side. On an axis where the mask was cut
+    on one side only, its uncut edge sits a tenth of the region in from the region's edge, so the room is on
+    the cut side, where the object goes on; otherwise it is centred. Moved inside the frame."""
+    x0, y0, x1, y1 = det["box"]
+    rx0, ry0, rx1, ry1 = det["region"]
+    side = min(max(tile, round(grow * max(x1 - x0, y1 - y0))), width, height)
+    pad = side // 10
+
+    def start(lo, hi, rlo, rhi, length):
+        low = rlo > 0 and lo - rlo <= EDGE_PX            # cut by the tile's low edge (not the frame's)
+        high = rhi < length and rhi - hi <= EDGE_PX
+        s = hi + pad - side if low and not high else lo - pad if high and not low else (lo + hi - side) / 2
+        return int(min(max(0, s), length - side))
+
+    sx, sy = start(x0, x1, rx0, rx1, width), start(y0, y1, ry0, ry1, height)
+    return (sx, sy, sx + side, sy + side)
+
+
 def iou(a: dict, b: dict) -> float:
     i = intersection(a, b)
     return i / (area(a) + area(b) - i) if i else 0.0
