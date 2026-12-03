@@ -268,25 +268,25 @@ def test_frame_list_filter_by_class_and_order_by_count(tmp_path):
     """Nick 2026-11-30: frames holding every ticked class, most / fewest objects first, after review."""
     client, folder = labeled(tmp_path, 3)
     page = client.get("/p/p/labels?sort=most").text
-    assert 'id="filter-note"' in page and "<th>Objects</th>" in page and 'id="todo-count">3<' in page
+    assert "<th>Objects</th>" in page and 'id="todo-count">3<' in page
     # every synthetic frame: 2 untagged urchins (count toward each urchin type) and a sea star
     page = client.get("/p/p/labels?has=3").text   # sea star
-    assert "<b>3</b> frames with sea star" in page
+    assert 'id="rg-total">3<' in page and '<option value="3" selected>sea star' in page
     # delete the sea star on one frame: it drops out of the filter, and its count falls for "most"
     v = client.get(f"/p/p/labels/frame/{F}").json()
     star = next(m["id"] for m in v["masks"] if m["name"] == "sea star")
     client.post(f"/p/p/labels/act/{F}", json={"action": "delete", "mask_ids": [star]})
     page = client.get("/p/p/labels?has=3").text
-    assert "<b>2</b> frames with sea star" in page and F not in page.split('id="label-frames"')[1]
+    assert 'id="rg-total">2<' in page and F not in page.split('id="label-frames"')[1]
     page = client.get("/p/p/labels?has=1&has=3&sort=fewest").text   # purple (untagged counts) and sea star
-    assert "<b>2</b> frames with purple urchin and sea star" in page
+    assert 'id="rg-total">2<' in page
     rows = page.split('id="label-frames"')[1]
     assert rows.count('class="n-count">3<') == 2       # 2 untagged urchins once + 1 sea star
     page = client.get("/p/p/labels?sort=fewest").text.split('id="label-frames"')[1]
     assert page.index(F) < page.index("v_aaaaaa_1.png")   # F has one object fewer
     assert "No object class with id 99" in client.get("/p/p/labels?has=99").text
     page = client.get("/p/p/labels?has=4").text   # sunflower sea star: on no frame
-    assert "<b>0</b> frames with sunflower sea star" in page and "run SAM on the" not in page
+    assert 'id="rg-total">0<' in page and "run SAM on the" not in page
 
 
 def test_masks_found_by_one_source_only_are_to_check_until_reviewed(tmp_path):
@@ -319,7 +319,7 @@ def test_review_opens_on_thumbnails_and_a_frame_can_be_dropped(tmp_path):
     files = [f"v_aaaaaa_{i}.png" for i in range(2)]
     page = client.get("/p/p/labels").text
     assert "<h1>Review masks + labels</h1>" in page and page.count('<div class="tile ') == len(files)
-    assert "labelgrid.js" in page and "/labeling/overlay/" in page
+    assert "reviewgrid.js" in page and 'data-kind="masks"' in page and "/labeling/overlay/" in page
     r = client.post("/p/p/review/act", json={"file": files[0], "key": "D"})
     assert r.status_code == 200 and r.json()["status"] == "rejected"
     assert client.post("/p/p/review/act", json={"file": "", "key": "Z"}).json()["status"] != "rejected"
@@ -369,3 +369,25 @@ def test_frames_sam_review_line_counts_masks_to_check(tmp_path):
     assert f'<span id="sam-to-check">{len(want)} masks to check</span>' in page and len(want) == 2
     client.post(f"/p/p/labels/act/{F}", json={"action": "class", "mask_ids": [want[0]], "class_id": 3})
     assert '<span id="sam-to-check">1 mask to check</span>' in client.get("/p/p/labeling").text
+
+
+def test_both_review_pages_use_the_one_review_grid(tmp_path):
+    """Review module (Nick 2026-12-03: "those review pages should be the same module"): Review masks + labels and
+    Review boxes share _review_grid.html and reviewgrid.js; the line reads "N of M frames"; the filters sit on a
+    sub-line under Review next; one Class select (no "With" ticks); thumbnail captions carry no file names."""
+    from pathlib import Path
+    root = Path(__file__).parents[1] / "app" / "web"
+    for page in ("review_labels.html", "review_boxes.html"):
+        src = (root / "templates" / page).read_text()
+        assert '{% import "_review_grid.html" as rg %}' in src and "rg.band(" in src and "rg.tile(" in src
+        assert "reviewgrid.js" in src and "labelgrid.js" not in src
+    assert not (root / "static" / "labelgrid.js").exists()
+    client, folder = labeled(tmp_path, 3)
+    page = client.get("/p/p/labels").text
+    band = page.split('id="rg-top"')[1].split('id="label-grid"')[0]
+    assert '<b id="todo-count">3</b> of <span id="rg-total">3</span> frames' in band
+    assert band.index('id="rg-next"') < band.index('id="rg-filters"') and 'name="has"' in band and 'type="checkbox" onchange' not in band
+    for cap in page.split('class="cap">')[1:]:
+        assert ".png" not in cap.split("</div>")[0]            # no file names under the thumbnails
+    assert page.count('class="cap">') == 3 and "3 objects" in page
+    assert 'id="rg-total">3<' in client.get("/p/p/labels?has=").text   # the Class select's "all"

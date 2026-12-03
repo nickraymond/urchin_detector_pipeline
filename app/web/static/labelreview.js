@@ -289,10 +289,7 @@
     const i = frames.findIndex((f, k) => !f.accepted && k > at);
     return i >= 0 ? i : frames.findIndex(f => !f.accepted);
   }
-  $("next-todo").addEventListener("click", () => {
-    const j = nextTodo();
-    if (j >= 0) open(j); else alert("Every frame is accepted.");
-  });
+  window.reviewOpen = open;   // the grid (reviewgrid.js) opens a frame here: a tile click or Review next
   // Enter (Nick, 2026-11-30, option B): accept; on an accepted frame, fully checked for every class;
   // when that is done too, the next frame to do
   async function enter() {
