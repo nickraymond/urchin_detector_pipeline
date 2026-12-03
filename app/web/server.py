@@ -1501,10 +1501,9 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         def work(cfg, info, conn):
             try:
                 classes.save(info["folder"], text)
-            except classes.ClassesError as e:
-                return labeling_page_for(request, cfg, info, conn, text=text, errors=e.errors,
-                                         status=400)
-            return RedirectResponse(f"/p/{name}/labeling?" + urlencode(
+            except classes.ClassesError as e:   # D125p: the class editor lives on the Classes page only
+                return classes_page_for(request, cfg, info, text=text, errors=e.errors, status=400)
+            return RedirectResponse(f"/p/{name}/classes?" + urlencode(
                 {"note": "Saved classes.yaml."}), status_code=303)
         return with_project(request, name, work)
 

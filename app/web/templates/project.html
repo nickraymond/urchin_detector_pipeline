@@ -7,7 +7,7 @@
 <div data-live="/live/banner?project={{ info.name | urlencode }}&back={{ ('/p/' ~ info.name) | urlencode }}">{{ waiting_banner(waiting, "/p/" ~ info.name) }}</div>
 <div class="head-row"><h1>{{ info.name }}</h1>
   <span class="run"><a class="button primary" id="next-step" href="{{ o.next[1] }}">{{ o.next[0] }}</a><span class="est">next step</span></span></div>
-<p class="hint" title="{{ info.folder }}">Created {{ info.created | replace('T', ' ') | truncate(16, true, '') }}</p>
+<p class="hint" title="{{ info.folder }}">Created {{ (info.created | string)[:16] | replace('T', ' ') }}</p>
 <table class="data" id="overview">
   <thead><tr><th>Classes</th><th class="num">Videos</th><th class="num">Stills</th><th class="num">With boxes</th><th class="num">Boxes to check</th><th class="num">Frames</th><th class="num">Labeled</th><th>Export</th></tr></thead>
   <tbody><tr>

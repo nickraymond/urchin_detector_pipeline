@@ -202,7 +202,7 @@ def test_final_class_map_overlay(tmp_path, monkeypatch):
     plain, mapped = client.get(url), client.get(url, params={"map": "1"})
     assert mapped.status_code == 200 and mapped.headers["content-type"] == "image/jpeg"
     assert mapped.content != plain.content
-    assert "final class map" in client.get("/p/p/labeling").text
+    assert 'id="legend"' in client.get("/p/p/labeling").text   # D125p: the legend (and its "final class map") is drawn by labeling.js
 
 
 def test_an_unreadable_results_file_does_not_stop_run(tmp_path):

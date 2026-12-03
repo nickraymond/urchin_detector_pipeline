@@ -125,9 +125,8 @@ def test_labeling_page_shows_edits_saves_and_refuses(tmp_path):
     client.post("/projects", data={"name": "p"})
     folder = data / "projects" / "p"
     assert 'href="/p/p/labeling"' in client.get("/p/p").text           # dashboard row
-    page = client.get("/p/p/labeling").text
-    assert "not in the project yet" in page and "sunflower sea star" in page
-    assert "next free id: 11" in page
+    page = client.get("/p/p/classes").text            # D125p: the class editor is on the Classes page only
+    assert "sunflower sea star" in page and '"next_id": 11' in page
     assert not (folder / "classes.yaml").exists()                        # a GET writes nothing
     bad = DEFAULT.replace("kind: area, prompts: [kelp]", "kind: area, prompts: kelp")
     r = client.post("/p/p/labeling/classes", data={"text": bad})
@@ -138,7 +137,7 @@ def test_labeling_page_shows_edits_saves_and_refuses(tmp_path):
                     data={"text": DEFAULT + "  - {id: 11, name: sea cucumber, kind: object, "
                                             "prompts: [sea cucumber]}\n"})
     assert "Saved classes.yaml." in r.text and "sea cucumber" in r.text
-    assert "next free id: 12" in r.text
+    assert '"next_id": 12' in r.text
     # edited in a text editor, then Reload: the page shows the problem with its line
     (folder / "classes.yaml").write_text(DEFAULT.replace("confidence: 0.4", "confidence: 2"))
     page = client.get("/p/p/labeling").text

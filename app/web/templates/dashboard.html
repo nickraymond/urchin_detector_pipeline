@@ -16,6 +16,19 @@
     <td><button class="primary">Create</button></td></tr></tbody>
 </table>
 </form>
+{% if last and last.summary %}{% set s = last.summary %}{# S4 morning summary, as a table (D125p) #}
+<h2>Last job</h2>
+<table class="data" id="last-job">
+  <thead><tr><th>Job</th><th>Project</th><th>State</th><th>Done</th><th class="num">Time</th><th class="num">Errors</th><th>Found</th><th></th></tr></thead>
+  <tbody><tr><td>{{ last.kind }}{% if last.params.preview %} (preview){% elif last.params.estimate %} (timing){% endif %}</td>
+    <td>{% if last.project_name %}<a href="/p/{{ last.project_name }}">{{ last.project_name }}</a>{% endif %}</td>
+    <td>{{ last.state }}{% if last.stop_reason and last.stop_reason not in ("finished", last.state) %} ({{ last.stop_reason }}){% endif %}{% if last.ended %} · {{ last.ended | replace("T", " ") }}{% endif %}</td>
+    <td>{{ s["items"] }} {{ s.item or "item" }}{{ "s" if s["items"] != 1 }} done{% if last.total %} ({{ last.done }} of {{ last.total }}){% endif %}</td>
+    <td class="num">{{ minutes(s["seconds"] or 0) }}</td><td class="num">{{ s.errors }}{% if s.warnings %} · {{ s.warnings }} warn{% endif %}</td>
+    <td>{% for k, n in last.found or [] %}{% if "urchin" in k %}<b>{{ k }} {{ n }}</b>{% else %}{{ k }} {{ n }}{% endif %}{{ ", " if not loop.last }}{% endfor %}</td>
+    <td><a href="/jobs/{{ last.id }}/log">log</a></td></tr></tbody>
+</table>
+{% endif %}
 <h2>Projects</h2>
 {% if rows %}
 <table class="data" id="projects">

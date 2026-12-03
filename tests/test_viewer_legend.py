@@ -110,7 +110,7 @@ def test_page_gives_the_viewer_its_frames_and_legend(tmp_path, monkeypatch):
     page = client.get("/p/p/labeling").text
     assert 'id="viewer"' in page and "viewer.js" in page and 'class="legend v-legend"' in page
     assert 'target="_blank"' not in page                    # never a new tab (SPEC Q16)
-    assert "drawn with a box" in page and "areas (kelp, rock) have none" in page
+    # D125p: the long how-to text left the page (keys show in the viewer itself)
     data = json.loads(re.search(r'<script type="application/json" id="frame-list">(.*?)</script>',
                                 page, re.S).group(1))
     assert data["base"] == "/p/p/labeling/overlay/"

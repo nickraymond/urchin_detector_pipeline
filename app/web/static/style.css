@@ -407,3 +407,7 @@ input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=range])
 .head-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
 #overview td { font-size: 18px; } #overview td a { text-decoration: none; }
 footer { color: var(--mut); font-size: 11px; padding: 10px 28px; }
+details.more { margin: 28px 0; border-top: 1px solid var(--rule); padding-top: 14px; }
+details.more > summary { cursor: pointer; font: 500 12px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--mut); }
+#sources { display: flex; gap: 14px; align-items: center; margin: 4px 0 14px; }
+#sources .lbl { margin: 0; }

@@ -28,7 +28,7 @@ def test_classes_page_project_row_and_saved_sets(tmp_path):
     assert "No+class+set" in client.post("/p/p/classes/sets/load", data={"set_name": "nope"},
                                          follow_redirects=False).headers["location"]
     # the Labeling page keeps the same class editor
-    assert 'id="class-form-data"' in client.get("/p/p/labeling").text
+    assert 'id="class-form-data"' not in client.get("/p/p/labeling").text   # D125p: Classes page only
 
 
 
