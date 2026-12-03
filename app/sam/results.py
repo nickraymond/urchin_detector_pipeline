@@ -238,7 +238,7 @@ def write_frame(folder: Path, frame: str, width: int, height: int, settings: dic
             "settings_key": settings_key(unit, settings),
             "settings": unit_settings(unit, settings), "kind": unit["kind"],
             "classes": {str(k): v for k, v in unit["classes"].items()},
-            "seconds": round(res["seconds"], 2),
+            "seconds": round(res["seconds"], 2), **({"relooks": res["relooks"]} if res.get("relooks") else {}),
             "run_at": datetime.now().isoformat(timespec="seconds"), "masks": masks}
     _atomic(raw_path(folder, frame), data)
     note_class_ids(folder, done)

@@ -199,3 +199,16 @@ def test_a_mask_cut_at_a_tile_seam_is_looked_at_again_centred_on_it():
     assert region == (528, 0, 1719, 1191)          # 1.5 × the longer side; the room on the cut (left) side
     whole = det((2000, 100, 2100, 200), (1612, 0, 2620, 1008))   # not cut: not looked at again
     assert worker.relook(fake, img, [whole], {"tile_px": 1008}) == ([whole], 0)
+
+
+def test_relooks_are_recorded_per_class():
+    """QE nit on 253: label_frame says how many cut masks each class looked at again."""
+    from app.sam import worker
+    from tests.fake_sam import FakePredictor
+    img = Image.new("RGB", (3000, 1200), (0, 60, 90))
+    ImageDraw.Draw(img).rectangle([600, 400, 1599, 699], fill=COLOURS["urchin"])
+    unit = {"key": "urchin", "group": False, "kind": "object", "prompts": ["urchin"], "classes": {1: "urchin"}}
+    st = {"tile_px": 1008, "tile_overlap": 0.2, "tile_above_px": 2000, "min_mask_area_px": 0}
+    out = worker.label_frame(FakePredictor({}), img, [unit], st)
+    assert out["urchin"]["relooks"] >= 1 and len(out["urchin"]["dets"]) == 1
+    assert out["urchin"]["dets"][0]["box"] == [600, 400, 1600, 700]

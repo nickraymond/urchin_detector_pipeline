@@ -10,6 +10,7 @@
   if (!dataEl || !root) return;
   const F = JSON.parse(dataEl.textContent);
   const settings = Object.assign({}, F.settings);
+  const setName = new URL(F.save, location.href).searchParams.get("set") || "";   // QE nit on 252: say the set is shared
   const rows = F.classes.map(c => Object.assign({}, c, {prompts: c.prompts.slice()}));
   let maxId = Math.max(F.next_id - 1, ...rows.map(c => c.id));
   if (!document.getElementById("cf-palette")) {   // D125l: the colour picker offers Nick's palette first
@@ -228,7 +229,8 @@
     const s = root.querySelector(".cf-status"), b = root.querySelector(".cf-save");
     b.disabled = !dirty || errors.length > 0;
     s.textContent = errors.length ? "Fix the problems above to save." :
-      dirty ? "Unsaved changes." : "Saved; matches classes.yaml.";
+      dirty ? "Unsaved changes." + (setName ? " Save also changes set “" + setName + "” for every project that loads it." : "") :
+      "Saved; matches classes.yaml.";
   }
   function showErrors() {
     root.querySelectorAll(".bad").forEach(e => e.classList.remove("bad"));
