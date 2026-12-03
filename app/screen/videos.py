@@ -124,3 +124,17 @@ def empty_samples(folder: Path, videos: list[dict], prompts: list[str], share: f
                  and not any(b[0] in want for b in box_review.boxes(s, checked))]
         out += [{"video": v, "t": float(s["t"])} for s in empty[every // 2::every]]
     return out
+
+
+def foreign_frames(folder: Path, conn) -> int:
+    """D125a on Run OWL (QE 14 / lead 8 on PR 242): how many of the project's timed frames were not made from a
+    screened still of an added video, or were dropped by Extract's filters. Run OWL makes frames only when 0:
+    Extract re-applies its filters to every frame, so clip frames would be changed."""
+    vids = {r["path"]: r["path_code"] for r in conn.execute("SELECT path, path_code FROM videos")}
+    stills = {(c, round(float(s["t"]) * 1000)) for c in vids.values()
+              for s in index.read_stills(folder, c) if s.get("status") == "screened"}
+    n = 0
+    for video, ms, status in conn.execute("SELECT video, timestamp_ms, status FROM frames WHERE timestamp_ms IS NOT NULL"):
+        if video not in vids or (vids[video], ms) not in stills or status in ("dropped_blur", "dropped_duplicate"):
+            n += 1
+    return n
