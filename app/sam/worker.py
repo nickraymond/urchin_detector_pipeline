@@ -193,8 +193,11 @@ def label_frame(pred, image, units: list[dict], settings: dict, boxes: list | No
             if not (x0r <= cx < x1r and y0r <= cy < y1r):
                 continue
             if tiled and not (x0r <= bx0 and y0r <= by0 and bx1 <= x1r and by1 <= y1r):
-                if (u, prompt, (bx0, by0, bx1, by1)) not in wide:   # its centre can sit in two overlapping tiles: once
-                    wide.append((u, prompt, (bx0, by0, bx1, by1)))   # D23c: sticks out of its tile: own region below
+                # D23c: sticks out of this tile. A tile that holds it whole prompts it there (QE nit on 263); else it
+                # gets its own region below, once even when its centre sits in two overlapping tiles
+                if not any(r[0] <= bx0 and r[1] <= by0 and bx1 <= r[2] and by1 <= r[3] for r in regions) \
+                        and (u, prompt, (bx0, by0, bx1, by1)) not in wide:
+                    wide.append((u, prompt, (bx0, by0, bx1, by1)))
                 continue
             t = time.perf_counter()
             got = pred.box(state, [max(bx0, x0r) - x0r, max(by0, y0r) - y0r, min(bx1, x1r) - x0r, min(by1, y1r) - y0r])
