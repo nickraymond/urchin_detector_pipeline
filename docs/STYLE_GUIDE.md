@@ -13,7 +13,8 @@ what is running, what is done, and the classes.** Practical tools with style, no
 ```css
 :root {
   /* ground and ink */
-  --bg: #f3f3f5;        /* page and rail: light grey, never pure white panels on it */
+  --bg: #f3f3f5;        /* header and rail: light grey */
+  --work: #fff;         /* the working area (Nick, 2026-12-02: white; header and rail stay grey) */
   --ink: #141414;       /* text */
   --mut: #6b6b70;       /* secondary text, labels, estimates */
   --rule: #dcdce1;      /* every line: table rows, bands, header, rail */

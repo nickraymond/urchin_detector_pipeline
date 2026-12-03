@@ -289,9 +289,10 @@ header a.job-bar { font-weight: 400; font-size: 14px; display: inline-flex; alig
    System fonts only (D12): SF Pro / Inter-like text, SF Mono for labels and numbers. */
 :root { --bg: #f3f3f5; --ink: #141414; --mut: #6b6b70; --rule: #dcdce1; --pri: #c026d3; --pri-ink: #fff;
   --tint: #fae5fc; --ok: #0f9f8c; --ok-tint: #d6f2ed; --side: #f3f3f5;
+  --work: #fff;   /* Nick 2026-12-02: the working area is white; header (--bg) and rail (--side) stay light grey */
   --sans: Inter, -apple-system, "SF Pro Text", system-ui, sans-serif;
   --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace; }
-body { font-family: var(--sans); background: var(--bg); color: var(--ink); font-variant-numeric: tabular-nums; }
+body { font-family: var(--sans); background: var(--work); color: var(--ink); font-variant-numeric: tabular-nums; }
 header { background: var(--bg); border-bottom: 1px solid var(--rule); padding: 0 0 0 20px; height: 52px; }
 header > a:first-child { color: var(--ink); font-weight: 700; font-size: 15px; display: inline-flex; align-items: center; gap: 9px; }
 header > a:first-child::before { content: ""; width: 16px; height: 16px; background: conic-gradient(#e0218a 0 33%, #7c3aed 0 66%, #0f9f8c 0); }
