@@ -231,10 +231,9 @@ def test_side_panel_raw_frame_closeup_zoom_and_enter_again(tmp_path):
     from app.stages import review_labels
     client, folder = labeled(tmp_path)
     page = client.get("/p/p/labels").text
-    for part in ('class="viewer has-legend has-side"', 'id="rv-noobj"', 'id="rv-masks"', 'id="rv-masks-top"',
-                 'data-czi="3"', 'id="rv-legend"'):
+    for part in ('class="viewer has-side rv"', 'id="rv-noobj"', 'id="rv-show"', 'data-czi="3"', 'id="rv-legend"'):
         assert part in page, part
-    assert page.index('id="review-panel"') < page.index('id="rv-legend"')   # the legend is in the panel
+    assert page.index('class="v-review"') < page.index('id="rv-legend"')   # the legend is in the panel
     v = client.get(f"/p/p/labels/frame/{F}").json()
     m = v["untagged"][0]
     pic = lambda q: Image.open(io.BytesIO(client.get(f"/p/p/labels/picture/{F}?{q}").content)).convert("L")
@@ -401,3 +400,48 @@ def test_accept_updates_the_thumbnail_tile():
     assert "window.reviewGrid.mark(view.frame, st.accepted)" in js        # review module: the shared grid's call
     grid = (Path(__file__).parents[1] / "app" / "web" / "static" / "reviewgrid.js").read_text()
     assert "mark(key, done)" in grid and 'setState(t, done ? "done" : "todo")' in grid
+
+
+def test_score_slider_hides_masks_and_accept_deletes_them(tmp_path):
+    """D125r (the mock's REC 1, taken with "Ok build it"): the SAM score slider hides objects scored under it; Accept
+    deletes them in the same step (so a hidden untagged urchin no longer blocks it) and Z brings them all back."""
+    client, folder = labeled(tmp_path)
+    page = client.get("/p/p/labels").text
+    assert 'id="rv-thr" min="0.05" max="0.95" step="0.01" value="0.4"' in page   # starts at the run's cut-off
+    v = client.get(f"/p/p/labels/frame/{F}").json()
+    objs = [m for m in v["masks"] if m["kind"] == "object"]
+    assert objs and all(m["score"] < 0.95 for m in objs) and v["untagged"]
+    pic = lambda q: client.get(f"/p/p/labels/picture/{F}?{q}").content
+    assert pic("mode=all&min=0.95") == pic("mode=areas") != pic("mode=all&min=0.4")   # hidden = not drawn
+    assert pic("mode=map&min=0.95") != pic("mode=map")                                 # nor in the class map
+    m = objs[0]
+    x, y = (m["box"][0] + m["box"][2]) // 2, (m["box"][1] + m["box"][3]) // 2
+    assert client.get(f"/p/p/labels/at/{F}?x={x}&y={y}&min=0.95").json()["mask_id"] != m["id"]
+    r = client.post(f"/p/p/labels/act/{F}", json={"action": "accept"})
+    assert r.status_code == 400 and "no type yet" in r.json()["error"]                  # D18 still holds
+    assert client.post(f"/p/p/labels/act/{F}", json={"action": "accept", "below": 2}).status_code == 400
+    r = client.post(f"/p/p/labels/act/{F}", json={"action": "accept", "below": 0.95}).json()
+    assert r["state"]["accepted"] and f"{len(objs)} masks under the score deleted" in r["note"]
+    assert not [k for k in r["masks"] if k["kind"] == "object"] and not r["untagged"]
+    r = client.post(f"/p/p/labels/act/{F}", json={"action": "undo"}).json()            # one step brings all back
+    assert not r["state"]["accepted"] and len([k for k in r["masks"] if k["kind"] == "object"]) == len(objs)
+
+
+def test_both_review_pages_use_the_one_detail_panel(tmp_path):
+    """Review module (D125r): one viewer + side panel (_review_panel.html) and one controller (reviewpanel.js) for
+    Review boxes and Review masks; Tab / Shift+Tab, X, Space, [ ], Enter, Z, ` live there once; Tab never zooms the
+    big picture; the panel is light and the picture backdrop dark grey (Nick: "dark grey not black")."""
+    from pathlib import Path
+    root = Path(__file__).parents[1] / "app" / "web"
+    for page in ("review_labels.html", "review_boxes.html"):
+        src = (root / "templates" / page).read_text()
+        assert '{% import "_review_panel.html" as rp %}' in src and "rp.viewer(" in src and "reviewpanel.js" in src
+    boxes, masks = ((root / "static" / f).read_text() for f in ("reviewboxes.js", "labelreview.js"))
+    assert "keydown" not in boxes and "window.reviewPanel({" in boxes and "window.reviewPanel({" in masks
+    assert "viewerFocus" not in boxes + masks and "focusOn" not in masks
+    assert '"keydown"' not in masks.replace('window.addEventListener("keydown"', "")   # only its Esc for add mode
+    css = (root / "static" / "style.css").read_text()
+    assert ".viewer.rv { background: #2b2b2e;" in css and "--rv-bg: #f3f3f5" in css
+    client, folder = labeled(tmp_path)
+    page = client.get("/p/p/labels").text
+    assert '<span class="rv-title">Masks</span>' in page and "+ Object <kbd>A</kbd>" in page
