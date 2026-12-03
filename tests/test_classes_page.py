@@ -8,27 +8,27 @@ def test_classes_page_project_row_and_saved_sets(tmp_path):
     client, folder = make_project(tmp_path, 1)
     page = client.get("/p/p/classes").text
     assert "<h1>Classes</h1>" in page and 'id="class-form-data"' in page and "classform.js" in page
-    assert "Reef Check simplified (built in)" in page
+    assert '<option value="Reef Check simplified">Reef Check simplified</option>' in page
     proj = client.get("/p/p").text
-    assert 'href="/p/p/classes">Classes</a>' in proj and "starting list" in proj
+    assert 'href="/p/p/classes"' in proj and 'id="next-step" href="/p/p/classes">Set classes<' in proj   # D125p
     # load the built-in set: one urchin class
     r = client.post("/p/p/classes/sets/load", data={"set_name": "Reef Check simplified"}, follow_redirects=False)
     assert r.status_code == 303 and "Loaded+set" in r.headers["location"]
     names = [c["name"] for c in classes.read(folder)["data"]["classes"]]
     assert names[:2] == ["urchin", "sea star"] and "purple urchin" not in names and "fish" in names
-    assert "<td>set</td>" in client.get("/p/p").text
+    assert "· Reef Check simplified</a>" in client.get("/p/p").text   # D125p: the overview names the set
     # save it under a new name; it is listed, stored under the data dir, not in the project
     r = client.post("/p/p/classes/sets/save", data={"set_name": "my set"}, follow_redirects=False)
     assert "Saved+as+set" in r.headers["location"]
     assert (tmp_path / "data" / "class_sets" / "my set.yaml").is_file()
-    assert {"name": "my set", "built_in": False} in class_sets.list_sets(tmp_path / "data")
-    # refusals: bad name, a built-in name, an unknown set
-    for data, msg in (({"set_name": "../x"}, "set+name"), ({"set_name": "Reef Check simplified"}, "built-in"),):
+    assert {"name": "my set", "built_in": False, "edited": False} in class_sets.list_sets(tmp_path / "data")
+    # refusals: bad name, an unknown set
+    for data, msg in (({"set_name": "../x"}, "set+name"),):
         assert msg in client.post("/p/p/classes/sets/save", data=data, follow_redirects=False).headers["location"]
     assert "No+class+set" in client.post("/p/p/classes/sets/load", data={"set_name": "nope"},
                                          follow_redirects=False).headers["location"]
     # the Labeling page keeps the same class editor
-    assert 'id="class-form-data"' in client.get("/p/p/labeling").text
+    assert 'id="class-form-data"' not in client.get("/p/p/labeling").text   # D125p: Classes page only
 
 
 
@@ -55,7 +55,7 @@ def test_reef_check_v10_is_the_manuals_species_list(tmp_path):
     assert (ids["purple urchin"], ids["red urchin"], ids["sunflower sea star"]) == (1, 2, 4)   # the starting list's ids
     assert {"crowned urchin", "garibaldi", "giant kelp", "largemouth blenny", "Caulerpa"} <= set(ids)
     client, folder = make_project(tmp_path, 1)
-    assert "Reef Check v10 (built in)" in client.get("/p/p/classes").text
+    assert ">Reef Check v10<" in client.get("/p/p/classes").text
     r = client.post("/p/p/classes/sets/load", data={"set_name": "Reef Check v10"}, follow_redirects=False)
     assert "Loaded+set" in r.headers["location"]
     assert len(classes.read(folder)["data"]["classes"]) == 79
@@ -78,3 +78,72 @@ def test_save_as_set_takes_the_classes_shown_on_the_page(tmp_path):
     r = client.post("/p/p/classes/sets/save", data={"set_name": "bad", "data": json.dumps(bad)}, follow_redirects=False)
     assert "error=" in r.headers["location"] and not (tmp_path / "data" / "class_sets" / "bad.yaml").exists()
     assert 'name="data"' in client.get("/p/p/classes").text and "classFormPayload" in client.get("/p/p/classes").text
+
+
+def test_a_set_is_shown_loaded_on_choice_and_save_edits_it(tmp_path):
+    """D125k (Nick 2026-12-02): the list shows the set the classes came from; choosing one loads it (no Load
+    button); Save on the Classes page also saves the set, built-in ones too (a copy in the data dir: the app's
+    file never changes), so loading it again gives the edits."""
+    import json
+    client, folder = make_project(tmp_path, 1)
+    assert '<option value="" selected disabled>' in client.get("/p/p/classes").text   # nothing loaded yet
+    client.post("/p/p/classes/sets/load", data={"set_name": "Reef Check simplified"})
+    page = client.get("/p/p/classes").text
+    assert '<option value="Reef Check simplified" selected>' in page and 'onchange="this.form.submit()"' in page
+    form = json.loads(page.split('id="class-form-data">')[1].split("</script>")[0])
+    assert form["save"].endswith("?set=Reef+Check+simplified")
+    built = (class_sets.BUILT_IN / "Reef Check simplified.yaml").read_text()
+    body = {"settings": form["settings"], "classes": [c for c in form["classes"] if c["name"] != "anemone"]}
+    r = client.post(form["save"], json=body)
+    assert r.status_code == 200 and "and set" in r.json()["note"]
+    assert (class_sets.BUILT_IN / "Reef Check simplified.yaml").read_text() == built        # the app's file: unchanged
+    assert {"name": "Reef Check simplified", "built_in": True, "edited": True} in class_sets.list_sets(tmp_path / "data")
+    assert "Reef Check simplified (edited)" in client.get("/p/p/classes").text
+    # another project loads the edited set
+    client.post("/projects", data={"name": "q"})
+    client.post("/p/q/classes/sets/load", data={"set_name": "Reef Check simplified"})
+    q = tmp_path / "data" / "projects" / "q"
+    assert "anemone" not in [c["name"] for c in classes.read(q)["data"]["classes"]]
+    # Save on the Labeling page (no set) saves only classes.yaml
+    assert "note" not in client.post("/p/p/labeling/classes/form", json=body).json()
+def test_a_class_keeps_the_colour_picked_for_it(tmp_path):
+    """D125l (Nick 2026-12-02): the built-in sets use Nick's palette; a colour picked on the Classes page is saved
+    in classes.yaml and used for masks, legends and export; a bad colour is refused; no colour = the old one by id."""
+    import json
+    client, folder = make_project(tmp_path, 1)
+    client.post("/p/p/classes/sets/load", data={"set_name": "Reef Check simplified"})
+    data = classes.read(folder)["data"]
+    assert {c["name"]: c["colour"] for c in data["classes"]}["urchin"] == "#e0218a"
+    assert classes.colour(1, data["classes"]) == "#e0218a" and classes.colour(1) == classes.PALETTE[0]
+    form = json.loads(client.get("/p/p/classes").text.split('id="class-form-data">')[1].split("</script>")[0])
+    assert form["brand"] == classes.BRAND
+    body = {"settings": form["settings"], "classes": [{**c, "colour": "#123456"} if c["name"] == "fish" else c
+                                                      for c in form["classes"]]}
+    assert client.post("/p/p/labeling/classes/form", json=body).status_code == 200
+    fish = next(c for c in classes.read(folder)["data"]["classes"] if c["name"] == "fish")
+    assert fish["colour"] == "#123456"
+    unit = next(u for u in classes.run_units(classes.read(folder)["data"]["classes"]) if u["key"] == "fish")
+    from app.stages import label
+    from app.sam import results
+    assert label.unit_colour(unit) == "#123456"
+    st = classes.read(folder)["data"]["settings"]
+    assert results.settings_key(unit, st) == results.settings_key({**unit, "colour": None}, st)   # no SAM re-run
+    bad = {**body, "classes": [{**c, "colour": "red"} for c in body["classes"]]}
+    r = client.post("/p/p/labeling/classes/form?check=1", json=bad)
+    assert r.status_code == 400 and "colour must be like" in r.text
+
+
+def test_the_form_check_never_saves_on_the_classes_page(tmp_path):
+    """QE-style guard found by builder 14: with ?set=… in the save URL, the live check must still only check."""
+    import json
+    from pathlib import Path
+    client, folder = make_project(tmp_path, 1)
+    client.post("/p/p/classes/sets/load", data={"set_name": "Reef Check simplified"})
+    form = json.loads(client.get("/p/p/classes").text.split('id="class-form-data">')[1].split("</script>")[0])
+    js = (Path(__file__).parents[1] / "app" / "web" / "static" / "classform.js").read_text()
+    assert 'F.save + (F.save.includes("?") ? "&" : "?") + "check=1"' in js
+    before = (folder / "classes.yaml").read_text()
+    body = {"settings": form["settings"], "classes": form["classes"][:-1]}
+    r = client.post(form["save"] + "&check=1", json=body)
+    assert r.status_code == 200 and (folder / "classes.yaml").read_text() == before
+    assert not (tmp_path / "data" / "class_sets" / "Reef Check simplified.yaml").exists()

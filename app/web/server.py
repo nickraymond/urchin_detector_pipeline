@@ -214,11 +214,32 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 if v["state"] in ("pausing", "paused", "interrupted")
                 and (not project_name or v["project_name"] == project_name)]
 
+    def project_row(cfg, name: str) -> dict:
+        """D125p: one row of the Projects table (read only; a project that cannot be read says so)."""
+        row = {"name": name, "set": "", "classes": None, "videos": None, "frames": None, "labeled": None, "created": ""}
+        try:
+            info = project.open_project(cfg.data_dir, name)
+            row["created"] = str(info.get("created", ""))[:10]
+            row["set"] = class_sets.current(info["folder"])
+            row["classes"] = len(review_classes(info) or [])
+            conn = db.connect(info["folder"] / "state.sqlite")
+            try:
+                files = label.frames_to_label(conn)
+                row.update(videos=len(ingest.added(conn)), frames=len(files),
+                           labeled=len(label.labeled_frames(info["folder"], files)))
+            finally:
+                conn.close()
+        except (project.ProjectError, OSError, sqlite3.Error, ValueError):
+            row["problem"] = True
+        return row
+
     def dashboard(request: Request, error: str = "", name: str = "", status: int = 200):
         cfg = config.load(config_path)
         projects = project.list_projects(cfg.data_dir) if cfg.ok else []
         return templates.TemplateResponse(request, "dashboard.html", {
             "cfg": cfg, "projects": projects, "error": error, "name": name,
+            "rows": [project_row(cfg, n) for n in projects],
+            "sets": class_sets.list_sets(cfg.data_dir) if cfg.ok else [],
             "waiting": waiting_jobs(cfg) if cfg.ok else [], "name_help": project.NAME_HELP,
             "last": job_view(jobctl(cfg).last_summary()) if cfg.ok else {}},
             status_code=status)
@@ -370,7 +391,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         return dashboard(request)
 
     @app.post("/projects")
-    def new_project(request: Request, name: str = Form("")):
+    def new_project(request: Request, name: str = Form(""), set_name: str = Form("")):
         cfg = config.load(config_path)
         if not cfg.ok:
             return dashboard(request, status=503)
@@ -383,6 +404,11 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             return dashboard(request, error=f"Could not create the project folder: {e}. "
                              "Check that the SSD is plugged in and not full.", name=name,
                              status=500)
+        if set_name:   # D125p: a new project can start from a class set (it has nothing in use yet)
+            try:
+                class_sets.load_set(cfg.data_dir, project.project_path(cfg.data_dir, name), set_name)
+            except (class_sets.SetError, classes.ClassesError) as e:
+                return RedirectResponse(f"/p/{name}/classes?" + urlencode({"error": str(e)}), status_code=303)
         return RedirectResponse(f"/p/{name}", status_code=303)
 
     def with_project(request: Request, name: str, work):
@@ -435,11 +461,49 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                          counts=f"{n} of {len(files)} frames labeled")
         return stages
 
+    def overview(cfg, info, conn) -> dict:
+        """D125p (Nick 2026-12-02: the project page repeated the rail): the project's numbers in one row, and the one
+        next step (its page and the button's words)."""
+        cl = review_classes(info) or []
+        vids = ingest.added(conn)
+        on = included_videos(info, conn)
+        try:
+            counts = [screen_videos.counts(info["folder"], v["path_code"]) for v in vids]
+        except (OSError, ValueError):
+            counts = []
+        stills = sum(c["stills"] or 0 for c in counts)
+        boxed = sum(c["with_boxes"] or 0 for c in counts)
+        try:
+            rb = box_review.stills(info["folder"], on, owl_prompts(info))
+        except (OSError, ValueError):
+            rb = []
+        files = label.frames_to_label(conn)
+        labeled = len(label.labeled_frames(info["folder"], files))
+        ex = next((s for s in db.stage_statuses(conn) if s["stage"] == "export"), {})
+        n = info["name"]
+        if not classes.file_path(info["folder"]).is_file():
+            nxt = ("Set classes", f"/p/{n}/classes")
+        elif not vids:
+            nxt = ("Add videos", f"/p/{n}/owl")
+        elif not stills:
+            nxt = ("Run OWL", f"/p/{n}/owl")
+        elif any(not r["checked"] for r in rb):
+            nxt = ("Review boxes", f"/p/{n}/owl/boxes")
+        elif files and labeled < len(files):
+            nxt = ("Run SAM", f"/p/{n}/labeling")
+        elif labeled:
+            nxt = ("Review masks", f"/p/{n}/labels") if ex.get("state") != "done" else ("Export", f"/p/{n}/export")
+        else:
+            nxt = ("Run OWL", f"/p/{n}/owl")
+        return {"classes": len(cl), "set": class_sets.current(info["folder"]), "videos": len(vids), "included": len(on),
+                "stills": stills, "boxed": boxed, "to_check": sum(not r["checked"] for r in rb), "frames": len(files),
+                "labeled": labeled, "export": ex.get("state") or "not started", "next": nxt}
+
     @app.get("/p/{name}", response_class=HTMLResponse)
     def project_page(request: Request, name: str):
         return with_project(request, name, lambda cfg, info, conn: templates.TemplateResponse(
             request, "project.html", {
-                "cfg": cfg, "info": info, "stages": stages_with_labels(info, conn),
+                "cfg": cfg, "info": info, "stages": stages_with_labels(info, conn), "o": overview(cfg, info, conn),
                 "class_names": [c["name"] for c in (review_classes(info) or [])],
                 "classes_saved": classes.file_path(info["folder"]).is_file(),
                 "waiting": waiting_jobs(cfg, info["name"]),
@@ -449,6 +513,30 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
 
     def ingest_url(name: str, folder: str) -> str:
         return f"/p/{name}/ingest?" + urlencode({"folder": folder})
+
+    def folder_view(cfg, conn, folder: str) -> dict:
+        """A folder's videos to add (Ingest; Nick 2026-12-02 also on Videos + OWL, D125n): here, error, subfolders,
+        videos (with thumbnails), added_paths, added_elsewhere."""
+        start = folder.strip() or next((str(r) for r in cfg.video_roots if r.is_dir()), "")
+        here = Path(start).expanduser() if start else None
+        error, subfolders, videos = "", [], []
+        if here is None:
+            error = "No video folder found. Paste a folder path."
+        elif not here.is_dir():
+            error = f"Folder not found: {here}. Check the path, or plug in the SSD."
+        else:
+            subfolders = sorted(p for p in here.iterdir() if p.is_dir() and not p.name.startswith("."))
+            try:
+                videos = ingest.scan(here)
+            except ingest.IngestError as e:
+                error = str(e)
+        for v in videos:
+            ingest.thumbnail(v, cfg.data_dir / "thumbs")
+        keys = ingest.added_keys(conn)
+        return {"here": here, "error": error, "subfolders": subfolders, "videos": videos,
+                "added_paths": set(keys.values()),
+                "added_elsewhere": {str(v.path): keys[(v.path.name, v.size)] for v in videos
+                                    if (v.path.name, v.size) in keys and keys[(v.path.name, v.size)] != str(v.path)}}
 
     @app.get("/p/{name}/ingest", response_class=HTMLResponse)
     def ingest_page(request: Request, name: str, folder: str = "", note: str = ""):
@@ -497,7 +585,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
 
     @app.post("/p/{name}/ingest/add")
     def ingest_add(request: Request, name: str, folder: str = Form(""),
-                   paths: list[str] = Form([])):
+                   paths: list[str] = Form([]), back: str = Form("")):
         def work(cfg, info, conn):
             # Only videos the scan of this folder found can be added, never an arbitrary path.
             picked = set(paths)
@@ -506,6 +594,9 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             except ingest.IngestError:
                 videos = []
             ingest.add(conn, [v for v in videos if str(v.path) in picked])
+            if back == "owl":   # D125n: added from Videos + OWL, back there with the same folder open
+                return RedirectResponse(f"/p/{name}/owl?" + urlencode({"folder": folder, "add": 1}) + "#add",
+                                        status_code=303)
             return RedirectResponse(ingest_url(name, folder), status_code=303)
         return with_project(request, name, work)
 
@@ -663,9 +754,12 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         return list(dict.fromkeys(p for c in cl if c["kind"] == "object" for p in c["prompts"]))
 
     @app.get("/p/{name}/owl", response_class=HTMLResponse)
-    def owl_page(request: Request, name: str, sort: str = "site", error: str = ""):
+    def owl_page(request: Request, name: str, sort: str = "site", error: str = "", folder: str = "", add: int = 0):
         def work(cfg, info, conn):
             vids = ingest.added(conn)
+            # D125n (Nick 2026-12-02): the video picker is on this page: open when there are no videos yet, or
+            # after Add videos / a folder was opened here; no separate Ingest page in the flow
+            picker = folder_view(cfg, conn, folder) if (add or folder or not vids) else None
             try:
                 rows = screen_videos.rows(info["folder"], vids, sort)
             except screen_files.Unreadable as e:
@@ -690,7 +784,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "box_threshold": screen_videos.BOX_THRESHOLD, "n_frames": n_frames,
                 "extract": extract_job(cfg, info),
                 "job": job_view(jobctl(cfg).latest("screen", str(info["folder"]))),
-                "colours": {c["id"]: classes.colour(c["id"]) for c in cl}})
+                "colours": {c["id"]: classes.colour(c["id"], [c]) for c in cl}, "picker": picker})
         return with_project(request, name, work)
 
     def included_videos(info, conn) -> list[dict]:
@@ -715,7 +809,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "n_big": sum(r["big"] for r in rows),
                 "names": {p: c["name"] for c in reversed(review_classes(info) or [])
                           if c["kind"] == "object" for p in c["prompts"]},
-                "colours": {p: classes.colour(c["id"]) for c in reversed(review_classes(info) or [])
+                "colours": {p: classes.colour(c["id"], [c]) for c in reversed(review_classes(info) or [])
                             if c["kind"] == "object" for p in c["prompts"]}})
         return with_project(request, name, work)
 
@@ -1291,7 +1385,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "used": {str(k): v for k, v in cls["used"].items()},
                 "next_id": max(ids) + 1, "kinds": list(classes.KINDS),
                 "models": list(classes.MODELS), "untagged": classes.UNTAGGED_COLOUR,
-                "palette": classes.PALETTE, "save": f"/p/{info['name']}/labeling/classes/form"}
+                "palette": classes.PALETTE, "brand": classes.BRAND, "save": f"/p/{info['name']}/labeling/classes/form"}
 
     def classes_page_for(request, cfg, info, text=None, errors=None, note="", error="", status=200):
         """Nick 2026-12-01 (OWL_FLOW_SPEC step 1): classes on their own page, before videos, with saved sets."""
@@ -1301,8 +1395,12 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         data = cls["data"]
         units = classes.run_units(data["classes"]) if data else []
         ids = [c["id"] for c in (data["classes"] if data else [])] + list(cls["used"]) + [0]
+        form = class_form(info, cls)
+        chosen = class_sets.current(info["folder"])
+        if form and chosen:   # D125k: Save also saves the classes under the set shown in the list
+            form = {**form, "save": form["save"] + "?" + urlencode({"set": chosen})}
         return templates.TemplateResponse(request, "classes.html", {
-            "cfg": cfg, "info": info, "cls": cls, "form": class_form(info, cls), "units": units,
+            "cfg": cfg, "info": info, "cls": cls, "form": form, "units": units, "chosen": chosen,
             "next_id": max(ids) + 1, "untagged": classes.UNTAGGED_COLOUR, "refused": text is not None,
             "note": note, "error": error, "sets": class_sets.list_sets(cfg.data_dir)}, status_code=status)
 
@@ -1318,6 +1416,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         def work(cfg, info, conn):
             try:
                 class_sets.save_set(cfg.data_dir, info["folder"], set_name.strip(), data or None)
+                class_sets.remember(info["folder"], set_name.strip())   # D125k: the list shows it from now on
             except class_sets.SetError as e:
                 return RedirectResponse(f"/p/{name}/classes?" + urlencode({"error": str(e)}), status_code=303)
             return RedirectResponse(f"/p/{name}/classes?" + urlencode(
@@ -1344,7 +1443,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         if text is not None:  # a refused save: show what was typed, with its problems
             cls = {**cls, "text": text, "errors": errors or []}
         data = cls["data"]
-        rows = [{**c, "colour": classes.colour(c["id"])} for c in data["classes"]] if data else []
+        rows = [{**c, "colour": classes.colour(c["id"], [c])} for c in data["classes"]] if data else []
         ids = [c["id"] for c in rows] + list(cls["used"]) + [0]
         units = classes.run_units(data["classes"]) if data else []
         prev = label.read_preview(info["folder"])
@@ -1402,18 +1501,18 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         def work(cfg, info, conn):
             try:
                 classes.save(info["folder"], text)
-            except classes.ClassesError as e:
-                return labeling_page_for(request, cfg, info, conn, text=text, errors=e.errors,
-                                         status=400)
-            return RedirectResponse(f"/p/{name}/labeling?" + urlencode(
+            except classes.ClassesError as e:   # D125p: the class editor lives on the Classes page only
+                return classes_page_for(request, cfg, info, text=text, errors=e.errors, status=400)
+            return RedirectResponse(f"/p/{name}/classes?" + urlencode(
                 {"note": "Saved classes.yaml."}), status_code=303)
         return with_project(request, name, work)
 
     @app.post("/p/{name}/labeling/classes/form")
-    async def labeling_form(request: Request, name: str, check: str = ""):
+    async def labeling_form(request: Request, name: str, check: str = "", set: str = ""):
         """The class form (bite 6, SPEC Q17): JSON {settings, classes}. ?check=1 only checks
         (the form asks after every change); else it saves classes.yaml when every check
-        passes. Answers {"errors": [{row, setting, msg}]}, 400 when there are any."""
+        passes. Answers {"errors": [{row, setting, msg}]}, 400 when there are any. ?set=<name> (the Classes
+        page, D125k): a save also saves the classes as that set, so an edited set loads as edited."""
         try:
             body = await request.json()
         except ValueError:
@@ -1424,6 +1523,12 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 errors = classes.form_check(info["folder"], body)[1]
             else:
                 errors = classes.form_save(info["folder"], body)
+                if not errors and set:
+                    try:
+                        class_sets.save_set(cfg.data_dir, info["folder"], set, json.dumps(body))
+                    except class_sets.SetError as e:   # classes.yaml is saved; say the set was not
+                        return JSONResponse({"errors": [], "note": f"Saved classes.yaml; set {set!r} not saved: {e}"})
+                    return JSONResponse({"errors": [], "note": f"Saved classes.yaml and set {set!r}."})
             return JSONResponse({"errors": errors}, 400 if errors else 200)
         return with_project(request, name, work)
 
@@ -1511,7 +1616,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "missing_types": classes.missing_types(info["folder"], cl) if cl else [],
                 "todo": todo, "any_frames": any_frames,
                 "totals": review_labels.totals(info["folder"], conn, cl) if cl else [],
-                "colours": {c["id"]: classes.colour(c["id"]) for c in cl or []}})
+                "colours": {c["id"]: classes.colour(c["id"], [c]) for c in cl or []}})
         return with_project(request, name, work)
 
     @app.post("/p/{name}/labels/add-type")

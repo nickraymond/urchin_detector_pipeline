@@ -27,12 +27,19 @@ def run_and_wait(client):
     return client.get("/p/p/labeling/status").json()["message"]
 
 
+def to_run(page, key):
+    """D125o: a class's "Frames to run" cell in the Frames + SAM class table."""
+    import re
+    table = page.split('id="sam-class-table"')[1].split("</table>")[0]
+    return re.search(r'value="' + re.escape(key) + r'".*?</td>.*?</td>\s*<td>(.*?)</td>', table, re.S).group(1).strip()
+
+
 def test_run_labels_every_kept_frame_then_only_a_new_class(tmp_path, monkeypatch):
     monkeypatch.setattr(label, "PREDICTOR", FAKE)
     client, folder = make_project(tmp_path)
     page = client.get("/p/p/labeling").text
-    assert "<tr><td>urchin</td><td>4</td></tr>" in page
-    assert "Takes: not known yet: press Estimate" in page
+    assert to_run(page, "urchin") == "4"
+    assert "Takes: not known yet: Time 5 frames" in page
     assert run_and_wait(client) == "labeled 4 frames, 0 already current"
     assert all(results.read(folder, f"v_aaaaaa_{i}.png") for i in range(4))
     page = client.get("/p/p/labeling").text
@@ -43,9 +50,9 @@ def test_run_labels_every_kept_frame_then_only_a_new_class(tmp_path, monkeypatch
         "\n  - {id: 11, name: boulder, kind: area, prompts: [rock]}\n"
     assert client.post("/p/p/labeling/classes", data={"text": text}).status_code == 200
     page = client.get("/p/p/labeling").text
-    assert "<tr><td>boulder</td><td>4</td></tr>" in page
-    assert "<tr><td>urchin</td><td>unchanged</td></tr>" in page
-    assert "<b>4 of 4</b>" in page
+    assert to_run(page, "boulder") == "4"
+    assert to_run(page, "urchin") == "done"
+    assert "<td>4 of 4</td>" in page
     assert run_and_wait(client) == "labeled 4 frames, 0 already current"
     raw = results.read(folder, "v_aaaaaa_1.png")
     assert raw["units"]["urchin"]["run_at"] == before and "boulder" in raw["units"]
@@ -195,7 +202,7 @@ def test_final_class_map_overlay(tmp_path, monkeypatch):
     plain, mapped = client.get(url), client.get(url, params={"map": "1"})
     assert mapped.status_code == 200 and mapped.headers["content-type"] == "image/jpeg"
     assert mapped.content != plain.content
-    assert "final class map" in client.get("/p/p/labeling").text
+    assert 'id="legend"' in client.get("/p/p/labeling").text   # D125p: the legend (and its "final class map") is drawn by labeling.js
 
 
 def test_an_unreadable_results_file_does_not_stop_run(tmp_path):

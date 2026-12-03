@@ -289,9 +289,10 @@ header a.job-bar { font-weight: 400; font-size: 14px; display: inline-flex; alig
    System fonts only (D12): SF Pro / Inter-like text, SF Mono for labels and numbers. */
 :root { --bg: #f3f3f5; --ink: #141414; --mut: #6b6b70; --rule: #dcdce1; --pri: #c026d3; --pri-ink: #fff;
   --tint: #fae5fc; --ok: #0f9f8c; --ok-tint: #d6f2ed; --side: #f3f3f5;
+  --work: #fff;   /* Nick 2026-12-02: the working area is white; header (--bg) and rail (--side) stay light grey */
   --sans: Inter, -apple-system, "SF Pro Text", system-ui, sans-serif;
   --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace; }
-body { font-family: var(--sans); background: var(--bg); color: var(--ink); font-variant-numeric: tabular-nums; }
+body { font-family: var(--sans); background: var(--work); color: var(--ink); font-variant-numeric: tabular-nums; }
 header { background: var(--bg); border-bottom: 1px solid var(--rule); padding: 0 0 0 20px; height: 52px; }
 header > a:first-child { color: var(--ink); font-weight: 700; font-size: 15px; display: inline-flex; align-items: center; gap: 9px; }
 header > a:first-child::before { content: ""; width: 16px; height: 16px; background: conic-gradient(#e0218a 0 33%, #7c3aed 0 66%, #0f9f8c 0); }
@@ -367,3 +368,54 @@ a.button { border: 1px solid #bdbdc3; padding: 8px 16px; background: #fff; color
 header span.job-bar { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
 .job-bar .jb-paused { color: #b26a00; font-weight: 600; }
 header a.jb-what, header .job-bar a { color: var(--ink); }   /* paused job bar link (preview finding) */
+
+/* D125n: the video picker on Videos + OWL */
+section.picker { border-bottom: 1px solid var(--rule); padding: 8px 0 16px; margin-bottom: 16px; }
+section.picker form.folder { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+section.picker ul.subfolders { columns: 3; margin: 6px 0; }
+#pick-videos td.thumb img { width: 96px; }
+
+/* D125o: the classes to mask, one table on Frames + SAM */
+#sam-class-table { width: auto; min-width: 420px; }
+#sam-class-table tr.off td { color: var(--mut); }
+#sam-class-table i.sw { width: 10px; height: 10px; display: inline-block; margin-right: 8px; }
+#sam-class-table tfoot td { font-weight: 600; }
+#sam-class-table th:nth-child(-n+2), #sam-class-table td:nth-child(-n+2) { text-align: left; }
+#sam-class-table th:last-child, #sam-class-table td:last-child { text-align: right; }
+/* D125l: the class colour square is a colour picker */
+input.cf-colour { width: 22px; height: 22px; padding: 0; border: 1px solid var(--rule); background: none; cursor: pointer; }
+input.cf-colour::-webkit-color-swatch-wrapper { padding: 0; }
+input.cf-colour::-webkit-color-swatch { border: 0; }
+
+/* ===== D125p (Nick 2026-12-02): one set of control surfaces, as flow mock v5 =====
+   Lists and summaries: table.data. Entries (classes, settings, a new project, sets): table.form / .cf-table, the same
+   header row, rules and input boxes. Section titles: one mono uppercase label with a rule. One primary button per area. */
+main h2 { font: 500 12px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--mut);
+  border-top: 1px solid var(--rule); padding-top: 18px; margin: 28px 0 10px; }
+main h1 + h2, main .head-row + h2 { border-top: 0; padding-top: 0; }
+table.data, table.form, .cf-table { width: 100%; border-collapse: collapse; margin: 0 0 8px; }
+table.data td, table.form td, .cf-table td { padding: 8px 10px 8px 0; vertical-align: middle; }
+table.data th, table.form th, .cf-table th { text-align: left; padding: 6px 10px 6px 0; }
+table.data .num, table.data th.num { text-align: right; }
+table.form { width: auto; }
+.cf-settings { width: auto; border: 0; margin: 0 0 8px; }
+.cf-settings td:first-child { min-width: 220px; }
+.cf-settings tr.bad td, .cf-table tr.bad td { background: var(--tint); }
+input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=range]):not([type=hidden]), select {
+  height: 34px; box-sizing: border-box; }
+.cf-table input[type=number] { width: 110px; }
+.head-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; }
+#overview td { font-size: 18px; } #overview td a { text-decoration: none; }
+footer { color: var(--mut); font-size: 11px; padding: 10px 28px; }
+details.more { margin: 28px 0; border-top: 1px solid var(--rule); padding-top: 14px; }
+details.more > summary { cursor: pointer; font: 500 12px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--mut); }
+#sources { display: flex; gap: 14px; align-items: center; margin: 4px 0 14px; }
+#sources .lbl { margin: 0; }
+#owl-top .run:first-of-type { margin-left: 0; }   /* D125p: Run on the left, as Run SAM */
+#rb-top .run:first-of-type { margin-left: 0; } #rb-top .rb-tools { margin-left: auto; align-self: flex-end; }
+#rb-top table.form { margin: 0; } #rb-top table.form td { padding-bottom: 0; }
+#lg-top .run:first-of-type { margin-left: 0; } #lg-top .rb-tools { margin-left: auto; align-self: flex-end; }
+#label-sort p { margin: 0 0 6px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+#label-sort .lbl { margin: 0; }
+.rb-tools, .rb-tools button, .rb-tools .est { white-space: nowrap; flex-shrink: 0; }
+#export-top .run:first-of-type { margin-left: 0; } #export-files { width: auto; margin-left: auto; }

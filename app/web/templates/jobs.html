@@ -2,14 +2,8 @@
 {% block title %}Jobs{% endblock %}
 {% block content %}
 {% from "_job.html" import waiting_banner %}
-<p><a href="/">&larr; Projects</a></p>
 <div data-live="/live/banner?back=/jobs">{{ waiting_banner(waiting, "/jobs") }}</div>
 <h1>Jobs</h1>
-<p class="hint">One job runs at a time for the whole app; the others wait in the queue. A scheduled job waits for its
-  start time; the app must stay running (and the laptop awake) for it to fire, and one whose start and Stop by both
-  passed while the app was closed shows as missed. Pause finishes the item in
-  progress and ends the worker (the GPU is freed); Resume carries on with the items still missing. Cancel stops at
-  once, also while pausing (the item in progress is dropped); finished items are kept. Records live in <code>{{ cfg.data_dir }}/jobs/</code>, with one log per job.</p>
 {% if note %}<p class="totals">{{ note }}</p>{% endif %}
 {% if awake.pid %}<p class="totals">Keeping the laptop awake (process {{ awake.pid }}) while a keep-awake job waits or
   runs; it stops when none is left. Keep it plugged in with the lid open.{% if awake.battery %}
@@ -17,21 +11,22 @@
 {% if awake.error %}<p class="error">{{ awake.error }}</p>{% endif %}
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 
+{# D125p: the limits are entries like any other: the same table as SAM settings #}
 <h2>Limits</h2>
-<p class="hint">These apply to every job that starts from now on; each job keeps the limits it started with (shown
-  in its row). They keep the laptop usable while a long job runs.</p>
-<form method="post" action="/jobs/settings" class="limits">
-  <label>Device <select name="device">{% for d in devices %}<option value="{{ d }}" {% if limits.device == d %}selected{% endif %}>{{ {"auto": "auto (NVIDIA GPU, else Apple GPU, else CPU)", "mps": "Apple GPU", "cuda": "NVIDIA GPU", "cpu": "CPU"}[d] }}</option>{% endfor %}</select></label>
-  <label>CPU threads <input name="threads" type="number" min="1" max="{{ cores }}" step="1" value="{{ limits.threads }}">
-    <span class="hint">of {{ cores }} cores</span></label>
-  <label><input type="checkbox" name="low_priority" value="1" {% if limits.low_priority %}checked{% endif %}> Low priority
-    <span class="hint">(other programs come first)</span></label>
-  <label>Pause between frames <input name="pause_s" type="number" min="0" max="600" step="0.5" value="{{ limits.pause_s }}"> s</label>
-  <label><input type="checkbox" name="memory_guard" value="1" {% if limits.memory_guard %}checked{% endif %}> Memory guard: pause the job
-    when free memory is below <input name="memory_guard_gb" type="number" min="0.5" max="256" step="0.5" value="{{ limits.memory_guard_gb }}"> GB
-    <span class="hint">(free now: {{ free_gb }} GB)</span></label>
-  <label>Batch size <input type="number" value="1" disabled> <span class="hint">fixed at 1</span></label>
-  <button>Save limits</button>
+<form method="post" action="/jobs/settings" class="limits" title="Apply to every job that starts from now on; each job keeps the limits it started with">
+<table class="classes cf-table cf-settings">
+  <thead><tr><th>Limit</th><th>Value</th><th></th></tr></thead>
+  <tbody>
+  <tr><td>Device</td><td><select name="device">{% for d in devices %}<option value="{{ d }}" {% if limits.device == d %}selected{% endif %}>{{ {"auto": "auto (NVIDIA GPU, else Apple GPU, else CPU)", "mps": "Apple GPU", "cuda": "NVIDIA GPU", "cpu": "CPU"}[d] }}</option>{% endfor %}</select></td><td class="hint"></td></tr>
+  <tr><td>CPU threads</td><td><input name="threads" type="number" min="1" max="{{ cores }}" step="1" value="{{ limits.threads }}"></td><td class="hint">of {{ cores }} cores</td></tr>
+  <tr><td>Low priority</td><td><input type="checkbox" name="low_priority" value="1" {% if limits.low_priority %}checked{% endif %}></td><td class="hint">other programs come first</td></tr>
+  <tr><td>Pause between frames (s)</td><td><input name="pause_s" type="number" min="0" max="600" step="0.5" value="{{ limits.pause_s }}"></td><td class="hint"></td></tr>
+  <tr><td>Memory guard</td><td><input type="checkbox" name="memory_guard" value="1" {% if limits.memory_guard %}checked{% endif %}>
+    <input name="memory_guard_gb" type="number" min="0.5" max="256" step="0.5" value="{{ limits.memory_guard_gb }}"> GB</td><td class="hint">pause the job below this free memory (free now: {{ free_gb }} GB)</td></tr>
+  <tr><td>Batch size</td><td><input type="number" value="1" disabled></td><td class="hint">fixed at 1</td></tr>
+  </tbody>
+</table>
+<p><button class="primary">Save limits</button></p>
 </form>
 
 <h2>Jobs</h2>

@@ -1,12 +1,6 @@
 {# The class editor (S3 bite 6), shared by the Labeling page and the Classes page (OWL_FLOW_SPEC step 1). #}
 <h2>Classes</h2>
-<p class="hint">File: <code>{{ cls.path }}</code>{% if not cls.exists %} — not in the project yet:
-  this is the starting list, and Save puts it there{% endif %}.
-  Ids are given by the form, never change and are never reused (next free id: {{ next_id }}); 0 means unknown.
-  Classes in the same group share one SAM run: purple and red urchin are found as "urchin" and tagged by
-  hand later. Where two area classes overlap, the one higher in the list wins. A class with SAM results
-  keeps its name; removing a class keeps its saved results. You can also edit the file in a text editor
-  and press Reload.</p>
+{# D125p: the long explanation moved to the column titles' tooltips; the file path to the Reload link's title #}
 {% if cls.errors %}
 <section class="error" id="class-errors"><b>{% if refused %}Not saved: {% else %}classes.yaml cannot be used yet: {% endif %}fix {{ "this" if cls.errors|length == 1 else "these" }} first{% if not form %} in a text editor, then press Reload{% endif %}.</b>
   <ul>{% for line, msg in cls.errors %}<li>{% if line %}Line {{ line }}: {% endif %}{{ msg }}</li>{% endfor %}</ul>
@@ -16,6 +10,4 @@
 {% if form %}
 <script type="application/json" id="class-form-data">{{ form | tojson }}</script>
 <div id="class-form"><p class="hint">The class form needs JavaScript.</p></div>
-<p class="hint">{{ units | length }} SAM runs per frame: {% for u in units %}{{ u.key }}{% if u.group %} ({{ u.classes.values() | join(" + ") }}){% endif %}{{ ", " if not loop.last }}{% endfor %}.
-  Untagged urchins show in <span class="swatch" style="background: {{ untagged }}"></span> grey.</p>
 {% endif %}

@@ -44,7 +44,7 @@ def test_urchins_are_one_run_unit_with_one_prompt():
     units = classes.run_units(classes.parse(DEFAULT)["classes"])
     urchin = units[0]
     assert urchin == {"key": "urchin", "group": True, "kind": "object", "prompts": ["urchin"],
-                      "classes": {1: "purple urchin", 2: "red urchin", 10: "black urchin"}}
+                      "classes": {1: "purple urchin", 2: "red urchin", 10: "black urchin"}, "colour": None}
     assert len(units) == 8 and all(not u["group"] for u in units[1:])
 
 
@@ -75,7 +75,7 @@ def test_yaml_syntax_error_names_the_line():
     ("{id: 6, name: fish,", "{id: 0, name: fish,", "0 means unknown"),
     ("{id: 6, name: fish,", "{id: 6, name: Kelp,", "is used twice"),
     ("prompts: [fish]}", "prompts: []}", "prompts must be a list"),
-    ("prompts: [fish]}", "prompts: [fish], colour: red}", "unknown key 'colour'"),
+    ("prompts: [fish]}", "prompts: [fish], colour: red}", "colour must be like"),   # D125l: '#rrggbb' only
     ("confidence: 0.4", "confidence: 1.5", "confidence must be"),
     ("tile_px: 1008", "tile_pix: 1008", "unknown setting 'tile_pix'"),
     ("{id: 6, name: fish, kind: object, prompts: [fish]}",
@@ -125,9 +125,8 @@ def test_labeling_page_shows_edits_saves_and_refuses(tmp_path):
     client.post("/projects", data={"name": "p"})
     folder = data / "projects" / "p"
     assert 'href="/p/p/labeling"' in client.get("/p/p").text           # dashboard row
-    page = client.get("/p/p/labeling").text
-    assert "not in the project yet" in page and "sunflower sea star" in page
-    assert "next free id: 11" in page
+    page = client.get("/p/p/classes").text            # D125p: the class editor is on the Classes page only
+    assert "sunflower sea star" in page and '"next_id": 11' in page
     assert not (folder / "classes.yaml").exists()                        # a GET writes nothing
     bad = DEFAULT.replace("kind: area, prompts: [kelp]", "kind: area, prompts: kelp")
     r = client.post("/p/p/labeling/classes", data={"text": bad})
@@ -138,7 +137,7 @@ def test_labeling_page_shows_edits_saves_and_refuses(tmp_path):
                     data={"text": DEFAULT + "  - {id: 11, name: sea cucumber, kind: object, "
                                             "prompts: [sea cucumber]}\n"})
     assert "Saved classes.yaml." in r.text and "sea cucumber" in r.text
-    assert "next free id: 12" in r.text
+    assert '"next_id": 12' in r.text
     # edited in a text editor, then Reload: the page shows the problem with its line
     (folder / "classes.yaml").write_text(DEFAULT.replace("confidence: 0.4", "confidence: 2"))
     page = client.get("/p/p/labeling").text

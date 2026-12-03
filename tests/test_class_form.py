@@ -29,7 +29,7 @@ def with_results(folder, used):
 
 def test_form_saves_an_added_class_and_check_writes_nothing(tmp_path):
     client, folder = start(tmp_path)
-    page = client.get("/p/p/labeling").text
+    page = client.get("/p/p/classes").text
     assert 'id="class-form-data"' in page and "classform.js" in page and "<textarea" not in page
     form = json.loads(page.split('id="class-form-data">')[1].split("</script>")[0])
     assert form["next_id"] == 11 and form["kinds"] == ["object", "area"] and form["used"] == {}
@@ -41,7 +41,7 @@ def test_form_saves_an_added_class_and_check_writes_nothing(tmp_path):
     assert client.post("/p/p/labeling/classes/form", json=body).json() == {"errors": []}
     saved = classes.parse((folder / "classes.yaml").read_text())
     assert saved["classes"][-1]["name"] == "sea cucumber"
-    assert "next free id: 12" in client.get("/p/p/labeling").text
+    assert '"next_id": 12' in client.get("/p/p/classes").text   # D125p: the id is in the form's data, not page text
 
 
 def test_problems_point_at_the_row_or_setting_and_nothing_is_saved(tmp_path):
@@ -68,7 +68,7 @@ def test_problems_point_at_the_row_or_setting_and_nothing_is_saved(tmp_path):
 def test_a_class_with_results_can_be_renamed_and_keeps_its_id(tmp_path):
     client, folder = start(tmp_path)
     with_results(folder, {"6": "fish"})
-    page = client.get("/p/p/labeling").text
+    page = client.get("/p/p/classes").text
     assert json.loads(page.split('id="class-form-data">')[1].split("</script>")[0])["used"] == {
         "6": "fish"}
     body = copy.deepcopy(DEFAULT)

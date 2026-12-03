@@ -18,7 +18,7 @@ def test_owl_page_include_exclude_and_run_with_boxes(tmp_path, monkeypatch):
     client, lib, folder = project(tmp_path, monkeypatch, hook="tests.fake_owl:FakeOwlBoxes")
     page = client.get("/p/p/owl").text
     assert "<h1>Videos + OWL</h1>" in page and 'id="owl-videos"' in page and ">Run OWL</button>" in page and "1 video · ~" in page
-    assert "urchin" in page                                   # the project's classes (starting list)
+    assert 'id="owl-classes"' not in page                     # D125o: classes live on the Classes page
     code = page.split('data-code="')[1].split('"')[0]
     # untick it: greyed, Run off, nothing to run
     r = client.post("/p/p/owl/include", data={"sort": "site"}, follow_redirects=False)
@@ -87,3 +87,26 @@ def test_make_frames_is_refused_on_a_project_that_already_has_frames(tmp_path, m
     assert conn.execute("SELECT COUNT(*) FROM frames").fetchone()[0] == n          # untouched
     conn.close()
     assert not client.get("/p/p/extract/status").json().get("job")                 # no Extract job queued
+
+
+def test_videos_are_added_on_the_videos_owl_page(tmp_path):
+    """D125n (Nick 2026-12-02): the folder picker is on Videos + OWL (open with no videos, else after Add videos),
+    with only what adding needs (video, length, size); Add ticked comes back here with the folder still open."""
+    from tests.test_screen import client_for, keyed_video, write_config
+    lib = tmp_path / "lib"
+    keyed_video(lib / "Example-Reef-25-10-16-1130-DiverA-c1.MP4", seconds=4)
+    data = tmp_path / "data"
+    data.mkdir()
+    client = client_for(write_config(tmp_path, data, roots=[str(lib)]))
+    client.post("/projects", data={"name": "p"})
+    page = client.get("/p/p/owl").text
+    assert 'id="add"' in page and 'id="pick-videos"' in page and "Example-Reef-25-10-16-1130-DiverA-c1.MP4" in page
+    assert "<th>Codec</th>" not in page and "Still images" not in page and 'href="/p/p/ingest"' not in page
+    r = client.post("/p/p/ingest/add", data={"folder": str(lib), "back": "owl",
+                                             "paths": [str(lib / "Example-Reef-25-10-16-1130-DiverA-c1.MP4")]},
+                    follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/p/p/owl?") and "add=1" in r.headers["location"]
+    page = client.get(r.headers["location"]).text
+    assert 'id="owl-videos"' in page and '<span class="st done">added</span>' in page
+    page = client.get("/p/p/owl").text                       # videos in the project: the picker waits for Add videos
+    assert 'id="pick-videos"' not in page and 'href="?add=1#add"' in page

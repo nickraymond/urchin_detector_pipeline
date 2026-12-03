@@ -211,14 +211,19 @@ def run_plan(folder: Path, files: list[str], units: list[dict], settings: dict,
     if current:
         est, source = round(frames * estimate["seconds_per_frame"]), "estimate"
     else:
-        cost = frame_costs(folder, preview)
+        # Nick 2026-12-02 (D125m): unticking a class updates the time at once. An Estimate made with other classes
+        # still gives a fixed cost per frame and a cost per class (its 5 timed frames), so it is rescaled rather
+        # than thrown away; else the preview's frames give them
+        cost, source = frame_costs(folder, estimate), "rescaled"
+        if not cost:
+            cost, source = frame_costs(folder, preview), "preview"
         est = (round(frames * cost[0] + sum(todo.values()) * cost[1]) if cost and frames
                else None)
-        source = "preview" if est is not None else None
+        source = source if est is not None else None
     return {"units": todo, "frames": frames, "total": len(files), "unreadable": unreadable,
             "estimate_s": est, "estimate_from": source,
             "per_frame": round(est / frames, 1) if est and frames else None,
-            "estimate_old": bool(estimate) and not current}
+            "estimate_old": bool(estimate) and not current and source != "rescaled"}
 
 
 def frame_costs(folder: Path, preview: dict | None) -> tuple[float, float] | None:
@@ -305,7 +310,7 @@ def labeled_frames(folder: Path, files: list[str]) -> list[tuple[str, int]]:
 
 def unit_colour(unit: dict) -> str:
     """A group's masks have no class until tagged: grey (D22 rule 7); else the class colour."""
-    return classes.UNTAGGED_COLOUR if unit["group"] else classes.colour(next(iter(unit["classes"])))
+    return classes.UNTAGGED_COLOUR if unit["group"] else (unit.get("colour") or classes.colour(next(iter(unit["classes"]))))
 
 
 def overlay(folder: Path, frame: str, units: list[dict], hidden: set[str],
@@ -403,6 +408,6 @@ def class_map_layer(raw: dict, class_list: list[dict], size: tuple[int, int]):
         size, Image.NEAREST))
     lut = np.zeros((256, 4), np.uint8)
     for c in class_list:
-        lut[c["id"]] = (*ImageColor.getrgb(classes.colour(c["id"])), 140)
+        lut[c["id"]] = (*ImageColor.getrgb(classes.colour(c["id"], [c])), 140)
     lut[overlap.UNTAGGED] = (*ImageColor.getrgb(classes.UNTAGGED_COLOUR), 140)
     return Image.fromarray(lut[small], "RGBA")

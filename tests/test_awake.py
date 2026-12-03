@@ -132,8 +132,8 @@ def test_keep_awake_from_the_run_form_morning_summary_and_log(tmp_path, monkeypa
     client.post(f"/jobs/{st['id']}/start-now", data={"back": "/jobs"})
     assert wait_for(lambda: status(client)["state"] == "done", 60)
     home = client.get("/").text
-    assert "Last job:" in home and "3 frames done" in home
-    found = home.split("Found:")[1]
+    assert 'id="last-job"' in home and "3 frames done" in home    # D125p: the morning summary as a table
+    found = home.split('id="last-job"')[1].split("</table>")[0].split("<th>Found</th>")[1].split("</tr>")[1]
     assert found.index("urchin") < found.index("sea star")    # urchins first
     log = client.get(f"/jobs/{st['id']}/log")
     assert log.status_code == 200 and "summary" in log.text

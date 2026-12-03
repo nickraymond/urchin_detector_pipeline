@@ -12,6 +12,11 @@
   const settings = Object.assign({}, F.settings);
   const rows = F.classes.map(c => Object.assign({}, c, {prompts: c.prompts.slice()}));
   let maxId = Math.max(F.next_id - 1, ...rows.map(c => c.id));
+  if (!document.getElementById("cf-palette")) {   // D125l: the colour picker offers Nick's palette first
+    const dl = document.createElement("datalist"); dl.id = "cf-palette";
+    (F.brand || []).forEach(b => { const o = document.createElement("option"); o.value = b; dl.append(o); });
+    document.body.append(dl);
+  }
   let errors = [], timer = null, dirty = false, newGroupRow = -1;
   const SETTINGS = [  // [key, label, help, step, min, max]
     ["confidence", "Confidence cut-off", "masks below this score are dropped (0 to 1)", 0.05, 0.01, 1],
@@ -38,7 +43,7 @@
     options.forEach(([v, label]) => s.append(el("option", {value: v, selected: v === value}, label)));
     return s;
   }
-  const colour = id => F.palette[(id - 1) % F.palette.length];
+  const colour = c => c.colour || F.palette[(c.id - 1) % F.palette.length];   // D125l: own colour, else by id
   const groups = () => [...new Set(rows.map(c => c.sam_group).filter(Boolean))];
   const areaNames = () => rows.filter(c => c.kind === "area" && c.name).map(c => c.name);
 
@@ -49,11 +54,19 @@
     timer = setTimeout(check, 250);
     status();
   }
+  // D125l (Nick 2026-12-02): click the colour square to pick a colour; Nick's palette first, any colour after
+  function swatch(c) {
+    const pick = el("input", {type: "color", class: "cf-colour", value: colour(c), list: "cf-palette",
+                              title: "Colour"});
+    pick.addEventListener("input", () => { c.colour = pick.value; changed(false); });
+    return pick;
+  }
   function payload() {  // the keys of classes.yaml, in its order; empty choices left out
     return {settings, classes: rows.map(c => {
       const o = {id: c.id, name: c.name, kind: c.kind, prompts: c.prompts};
       if (c.sam_group) o.sam_group = c.sam_group;
       if (c.seg_as) o.seg_as = c.seg_as;
+      if (c.colour) o.colour = c.colour;
       return o;
     })};
   }
@@ -61,17 +74,18 @@
   function post(url) {
     return fetch(url, {method: "POST", headers: {"Content-Type": "application/json"},
                        body: JSON.stringify(payload())})
-      .then(r => r.json().then(j => ({ok: r.ok, errors: j.errors || []})))
+      .then(r => r.json().then(j => ({ok: r.ok, errors: j.errors || [], note: j.note || ""})))
       .catch(() => ({ok: false, errors: [{row: null, setting: null,
                                           msg: "the app did not answer; is it still running?"}]}));
   }
   function check() {
-    post(F.save + "?check=1").then(r => { errors = r.errors; showErrors(); });
+    // the Classes page's save URL already has ?set=… (D125k): add check=1 to it, never a second "?"
+    post(F.save + (F.save.includes("?") ? "&" : "?") + "check=1").then(r => { errors = r.errors; showErrors(); });
   }
   function save() {
     clearTimeout(timer);
     post(F.save).then(r => {
-      if (r.ok) { dirty = false; location.href = location.pathname + "?note=Saved+classes.yaml."; }
+      if (r.ok) { dirty = false; location.href = location.pathname + "?note=" + encodeURIComponent(r.note || "Saved classes.yaml."); }
       else { errors = r.errors; showErrors(); }
     });
   }
@@ -108,7 +122,9 @@
     changed(true);
   }
   function add() {
-    rows.push({id: ++maxId, name: "", kind: "object", prompts: []});
+    const used = new Set(rows.map(c => (c.colour || "").toLowerCase()));   // D125l: the next colour of Nick's palette
+    rows.push(Object.assign({id: ++maxId, name: "", kind: "object", prompts: []},
+                            (F.brand || []).some(b => !used.has(b)) ? {colour: F.brand.find(b => !used.has(b))} : {}));
     changed(true);
     const inputs = root.querySelectorAll("input.cf-name");
     inputs[inputs.length - 1].focus();
@@ -154,7 +170,7 @@
     name.addEventListener("change", () => setTimeout(() => rename(i, before, name.value.trim())));
     return el("tr", {"data-row": i},
       el("td", null, String(c.id)),
-      el("td", null, el("span", {class: "swatch", style: "background: " + colour(c.id)})),
+      el("td", null, swatch(c)),
       el("td", null, name, locked ? el("small", {class: "lock"}, "has results: a rename keeps id " + c.id) : null),
       el("td", null, select("cf-kind", c.kind, F.kinds.map(k => [k, k]), v => {
         c.kind = v;
@@ -172,20 +188,22 @@
                       onclick: () => remove(i)}, "Remove")),
     );
   }
+  // D125p (Nick 2026-12-02: classes and SAM settings are the same kind of entry, so the same table)
   function settingsBlock() {
     const model = select("cf-model", settings.model, F.models.map(m => [m, m]), v => { settings.model = v; changed(false); });
-    const fields = SETTINGS.map(([k, label, help, step, min, max]) => {
+    const rows = SETTINGS.map(([k, label, help, step, min, max]) => {
       const input = el("input", {type: "number", step, min, max, value: settings[k] == null ? "" : settings[k],
                                  "data-setting": k});
       input.addEventListener("input", () => {
         settings[k] = input.value === "" ? null : Number(input.value);
         changed(false);
       });
-      return el("label", {"data-setting": k}, el("span", null, label), input, el("small", null, help));
+      return el("tr", {"data-setting": k}, el("td", null, label), el("td", null, input), el("td", {class: "hint"}, help));
     });
-    return el("fieldset", {class: "cf-settings"}, el("legend", null, "SAM settings"),
-      el("label", {"data-setting": "model"}, el("span", null, "SAM model"), model,
-         el("small", null, "sam3 (default, D10) or sam3.1")), fields);
+    return el("table", {class: "classes cf-table cf-settings"},
+      el("thead", null, el("tr", null, ["SAM setting", "Value", ""].map(h => el("th", null, h)))),
+      el("tbody", null, el("tr", {"data-setting": "model"}, el("td", null, "SAM model"), el("td", null, model),
+                           el("td", {class: "hint"}, "sam3 or sam3.1")), rows));
   }
   function render() {  // redraws everything; the focused field gets the focus back
     const a = document.activeElement;
@@ -197,12 +215,12 @@
         el("thead", null, el("tr", null, ["Id", "Colour", "Name", "Kind", "SAM prompts", "Group",
                                           "Pixels count as", ""].map(h => el("th", null, h)))),
         el("tbody", null, rows.map(row))),
-      el("p", null, el("button", {type: "button", onclick: add}, "+ Add class"),
-         el("small", {class: "hint"}, " next id: " + (maxId + 1))),
+      el("p", null, el("button", {type: "button", onclick: add}, "+ Add class")),
+      el("h2", null, "SAM settings"),
       settingsBlock(),
       el("ul", {class: "error cf-errors", hidden: true}),
-      el("p", null, el("button", {type: "button", class: "cf-save", onclick: save}, "Save"), " ",
-         el("span", {class: "cf-status hint"})));
+      el("p", {class: "run row"}, el("button", {type: "button", class: "cf-save primary", onclick: save}, "Save"),
+         el("span", {class: "cf-status est"})));
     if (sel) root.querySelector(sel)?.focus();
     showErrors();
   }
@@ -221,7 +239,7 @@
         root.querySelector('tr[data-row="' + e.row + '"]')?.classList.add("bad");
         where = "Row " + (e.row + 1) + (rows[e.row] && rows[e.row].name ? " (" + rows[e.row].name + ")" : "") + ": ";
       } else if (e.setting) {
-        root.querySelector('label[data-setting="' + e.setting + '"]')?.classList.add("bad");
+        root.querySelector('tr[data-setting="' + e.setting + '"]')?.classList.add("bad");
         const s = SETTINGS.find(x => x[0] === e.setting);
         where = (s ? s[1] : e.setting === "model" ? "SAM model" : "Setting " + e.setting) + ": ";
       }

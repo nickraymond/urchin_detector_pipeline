@@ -1,33 +1,28 @@
 {% extends "base.html" %}
 {% block title %}{{ info.name }}{% endblock %}
 {% block content %}
+{# D125p (Nick 2026-12-02: the page "just repeats what you already know from the sidebar"): the project's numbers in
+   one table and the one next step; the steps themselves live in the rail #}
 {% from "_job.html" import job_panel, waiting_banner %}
 <div data-live="/live/banner?project={{ info.name | urlencode }}&back={{ ('/p/' ~ info.name) | urlencode }}">{{ waiting_banner(waiting, "/p/" ~ info.name) }}</div>
-<h1>{{ info.name }}</h1>
-<p class="hint">Folder: {{ info.folder }} · created {{ info.created | replace('T', ' ') }}</p>
-{% set st = {} %}{% for s in stages %}{% set _ = st.update({s.stage: s}) %}{% endfor %}
-<table class="stages proj" id="steps">
-  <thead><tr><th>#</th><th>Step</th><th>Status</th><th>Counts</th><th>Run</th></tr></thead>
-  <tbody>
-  <tr><td>01</td><td><a href="/p/{{ info.name }}/classes">Classes</a></td><td>{% if classes_saved %}set{% else %}starting list{% endif %}</td>
-    <td>{{ class_names | join(" · ") or "—" }}</td><td></td></tr>
-  {% set o = st.get("clips", {}) %}
-  <tr class="state-{{ (o.state or '') | replace(' ', '-') }}"><td>02</td><td><a href="/p/{{ info.name }}/owl">Videos + OWL</a></td><td>{{ o.state or "not started" }}</td>
-    <td>{{ o.counts or "—" }}</td>
-    <td><form method="post" action="/p/{{ info.name }}/owl/run" class="run"><button>Run OWL</button><span class="est">{{ "complete" if o.state == "done" else "on the step's page" if not o.state else o.state }}</span></form></td></tr>
-  {% set l = st.get("labeling", {}) %}
-  <tr class="state-{{ (l.state or '') | replace(' ', '-') }}"><td>03</td><td><a href="/p/{{ info.name }}/labeling">Frames + SAM</a></td><td>{{ l.state or "not started" }}
-      <div data-live="/p/{{ info.name }}/live/sam?compact=1&back={{ ('/p/' ~ info.name) | urlencode }}">{{ job_panel(jobs["sam"], "/p/" ~ info.name, true) }}</div></td>
-    <td>{{ l.counts or "—" }}</td>
-    <td><span class="run"><a class="button" href="/p/{{ info.name }}/labeling#run">Run SAM</a><span class="est">{{ "complete" if l.state == "done" else "estimate on the page" }}</span></span></td></tr>
-  {% set e = st.get("export", {}) %}
-  <tr class="state-{{ (e.state or '') | replace(' ', '-') }}"><td>04</td><td><a href="/p/{{ info.name }}/export">Export</a> · <a href="/p/{{ info.name }}/labels">review</a></td><td>{{ e.state or "not started" }}</td>
-    <td>{{ e.counts or "—" }}</td>
-    <td><span class="run"><a class="button" href="/p/{{ info.name }}/export">Export</a><span class="est">~seconds</span></span></td></tr>
-  </tbody>
+<div class="head-row"><h1>{{ info.name }}</h1>
+  <span class="run"><a class="button primary" id="next-step" href="{{ o.next[1] }}">{{ o.next[0] }}</a><span class="est">next step</span></span></div>
+<p class="hint" title="{{ info.folder }}">Created {{ (info.created | string)[:16] | replace('T', ' ') }}</p>
+<table class="data" id="overview">
+  <thead><tr><th>Classes</th><th class="num">Videos</th><th class="num">Stills</th><th class="num">With boxes</th><th class="num">Boxes to check</th><th class="num">Frames</th><th class="num">Labeled</th><th>Export</th></tr></thead>
+  <tbody><tr>
+    <td><a href="/p/{{ info.name }}/classes">{{ o.classes }}{% if o.set %} · {{ o.set }}{% endif %}</a></td>
+    <td class="num"><a href="/p/{{ info.name }}/owl">{{ o.included }}{% if o.included != o.videos %} of {{ o.videos }}{% endif %}</a></td>
+    <td class="num">{{ o.stills or "—" }}</td><td class="num">{{ o.boxed or "—" }}</td>
+    <td class="num"><a href="/p/{{ info.name }}/owl/boxes">{{ o.to_check }}</a></td>
+    <td class="num">{{ o.frames or "—" }}</td>
+    <td class="num"><a href="/p/{{ info.name }}/labels">{{ o.labeled }}{% if o.frames %} of {{ o.frames }}{% endif %}</a></td>
+    <td><a href="/p/{{ info.name }}/export">{{ o.export }}</a></td></tr></tbody>
 </table>
-<details class="older" id="older-steps"><summary>Older steps · Ingest, Pick clips, Extract, Review frames</summary>
-<table class="stages">
+{# a SAM run shows here too, live (bite 6b item 8) #}
+<div data-live="/p/{{ info.name }}/live/sam?compact=1&back={{ ('/p/' ~ info.name) | urlencode }}">{{ job_panel(jobs["sam"], "/p/" ~ info.name, true) }}</div>
+<details class="more" id="older-steps"><summary>Older steps · Ingest, Pick clips, Extract, Review frames</summary>
+<table class="data">
   <thead><tr><th>#</th><th>Stage</th><th>Status</th><th>Counts</th><th>Last change</th></tr></thead>
   <tbody>
   <tr><td>1</td><td><a href="/p/{{ info.name }}/classes">Classes</a></td><td>{% if classes_saved %}set{% else %}starting list{% endif %}</td>
@@ -44,6 +39,5 @@
   </tbody>
 </table>
 </details>
-<p class="hint">Train and compare: <a href="/p/{{ info.name }}/datasets">Datasets</a> · <a href="/p/{{ info.name }}/train">Train</a> · <a href="/p/{{ info.name }}/models">Models</a></p>
 <script src="{{ static('live.js') }}"></script>
 {% endblock %}

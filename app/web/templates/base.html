@@ -12,14 +12,24 @@
 {% if _proj %}{% set _p = request.url.path if request is defined else "" %}
 <div class="shell"><nav class="rail" aria-label="Project steps">
   <div class="grp">{{ _proj }}</div>
+  <a href="/p/{{ _proj }}" {% if _p == "/p/" ~ _proj %}class="on"{% endif %}><b>·</b>Overview</a>
   {% for n, label, href, keys in [("01", "Classes", "/classes", ["/classes"]),
       ("02", "Videos + OWL", "/owl", ["/owl", "/ingest"]),
       ("03", "Frames + SAM", "/labeling", ["/labeling", "/labels"]),
       ("04", "Export", "/export", ["/export"])] %}
   <a href="/p/{{ _proj }}{{ href }}" {% if keys | select("in", _p) | list %}class="on"{% endif %}><b>{{ n }}</b>{{ label }}</a>
   {% endfor %}
+  <div class="grp">Models</div>
+  <a href="/p/{{ _proj }}/datasets"><b>·</b>Datasets</a><a href="/p/{{ _proj }}/train"><b>·</b>Train</a><a href="/p/{{ _proj }}/models"><b>·</b>Models</a>
   <div class="grp">Workspace</div>
-  <a href="/p/{{ _proj }}"><b>·</b>Project</a><a href="/"><b>·</b>Projects</a><a href="/jobs"><b>·</b>Jobs</a>
+  <a href="/"><b>·</b>Projects</a><a href="/jobs"><b>·</b>Jobs</a>
+</nav>
+{% else %}{# D125p: the same rail on workspace pages, so the links are not page text #}
+{% set _p = request.url.path if request is defined else "" %}
+<div class="shell"><nav class="rail" aria-label="Workspace">
+  <div class="grp">Workspace</div>
+  {% for label, href in [("Projects", "/"), ("Jobs", "/jobs"), ("What runs where", "/fit"), ("Rig log", "/bench/rig-log"), ("Test cards", "/bench/cards")] %}
+  <a href="{{ href }}" {% if _p == href %}class="on"{% endif %}><b>·</b>{{ label }}</a>{% endfor %}
 </nav>
 {% endif %}
 <main>
@@ -34,7 +44,7 @@
 <section class="warning"><ul>{% for w in cfg.warnings %}<li>{{ w }}</li>{% endfor %}</ul></section>
 {% endif %}
 {% block content %}{% endblock %}
-</main>{% if _proj %}</div>{% endif %}
+</main></div>
 <footer>Settings file: {{ cfg.path if cfg else "?" }}</footer>
 <script src="{{ static('live.js') }}"></script>
 </body>

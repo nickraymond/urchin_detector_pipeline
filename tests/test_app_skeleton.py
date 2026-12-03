@@ -111,9 +111,15 @@ def test_create_project_through_page(setup):
     r = client.post("/projects", data={"name": "reef_1"}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/p/reef_1"
     page = client.get("/p/reef_1").text
-    for _, label in db.STAGES:
-        assert label in page
-    assert "reef_1" in client.get("/").text
+    # D125p: the overview: one row of numbers and the next step (here: Set classes); the steps are in the rail
+    assert 'id="overview"' in page and 'id="next-step" href="/p/reef_1/classes">Set classes<' in page
+    assert all(f'href="/p/reef_1{h}"' in page for h in ("/classes", "/owl", "/labeling", "/export"))
+    home = client.get("/").text
+    assert 'id="projects"' in home and 'href="/p/reef_1"' in home and 'id="new-project"' in home
+    # a new project can start from a class set
+    r = client.post("/projects", data={"name": "reef_2", "set_name": "Reef Check simplified"}, follow_redirects=False)
+    assert r.headers["location"] == "/p/reef_2" and (data / "projects" / "reef_2" / "classes.yaml").is_file()
+    assert "Reef Check simplified" in client.get("/").text
     assert (data / "projects" / "reef_1" / "state.sqlite").is_file()
 
 

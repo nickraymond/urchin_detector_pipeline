@@ -51,8 +51,8 @@ def test_labeled_so_far_on_the_page_and_in_its_poll(tmp_path, monkeypatch):
     data = json.loads(page.split('id="labeled-list">')[1].split("</script>")[0])
     assert data["poll"] == "/p/p/labeling/labeled?n=2" and data["data"]["shown"] == 2
     # 8a: the project page counts the results on disk
-    row = client.get("/p/p").text.split("SAM labeling</a>")[1].split("</tr>")[0]
-    assert "<td>done" in row and "4 of 4 frames labeled" in row
+    row = client.get("/p/p").text.split('id="overview"')[1].split("</table>")[0]   # D125p: the overview's numbers
+    assert "4 of 4</a>" in row
     # the viewer and its frame list are on the page without a preview too
     page = client.get("/p/p/labeling").text
     assert 'id="viewer"' in page and 'id="frame-list"' in page

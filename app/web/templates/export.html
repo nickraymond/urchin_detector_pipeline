@@ -2,17 +2,20 @@
 {% block title %}Export · {{ info.name }}{% endblock %}
 {% block content %}
 {% from "_job.html" import job_panel %}
-<p><a href="/p/{{ info.name }}">&larr; Project {{ info.name }}</a> · <a href="/p/{{ info.name }}/labels">Review labels</a></p>
 <h1>Export</h1>
-<p class="hint">Export rebuilds <code>{{ info.folder }}/export/</code> from scratch from the SAM results and your
-  review: the accepted frames (upright), <code>detector_coco.json</code> (objects: box, outline, class; frames whose
-  split check is "no" left out), <code>seg_masks/</code> (one PNG per frame, pixel = class id, with
-  <code>classes.json</code>), <code>splits/</code> (train / valid / test by site and dive date) and
-  <code>frame_metrics.csv</code>. Then it checks the files. The previous export is replaced only when every check
-  passes. Re-exporting is always safe.</p>
 {% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
-<p><b>{{ accepted }}</b> accepted frames.
-<form method="post" action="/p/{{ info.name }}/export/start" class="inline"><button class="primary" data-job-lock="queued running pausing"{% if not accepted %} disabled data-off-anyway{% endif %}{% if job.active %} disabled{% endif %}>Export</button></form></p>
+{# D125p: the same band as every step page; what is written is a table, not a paragraph #}
+<div class="band" id="export-top">
+  <form method="post" action="/p/{{ info.name }}/export/start" class="run"><button class="primary" data-job-lock="queued running pausing"{% if not accepted %} disabled data-off-anyway{% endif %}{% if job.active %} disabled{% endif %}>Export</button>
+    <span class="est"><b>{{ accepted }}</b> accepted frames · ~seconds</span></form>
+  <table class="data" id="export-files" title="{{ info.folder }}/export/ is rebuilt from scratch; replaced only when every check passes">
+    <thead><tr><th>Writes</th><th>What</th></tr></thead>
+    <tbody><tr><td><code>detector_coco.json</code></td><td>objects: box, outline, class (split-check "no" frames left out)</td></tr>
+      <tr><td><code>seg_masks/</code></td><td>one PNG per frame, pixel = class id, <code>classes.json</code></td></tr>
+      <tr><td><code>splits/</code></td><td>train / valid / test by site and dive date</td></tr>
+      <tr><td><code>frame_metrics.csv</code></td><td>one row per frame</td></tr></tbody>
+  </table>
+</div>
 <div data-live="/p/{{ info.name }}/live/export?back={{ ('/p/' ~ info.name ~ '/export') | urlencode }}" data-reload-on="done error cancelled">{{ job_panel(job, "/p/" ~ info.name ~ "/export") }}</div>
 
 {% if report %}

@@ -32,8 +32,8 @@ def frame_list(folder: Path, conn) -> list[dict]:
     return out
 
 
-def colour_of(class_id: int | None) -> str:
-    return classes.UNTAGGED_COLOUR if class_id is None else classes.colour(class_id)
+def colour_of(class_id: int | None, class_list: list[dict] | None = None) -> str:
+    return classes.UNTAGGED_COLOUR if class_id is None else classes.colour(class_id, class_list)
 
 
 def view(folder: Path, conn, frame: str, class_list: list[dict]) -> dict:
@@ -42,11 +42,11 @@ def view(folder: Path, conn, frame: str, class_list: list[dict]) -> dict:
     names = {c["id"]: c["name"] for c in class_list}
     masks = [{"id": o["mask_id"], "kind": "object", "class_id": o["class_id"],
               "name": names.get(o["class_id"], "urchin (untagged)"),
-              "colour": colour_of(o["class_id"]), "box": o["box"], "score": o["score"],
+              "colour": colour_of(o["class_id"], class_list), "box": o["box"], "score": o["score"],
               "flag": o["flag"], "reviewed": o["reviewed"], "older": o["from_older_settings"],
               "added": o["added"], "to_check": o["to_check"], "source": o["source"]} for o in fin["objects"]]
     masks += [{"id": a["mask_id"], "kind": "area", "class_id": a["class_id"],
-               "name": names.get(a["class_id"], "?"), "colour": colour_of(a["class_id"]),
+               "name": names.get(a["class_id"], "?"), "colour": colour_of(a["class_id"], class_list),
                "box": a["box"], "reviewed": a["reviewed"]} for a in fin["areas"]]
     types = tagging.urchin_types(class_list)
     groups = {t["group"] for t in types}
@@ -165,7 +165,7 @@ def picture(folder: Path, conn, frame: str, class_list: list[dict], mode: str = 
         small = Image.fromarray(cmap).resize(im.size, Image.NEAREST)
         lut = [(0, 0, 0, 0)] * 256
         for c in class_list:
-            lut[c["id"]] = (*ImageColor.getrgb(classes.colour(c["id"])), 140)
+            lut[c["id"]] = (*ImageColor.getrgb(classes.colour(c["id"], [c])), 140)
         lut[overlap.UNTAGGED] = (*ImageColor.getrgb(classes.UNTAGGED_COLOUR), 140)
         a = np.asarray(small)
         layer = Image.fromarray(np.array(lut, np.uint8)[a], "RGBA")
@@ -174,12 +174,12 @@ def picture(folder: Path, conn, frame: str, class_list: list[dict], mode: str = 
         if mode in ("all", "areas"):
             for m in fin["areas"]:
                 pos, wh, mk = scaled(m)
-                rgb = ImageColor.getrgb(colour_of(m["class_id"]))
+                rgb = ImageColor.getrgb(colour_of(m["class_id"], class_list))
                 layer.paste(Image.new("RGBA", wh, (*rgb, 90)), pos, mk)
         if mode in ("all", "objects"):
             for o in fin["objects"]:
                 pos, wh, mk = scaled(o)
-                rgb = ImageColor.getrgb(colour_of(o["class_id"]))
+                rgb = ImageColor.getrgb(colour_of(o["class_id"], class_list))
                 layer.paste(Image.new("RGBA", wh, (*rgb, 150)), pos, mk)
                 draw.rectangle([pos[0], pos[1], pos[0] + wh[0], pos[1] + wh[1]],
                                outline=(*rgb, 255), width=line)
@@ -232,7 +232,7 @@ def totals(folder: Path, conn, class_list: list[dict]) -> list[dict]:
     rows = conn.execute("SELECT frame, split_ok FROM frame_review WHERE accepted = 1").fetchall()
     per = [(_frame_counts(folder, conn, f, class_list), ok != 0) for f, ok in rows
            if results.raw_path(folder, f).is_file()]
-    return [{"id": c["id"], "name": c["name"], "colour": classes.colour(c["id"]),
+    return [{"id": c["id"], "name": c["name"], "colour": classes.colour(c["id"], [c]),
              "objects": sum(p.get(c["id"], 0) for p, det in per if det),
              "frames": sum(1 for p, det in per if det and p.get(c["id"])),
              "split_no": sum(p.get(c["id"], 0) for p, det in per if not det)}
