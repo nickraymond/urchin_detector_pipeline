@@ -40,8 +40,9 @@ class SamPredictor:
     """SAM 3 image model, loaded once per job."""
 
     def __init__(self, job: dict):
-        if job.get("owl_boxes"):   # D125: SAM 3's box head calls aten::_assert_async, not on MPS (research 2026-12-01)
-            os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+        # D125: SAM 3's interactive head (OWL box prompts; D23d: a point in a mask cut at a tile seam) calls
+        # aten::_assert_async, not on MPS (research 2026-12-01); a harmless fallback (D36b)
+        os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
         from app.sam_test import device_patch
         device = job["device"]
         device_patch.apply(device)
@@ -61,7 +62,7 @@ class SamPredictor:
                                f"{job['checkpoint']} config.json") from e
         with contextlib.redirect_stdout(sys.stderr):
             model = build_sam3_image_model(device=device, checkpoint_path=ckpt, load_from_HF=False,
-                                           enable_inst_interactivity=bool(job.get("owl_boxes")))
+                                           enable_inst_interactivity=True)   # D23d: always
             model = model.to(device)
         self.model = model
         self.proc = Sam3Processor(model, device=device,
@@ -72,6 +73,14 @@ class SamPredictor:
         """D125: one mask from a box prompt (SAM 3's interactive head, as Add a missed object), or None."""
         with contextlib.redirect_stdout(sys.stderr):
             masks, scores, _ = self.model.predict_inst(state, box=np.array(box), multimask_output=False)
+        m = np.asarray(masks[0]) > 0
+        return (m, float(scores[0])) if m.any() else None
+
+    def point(self, state, xy):
+        """D23d: one mask from a single positive click at xy (pixels of the image set), or None."""
+        with contextlib.redirect_stdout(sys.stderr):
+            masks, scores, _ = self.model.predict_inst(state, point_coords=np.array([xy]), point_labels=np.array([1]),
+                                                       multimask_output=False)
         m = np.asarray(masks[0]) > 0
         return (m, float(scores[0])) if m.any() else None
 
@@ -117,13 +126,25 @@ def merge_sources(text: list[dict], boxed: list[dict], iou: float = 0.5) -> list
     return sorted(out, key=lambda d: -d["score"])
 
 
-def relook(pred, image, dets: list[dict], settings: dict) -> tuple[list[dict], int]:
+def inner_point(det: dict) -> tuple[int, int]:
+    """D23d: the mask pixel farthest from its outline (frame pixels): a click there is inside the object."""
+    from scipy import ndimage
+    dist = ndimage.distance_transform_edt(np.pad(det["mask"], 1))[1:-1, 1:-1]
+    y, x = np.unravel_index(int(dist.argmax()), dist.shape)
+    return det["box"][0] + int(x), det["box"][1] + int(y)
+
+
+def relook(pred, image, dets: list[dict], settings: dict) -> tuple[list[dict], int, int]:
     """D23b (Nick 2026-12-02, a fish's head cut off at a tile seam): an object mask still cut by an inner tile edge
     after the seam merge is looked at again in a tile reaching past the cut (tiles.relook_region), where SAM sees the whole object. The new
-    mask of the same prompt that covers at least half of the cut one replaces it (unioned with it); otherwise the
-    cut mask stays. Returns (masks, tiles looked at again)."""
+    mask of the same prompt that covers at least half of the cut one replaces it (unioned with it).
+    D23d (Nick 2026-12-03, urchins still cut at a seam): when the text prompt finds no such mask there (a low-score
+    object can drop under the confidence in the new crop), SAM's interactive head gets one click at the cut mask's
+    inner point in that region; its mask replaces the cut one the same way if it scores at least the job's
+    confidence. Otherwise the cut mask stays. Returns (masks, tiles looked at again, masks completed by a click)."""
     W, H = image.size
-    out, looks = list(dets), 0
+    out, looks, clicks = list(dets), 0, 0
+    bar = settings.get("confidence") or 0
     for i in sorted(range(len(out)), key=lambda k: -tiles.area(out[k])):
         d = out[i]
         if not tiles.touches_inner_edge(d, W, H):
@@ -131,11 +152,17 @@ def relook(pred, image, dets: list[dict], settings: dict) -> tuple[list[dict], i
         reg = tiles.relook_region(d, W, H, settings["tile_px"])
         looks += 1
         state = pred.set_image(image.crop(reg))
+        need = 0.5 * tiles.area_in(d, reg)
         new = [n for m, s in pred.find(state, d["prompt"]) if (n := tiles.from_region(m, s, d["prompt"], reg))]
         best = max(new, key=lambda n: tiles.intersection(n, d), default=None)
-        if best is not None and tiles.intersection(best, d) >= 0.5 * tiles.area_in(d, reg) > 0:
+        if not (best is not None and tiles.intersection(best, d) >= need > 0) and hasattr(pred, "point"):
+            x, y = inner_point(d)
+            got = pred.point(state, (x - reg[0], y - reg[1]))
+            best = tiles.from_region(got[0], got[1], d["prompt"], reg) if got and got[1] >= bar else None
+            clicks += best is not None and tiles.intersection(best, d) >= need > 0
+        if best is not None and tiles.intersection(best, d) >= need > 0:
             out[i] = {**tiles.union_by_prompt([best, d])[0], "score": max(best["score"], d["score"]), "region": reg}
-    return out, looks
+    return out, looks, clicks
 
 
 def label_frame(pred, image, units: list[dict], settings: dict, boxes: list | None = None) -> dict[str, dict]:
@@ -217,7 +244,7 @@ def label_frame(pred, image, units: list[dict], settings: dict, boxes: list | No
             boxed[u["key"]].append(det)
         secs[u["key"]] += time.perf_counter() - t
     smallest = settings.get("min_mask_area_px") or 0
-    out, looks = {}, {u["key"]: 0 for u in units}
+    out, looks, clicks = {}, {u["key"]: 0 for u in units}, {u["key"]: 0 for u in units}
     for u in units:
         if u["kind"] == "area":
             dets = tiles.union_by_prompt(found[u["key"]])
@@ -225,7 +252,7 @@ def label_frame(pred, image, units: list[dict], settings: dict, boxes: list | No
             dets = tiles.remove_duplicates(found[u["key"]], W, H)
             if tiled and dets:   # D23b: masks cut at a tile seam, once more in a tile centred on them
                 t = time.perf_counter()
-                dets, looks[u["key"]] = relook(pred, image, dets, settings)   # QE nit on 253: counted per class
+                dets, looks[u["key"]], clicks[u["key"]] = relook(pred, image, dets, settings)   # QE nit on 253: per class
                 dets = tiles.remove_duplicates(dets, W, H)
                 secs[u["key"]] += time.perf_counter() - t
             dets = [d for d in dets if tiles.area(d) >= smallest]
@@ -234,6 +261,8 @@ def label_frame(pred, image, units: list[dict], settings: dict, boxes: list | No
             # one source only (Text off): nothing to compare, so no mask is marked "to check"
             dets = sorted(box_dets, key=lambda d: -d["score"]) if no_text else merge_sources(dets, box_dets)
         out[u["key"]] = {"unit": u, "seconds": secs[u["key"]], "dets": dets, "relooks": looks[u["key"]],
+                         "relook_clicks": clicks[u["key"]],                             # D23d
+                         "seam_fix": results.SEAM_FIX if tiled and u["kind"] == "object" else 0,
                          "wide_boxes": sum(1 for w in wide if w[0]["key"] == u["key"])}   # QE nit on 260 (D23c)
     return out
 

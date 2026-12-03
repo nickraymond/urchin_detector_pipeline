@@ -17,6 +17,17 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-03 — Sprint SO — SAM masks still cut at tile seams (builder 16)
+**Branch:** sprint/so-seam-point (D23d).
+**Done:** found Nick's clipped urchins (test_04, 4K frame run at 09:23 on main) are live: they scored 0.41-0.59 in the tile
+that cut them and under 0.4 in D23b's re-look, so nothing joined them. The re-look now clicks inside the cut piece with SAM's
+interactive head when the text prompt misses (kept if it scores >= the job's confidence). Units from before carry no
+`seam_fix`, so Run redoes a class on a frame where an unreviewed mask ends on a seam; reviewed units are never redone.
+Real SAM before/after on 10 scratch frames: seam cuts 26 -> 3, other masks unchanged, not slower.
+**Broke/surprised us:** OWL box edges were not the cause (no box mask with a straight side on its box). Nick reviewed all
+masks on his screenshot frame's urchin class, so Run leaves that frame's cut urchin as he accepted it.
+**Next:** QE 14 on the PR; 2 clump cases left (SAM's single-urchin mask scores ~0.1); Nick re-runs SAM on test_04 /
+owl_sam_test_01 to fix old frames (Run plan shows them).
 ## 2026-12-03 — Sprint SO — the review module: one grid and one detail panel for Review boxes and Review masks (builder 15)
 **Branches (PRs):** so-review-grid (265, merged 215de30), so-review-panel (266, QE PASS at f293a60), so-review-accept-count (this: QE's 266 nit + this entry).
 **Done:** D125r. `_review_grid.html` + `reviewgrid.js`: one band (Review next, "N of M frames", tools; filters on a sub-line), one
