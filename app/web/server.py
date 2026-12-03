@@ -783,10 +783,10 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 video = next((v for v in ingest.added(conn) if v["path_code"] == code), None)
                 made = extract.frame_name(video["path"], code, t) if video else ""
                 row = conn.execute("SELECT status FROM frames WHERE file = ?", (made,)).fetchone() if made else None
-                if body.get("drop"):
-                    box_review.drop(info["folder"], code, t)
+                if body.get("drop"):   # QE nit: the frame first, so a failed reject leaves the still un-dropped
                     if row:
                         review.act(conn, info["folder"], made, "D")
+                    box_review.drop(info["folder"], code, t)
                     return JSONResponse({"checked": True, "dropped": True, "frame": made if row else None})
                 if body.get("uncheck"):
                     was_dropped = any(box_review.is_dropped(s, box_review.read(info["folder"], code))
@@ -834,8 +834,8 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 return back(str(e))
             vids = [v for v in ingest.added(conn) if v["path_code"] not in off]
             if screen_videos.foreign_frames(info["folder"], conn):   # D125a (lead 8 on PR 242): new projects only
-                return back("This project already has frames, labels or an Extract job, and Make frames would "
-                            "replace them. Make frames in a new project (add the same videos there).")
+                return back("This project has frames from clips or Extract. Run OWL makes frames only in a new "
+                            "project: add the same videos there.")
             st = {**project.DEFAULT_SETTINGS, **info["settings"]}
             try:
                 p = screen_job.params(info["folder"], vids, owl_prompts(info),
@@ -1503,6 +1503,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 except (ValueError, review_state.ReviewError) as e:
                     sort_error = str(e) if isinstance(e, review_state.ReviewError) else f"Unknown sort {sort!r}."
             return templates.TemplateResponse(request, "review_labels.html", {
+                "skipped": sam_results.sources(info["folder"])["skip"],   # QE nit on 245: classes SAM did not mask
                 "cfg": cfg, "info": info, "frames": frames, "class_list": cl or [],
                 "classes_broken": cl is None, "error": error or sort_error or filter_error,
                 "sort": sort if by_sam or listed is not None else "", "by_sam": by_sam,

@@ -57,7 +57,7 @@ def test_run_owl_refuses_a_project_with_clip_or_filtered_frames(tmp_path, monkey
     conn.commit()
     conn.close()
     r = client.post("/p/p/owl/run", follow_redirects=False)
-    assert "new+project" in r.headers["location"]
+    assert "new+project" in r.headers["location"] and "Run+OWL+makes+frames" in r.headers["location"]
     assert not status(client)["job"]                                    # nothing queued
     assert frames(folder) == {"dropped_blur": 1}                         # untouched, still dropped
 

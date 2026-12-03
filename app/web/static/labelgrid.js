@@ -8,7 +8,11 @@
   const base = location.pathname.replace(/\/labels$/, "");
   const tiles = () => Array.from(grid.querySelectorAll(".tile"));
   const selected = () => tiles().filter(t => t.classList.contains("selected"));
-  const drops = [];
+  // QE nit on 247: the Undo stack (file names) survives a reload, per tab, so Z still brings back the last drops
+  const KEY = "labelgrid-drops:" + location.pathname;
+  let drops = [];
+  try { drops = JSON.parse(sessionStorage.getItem(KEY) || "[]"); } catch (e) { drops = []; }
+  function keep() { try { sessionStorage.setItem(KEY, JSON.stringify(drops)); } catch (e) {} }
   let lastSel = -1;
   function show() {
     $("lg-sel").textContent = selected().length + " selected";
@@ -25,17 +29,22 @@
     for (const t of list) if (await act(t.dataset.file, "D")) {
       t.classList.add("dropped"); t.classList.remove("selected");
       t.querySelector(".sel input").checked = false; t.querySelector(".st").textContent = "dropped";
-      done.push(t);
+      done.push(t.dataset.file);
     }
     if (done.length) drops.push(done);
-    show();
+    keep(); show();
   }
   async function undo() {
     const last = drops.pop();
-    if (last) for (const t of last.slice().reverse()) if (await act("", "Z")) {
-      t.classList.remove("dropped"); t.querySelector(".st").textContent = t.classList.contains("done") ? "accepted" : "to do";
+    keep();
+    if (!last) return show();
+    let gone = false;
+    for (const f of last.slice().reverse()) if (await act("", "Z")) {
+      const t = grid.querySelector('.tile[data-file="' + CSS.escape(f) + '"]');
+      if (t) { t.classList.remove("dropped"); t.querySelector(".st").textContent = t.classList.contains("done") ? "accepted" : "to do"; }
+      else gone = true;   // dropped before a reload: not on this page, so reload to show it again
     }
-    show();
+    if (gone) location.reload(); else show();
   }
   grid.addEventListener("click", e => {
     const t = e.target instanceof Element && e.target.closest(".tile");
@@ -55,6 +64,7 @@
   });
   $("lg-drop-sel").addEventListener("click", () => drop(selected()));
   $("lg-undo").addEventListener("click", undo);
+  show();
   document.addEventListener("keydown", e => {
     const v = document.getElementById("viewer");
     if ((v && !v.hidden) || e.metaKey || e.ctrlKey) return;
