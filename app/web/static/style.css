@@ -412,10 +412,44 @@ details.more > summary { cursor: pointer; font: 500 12px var(--mono); letter-spa
 #sources { display: flex; gap: 14px; align-items: center; margin: 4px 0 14px; }
 #sources .lbl { margin: 0; }
 #owl-top .run:first-of-type { margin-left: 0; }   /* D125p: Run on the left, as Run SAM */
-#rb-top .run:first-of-type { margin-left: 0; } #rb-top .rb-tools { margin-left: auto; align-self: flex-end; }
-#rb-top table.form { margin: 0; } #rb-top table.form td { padding-bottom: 0; }
-#lg-top .run:first-of-type { margin-left: 0; } #lg-top .rb-tools { margin-left: auto; align-self: flex-end; }
-#label-sort p { margin: 0 0 6px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-#label-sort .lbl { margin: 0; }
+/* the review module's band (_review_grid.html): row 1 = Review next + its line, selection tools at the right;
+   row 2 = the filters on a sub-line (Nick 2026-12-03, point 5) */
+.rg-band { flex-direction: column; align-items: stretch; gap: 0; padding-bottom: 10px; }
+.rg-row1 { display: flex; align-items: flex-start; gap: 14px; }
+.rg-row1 .run:first-of-type { margin-left: 0; } .rg-row1 .rb-tools { margin-left: auto; }
+.rg-filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+.rg-filters .lbl { margin: 0 0 0 8px; } .rg-filters .lbl:first-child { margin-left: 0; }
 .rb-tools, .rb-tools button, .rb-tools .est { white-space: nowrap; flex-shrink: 0; }
 #export-top .run:first-of-type { margin-left: 0; } #export-files { width: auto; margin-left: auto; }
+
+/* ===== The review module's detail view (_review_panel.html, D125r; Nick 2026-12-03) =====
+   One look for Review boxes and Review masks: the side panel in the app's light style (D125f: square edges, 1 px rules,
+   mono uppercase labels, fuchsia action), the picture on dark grey, not black (Nick: "Use dark grey not black"). */
+.viewer.rv { background: #2b2b2e;
+  --rv-bg: #f3f3f5; --rv-line: #dcdce1; --rv-ctl: #fff; --rv-ctl-hi: #ececf0; --rv-bd: #bdbdc3;
+  --rv-text: #141414; --rv-muted: #6b6b70; --rv-accent: #c026d3; --rv-danger: #b42318; }
+.viewer.rv .v-review { font: 13px/1.45 var(--sans, -apple-system, system-ui, sans-serif); }
+.viewer.rv .v-review kbd { border-radius: 0; background: #fff; color: var(--rv-muted); border-bottom-width: 1px; }
+.viewer.rv .v-review .rv-badge { border-radius: 0; background: var(--tint, #fae5fc); color: var(--pri, #c026d3);
+  font: 500 11px var(--mono, monospace); text-transform: uppercase; }
+.viewer.rv .v-review .rv-badge.done { background: var(--ok-tint, #d6f2ed); color: var(--ok, #0f9f8c); }
+.viewer.rv .v-review h3 { font: 500 11px var(--mono, monospace); letter-spacing: .1em; }
+.viewer.rv .v-review .rv-sec { padding: 14px 18px; }
+.viewer.rv .v-review .rv-closewrap { border-radius: 0; background: #2b2b2e; aspect-ratio: 16 / 9; }
+.viewer.rv .v-review canvas.rv-closeup { display: block; width: 100%; height: 100%; }
+.viewer.rv .v-review .rv-btn, .viewer.rv .v-review .rv-types button, .viewer.rv .v-review input[type=search],
+.viewer.rv .v-review select, .viewer.rv .v-review .rv-seg, .viewer.rv .v-review .rv-seg button,
+.viewer.rv .v-review .rv-seg span { border-radius: 0; }
+.viewer.rv .v-review input[type=search], .viewer.rv .v-review select, .viewer.rv .v-review .rv-seg { background: #fff; }
+.viewer.rv .v-review .rv-seg button.on, .viewer.rv .v-review .rv-seg input:checked + span { background: #141414; color: #fff; box-shadow: none; }
+.viewer.rv .v-review .rv-primary:hover:not(:disabled) { background: #a21caf; }
+.viewer.rv .v-review .rv-add.on { border-color: var(--pri, #c026d3); background: var(--tint, #fae5fc); color: var(--pri, #c026d3); }
+.viewer.rv .v-review .rv-msg { color: var(--rv-muted); } .viewer.rv .v-review .rv-msg.error { color: var(--rv-danger); }
+.viewer.rv .v-review #rv-thr-v { min-width: 34px; text-align: right; }
+.viewer.rv .v-review table.rv-legend { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12px; }
+.viewer.rv .v-review table.rv-legend th { font: 500 10px var(--mono, monospace); letter-spacing: .08em; text-transform: uppercase;
+  color: var(--rv-muted); text-align: left; padding: 3px 4px; border-bottom: 1px solid var(--rv-line); }
+.viewer.rv .v-review table.rv-legend td { padding: 3px 4px; border-bottom: 1px solid var(--rv-line); }
+.viewer.rv .v-review table.rv-legend th:last-child, .viewer.rv .v-review table.rv-legend td.n { text-align: right; }
+.viewer.rv .v-review table.rv-legend i.sw { display: inline-block; width: 10px; height: 10px; margin-right: 6px; }
+.viewer.rv > button, .viewer.rv .v-caption { border-radius: 0; background: rgba(20, 20, 20, .6); color: #eee; }   /* on the picture: light ink */

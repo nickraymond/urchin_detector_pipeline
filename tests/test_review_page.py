@@ -231,10 +231,9 @@ def test_side_panel_raw_frame_closeup_zoom_and_enter_again(tmp_path):
     from app.stages import review_labels
     client, folder = labeled(tmp_path)
     page = client.get("/p/p/labels").text
-    for part in ('class="viewer has-legend has-side"', 'id="rv-noobj"', 'id="rv-masks"', 'id="rv-masks-top"',
-                 'data-czi="3"', 'id="rv-legend"'):
+    for part in ('class="viewer has-side rv"', 'id="rv-noobj"', 'id="rv-show"', 'data-czi="3"', 'id="rv-legend"'):
         assert part in page, part
-    assert page.index('id="review-panel"') < page.index('id="rv-legend"')   # the legend is in the panel
+    assert page.index('class="v-review"') < page.index('id="rv-legend"')   # the legend is in the panel
     v = client.get(f"/p/p/labels/frame/{F}").json()
     m = v["untagged"][0]
     pic = lambda q: Image.open(io.BytesIO(client.get(f"/p/p/labels/picture/{F}?{q}").content)).convert("L")
@@ -268,25 +267,25 @@ def test_frame_list_filter_by_class_and_order_by_count(tmp_path):
     """Nick 2026-11-30: frames holding every ticked class, most / fewest objects first, after review."""
     client, folder = labeled(tmp_path, 3)
     page = client.get("/p/p/labels?sort=most").text
-    assert 'id="filter-note"' in page and "<th>Objects</th>" in page and 'id="todo-count">3<' in page
+    assert "<th>Objects</th>" in page and 'id="todo-count">3<' in page
     # every synthetic frame: 2 untagged urchins (count toward each urchin type) and a sea star
     page = client.get("/p/p/labels?has=3").text   # sea star
-    assert "<b>3</b> frames with sea star" in page
+    assert 'id="rg-total">3<' in page and '<option value="3" selected>sea star' in page
     # delete the sea star on one frame: it drops out of the filter, and its count falls for "most"
     v = client.get(f"/p/p/labels/frame/{F}").json()
     star = next(m["id"] for m in v["masks"] if m["name"] == "sea star")
     client.post(f"/p/p/labels/act/{F}", json={"action": "delete", "mask_ids": [star]})
     page = client.get("/p/p/labels?has=3").text
-    assert "<b>2</b> frames with sea star" in page and F not in page.split('id="label-frames"')[1]
+    assert 'id="rg-total">2<' in page and F not in page.split('id="label-frames"')[1]
     page = client.get("/p/p/labels?has=1&has=3&sort=fewest").text   # purple (untagged counts) and sea star
-    assert "<b>2</b> frames with purple urchin and sea star" in page
+    assert 'id="rg-total">2<' in page
     rows = page.split('id="label-frames"')[1]
     assert rows.count('class="n-count">3<') == 2       # 2 untagged urchins once + 1 sea star
     page = client.get("/p/p/labels?sort=fewest").text.split('id="label-frames"')[1]
     assert page.index(F) < page.index("v_aaaaaa_1.png")   # F has one object fewer
     assert "No object class with id 99" in client.get("/p/p/labels?has=99").text
     page = client.get("/p/p/labels?has=4").text   # sunflower sea star: on no frame
-    assert "<b>0</b> frames with sunflower sea star" in page and "run SAM on the" not in page
+    assert 'id="rg-total">0<' in page and "run SAM on the" not in page
 
 
 def test_masks_found_by_one_source_only_are_to_check_until_reviewed(tmp_path):
@@ -319,7 +318,7 @@ def test_review_opens_on_thumbnails_and_a_frame_can_be_dropped(tmp_path):
     files = [f"v_aaaaaa_{i}.png" for i in range(2)]
     page = client.get("/p/p/labels").text
     assert "<h1>Review masks + labels</h1>" in page and page.count('<div class="tile ') == len(files)
-    assert "labelgrid.js" in page and "/labeling/overlay/" in page
+    assert "reviewgrid.js" in page and 'data-kind="masks"' in page and "/labeling/overlay/" in page
     r = client.post("/p/p/review/act", json={"file": files[0], "key": "D"})
     assert r.status_code == 200 and r.json()["status"] == "rejected"
     assert client.post("/p/p/review/act", json={"file": "", "key": "Z"}).json()["status"] != "rejected"
@@ -369,3 +368,90 @@ def test_frames_sam_review_line_counts_masks_to_check(tmp_path):
     assert f'<span id="sam-to-check">{len(want)} masks to check</span>' in page and len(want) == 2
     client.post(f"/p/p/labels/act/{F}", json={"action": "class", "mask_ids": [want[0]], "class_id": 3})
     assert '<span id="sam-to-check">1 mask to check</span>' in client.get("/p/p/labeling").text
+
+
+def test_both_review_pages_use_the_one_review_grid(tmp_path):
+    """Review module (Nick 2026-12-03: "those review pages should be the same module"): Review masks + labels and
+    Review boxes share _review_grid.html and reviewgrid.js; the line reads "N of M frames"; the filters sit on a
+    sub-line under Review next; one Class select (no "With" ticks); thumbnail captions carry no file names."""
+    from pathlib import Path
+    root = Path(__file__).parents[1] / "app" / "web"
+    for page in ("review_labels.html", "review_boxes.html"):
+        src = (root / "templates" / page).read_text()
+        assert '{% import "_review_grid.html" as rg %}' in src and "rg.band(" in src and "rg.tile(" in src
+        assert "reviewgrid.js" in src and "labelgrid.js" not in src
+    assert not (root / "static" / "labelgrid.js").exists()
+    client, folder = labeled(tmp_path, 3)
+    page = client.get("/p/p/labels").text
+    band = page.split('id="rg-top"')[1].split('id="label-grid"')[0]
+    assert '<b id="todo-count">3</b> of <span id="rg-total">3</span> frames' in band
+    assert band.index('id="rg-next"') < band.index('id="rg-filters"') and 'name="has"' in band and 'type="checkbox" onchange' not in band
+    for cap in page.split('class="cap">')[1:]:
+        assert ".png" not in cap.split("</div>")[0]            # no file names under the thumbnails
+    assert page.count('class="cap">') == 3 and "3 objects" in page
+    assert 'id="rg-total">3<' in client.get("/p/p/labels?has=").text   # the Class select's "all"
+
+
+def test_accept_updates_the_thumbnail_tile():
+    """Nick 2026-12-03: after Accept in the detail view the grid tile kept saying "to do"; labelreview.js now updates
+    the tile (class done, status "accepted") as well as the list row."""
+    from pathlib import Path
+    js = (Path(__file__).parents[1] / "app" / "web" / "static" / "labelreview.js").read_text()
+    assert "window.reviewGrid.mark(view.frame, st.accepted)" in js        # review module: the shared grid's call
+    grid = (Path(__file__).parents[1] / "app" / "web" / "static" / "reviewgrid.js").read_text()
+    assert "mark(key, done)" in grid and 'setState(t, done ? "done" : "todo")' in grid
+
+
+def test_score_slider_hides_masks_and_accept_deletes_them(tmp_path):
+    """D125r (the mock's REC 1, taken with "Ok build it"): the SAM score slider hides objects scored under it; Accept
+    deletes them in the same step (so a hidden untagged urchin no longer blocks it) and Z brings them all back."""
+    client, folder = labeled(tmp_path)
+    page = client.get("/p/p/labels").text
+    assert 'id="rv-thr" min="0.05" max="0.95" step="0.01" value="0.4"' in page   # starts at the run's cut-off
+    v = client.get(f"/p/p/labels/frame/{F}").json()
+    objs = [m for m in v["masks"] if m["kind"] == "object"]
+    assert objs and all(m["score"] < 0.95 for m in objs) and v["untagged"]
+    pic = lambda q: client.get(f"/p/p/labels/picture/{F}?{q}").content
+    assert pic("mode=all&min=0.95") == pic("mode=areas") != pic("mode=all&min=0.4")   # hidden = not drawn
+    assert pic("mode=map&min=0.95") != pic("mode=map")                                 # nor in the class map
+    m = objs[0]
+    x, y = (m["box"][0] + m["box"][2]) // 2, (m["box"][1] + m["box"][3]) // 2
+    assert client.get(f"/p/p/labels/at/{F}?x={x}&y={y}&min=0.95").json()["mask_id"] != m["id"]
+    r = client.post(f"/p/p/labels/act/{F}", json={"action": "accept"})
+    assert r.status_code == 400 and "no type yet" in r.json()["error"]                  # D18 still holds
+    assert client.post(f"/p/p/labels/act/{F}", json={"action": "accept", "below": 2}).status_code == 400
+    r = client.post(f"/p/p/labels/act/{F}", json={"action": "accept", "below": 0.95}).json()
+    assert r["state"]["accepted"] and f"{len(objs)} masks under the score deleted" in r["note"]
+    assert not [k for k in r["masks"] if k["kind"] == "object"] and not r["untagged"]
+    r = client.post(f"/p/p/labels/act/{F}", json={"action": "undo"}).json()            # one step brings all back
+    assert not r["state"]["accepted"] and len([k for k in r["masks"] if k["kind"] == "object"]) == len(objs)
+
+
+def test_both_review_pages_use_the_one_detail_panel(tmp_path):
+    """Review module (D125r): one viewer + side panel (_review_panel.html) and one controller (reviewpanel.js) for
+    Review boxes and Review masks; Tab / Shift+Tab, X, Space, [ ], Enter, Z, ` live there once; Tab never zooms the
+    big picture; the panel is light and the picture backdrop dark grey (Nick: "dark grey not black")."""
+    from pathlib import Path
+    root = Path(__file__).parents[1] / "app" / "web"
+    for page in ("review_labels.html", "review_boxes.html"):
+        src = (root / "templates" / page).read_text()
+        assert '{% import "_review_panel.html" as rp %}' in src and "rp.viewer(" in src and "reviewpanel.js" in src
+    boxes, masks = ((root / "static" / f).read_text() for f in ("reviewboxes.js", "labelreview.js"))
+    assert "keydown" not in boxes and "window.reviewPanel({" in boxes and "window.reviewPanel({" in masks
+    assert "viewerFocus" not in boxes + masks and "focusOn" not in masks
+    assert '"keydown"' not in masks.replace('window.addEventListener("keydown"', "")   # only its Esc for add mode
+    css = (root / "static" / "style.css").read_text()
+    assert ".viewer.rv { background: #2b2b2e;" in css and "--rv-bg: #f3f3f5" in css
+    client, folder = labeled(tmp_path)
+    page = client.get("/p/p/labels").text
+    assert '<span class="rv-title">Masks</span>' in page and "+ Object <kbd>A</kbd>" in page
+
+
+def test_accept_says_how_many_it_deletes():
+    """QE 14 on 266: while the score slider hides any, Accept reads "Accept (deletes N)" on both review pages."""
+    from pathlib import Path
+    static = Path(__file__).parents[1] / "app" / "web" / "static"
+    panel = (static / "reviewpanel.js").read_text()
+    assert 'drops(n) {' in panel and '" (deletes " + n + ")"' in panel
+    assert "ui.drops(items.filter(b => b.owl && b.s < thr).length);" in (static / "reviewboxes.js").read_text()
+    assert "ui.drops(st.accepted ? 0 : view.masks.filter(k => hidden(k.id)).length);" in (static / "labelreview.js").read_text()

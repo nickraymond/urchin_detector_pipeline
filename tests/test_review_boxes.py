@@ -65,22 +65,23 @@ def test_the_page_and_the_still_api(tmp_path, monkeypatch):
     page = client.get("/p/p/owl/boxes").text
     assert "<h1>Review boxes</h1>" in page and "to check" in page
     n = page.count('<div class="tile ')
-    assert n and f"{n} stills · {n} to check" in page
+    assert n and f'<b id="todo-count">{n}</b> of <span id="rg-total">{n}</span> frames' in page   # Nick 2026-12-03 (a)
+    assert "reviewgrid.js" in page and 'data-kind="boxes"' in page
     assert 'href="/p/p/owl/boxes">Review</a>' in client.get("/p/p/owl").text
-    t = float(page.split('data-t="')[1].split('"')[0])
+    t = float(page.split('data-file="')[1].split('"')[0].rsplit("|", 1)[1])
     got = client.get(f"/p/p/owl/boxes/still?code={code}&t={t}").json()
     assert got["checked"] is False and got["boxes"] and got["threshold"] == 0.30
     r = client.post(f"/p/p/owl/boxes/still?code={code}&t={t}", json={"boxes": got["boxes"][:1]})
     assert r.json()["checked"] is True
-    assert f"{n} stills · {n - 1} to check" in client.get("/p/p/owl/boxes").text
+    assert f'<b id="todo-count">{n - 1}</b> of <span id="rg-total">{n}</span> frames' in client.get("/p/p/owl/boxes").text
     r = client.post(f"/p/p/owl/boxes/still?code={code}&t={t}", json={"boxes": [["urchin", 1, [0.5, 0.5, 0.1, 0.1]]]})
     assert r.status_code == 400
     img = client.get(f"/p/p/owl/boxes/image?code={code}&t={t}")
     assert img.status_code == 200 and img.content[:2] == b"\xff\xd8"                     # the still, a JPEG
     assert client.get(f"/p/p/owl/boxes/image?code={code}&t={t + 0.123}").status_code == 404   # not a still
-    assert 'id="viewer"' in page and "reviewboxes.js" in page and 'data-i="0"' in page and "&w=320" in page
+    assert 'id="viewer"' in page and "reviewboxes.js" in page and 'data-i="0"' in page and "&amp;w=320" in page
     client.post(f"/p/p/owl/boxes/still?code={code}&t={t}", json={"uncheck": True})
-    assert f"{n} to check" in client.get("/p/p/owl/boxes").text
+    assert f'<b id="todo-count">{n}</b> of' in client.get("/p/p/owl/boxes").text
 
 
 def test_a_box_edit_after_sam_makes_only_that_class_stale(tmp_path):
@@ -125,7 +126,7 @@ def test_drop_route_thumbnail_and_a_bad_body(tmp_path, monkeypatch):
     assert wait_for(lambda: status(client)["job"].get("state") == "done", 60), status(client)
     code = code_of(folder)
     page = client.get("/p/p/owl/boxes").text
-    t = float(page.split('data-t="')[1].split('"')[0])
+    t = float(page.split('data-file="')[1].split('"')[0].rsplit("|", 1)[1])
     small = client.get(f"/p/p/owl/boxes/image?code={code}&t={t}&w=320")
     assert small.status_code == 200 and max(Image.open(io.BytesIO(small.content)).size) <= 320
     assert client.post(f"/p/p/owl/boxes/still?code={code}&t={t}", json=[1, 2]).status_code == 400
@@ -143,7 +144,7 @@ def test_drop_after_run_owl_rejects_the_made_frame_and_undo_keeps_it(tmp_path, m
     assert wait_for(lambda: status(client)["job"].get("state") == "done", 90), status(client)
     code = code_of(folder)
     page = client.get("/p/p/owl/boxes").text
-    t = float(page.split('data-t="')[1].split('"')[0])
+    t = float(page.split('data-file="')[1].split('"')[0].rsplit("|", 1)[1])
     r = client.post(f"/p/p/owl/boxes/still?code={code}&t={t}", json={"drop": True}).json()
     assert r["frame"]
 
@@ -162,10 +163,13 @@ def test_drop_after_run_owl_rejects_the_made_frame_and_undo_keeps_it(tmp_path, m
 
 
 def test_tab_moves_only_the_closeup():
-    """Nick 2026-12-02: Tab on Review boxes selects the next box in the left close-up; the big picture does not zoom."""
+    """Nick 2026-12-02: Tab on Review boxes selects the next box in the left close-up; the big picture does not zoom.
+    Nick 2026-12-03: Shift+Tab goes back again; the keys live in the review module's panel script (D125r)."""
     from pathlib import Path
-    js = (Path(__file__).parents[1] / "app" / "web" / "static" / "reviewboxes.js").read_text()
-    assert "viewerFocus" not in js and 'if (k === "Tab") nextBox();' in js
+    static = Path(__file__).parents[1] / "app" / "web" / "static"
+    js, panel = (static / "reviewboxes.js").read_text(), (static / "reviewpanel.js").read_text()
+    assert "viewerFocus" not in js and "next(back)" in js and "(k + (back ? -1 : 1) + n) % n" in js
+    assert 'if (k === "Tab") page.next(e.shiftKey);' in panel
 
 
 def test_thumbnails_come_from_the_made_frame_without_decoding_the_video(tmp_path, monkeypatch):
@@ -178,7 +182,7 @@ def test_thumbnails_come_from_the_made_frame_without_decoding_the_video(tmp_path
     assert wait_for(lambda: status(client)["job"].get("state") == "done", 60), status(client)
     code = code_of(folder)
     page = client.get("/p/p/owl/boxes").text
-    t = float(page.split('data-t="')[1].split('"')[0])
+    t = float(page.split('data-file="')[1].split('"')[0].rsplit("|", 1)[1])
     assert extract.find_file(folder, extract.frame_name(str(lib / "a.MP4"), code, t))   # Run OWL made its frame
 
     def no_ffmpeg(*a, **k):

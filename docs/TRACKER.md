@@ -297,6 +297,8 @@ start 2 minutes ahead with "Keep laptop awake" on, wait, read the summary page.
 - [~] SAM page ticks (OWL boxes / text prompts); both on by default (D125b) (combined PR)
 - [x] job bar on every page (UI_BRIEF §1) (PR 237)
 - [~] SAM masks cut at tile seams: a click completes what the re-look's text misses; old seam-cut classes are Run work again (D23d; Nick 2026-12-03)
+- [x] review module (D125r, Nick 2026-12-03): one grid for Review boxes and Review masks (PR 265), one detail panel (Tab / Shift+Tab, close-up zoom only, SAM score slider, dark grey backdrop; PR 266), Accept's delete count (QE nit, PR 267)
+- [ ] step pages (Nick 2026-12-03, point 5): Videos + OWL and Frames + SAM keep their filters (Sort, Prompts) on a sub-line under the main button, as the review pages
 
 ### S5 — Review labels and export  `[ ]`
 **Goal:** spec stage 6 and all outputs; the spec's acceptance criteria pass on Nick's videos.

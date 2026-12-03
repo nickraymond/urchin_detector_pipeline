@@ -1,0 +1,109 @@
+// The review detail view (templates/_review_panel.html), one controller for Review boxes (OWL) and Review masks +
+// labels (SAM): Nick 2026-12-03, "those review pages should be the same module … when we fix one issue it applies to
+// both screens". The page's script calls window.reviewPanel(page) once, with its data handlers:
+//   page.next(back)  Tab / Shift+Tab: select the next / previous object; only the close-up follows it (Nick: Tab
+//                    never zooms the big picture)
+//   page.del()  X    page.accept()  Enter    page.undo()  Z    page.add()  the add key (boxes B, masks A)
+//   page.show(on)  Space / the switch        page.score(v)  the score slider        page.zoom(i)  [ ] / 1× … 8×
+//   page.key(e)  any other key (masks: P / R / B urchin types); return true when taken
+// It returns {msg(text, ok), status(text, done), legend(rows), drops(n), score(), zoom(), setScore(v), show()}.
+// Keys: ` folds the panel; F full screen; Esc, arrows and + / - / 0 stay with viewer.js.
+(function () {
+  "use strict";
+  window.reviewPanel = function (page) {
+    const viewer = document.getElementById("viewer");
+    const panel = viewer.querySelector(".v-review");
+    const $ = id => document.getElementById(id);
+    const ZOOMS = 4;
+    let cz = 0, showing = true;
+
+    function sizePanel() {   // viewer.js fits the picture in the width right of the panel (data-inset)
+      const w = panel.classList.contains("collapsed") ? 44 : 320;
+      viewer.dataset.inset = String(w);
+      viewer.dataset.side = "left";
+      viewer.style.setProperty("--side", w + "px");
+      if (window.viewerFit) window.viewerFit();
+    }
+    function fold() {
+      panel.classList.toggle("collapsed");
+      const t = panel.querySelector(".rv-toggle"), shut = panel.classList.contains("collapsed");
+      t.innerHTML = shut ? "&raquo;" : "&laquo;";
+      t.title = (shut ? "Show" : "Hide") + " the panel (`)";
+      t.setAttribute("aria-label", t.title);
+      sizePanel();
+    }
+    function zoom(i) {
+      cz = Math.max(0, Math.min(ZOOMS - 1, i));
+      $("rv-cz").querySelectorAll("button").forEach(b => b.classList.toggle("on", Number(b.dataset.czi) === cz));
+      page.zoom(cz);
+    }
+    function show(on) {
+      showing = on;
+      $("rv-show").setAttribute("aria-checked", String(on));
+      page.show(on);
+    }
+    function setScore(v) {
+      $("rv-thr").value = v;
+      $("rv-thr-v").textContent = Number(v).toFixed(2);
+    }
+
+    panel.querySelector(".rv-toggle").addEventListener("click", fold);
+    $("rv-cz").addEventListener("click", e => {
+      const b = e.target instanceof Element && e.target.closest("[data-czi]");
+      if (b) { b.blur(); zoom(Number(b.dataset.czi)); }
+    });
+    $("rv-show").addEventListener("click", e => { e.currentTarget.blur(); show(!showing); });
+    $("rv-thr").addEventListener("input", e => { setScore(e.target.value); page.score(Number(e.target.value)); });
+    $("rv-thr").addEventListener("change", e => e.target.blur());   // Enter / Space go back to the review keys
+    // Enter and Space must not press a focused button again (Enter is Accept)
+    const click = (id, fn) => $(id).addEventListener("click", e => { e.currentTarget.blur(); fn(); });
+    click("rv-delete", () => page.del());
+    click("rv-accept", () => page.accept());
+    click("rv-undo", () => page.undo());
+    click("rv-add", () => page.add());
+
+    document.addEventListener("keydown", e => {
+      if (viewer.hidden || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.target instanceof Element && e.target.closest("input:not([type=range]), select, textarea")) return;
+      const k = e.key;
+      if (k === "Tab") page.next(e.shiftKey);
+      else if (page.key && page.key(e)) { /* the page took it (urchin types) */ }
+      else if (k === "x" || k === "X" || k === "Delete" || k === "Backspace") page.del();
+      else if (k === page.addKey || k === page.addKey.toUpperCase()) page.add();
+      else if (k === " ") show(!showing);
+      else if (k === "Enter") page.accept();
+      else if (k === "z" || k === "Z") page.undo();
+      else if (k === "[" || k === "]") zoom(cz + (k === "]" ? 1 : -1));
+      else if (k === "`") fold();
+      else if (k === "f" || k === "F") document.fullscreenElement ? document.exitFullscreen() : viewer.requestFullscreen();
+      else return;
+      e.preventDefault();
+    });
+    sizePanel();
+
+    return {
+      sizePanel,
+      msg(text, ok) { $("rv-msg").textContent = text || ""; $("rv-msg").classList.toggle("ok", !!ok); $("rv-msg").classList.toggle("error", !ok && !!text); },
+      status(text, done) { $("rv-status").textContent = text; $("rv-status").classList.toggle("done", !!done); },
+      legend(rows) {   // [{name, colour, n}]: the classes shown on this frame, as the mock's table
+        $("rv-legend").tBodies[0].replaceChildren(...rows.map(r => {
+          const tr = document.createElement("tr"), a = document.createElement("td"), b = document.createElement("td");
+          const sw = document.createElement("i");
+          sw.className = "sw"; sw.style.background = r.colour;
+          a.append(sw, r.name); b.className = "n"; b.textContent = r.n;
+          tr.append(a, b);
+          return tr;
+        }));
+      },
+      // QE 14 on 266: Accept says how many it deletes while the score slider hides any (the same rule on both pages)
+      drops(n) {
+        $("rv-accept").innerHTML = "Accept" + (n ? " (deletes " + n + ")" : "") + " <kbd>Enter</kbd>";
+        $("rv-accept").title = n ? n + " under the score slider are deleted on Accept; Z brings them back" : "";
+      },
+      score: () => Number($("rv-thr").value),
+      setScore,
+      zoom: () => cz,
+      show: () => showing,
+    };
+  };
+})();

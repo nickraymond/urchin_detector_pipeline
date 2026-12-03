@@ -28,6 +28,16 @@ Real SAM before/after on 10 scratch frames: seam cuts 26 -> 3, other masks uncha
 masks on his screenshot frame's urchin class, so Run leaves that frame's cut urchin as he accepted it.
 **Next:** QE 14 on the PR; 2 clump cases left (SAM's single-urchin mask scores ~0.1); Nick re-runs SAM on test_04 /
 owl_sam_test_01 to fix old frames (Run plan shows them).
+## 2026-12-03 — Sprint SO — the review module: one grid and one detail panel for Review boxes and Review masks (builder 15)
+**Branches (PRs):** so-review-grid (265, merged 215de30), so-review-panel (266, QE PASS at f293a60), so-review-accept-count (this: QE's 266 nit + this entry).
+**Done:** D125r. `_review_grid.html` + `reviewgrid.js`: one band (Review next, "N of M frames", tools; filters on a sub-line), one
+Class select, tiles without file names, `reviewGrid.mark` for Accept on both pages. `_review_panel.html` + `reviewpanel.js`: one
+side panel and every key; Tab / Shift+Tab on both, close-up only; SAM score slider (picture, class map, click, Tab, legend;
+Accept deletes the hidden ones in one undo step); light panel, dark grey backdrop; Accept says "(deletes N)" while the slider hides any.
+**Broke/surprised us:** the scratch app serves new templates and JS at once but not new Python: restart it after server.py changes.
+`&` in a URL built in a Jinja macro is escaped to `&amp;` (valid HTML; one test string changed).
+**Next:** Nick's point 5 on the step pages (Videos + OWL's Sort line, Frames + SAM's Prompts line as a sub-line under the main
+button); QE's 265 nit: Undo of a dropped still whose boxes were edited brings back OWL's boxes, not the edits (not new).
 
 ## 2026-12-02 — Sprint SO — Nick's first-run fixes and one look for every page (builder 14)
 **Branches (PRs, each on main 4675f2b):** so-z-undo (249), so-tab-no-zoom (250), so-white-work (251), so-class-sets-edit (252),

@@ -3,6 +3,8 @@
 // white. A click on the picture selects the mask under it (window.viewerPick); the class box,
 // X, Enter and Z act on the server, which answers the frame's new state. Nothing is kept in
 // the page that the server does not have.
+// The viewer and its side panel are the review module's (reviewpanel.js, D125r): keys, fold, close-up zoom, Space,
+// the score slider and the legend are shared with Review boxes; this script is the masks' data.
 (function () {
   "use strict";
   const data = JSON.parse(document.getElementById("review-data").textContent);
@@ -12,7 +14,7 @@
   const $ = id => document.getElementById(id);
   const frames = data.frames.map(f => ({file: f.file, accepted: f.accepted, src: "", caption: f.file}));
   let at = -1, view = null, sel = null, mode = "all", version = 0;
-  let masksOff = false, cz = 0;
+  let masksOff = false, cz = 0, ui = null, thr = Number(document.getElementById("rv-thr").value);
   // where Tab goes on from when nothing is selected because the selected mask was deleted: its old
   // place in reading order, so Tab moves on instead of back to the start (Nick, 2026-11-30)
   let place = null;   // Space: the raw frame; [ ]: close-up zoom (Nick, 2026-11-30)
@@ -24,61 +26,60 @@
     if (text != null) e.textContent = text;
     return e;
   }
-  function msg(text, ok) { $("rv-msg").textContent = text || ""; $("rv-msg").classList.toggle("ok", !!ok); }
+  function msg(text, ok) { ui.msg(text, ok); }
   function picture() {
     const q = new URLSearchParams({mode: masksOff ? "none" : mode, v: String(++version)});
     if (sel != null) q.set("sel", String(sel));
+    q.set("min", String(thr));   // the score slider hides masks under it (D125r)
     return base + encodeURIComponent(frames[at].file) + "?" + q;
   }
   function selected() { return view && view.masks.find(m => m.id === sel); }
+  // the score slider (D125r): objects SAM scored under it are hidden, and deleted on Accept (Undo brings them back);
+  // areas and masks added by hand always show
+  function hidden(id) {
+    const m = view && view.masks.find(k => k.id === id);
+    return !!m && m.kind === "object" && !m.added && m.score != null && m.score < thr;
+  }
+  const order = () => (view ? view.order.filter(id => !hidden(id)) : []);
+  const untagged = () => (view ? view.untagged.filter(id => !hidden(id)) : []);
   function colourOf(id) {
     return data.colours[id] || "#888";
   }
   // Tab (bite 4b): the next untagged urchin after the selected mask in reading order, wrapping
   // Tab: untagged urchins and, on frames made from OWL stills, masks to check (one source only; D125)
-  function pending() { return view ? view.untagged.concat(view.to_check || []) : []; }
+  function pending() { return view ? untagged().concat((view.to_check || []).filter(id => !hidden(id))) : []; }
   function nextUntagged() {
     if (!view || !pending().length) return null;
-    const order = view.order;
-    const start = sel != null ? order.indexOf(sel) : place != null ? place - 1 : -1;
-    for (let k = 1; k <= order.length; k++) {
-      const id = order[(start + k + order.length) % order.length];
+    const ord = order();
+    const start = sel != null ? ord.indexOf(sel) : place != null ? place - 1 : -1;
+    for (let k = 1; k <= ord.length; k++) {
+      const id = ord[(start + k + ord.length) % ord.length];
       if (pending().includes(id)) return id;
     }
     return null;
   }
-  function focusOn(id) {
-    const m = view.masks.find(k => k.id === id);
-    if (!m || !m.focus || !img.naturalWidth) return;
-    const f = img.naturalWidth / view.width;
-    const r = m.focus;
-    // after the new picture loads, so the zoom is not reset by it
-    const go = () => window.viewerFocus(r[0] * f, r[1] * f, r[2] * f, r[3] * f);
-    img.addEventListener("load", go, {once: true});
-  }
-  // Tab / Shift+Tab (Nick, 2026-11-30): the next untagged urchin while there is one (zoomed on, bite 4b);
-  // otherwise the next or previous object in reading order, zoomed on only when the view is zoomed in
+  // Tab / Shift+Tab (Nick, 2026-11-30): the next untagged urchin while there is one; otherwise the next or previous
+  // object in reading order. Only the close-up follows (Nick 2026-12-03: the big picture keeps its zoom)
   function goNext(back) {
     if (!view) return;
-    const untagged = back ? null : nextUntagged();
-    if (untagged != null) { sel = untagged; place = null; render(); focusOn(untagged); redraw(); return; }
-    const order = view.order;
-    if (!order.length) { msg("No objects on this frame.", true); return; }
-    const k = order.indexOf(sel), n = order.length;
-    if (k >= 0) sel = order[(k + (back ? -1 : 1) + n) % n];
-    else if (place != null) sel = order[((back ? place - 1 : place) % n + n) % n];   // the masks after it moved up one
-    else sel = order[back ? n - 1 : 0];
+    const next = back ? null : nextUntagged();
+    if (next != null) { sel = next; place = null; render(); redraw(); return; }
+    const ord = order();
+    if (!ord.length) { msg("No objects on this frame.", true); return; }
+    const k = ord.indexOf(sel), n = ord.length;
+    if (k >= 0) sel = ord[(k + (back ? -1 : 1) + n) % n];
+    else if (place != null) sel = ord[((back ? place - 1 : place) % n + n) % n];   // the masks after it moved up one
+    else sel = ord[back ? n - 1 : 0];
     place = null;
     render();
-    if (window.viewerZoomFactor && window.viewerZoomFactor() > 1.01) focusOn(sel);
     redraw();
   }
 
   function render() {
     const m = selected();
-    const n = m ? view.order.indexOf(m.id) : -1;
+    const n = m ? order().indexOf(m.id) : -1;
     $("rv-selected").textContent = m
-      ? (n >= 0 ? (n + 1) + " of " + view.order.length + " · " : "") + m.name + (m.score != null ? " · " + m.score.toFixed(2) : "") + (m.flag ? " · overlaps" : "") +
+      ? (n >= 0 ? (n + 1) + " of " + order().length + " · " : "") + m.name + (m.score != null ? " · " + m.score.toFixed(2) : "") + (m.flag ? " · overlaps" : "") +
         (m.added ? " · added" : "") + (m.to_check ? " · to check: " + m.source + " only" : "")
       : "";
     const box = $("rv-class");
@@ -87,7 +88,7 @@
     const list = $("rv-classes");
     list.replaceChildren(...data.class_info.filter(c => m && c.kind === m.kind)
       .map(c => { const o = el("option"); o.value = c.name; return o; }));
-    viewer.querySelector('[data-rv="delete"]').disabled = !m;
+    $("rv-delete").disabled = !m;
     const types = view.types || [];
     $("rv-types").replaceChildren(...types.map(t => {
       const b = el("button", "rv-type");
@@ -101,9 +102,9 @@
     const all = $("rv-tag-all");
     all.hidden = !types.length;
     if (types.length) {
-      all.textContent = "Tag rest " + types[0].name + " (" + view.untagged.length + ")";
+      all.textContent = "Tag rest " + types[0].name + " (" + untagged().length + ")";
       all.dataset.type = types[0].id;
-      all.disabled = !view.untagged.length;
+      all.disabled = !untagged().length;
     }
     const cu = $("rv-closeup");
     if (m) {
@@ -112,24 +113,17 @@
       cu.hidden = false;
       $("rv-noobj").hidden = true;
     } else clearCloseup(view.masks.some(k => k.kind === "object") ? "Click a mask or press Tab" : "No objects on this frame");
-    viewer.querySelectorAll("[data-czi]").forEach(b => b.classList.toggle("on", Number(b.dataset.czi) === cz));
     const st = view.state;
-    viewer.querySelector('[data-rv="accept"]').hidden = st.accepted;
-    viewer.querySelector('[data-rv="reopen"]').hidden = !st.accepted;
-    $("rv-status").textContent = (st.accepted ? "Accepted" : "To do") +
-      (view.untagged.length ? " · " + view.untagged.length + " untagged" : "") +
-      ((view.to_check || []).length ? " · " + view.to_check.length + " to check" : "");
-    $("rv-status").classList.toggle("done", st.accepted);
-    // legend: this frame's masks per class
+    $("rv-accept").hidden = st.accepted;
+    $("rv-reopen").hidden = !st.accepted;
+    ui.drops(st.accepted ? 0 : view.masks.filter(k => hidden(k.id)).length);
+    const check = (view.to_check || []).filter(id => !hidden(id)).length;
+    ui.status((st.accepted ? "Accepted" : "To do") + (untagged().length ? " · " + untagged().length + " untagged" : "") +
+              (check ? " · " + check + " to check" : ""), st.accepted);
+    // legend: this frame's masks shown, per class
     const counts = {};
-    view.masks.forEach(k => { counts[k.name] = counts[k.name] || {n: 0, colour: k.colour, kind: k.kind}; counts[k.name].n++; });
-    const lg = $("rv-legend");
-    lg.replaceChildren(...Object.entries(counts).map(([name, c]) => {
-      const s = el("span", "lg-item");
-      const sw = el("span", "swatch"); sw.style.background = c.colour;
-      s.append(sw, " " + name + " " + c.n);
-      return s;
-    }), el("span", "lg-note", "☐ objects are boxed; areas (kelp, rock) are not"));
+    view.masks.filter(k => !hidden(k.id)).forEach(k => { counts[k.name] = counts[k.name] || {n: 0, colour: k.colour}; counts[k.name].n++; });
+    ui.legend(Object.entries(counts).sort().map(([name, c]) => ({name, colour: c.colour, n: c.n})));
     viewer.querySelectorAll('input[name="rv-split"]').forEach(r => {
       r.checked = r.value === (st.split_ok == null ? "" : st.split_ok ? "yes" : "no");
     });
@@ -142,9 +136,9 @@
     }));
     const row = document.querySelector('#label-frames tr[data-file="' + CSS.escape(view.frame) + '"]');
     if (row) row.querySelector(".st").textContent = st.accepted ? "accepted" : "to do";
+    // Nick 2026-12-03: the thumbnail tile and the "N of M frames" line follow (one call for both review pages)
     frames[at].accepted = st.accepted;
-    if (!document.getElementById("filter-note"))   // a filtered list holds only some frames
-      $("todo-count").textContent = frames.filter(f => !f.accepted).length;
+    if (window.reviewGrid) window.reviewGrid.mark(view.frame, st.accepted);
   }
   // never show a mask of another frame (Nick, 2026-11-30): the close-up is emptied first
   function clearCloseup(text) {
@@ -157,7 +151,7 @@
   // the first object to review on a frame: an untagged urchin first, else the first in reading order
   function firstObject() {
     if (!view) return null;
-    return nextUntagged() ?? (view.order.length ? view.order[0] : null);
+    return nextUntagged() ?? (order().length ? order()[0] : null);
   }
   function redraw() {
     frames[at].src = picture();
@@ -193,7 +187,7 @@
   }
   async function act(body, advance) {
     if (at < 0) return;
-    const was = view && sel != null ? view.order.indexOf(sel) : -1;
+    const was = view && sel != null ? order().indexOf(sel) : -1;
     const r = await fetch(data.project + "/act/" + encodeURIComponent(frames[at].file), {
       method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(body)});
     const d = await r.json();
@@ -202,13 +196,13 @@
     if (!selected()) { if (was >= 0) place = was; sel = null; }
     msg(d.note, true);
     showTotals(d.totals);
-    if (advance && view.untagged.length) { sel = nextUntagged(); render(); focusOn(sel); redraw(); return; }
+    if (advance && untagged().length) { sel = nextUntagged(); render(); redraw(); return; }
     render();
     redraw();
   }
   function open(i) {
     at = i; sel = null;
-    sizePanel();
+    ui.sizePanel();
     frames.forEach(f => { f.src = ""; });   // a frame not drawn yet is drawn on arrival
     frames[i].src = picture();
     window.openViewer(frames, i);
@@ -228,7 +222,7 @@
     adding = on;
     window.viewerBoxMode = on;
     $("rv-add").classList.toggle("on", on);
-    $("rv-add").textContent = on ? "Click it or drag a box · Esc cancels" : "+ Object";
+    $("rv-add").innerHTML = on ? "Click it or drag a box · Esc cancels" : "+ Object <kbd>A</kbd>";
   }
   async function addAt(body) {
     setAdding(false);
@@ -264,7 +258,6 @@
   window.viewerBox = (x0, y0, x1, y1, i) => {
     if (adding && view && i === at) addAt({box: [x0, y0, x1, y1]});
   };
-  $("rv-add").addEventListener("click", e => { e.currentTarget.blur(); setAdding(!adding); });
   window.addEventListener("keydown", e => {   // before viewer.js, which closes the viewer on Esc
     if (e.key === "Escape" && adding) { setAdding(false); e.stopImmediatePropagation(); e.preventDefault(); }
   }, true);
@@ -273,7 +266,7 @@
     if (!view || i !== at || !img.naturalWidth) return false;
     if (adding) { addAt({point: [x, y]}); return true; }
     const fx = Math.floor(x * view.width / img.naturalWidth), fy = Math.floor(y * view.height / img.naturalHeight);
-    fetch(data.project + "/at/" + encodeURIComponent(frames[at].file) + "?x=" + fx + "&y=" + fy, {cache: "no-store"})
+    fetch(data.project + "/at/" + encodeURIComponent(frames[at].file) + "?x=" + fx + "&y=" + fy + "&min=" + thr, {cache: "no-store"})
       .then(r => r.json()).then(d => {
         sel = d.mask_id == null ? null : d.mask_id;
         place = null;
@@ -289,18 +282,15 @@
     const i = frames.findIndex((f, k) => !f.accepted && k > at);
     return i >= 0 ? i : frames.findIndex(f => !f.accepted);
   }
-  $("next-todo").addEventListener("click", () => {
-    const j = nextTodo();
-    if (j >= 0) open(j); else alert("Every frame is accepted.");
-  });
+  window.reviewOpen = open;   // the grid (reviewgrid.js) opens a frame here: a tile click or Review next
   // Enter (Nick, 2026-11-30, option B): accept; on an accepted frame, fully checked for every class;
   // when that is done too, the next frame to do
   async function enter() {
     if (!view) return;
     const st = view.state;
     if (!st.accepted) {
-      await act({action: "accept"});
-      if (view.state.accepted) msg("Accepted · Enter again only if the whole frame is checked: ticks every class, areas too", true);
+      await act({action: "accept", below: thr});   // D125r: masks under the score slider are deleted with it
+      if (view.state.accepted) msg(view.note.replace("frame accepted", "Accepted") + " · Enter again only if the whole frame is checked: ticks every class, areas too", true);
     } else if (data.class_info.some(c => !st.checked.includes(c.id))) {
       await act({action: "checked_all"});
       msg("Fully checked · Enter: next frame", true);
@@ -309,23 +299,40 @@
       if (j >= 0) window.viewerShow(j); else msg("Every frame is accepted.", true);
     }
   }
-  function toggleMasks() {
-    masksOff = !masksOff;
-    $("rv-masks").setAttribute("aria-checked", String(!masksOff));
-    $("rv-masks-top").textContent = masksOff ? "Masks off" : "Masks on";
+  function toggleMasks(on) {
+    masksOff = !on;
     if (at >= 0) redraw();
   }
-  function closeupZoom(step) {
-    cz = Math.max(0, Math.min(ZOOMS.length - 1, cz + step));
-    if (view) render();
-  }
-  $("rv-masks").addEventListener("click", e => { e.currentTarget.blur(); toggleMasks(); });
-  $("rv-masks-top").addEventListener("click", e => { e.currentTarget.blur(); toggleMasks(); });
-  viewer.querySelectorAll("[data-czi]").forEach(b => b.addEventListener("click", () => {
-    b.blur(); closeupZoom(Number(b.dataset.czi) - cz);
-  }));
+  let scoreWait = null;
+  ui = window.reviewPanel({
+    addKey: "a",
+    next: goNext,
+    del() { if (sel != null) act({action: "delete", mask_ids: [sel]}); },
+    accept: enter,
+    undo() { act({action: "undo"}); },
+    add() { setAdding(!adding); },
+    show: toggleMasks,
+    score(v) {   // the picture follows once the slider rests (each picture is drawn by the server)
+      thr = v;
+      if (!view) return;
+      if (sel != null && hidden(sel)) sel = null;
+      render();
+      clearTimeout(scoreWait);
+      scoreWait = setTimeout(redraw, 150);
+    },
+    zoom(i) { cz = i; if (view) render(); },
+    key(e) {   // P / R / B tag the selected urchin (bite 4b)
+      const k = e.key.toLowerCase();
+      const type = view && (view.types || []).find(t => t.key && t.key.toLowerCase() === k);
+      if (!type) return false;
+      const m = selected();
+      if (m && m.urchin) act({action: "tag", mask_ids: [sel], class_id: type.id}, true);
+      else msg("Select an urchin first (click it, or Tab).");
+      return true;
+    },
+  });
   viewer.querySelectorAll('input[name="rv-mode"]').forEach(r => r.addEventListener("change", () => {
-    mode = r.value; redraw();
+    mode = r.value; r.blur(); redraw();
   }));
   viewer.querySelectorAll('input[name="rv-split"]').forEach(r => r.addEventListener("change", () =>
     act({action: "split", ok: r.value === "" ? null : r.value === "yes"})));
@@ -333,61 +340,19 @@
     const cb = e.target;
     if (cb.dataset && cb.dataset.cid) act({action: "checked", class_id: Number(cb.dataset.cid), checked: cb.checked});
   });
-  $("rv-zoom").addEventListener("input", e => window.viewerZoom(Number(e.target.value)));
   $("rv-class").addEventListener("change", e => {
     const c = data.class_info.find(c => c.name.toLowerCase() === e.target.value.trim().toLowerCase());
     if (!c) { msg("No class named " + JSON.stringify(e.target.value) + "."); return; }
     if (sel != null) act({action: "class", mask_ids: [sel], class_id: c.id});
   });
-  const panel = viewer.querySelector(".v-review");
-  // the side panel: the picture fits in the width left of it (viewer.js reads data-inset)
-  function sizePanel() {
-    const w = panel.classList.contains("collapsed") ? 44 : 320;
-    viewer.dataset.inset = String(w);
-    viewer.dataset.side = "left";
-    viewer.style.setProperty("--side", w + "px");
-    if (window.viewerFit) window.viewerFit();
-  }
-  function togglePanel() {
-    panel.classList.toggle("collapsed");
-    const t = panel.querySelector(".rv-toggle"), shut = panel.classList.contains("collapsed");
-    t.textContent = shut ? "»" : "«";
-    t.title = (shut ? "Show" : "Hide") + " the panel (`)";
-    t.setAttribute("aria-label", t.title);
-    sizePanel();
-  }
-  panel.querySelector(".rv-toggle").addEventListener("click", togglePanel);
   $("rv-types").addEventListener("click", e => {
     const b = e.target instanceof Element && e.target.closest("[data-type]");
     if (b) b.blur();
     if (b && sel != null) act({action: "tag", mask_ids: [sel], class_id: Number(b.dataset.type)}, true);
   });
-  viewer.querySelector(".v-review").addEventListener("click", e => {
-    const b = e.target instanceof Element && e.target.closest("[data-rv]");
-    if (!b) return;
-    b.blur();   // Enter / Space must not press it again (Enter is Accept)
-    const a = b.dataset.rv;
-    if (a === "tag_all") act({action: a, class_id: Number(b.dataset.type)});
-    else act(a === "delete" ? {action: a, mask_ids: [sel]} : {action: a});
+  $("rv-tag-all").addEventListener("click", e => {
+    e.currentTarget.blur();
+    act({action: "tag_all", class_id: Number(e.currentTarget.dataset.type)});
   });
-  document.addEventListener("keydown", e => {
-    if (viewer.hidden || e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.target instanceof Element && e.target.closest("input, select, textarea")) return;
-    const k = e.key.toLowerCase();
-    const type = view && (view.types || []).find(t => t.key && t.key.toLowerCase() === k);
-    const m = selected();
-    if (e.key === "Tab") goNext(e.shiftKey);
-    else if (type && m && m.urchin) act({action: "tag", mask_ids: [sel], class_id: type.id}, true);
-    else if (type) msg("Select an urchin first (click it, or Tab).");
-    else if (k === "x" && sel != null) act({action: "delete", mask_ids: [sel]});
-    else if (e.key === "Enter") enter();
-    else if (e.key === " ") toggleMasks();
-    else if (e.key === "[") closeupZoom(-1);
-    else if (e.key === "]") closeupZoom(1);
-    else if (k === "z") act({action: "undo"});
-    else if (e.key === "`") togglePanel();   // letters stay free for urchin types (QE PR 51)
-    else if (k === "f") document.fullscreenElement ? document.exitFullscreen() : viewer.requestFullscreen();
-    else return;
-    e.preventDefault();
-  });
+  $("rv-reopen").addEventListener("click", e => { e.currentTarget.blur(); act({action: "reopen"}); });
 })();

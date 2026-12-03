@@ -807,6 +807,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "order": order if order in box_review.ORDERS else "most", "orders": box_review.ORDERS,
                 "n_checked": sum(r["checked"] for r in rows), "error": error,
                 "n_big": sum(r["big"] for r in rows),
+                "box_threshold": box_review.BOX_THRESHOLD,
                 "names": {p: c["name"] for c in reversed(review_classes(info) or [])
                           if c["kind"] == "object" for p in c["prompts"]},
                 "colours": {p: classes.colour(c["id"], [c]) for c in reversed(review_classes(info) or [])
@@ -1603,7 +1604,10 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
 
     @app.get("/p/{name}/labels", response_class=HTMLResponse)
     def labels_page(request: Request, name: str, error: str = "", sort: str = "",
-                    has: list[int] = Query([])):
+                    has_: list[str] = Query([], alias="has")):
+        # the review grid's one Class select (review module): "" = all classes
+        has = [int(h) for h in has_ if h.strip().lstrip("-").isdigit()]
+
         def work(cfg, info, conn):
             cl = review_classes(info)
             frames = review_labels.frame_list(info["folder"], conn) if cl else []
@@ -1625,6 +1629,11 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                     frames = by_sam["frames"]
                 except (ValueError, review_state.ReviewError) as e:
                     sort_error = str(e) if isinstance(e, review_state.ReviewError) else f"Unknown sort {sort!r}."
+            if cl and listed is None and by_sam is None:   # review module: every tile shows its object count
+                try:
+                    frames = review_labels.filter_order(info["folder"], conn, cl, [], "")
+                except review_state.ReviewError:
+                    pass
             return templates.TemplateResponse(request, "review_labels.html", {
                 "skipped": sam_results.sources(info["folder"])["skip"],   # QE nit on 245: classes SAM did not mask
                 "cfg": cfg, "info": info, "frames": frames, "class_list": cl or [],
@@ -1633,6 +1642,9 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "listed": listed is not None, "has": has if listed is not None else [],
                 "missing_types": classes.missing_types(info["folder"], cl) if cl else [],
                 "todo": todo, "any_frames": any_frames,
+                # D125r: the score slider starts at the run's cut-off, so it hides nothing until moved
+                "score_min": float(((classes.read(info["folder"])["data"] or {}).get("settings") or {})
+                                   .get("confidence", 0.4)),
                 "totals": review_labels.totals(info["folder"], conn, cl) if cl else [],
                 "colours": {c["id"]: classes.colour(c["id"], [c]) for c in cl or []}})
         return with_project(request, name, work)
@@ -1665,11 +1677,11 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
 
     @app.get("/p/{name}/labels/picture/{file}")
     def labels_picture(request: Request, name: str, file: str, mode: str = "all",
-                       sel: int | None = None):
+                       sel: int | None = None, min: float | None = None):
         def work(cfg, info, conn):
             cl = review_classes(info)
             data = (review_labels.picture(info["folder"], conn, file, cl,
-                                          mode if mode in review_labels.MODES else "all", sel)
+                                          mode if mode in review_labels.MODES else "all", sel, min_score=min)
                     if cl and review_frame_ok(conn, file) else None)
             if data is None:
                 return PlainTextResponse("not found", status_code=404)
@@ -1735,13 +1747,13 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         return with_project(request, name, work)
 
     @app.get("/p/{name}/labels/at/{file}")
-    def labels_at(request: Request, name: str, file: str, x: int, y: int):
+    def labels_at(request: Request, name: str, file: str, x: int, y: int, min: float | None = None):
         def work(cfg, info, conn):
             cl = review_classes(info)
             if not cl or not review_frame_ok(conn, file):
                 return JSONResponse({"error": "not found"}, 404)
             return JSONResponse({"mask_id": review_labels.mask_at(info["folder"], conn, file,
-                                                                  cl, x, y)})
+                                                                  cl, x, y, min_score=min)})
         return with_project(request, name, work)
 
     @app.post("/p/{name}/labels/act/{file}")

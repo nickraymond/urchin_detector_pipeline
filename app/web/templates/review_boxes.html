@@ -1,76 +1,37 @@
 {% extends "base.html" %}
 {% block title %}Review boxes · {{ info.name }}{% endblock %}
 {% block content %}
+{% import "_review_grid.html" as rg %}
+{% import "_review_panel.html" as rp %}
 <h1>Review boxes</h1>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
-{# D125p: the same band as every step page: the main action with its line under it, then filters, then selection #}
-<div class="band" id="rb-top">
-  <div class="run"><button type="button" class="primary" id="rb-next"{% if rows | length == n_checked %} disabled{% endif %}>Next to check</button>
-    <span class="est" id="rb-totals">{{ rows | length }} stills · {{ rows | length - n_checked }} to check{% if n_big %} · {{ n_big }} large boxes not sent to SAM{% endif %}</span></div>
-  <form method="get" class="filters" id="rb-filters">
-    <table class="form"><thead><tr><th>Class</th><th>Order</th></tr></thead><tbody><tr>
-      <td><select name="cls" onchange="this.form.submit()"><option value="">all</option>{% for p in prompts %}<option value="{{ p }}" {% if p == cls %}selected{% endif %}>{{ names.get(p, p) }}</option>{% endfor %}</select></td>
-      <td><select name="order" onchange="this.form.submit()">{% for o in orders %}<option value="{{ o }}" {% if o == order %}selected{% endif %}>{{ {"most": "most boxes", "fewest": "fewest boxes", "name": "by name"}[o] }}</option>{% endfor %}</select></td>
-    </tr></tbody></table><noscript><button>Show</button></noscript>
-  </form>
-  {% if rows %}<div class="run row rb-tools"><span class="est" id="rb-sel">0 selected</span>
-    <button type="button" id="rb-drop-sel" disabled>Drop selected <kbd>X</kbd></button>
-    <button type="button" id="rb-undo-drop" disabled>Undo <kbd>Z</kbd></button></div>{% endif %}
-</div>
+{% set live = rows | rejectattr("dropped") | list %}
+{% call rg.band(live | rejectattr("checked") | list | length, live | length) %}
+  <span class="lbl">Class</span><select name="cls" onchange="this.form.submit()"><option value="">all</option>{% for p in prompts %}<option value="{{ p }}" {% if p == cls %}selected{% endif %}>{{ names.get(p, p) }}</option>{% endfor %}</select>
+  <span class="lbl">Order</span><select name="order" onchange="this.form.submit()">{% for o in orders %}<option value="{{ o }}" {% if o == order %}selected{% endif %}>{{ {"most": "most boxes", "fewest": "fewest boxes", "name": "by name"}[o] }}</option>{% endfor %}</select>
+  {% if n_big %}<span class="est">{{ n_big }} large boxes not sent to SAM</span>{% endif %}
+{% endcall %}
 {% if rows %}
-<div class="tgrid" id="rb-list">
-  {% for r in rows %}<div class="tile {{ 'dropped' if r.dropped else ('done' if r.checked else 'todo') }}" data-code="{{ r.code }}" data-t="{{ r.t }}" data-i="{{ loop.index0 }}">
-    <div class="pic"><img src="/p/{{ info.name }}/owl/boxes/image?code={{ r.code }}&t={{ r.t }}&w=320" alt="" loading="lazy">
-      <svg viewBox="0 0 1 1" preserveAspectRatio="none">{% for bx in r.boxes %}<rect x="{{ bx[2][0] }}" y="{{ bx[2][1] }}" width="{{ bx[2][2] - bx[2][0] }}" height="{{ bx[2][3] - bx[2][1] }}" stroke="{{ colours.get(bx[0], '#ffcc00') }}" vector-effect="non-scaling-stroke"/>{% endfor %}</svg>
-      <label class="sel" title="Select (Shift: a range)"><input type="checkbox"></label>
-      <button type="button" class="x" title="Drop this still (no frame)">&times;</button></div>
-    <div class="cap"><span>{{ r.video }} · {{ "%d:%02d" | format(r.t // 60, r.t % 60) }}</span>
-      <span title="{% for p, n in r.per | dictsort %}{{ names.get(p, p) }} {{ n }}{% if not loop.last %}, {% endif %}{% endfor %}">{{ r.n }} boxes{% if r.big %} · {{ r.big }} large{% endif %}</span>
-      <span class="st {{ 'done' if r.checked and not r.dropped else '' }}">{{ "dropped" if r.dropped else ("checked" if r.checked else "to check") }}</span></div>
-  </div>{% endfor %}
-</div>
-<div class="viewer has-side" id="viewer" hidden>
-  <button class="v-close" data-v="close" title="Close (Esc)">&times; Close</button>
-  <button class="v-prev" data-v="prev" title="Previous still (&larr;)">&lsaquo;</button>
-  <img alt="">
-  <svg class="rb-boxes" id="rb-svg" viewBox="0 0 1 1" preserveAspectRatio="none"></svg>
-  <button class="v-next" data-v="next" title="Next still (&rarr;)">&rsaquo;</button>
-  <p class="v-caption"></p>
-  <aside class="v-review" aria-label="Review boxes">
-    <header class="rv-head"><span class="rv-title">Boxes</span><span class="rv-badge" id="rb-status"></span>
-      <button type="button" class="rv-toggle rv-icon" title="Hide the panel (`)" aria-label="Hide the panel">&laquo;</button></header>
-    <div class="rv-body">
-      <section class="rv-sec"><h3>Selected</h3>
-        <div class="rv-closewrap"><canvas class="rv-closeup" id="rb-closeup" width="280" height="200"></canvas></div>
-        <div class="rv-line"><span class="rv-label">Zoom</span>
-          <div class="rv-seg" id="rb-cz">{% for z in [1, 2, 4, 8] %}<button type="button" data-czi="{{ loop.index0 }}"{% if loop.first %} class="on"{% endif %}>{{ z }}×</button>{% endfor %}</div>
-          <span class="rv-keys"><kbd>[</kbd><kbd>]</kbd></span></div>
-        <p class="rv-selected" id="rb-selected"></p>
-        <div class="rv-line"><select id="rb-class">{% for p in prompts %}<option value="{{ p }}">{{ names.get(p, p) }}</option>{% endfor %}</select>
-          <button type="button" class="rv-btn rv-danger" id="rb-delete">Delete <kbd>X</kbd></button></div>
-      </section>
-      <section class="rv-sec"><h3>View</h3>
-        <div class="rv-line"><span class="rv-label">Boxes</span><button type="button" class="rv-switch" id="rb-show" role="switch" aria-checked="true"><span></span></button><span class="rv-keys"><kbd>Space</kbd></span></div>
-        <div class="rv-line"><span class="rv-label">Score</span><input type="range" id="rb-thr" min="0.05" max="0.9" step="0.01"><span id="rb-thr-v"></span></div>
-        <div class="legend v-legend" id="rb-legend"></div>
-      </section>
-      <section class="rv-sec"><h3>Add</h3>
-        <div class="rv-line"><select id="rb-add-class">{% for p in prompts %}<option value="{{ p }}">{{ names.get(p, p) }}</option>{% endfor %}</select>
-          <button type="button" class="rv-btn rv-add" id="rb-add">+ Box <kbd>B</kbd></button></div>
-      </section>
-    </div>
-    <footer class="rv-foot"><div class="rv-msg" id="rb-msg" role="status"></div>
-      <div class="rv-actions">
-        <button type="button" class="rv-btn rv-primary" id="rb-accept">Accept <kbd>Enter</kbd></button>
-        <button type="button" class="rv-btn" id="rb-undo">Undo <kbd>Z</kbd></button>
-      </div></footer>
-  </aside>
-</div>
+{% call rg.grid("boxes", "/p/" ~ info.name ~ "/owl/boxes/", "checked", "to check", "rb-list") %}
+  {% for r in rows %}{% set per %}{% for p, n in r.per | dictsort %}{{ names.get(p, p) }} {{ n }}{% if not loop.last %}, {% endif %}{% endfor %}{% endset %}
+  {{ rg.tile(loop.index0, r.code ~ "|" ~ r.t, "/p/" ~ info.name ~ "/owl/boxes/image?code=" ~ r.code ~ "&t=" ~ r.t ~ "&w=320",
+             [[r.n ~ (" box" if r.n == 1 else " boxes") ~ (" · " ~ r.big ~ " large" if r.big else ""), per]], "checked" if r.checked else "to check",
+             r.checked, r.dropped, r.boxes, colours) }}{% endfor %}
+{% endcall %}
+{% set add_options = [] %}{% for p in prompts %}{% set _ = add_options.append([p, names.get(p, p)]) %}{% endfor %}
+{% call(part) rp.viewer("Boxes", "Boxes", box_threshold, "Box", "B", add_options) %}
+  {%- if part == "overlay" %}<svg class="rb-boxes" id="rb-svg" viewBox="0 0 1 1" preserveAspectRatio="none"></svg>
+  {%- elif part == "closeup" %}<canvas class="rv-closeup" id="rb-closeup" width="280" height="158"></canvas>
+  {%- elif part == "class" %}<select id="rv-class" disabled>{% for p in prompts %}<option value="{{ p }}">{{ names.get(p, p) }}</option>{% endfor %}</select>
+  {%- endif %}
+{% endcall %}
 <script type="application/json" id="frame-list">{{ {"base": "", "frames": []} | tojson }}</script>
 <script type="application/json" id="rb-data">{{ {
   "base": "/p/" ~ info.name ~ "/owl/boxes/",
   "stills": rows, "colours": colours} | tojson }}</script>
 <script src="{{ static('viewer.js') }}"></script>
+<script src="{{ static('reviewpanel.js') }}"></script>
 <script src="{{ static('reviewboxes.js') }}"></script>
+<script src="{{ static('reviewgrid.js') }}"></script>
 {% else %}<p>No stills with boxes. <a href="/p/{{ info.name }}/owl">Run OWL</a></p>{% endif %}
 {% endblock %}
