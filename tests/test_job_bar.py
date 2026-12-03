@@ -37,3 +37,19 @@ def test_the_bar_shows_the_running_job_and_the_queue(tmp_path):
     bar = client.get("/live/jobbar").text
     assert "Export" in bar or "export" in bar.lower()
     assert "+1 queued" in bar
+
+
+def test_a_paused_job_stays_with_resume_and_a_new_job_says_its_place(tmp_path):
+    """Flow mock v5: a paused job stays in the bar with Resume; the job just queued behind a running one says its place."""
+    from tests.test_live import jc_of
+    client = start(tmp_path)
+    jc = jc_of(client, tmp_path)
+    proj = str(tmp_path / "data" / "projects" / "p")
+    a = jc.store.add("sam", {}, project=proj, state="paused", done=8, total=63)
+    bar = client.get("/live/jobbar").text
+    assert "SAM labeling" in bar and "8 / 63" in bar and "paused" in bar and f'action="/jobs/{a}/resume"' in bar
+    jc.store.update(a, state="done")
+    jc.store.add("sam", {}, project=proj, state="running", done=40, total=100, eta_s=300)
+    jc.store.add("export", {}, project=proj, state="queued")
+    bar = client.get("/live/jobbar").text
+    assert "queued · 1st in line" in bar and "Resume" not in bar

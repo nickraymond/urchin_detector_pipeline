@@ -364,3 +364,6 @@ a.button { border: 1px solid #bdbdc3; padding: 8px 16px; background: #fff; color
 .tile.dropped .x { display: none; }
 .tile.selected .pic { outline: 3px solid var(--pri, #c026d3); }
 .rb-tools { display: flex; gap: 10px; align-items: center; }
+header span.job-bar { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
+.job-bar .jb-paused { color: #b26a00; font-weight: 600; }
+header a.jb-what, header .job-bar a { color: var(--ink); }   /* paused job bar link (preview finding) */
