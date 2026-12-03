@@ -22,7 +22,8 @@
   async function act(file, key) {
     const r = await fetch(base + "/review/act", {method: "POST", headers: {"Content-Type": "application/json"},
                                                   body: JSON.stringify({file, key})});
-    return r.ok;
+    if (!r.ok) return false;
+    try { return !(await r.json()).error; } catch (e) { return false; }   // "Nothing to undo." is a 200 with an error
   }
   async function drop(list) {
     const done = [];
@@ -39,7 +40,8 @@
     keep();
     if (!last) return show();
     let gone = false;
-    for (const f of last.slice().reverse()) if (await act("", "Z")) {
+    // QE nit on 248: undo this frame's own drop, never the newest review action of any frame
+    for (const f of last.slice().reverse()) if (await act(f, "Z")) {
       const t = grid.querySelector('.tile[data-file="' + CSS.escape(f) + '"]');
       if (t) { t.classList.remove("dropped"); t.querySelector(".st").textContent = t.classList.contains("done") ? "accepted" : "to do"; }
       else gone = true;   // dropped before a reload: not on this page, so reload to show it again

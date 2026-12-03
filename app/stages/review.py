@@ -66,14 +66,16 @@ def act(conn: sqlite3.Connection, folder: Path, file: str, key: str) -> dict:
     return {"file": file, "status": new, "label": LABELS[new], "changed": new != old}
 
 
-def undo(conn: sqlite3.Connection, folder: Path) -> dict:
+def undo(conn: sqlite3.Connection, folder: Path, frame: str = "") -> dict:
     """Undo the newest review action that can still be undone: its frame goes back to its old
     status and folder, and the step leaves the history. A step whose frame Extract changed
     since (e.g. a kept-by-hand frame set aside by a new plan) is skipped and kept: it is what
     brings that frame back kept by hand (QE PR 14). {} if there is no step at all; an error if
-    every step's frame changed since."""
-    steps = conn.execute("SELECT id, frame, old_status, new_status FROM review_actions "
-                         "ORDER BY id DESC").fetchall()
+    every step's frame changed since. With `frame`, only that frame's steps count (QE nit on 248:
+    the Review labels grid's Z undoes its own drop, never a later decision made on Review frames)."""
+    only = " WHERE frame = ?" if frame else ""
+    steps = conn.execute("SELECT id, frame, old_status, new_status FROM review_actions"
+                         f"{only} ORDER BY id DESC", (frame,) if frame else ()).fetchall()
     if not steps:
         return {}
     for aid, file, old, new in steps:

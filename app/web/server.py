@@ -1247,7 +1247,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
     @app.post("/p/{name}/review/act")
     async def review_act(request: Request, name: str):
         """JSON {file, key: "D" | "K" | "Z"}: reject, keep, or undo the last action
-        (file is ignored for Z). Answers {file, status, label, changed} or {error}."""
+        (Z with a file: that frame's last action only; Z with no file: the last of any frame). Answers {file, status, label, changed} or {error}."""
         try:
             body = await request.json()
             file, key = str(body.get("file", "")), str(body["key"])
@@ -1260,7 +1260,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                                               "finished."}, 409)
             try:
                 if key == "Z":
-                    done = review.undo(conn, info["folder"]) or {"error": "Nothing to undo."}
+                    done = review.undo(conn, info["folder"], file) or {"error": "Nothing to undo."}
                 else:
                     done = review.act(conn, info["folder"], file, key)
             except review.ReviewError as e:
