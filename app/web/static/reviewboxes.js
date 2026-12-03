@@ -46,6 +46,7 @@
     vis.forEach(([b]) => { per[b.p] = (per[b.p] || 0) + 1; });
     ui.legend(Object.keys(per).sort().map(p => ({name: name(p), colour: colour(p), n: per[p]})));
     ui.setScore(thr);
+    ui.drops(items.filter(b => b.owl && b.s < thr).length);
     ui.status(checked ? "Checked" : "To check", checked);
     const b = items[sel];
     $("rv-selected").textContent = b ? (vis.findIndex(([, i]) => i === sel) + 1) + " of " + vis.length + " · " +

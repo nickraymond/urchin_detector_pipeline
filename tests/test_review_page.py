@@ -445,3 +445,13 @@ def test_both_review_pages_use_the_one_detail_panel(tmp_path):
     client, folder = labeled(tmp_path)
     page = client.get("/p/p/labels").text
     assert '<span class="rv-title">Masks</span>' in page and "+ Object <kbd>A</kbd>" in page
+
+
+def test_accept_says_how_many_it_deletes():
+    """QE 14 on 266: while the score slider hides any, Accept reads "Accept (deletes N)" on both review pages."""
+    from pathlib import Path
+    static = Path(__file__).parents[1] / "app" / "web" / "static"
+    panel = (static / "reviewpanel.js").read_text()
+    assert 'drops(n) {' in panel and '" (deletes " + n + ")"' in panel
+    assert "ui.drops(items.filter(b => b.owl && b.s < thr).length);" in (static / "reviewboxes.js").read_text()
+    assert "ui.drops(st.accepted ? 0 : view.masks.filter(k => hidden(k.id)).length);" in (static / "labelreview.js").read_text()
