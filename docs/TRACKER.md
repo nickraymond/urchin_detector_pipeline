@@ -296,7 +296,7 @@ start 2 minutes ahead with "Keep laptop awake" on, wait, read the summary page.
 - [~] "to check" (text- or box-only masks): marks, Tab first, "to check first" order on Review labels (combined PR)
 - [~] SAM page ticks (OWL boxes / text prompts); both on by default (D125b) (combined PR)
 - [x] job bar on every page (UI_BRIEF §1) (PR 237)
-- [~] review module (D125r, Nick 2026-12-03): one grid for Review boxes and Review masks (this PR), then one detail panel (Tab / Shift+Tab, close-up zoom only, SAM score slider, dark grey backdrop)
+- [~] review module (D125r, Nick 2026-12-03): one grid for Review boxes and Review masks (PR 265), then one detail panel (Tab / Shift+Tab, close-up zoom only, SAM score slider, dark grey backdrop; PR 266)
 
 ### S5 — Review labels and export  `[ ]`
 **Goal:** spec stage 6 and all outputs; the spec's acceptance criteria pass on Nick's videos.

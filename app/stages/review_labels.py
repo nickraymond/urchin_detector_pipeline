@@ -69,9 +69,12 @@ def _rles(fin: dict) -> dict[int, dict]:
     return {m["mask_id"]: m for u in fin["raw"]["units"].values() for m in u["masks"]}
 
 
-def mask_at(folder: Path, conn, frame: str, class_list: list[dict], x: int, y: int) -> int | None:
-    """The mask under frame pixel (x, y): objects first, the smallest first; then areas."""
+def mask_at(folder: Path, conn, frame: str, class_list: list[dict], x: int, y: int,
+            min_score: float | None = None) -> int | None:
+    """The mask under frame pixel (x, y): objects first, the smallest first; then areas. Objects the score slider
+    hides (under `min_score`, D125r) are not picked."""
     fin = state.final(folder, conn, frame, class_list)
+    fin = state.without(fin, state.below_score(fin, min_score))
     rles = _rles(fin)
 
     def hit(m):
@@ -137,7 +140,7 @@ def closeup(folder: Path, conn, frame: str, class_list: list[dict], mask_id: int
 
 
 def picture(folder: Path, conn, frame: str, class_list: list[dict], mode: str = "all",
-            selected: int | None = None, width: int = WIDTH) -> bytes | None:
+            selected: int | None = None, width: int = WIDTH, min_score: float | None = None) -> bytes | None:
     """The frame scaled to `width` with its final masks: areas faint, objects on top with a
     box; `mode` objects / areas shows one kind, map the final class map, none the raw frame. The selected mask
     gets a white outline. JPEG bytes, None if the frame or its results are missing."""
@@ -147,6 +150,7 @@ def picture(folder: Path, conn, frame: str, class_list: list[dict], mode: str = 
     st = path.stat()
     im = label._scaled_frame(str(path), (st.st_mtime_ns, st.st_size), width)
     fin = state.final(folder, conn, frame, class_list)
+    fin = state.without(fin, state.below_score(fin, min_score))   # the score slider hides them (D125r)
     sx, sy = im.width / fin["width"], im.height / fin["height"]
     layer = Image.new("RGBA", im.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(layer)
@@ -352,8 +356,12 @@ def act(folder: Path, conn, frame: str, class_list: list[dict], body: dict) -> s
         state.delete(conn, folder, frame, ids)
         return "deleted"
     if a == "accept":
-        state.accept(conn, folder, frame, class_list)
-        return "frame accepted"
+        below = body.get("below")
+        if below is not None and (isinstance(below, bool) or not isinstance(below, (int, float)) or not 0 <= below <= 1):
+            raise state.ReviewError("Bad request: below must be a score from 0 to 1.")
+        n = len(state.below_score(state.final(folder, conn, frame, class_list), below))
+        state.accept(conn, folder, frame, class_list, below)
+        return "frame accepted" + (f" · {n} mask{'s' if n != 1 else ''} under the score deleted" if n else "")
     if a == "reopen":
         state.reopen(conn, frame)
         return "frame back to do"

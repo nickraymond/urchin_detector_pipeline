@@ -163,10 +163,13 @@ def test_drop_after_run_owl_rejects_the_made_frame_and_undo_keeps_it(tmp_path, m
 
 
 def test_tab_moves_only_the_closeup():
-    """Nick 2026-12-02: Tab on Review boxes selects the next box in the left close-up; the big picture does not zoom."""
+    """Nick 2026-12-02: Tab on Review boxes selects the next box in the left close-up; the big picture does not zoom.
+    Nick 2026-12-03: Shift+Tab goes back again; the keys live in the review module's panel script (D125r)."""
     from pathlib import Path
-    js = (Path(__file__).parents[1] / "app" / "web" / "static" / "reviewboxes.js").read_text()
-    assert "viewerFocus" not in js and 'if (k === "Tab") nextBox();' in js
+    static = Path(__file__).parents[1] / "app" / "web" / "static"
+    js, panel = (static / "reviewboxes.js").read_text(), (static / "reviewpanel.js").read_text()
+    assert "viewerFocus" not in js and "next(back)" in js and "(k + (back ? -1 : 1) + n) % n" in js
+    assert 'if (k === "Tab") page.next(e.shiftKey);' in panel
 
 
 def test_thumbnails_come_from_the_made_frame_without_decoding_the_video(tmp_path, monkeypatch):

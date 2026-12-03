@@ -2,6 +2,7 @@
 {% block title %}Review labels · {{ info.name }}{% endblock %}
 {% block content %}
 {% import "_review_grid.html" as rg %}
+{% import "_review_panel.html" as rp %}
 <h1>Review masks + labels</h1>
 {% if skipped %}<p class="warning" id="skipped-classes">Not masked by SAM (unticked on Frames + SAM): <b>{{ skipped | join(", ") }}</b>.
   Don't tick "fully checked" for them unless you looked for them yourself.</p>{% endif %}
@@ -74,83 +75,26 @@
 </table>
 </details>
 
-<div class="viewer has-legend has-side" id="viewer" hidden>
-  <button class="v-close" data-v="close" title="Close (Esc)">&times; Close</button>
-  <button type="button" class="v-masks" id="rv-masks-top" title="Hide or show all masks (Space)">Masks on</button>
-  <button class="v-prev" data-v="prev" title="Previous frame (&larr;)">&lsaquo;</button>
-  <img alt="">
-  <button class="v-next" data-v="next" title="Next frame (&rarr;)">&rsaquo;</button>
-  <p class="v-caption"></p>
-  <aside class="v-review" id="review-panel" aria-label="Review">
-    <header class="rv-head">
-      <span class="rv-title">Review</span><span class="rv-badge" id="rv-status"></span>
-      <button type="button" class="rv-toggle rv-icon" data-rv-toggle title="Hide the panel (`)" aria-label="Hide the panel">&laquo;</button>
-    </header>
-    <div class="rv-body">
-      <section class="rv-sec">
-        <h3>Selected</h3>
-        <div class="rv-closewrap">
-          <img class="rv-closeup" id="rv-closeup" alt="close-up of the selected mask" hidden>
-          <p class="rv-noobj" id="rv-noobj" hidden></p>
-        </div>
-        <div class="rv-line" title="Zoom the close-up on the selected mask ([ and ])">
-          <span class="rv-label">Zoom</span>
-          <div class="rv-seg" id="rv-cz">{% for z in [1, 2, 4, 8] %}<button type="button" data-czi="{{ loop.index0 }}"{% if loop.first %} class="on"{% endif %}>{{ z }}×</button>{% endfor %}</div>
-          <span class="rv-keys"><kbd>[</kbd><kbd>]</kbd></span>
-        </div>
-        <p class="rv-selected" id="rv-selected"></p>
-        <div class="rv-types" id="rv-types" title="Tag the selected urchin with its type (the key shown); Tab jumps to the next untagged urchin and zooms on it"></div>
-        <button type="button" class="rv-btn rv-wide" data-rv="tag_all" id="rv-tag-all" disabled></button>
-        <div class="rv-line">
-          <input type="search" id="rv-class" list="rv-classes" placeholder="Class" disabled>
-          <datalist id="rv-classes"></datalist>
-          <button type="button" class="rv-btn rv-danger" data-rv="delete" disabled title="Delete the selected mask (X)">Delete <kbd>X</kbd></button>
-        </div>
-      </section>
-      <section class="rv-sec">
-        <h3>View</h3>
-        <div class="rv-seg rv-seg-full" role="radiogroup" aria-label="Masks shown">
-          {% for m, label in [("all", "All"), ("objects", "Objects"), ("areas", "Areas"), ("map", "Class map")] %}
-          <label><input type="radio" name="rv-mode" value="{{ m }}"{% if m == "all" %} checked{% endif %}><span>{{ label }}</span></label>
-          {% endfor %}
-        </div>
-        <div class="rv-line">
-          <span class="rv-label">Masks</span>
-          <button type="button" class="rv-switch" id="rv-masks" role="switch" aria-checked="true" title="Hide or show all masks on the large view (Space)"><span></span></button>
-          <span class="rv-keys"><kbd>Space</kbd></span>
-        </div>
-        <div class="rv-line" title="Zoom the frame"><span class="rv-label">Zoom</span><input type="range" id="rv-zoom" min="1" max="8" step="0.25" value="1"></div>
-        <div class="legend v-legend" id="rv-legend"></div>
-      </section>
-      <section class="rv-sec">
-        <h3>Checks</h3>
-        <p class="rv-sub" title="Tick each class you looked for on this whole frame. Training skips a class on frames not checked for it. Enter (accept) also ticks the urchin types and sea star, unless you unticked one; Enter again ticks every class.">Fully checked</p>
-        <div class="rv-checks" id="rv-checked"></div>
-        <p class="rv-sub" title="Were touching urchins separated into one mask each? A frame marked no still counts for cover but is left out of the detector file.">Touching urchins split</p>
-        <div class="rv-seg rv-seg-full" role="radiogroup" aria-label="Touching urchins separated">
-          <label><input type="radio" name="rv-split" value="yes"><span>Yes</span></label>
-          <label><input type="radio" name="rv-split" value="no"><span>No</span></label>
-          <label><input type="radio" name="rv-split" value=""><span>Unset</span></label>
-        </div>
-      </section>
-      <section class="rv-sec" title="SAM missed something? Turn this on, pick its class, then click on it or drag a box around it. SAM finds its outline (about 20 s: the model loads each time).">
-        <h3>Add</h3>
-        <div class="rv-line">
-          <select id="rv-add-class">{% for c in class_list if c.kind == "object" %}<option value="{{ c.id }}">{{ c.name }}</option>{% endfor %}</select>
-          <button type="button" class="rv-btn rv-add" id="rv-add">+ Object</button>
-        </div>
-      </section>
-    </div>
-    <footer class="rv-foot">
-      <div class="rv-msg" id="rv-msg" role="status"></div>
-      <div class="rv-actions">
-        <button type="button" class="rv-btn rv-primary" data-rv="accept" title="Enter: accept · Enter again: fully checked for every class, areas too (only for a frame checked in full) · again: next frame">Accept <kbd>Enter</kbd></button>
-        <button type="button" class="rv-btn" data-rv="reopen" hidden>Back to do</button>
-        <button type="button" class="rv-btn" data-rv="undo" title="Undo the last step on this frame (Z)">Undo <kbd>Z</kbd></button>
-      </div>
-    </footer>
-  </aside>
-</div>
+{% set add_options = [] %}{% for c in class_list if c.kind == "object" %}{% set _ = add_options.append([c.id, c.name]) %}{% endfor %}
+{% call(part) rp.viewer("Masks", "Masks", score_min, "Object", "A", add_options) %}
+  {%- if part == "closeup" %}<img class="rv-closeup" id="rv-closeup" alt="close-up of the selected mask" hidden>
+    <p class="rv-noobj" id="rv-noobj" hidden></p>
+  {%- elif part == "selected" %}<div class="rv-types" id="rv-types" title="Tag the selected urchin with its type (the key shown)"></div>
+    <button type="button" class="rv-btn rv-wide" id="rv-tag-all" disabled></button>
+  {%- elif part == "class" %}<input type="search" id="rv-class" list="rv-classes" placeholder="Class" disabled><datalist id="rv-classes"></datalist>
+  {%- elif part == "modes" %}<div class="rv-seg rv-seg-full" role="radiogroup" aria-label="Masks shown">
+      {%- for m, label in [("all", "All"), ("objects", "Objects"), ("areas", "Areas"), ("map", "Class map")] %}<label><input type="radio" name="rv-mode" value="{{ m }}"{% if m == "all" %} checked{% endif %}><span>{{ label }}</span></label>{% endfor %}</div>
+  {%- elif part == "checks" %}<section class="rv-sec"><h3>Checks</h3>
+      <p class="rv-sub" title="Tick each class you looked for on this whole frame. Training skips a class on frames not checked for it. Enter (accept) also ticks the urchin types and sea star, unless you unticked one; Enter again ticks every class.">Fully checked</p>
+      <div class="rv-checks" id="rv-checked"></div>
+      <p class="rv-sub" title="Were touching urchins separated into one mask each? A frame marked no still counts for cover but is left out of the detector file.">Touching urchins split</p>
+      <div class="rv-seg rv-seg-full" role="radiogroup" aria-label="Touching urchins separated">
+        <label><input type="radio" name="rv-split" value="yes"><span>Yes</span></label>
+        <label><input type="radio" name="rv-split" value="no"><span>No</span></label>
+        <label><input type="radio" name="rv-split" value=""><span>Unset</span></label></div></section>
+  {%- elif part == "foot" %}<button type="button" class="rv-btn" id="rv-reopen" hidden>Back to do</button>
+  {%- endif %}
+{% endcall %}
 <script type="application/json" id="frame-list">{{ {
   "base": "/p/" ~ info.name ~ "/labels/picture/",
   "frames": []} | tojson }}</script>
@@ -160,6 +104,7 @@
   "class_info": class_list,
   "colours": colours} | tojson }}</script>
 <script src="{{ static('viewer.js') }}"></script>
+<script src="{{ static('reviewpanel.js') }}"></script>
 <script src="{{ static('labelreview.js') }}"></script>
 <script src="{{ static('reviewgrid.js') }}"></script>
 {% endif %}

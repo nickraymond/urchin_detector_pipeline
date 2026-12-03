@@ -214,20 +214,45 @@ def auto_checked(conn, frame: str, class_list: list[dict]) -> list[int]:
     return out
 
 
-def accept(conn, folder: Path, frame: str, class_list: list[dict]) -> None:
+def below_score(fin: dict, below: float | None) -> list[int]:
+    """The objects the review page's score slider hides (D125r): SAM's score under `below`; areas and masks added by
+    hand are never hidden."""
+    if below is None:
+        return []
+    return [o["mask_id"] for o in fin["objects"]
+            if not o["added"] and o.get("score") is not None and o["score"] < below]
+
+
+def without(fin: dict, mask_ids) -> dict:
+    """`fin` as if these objects were deleted (the score slider's view, D125r): gone from objects, untagged and the
+    overlaid record the class map reads. Nothing is written."""
+    drop = set(mask_ids)
+    if not drop:
+        return fin
+    raw = {**fin["raw"], "units": {k: {**u, "masks": [{**m, "deleted": True} if m["mask_id"] in drop else m
+                                                     for m in u["masks"]]}
+                                   for k, u in fin["raw"]["units"].items()}}
+    return {**fin, "objects": [o for o in fin["objects"] if o["mask_id"] not in drop],
+            "untagged": [i for i in fin["untagged"] if i not in drop], "raw": raw}
+
+
+def accept(conn, folder: Path, frame: str, class_list: list[dict], below: float | None = None) -> None:
     """`Enter`: accept the frame for export (D41); refused while an urchin is untagged (D18).
     Every mask shown on it becomes reviewed, so a re-run keeps it. The urchin types and sea
-    star become fully checked unless the reviewer unticked one (D64a); undo takes it all back."""
+    star become fully checked unless the reviewer unticked one (D64a); undo takes it all back.
+    `below` (the score slider, D125r, as on Review boxes): objects scored under it are deleted in the same step."""
     fin = final(folder, conn, frame, class_list)
-    if fin["untagged"]:
-        n = len(fin["untagged"])
+    low = set(below_score(fin, below))
+    untagged = [i for i in fin["untagged"] if i not in low]
+    if untagged:
+        n = len(untagged)
         raise ReviewError(f"{n} urchin{'s' if n > 1 else ''} on this frame "
                           f"{'have' if n > 1 else 'has'} no type yet: tag "
                           f"{'each' if n > 1 else 'it'} purple, red or black first (D18).")
     ids = [o["mask_id"] for o in fin["objects"]] + [a["mask_id"] for a in fin["areas"]]
     _log(conn, frame, "accept", ids, with_frame=True)
     for mid in ids:
-        _put_mask(conn, frame, mid)
+        _put_mask(conn, frame, mid, **({"deleted": 1} if mid in low else {}))
     checked = set(frame_state(conn, frame)["checked"]) | set(auto_checked(conn, frame, class_list))
     _put_frame(conn, frame, accepted=1, checked=json.dumps(sorted(checked)))
     conn.commit()

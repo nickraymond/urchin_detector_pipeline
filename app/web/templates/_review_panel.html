@@ -1,0 +1,51 @@
+{# The review detail view (review module, D125r): one viewer and side panel for Review boxes (OWL) and Review masks +
+   labels (SAM); static/reviewpanel.js runs it (keys, fold, close-up zoom, show, score, legend), the page's script
+   gives the data. `caller(part)` fills the few parts that differ:
+     "overlay"  over the picture (boxes: the SVG)       "closeup"  the close-up element
+     "selected" under the selected line (urchin types)  "class"    the class picker
+     "modes"    above the show switch (masks: all / objects / areas / map)
+     "checks"   a section of its own (masks: fully checked, split)     "foot" extra footer buttons
+   score = the score slider's start (boxes: OWL's 0.30; masks: the run's lowest confidence). #}
+{% macro viewer(title, shown, score, add_label, add_key, add_options) %}
+<div class="viewer has-side rv" id="viewer" hidden>
+  <button class="v-close" data-v="close" title="Close (Esc)">&times; Close</button>
+  <button class="v-prev" data-v="prev" title="Previous (&larr;)">&lsaquo;</button>
+  <img alt="">
+  {{ caller("overlay") }}
+  <button class="v-next" data-v="next" title="Next (&rarr;)">&rsaquo;</button>
+  <p class="v-caption"></p>
+  <aside class="v-review" aria-label="{{ title }}">
+    <header class="rv-head"><span class="rv-title">{{ title }}</span><span class="rv-badge" id="rv-status"></span>
+      <button type="button" class="rv-toggle rv-icon" title="Hide the panel (`)" aria-label="Hide the panel">&laquo;</button></header>
+    <div class="rv-body">
+      <section class="rv-sec"><h3>Selected</h3>
+        <div class="rv-closewrap">{{ caller("closeup") }}</div>
+        <div class="rv-line"><span class="rv-label">Zoom</span>
+          <div class="rv-seg" id="rv-cz">{% for z in [1, 2, 4, 8] %}<button type="button" data-czi="{{ loop.index0 }}"{% if loop.first %} class="on"{% endif %}>{{ z }}×</button>{% endfor %}</div>
+          <span class="rv-keys"><kbd>[</kbd><kbd>]</kbd></span></div>
+        <p class="rv-selected" id="rv-selected"></p>
+        {{ caller("selected") }}
+        <div class="rv-line">{{ caller("class") }}
+          <button type="button" class="rv-btn rv-danger" id="rv-delete" disabled>Delete <kbd>X</kbd></button></div>
+      </section>
+      <section class="rv-sec"><h3>View</h3>
+        {{ caller("modes") }}
+        <div class="rv-line"><span class="rv-label">{{ shown }}</span><button type="button" class="rv-switch" id="rv-show" role="switch" aria-checked="true" title="Hide or show them (Space)"><span></span></button><span class="rv-keys"><kbd>Space</kbd></span></div>
+        <div class="rv-line"><span class="rv-label">Score</span><input type="range" id="rv-thr" min="0.05" max="0.95" step="0.01" value="{{ score }}"><b id="rv-thr-v">{{ "%.2f" | format(score) }}</b></div>
+        <table class="rv-legend" id="rv-legend"><thead><tr><th>Class</th><th>Shown</th></tr></thead><tbody></tbody></table>
+      </section>
+      {{ caller("checks") }}
+      <section class="rv-sec"><h3>Add</h3>
+        <div class="rv-line"><select id="rv-add-class">{% for value, label in add_options %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>
+          <button type="button" class="rv-btn rv-add" id="rv-add">+ {{ add_label }} <kbd>{{ add_key }}</kbd></button></div>
+      </section>
+    </div>
+    <footer class="rv-foot"><div class="rv-msg" id="rv-msg" role="status"></div>
+      <div class="rv-actions">
+        <button type="button" class="rv-btn rv-primary" id="rv-accept">Accept <kbd>Enter</kbd></button>
+        {{ caller("foot") }}
+        <button type="button" class="rv-btn" id="rv-undo">Undo <kbd>Z</kbd></button>
+      </div></footer>
+  </aside>
+</div>
+{% endmacro %}
