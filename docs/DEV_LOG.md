@@ -17,7 +17,7 @@ what broke, what's next.*
 
 ---
 
-## 2026-12-02 — Sprint SO — Nick's first-run fixes: Z undo, Tab close-up, seam clip, class sets, colours, white page, Time 5 frames (builder 14)
+## 2026-12-02 — Sprint SO — Nick's first-run fixes and one look for every page (builder 14)
 **Branches (PRs, each on main 4675f2b):** so-z-undo (249), so-tab-no-zoom (250), so-white-work (251), so-class-sets-edit (252),
 so-sam-box-clip (253), so-estimate (254), so-ingest-in-owl (255), so-class-colours (256), so-classes-table (257), so-uniform (258: all of them + D125p, this entry).
 **Done:** grid Z undoes only its own drop (QE 248 nit); Review boxes Tab moves only the close-up; white working area (D125j);
@@ -28,8 +28,8 @@ Projects page and project overview rebuilt (D125p).
 **Broke/surprised us:** Nick's clipped fish was not the OWL box (that frame had no box prompts): the left tile found no "fish"
 for its front at all, so D23's seam merge had nothing to join; a tile reaching past the cut found the whole fish (x 806 → 662).
 POSTs to the app from curl get 403 (origin check): drive forms from the browser pane.
-**Next:** QE on 249-258 (258 holds all); OWL box prompts are still clipped to the tile holding the box centre (232 nit); Ingest into Videos +
-OWL; small Review boxes thumbnails without decoding 4K; masks-to-check count on Frames + SAM.
+**Next:** QE on 249-258 (258 holds all); OWL box prompts are still clipped to the tile holding the box centre (232 nit);
+small Review boxes thumbnails without decoding 4K; masks-to-check count on Frames + SAM.
 
 ## 2026-12-01 — Sprint SO — the rest of the OWL flow: SAM ticks, job bar, Reef Check v10, Review boxes (builder 13)
 **Branches:** sprint/so-sam-ticks (PR 234, on 233), sprint/so-job-bar (on main), sprint/so-reefcheck-v10 (235, on 228),
