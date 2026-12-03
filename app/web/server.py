@@ -773,14 +773,26 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
 
         def work(cfg, info, conn):
             try:
+                # D125i (lead 8 on QE 14's PR 244 FAIL): the frame Run OWL made from this still follows the drop:
+                # rejected (moved to rejected/, never erased) so SAM never sees it; Undo keeps it again
+                video = next((v for v in ingest.added(conn) if v["path_code"] == code), None)
+                made = extract.frame_name(video["path"], code, t) if video else ""
+                row = conn.execute("SELECT status FROM frames WHERE file = ?", (made,)).fetchone() if made else None
                 if body.get("drop"):
                     box_review.drop(info["folder"], code, t)
-                    return JSONResponse({"checked": True, "dropped": True})
+                    if row:
+                        review.act(conn, info["folder"], made, "D")
+                    return JSONResponse({"checked": True, "dropped": True, "frame": made if row else None})
                 if body.get("uncheck"):
+                    was_dropped = any(box_review.is_dropped(s, box_review.read(info["folder"], code))
+                                      for s in screen_index.read_stills(info["folder"], code)
+                                      if box_review.ms(s["t"]) == box_review.ms(t))
                     box_review.uncheck(info["folder"], code, t)
+                    if row and was_dropped and row[0] == "rejected":
+                        review.act(conn, info["folder"], made, "K")
                     return JSONResponse({"checked": False})
                 return JSONResponse({"checked": True, "boxes": box_review.save(info["folder"], code, t, body.get("boxes"))})
-            except (ValueError, TypeError) as e:   # jsonfile.Unreadable is a ValueError
+            except (ValueError, TypeError, review.ReviewError) as e:   # jsonfile.Unreadable is a ValueError
                 return JSONResponse({"error": str(e)}, 400)
         return with_project(request, name, work)
 
@@ -816,6 +828,9 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             except screen_files.Unreadable as e:
                 return back(str(e))
             vids = [v for v in ingest.added(conn) if v["path_code"] not in off]
+            if screen_videos.foreign_frames(info["folder"], conn):   # D125a (lead 8 on PR 242): new projects only
+                return back("This project already has frames, labels or an Extract job, and Make frames would "
+                            "replace them. Make frames in a new project (add the same videos there).")
             st = {**project.DEFAULT_SETTINGS, **info["settings"]}
             try:
                 p = screen_job.params(info["folder"], vids, owl_prompts(info),
