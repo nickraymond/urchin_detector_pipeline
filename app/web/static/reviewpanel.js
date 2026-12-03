@@ -6,7 +6,7 @@
 //   page.del()  X    page.accept()  Enter    page.undo()  Z    page.add()  the add key (boxes B, masks A)
 //   page.show(on)  Space / the switch        page.score(v)  the score slider        page.zoom(i)  [ ] / 1× … 8×
 //   page.key(e)  any other key (masks: P / R / B urchin types); return true when taken
-// It returns {msg(text, ok), status(text, done), legend(rows), score(), zoom(), setScore(v), show()}.
+// It returns {msg(text, ok), status(text, done), legend(rows), drops(n), score(), zoom(), setScore(v), show()}.
 // Keys: ` folds the panel; F full screen; Esc, arrows and + / - / 0 stay with viewer.js.
 (function () {
   "use strict";
@@ -94,6 +94,11 @@
           tr.append(a, b);
           return tr;
         }));
+      },
+      // QE 14 on 266: Accept says how many it deletes while the score slider hides any (the same rule on both pages)
+      drops(n) {
+        $("rv-accept").innerHTML = "Accept" + (n ? " (deletes " + n + ")" : "") + " <kbd>Enter</kbd>";
+        $("rv-accept").title = n ? n + " under the score slider are deleted on Accept; Z brings them back" : "";
       },
       score: () => Number($("rv-thr").value),
       setScore,
