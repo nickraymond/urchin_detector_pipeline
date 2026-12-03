@@ -671,7 +671,14 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             on = [r for r in rows if r["included"]]
             cl = review_classes(info) or []
             n_frames = len(screen_videos.frame_samples(info["folder"], on, owl_prompts(info)))
+            try:   # Review's "left to check" (flow mock v5)
+                rb = box_review.stills(info["folder"], on, owl_prompts(info))
+            except screen_files.Unreadable:
+                rb = []
+            todo = [r for r in on if r["stills"] is None]
             return templates.TemplateResponse(request, "owl.html", {
+                "to_check": sum(not r["checked"] for r in rb), "n_review": len(rb),
+                "minutes_todo": screen_videos.estimate_min(todo) if todo else 0, "n_todo": len(todo),
                 "cfg": cfg, "info": info, "rows": rows, "sort": sort if sort in screen_videos.SORTS else "site",
                 "sorts": screen_videos.SORTS, "n_on": len(on), "minutes": screen_videos.estimate_min(on) if on else 0,
                 "classes": [c for c in cl if c["kind"] == "object"], "error": error or error2,

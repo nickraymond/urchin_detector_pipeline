@@ -66,7 +66,7 @@ def test_the_page_and_the_still_api(tmp_path, monkeypatch):
     assert "<h1>Review boxes</h1>" in page and "to check" in page
     n = page.count("<tr data-code=")
     assert n and f"{n} stills · {n} to check" in page
-    assert 'href="/p/p/owl/boxes">Review boxes</a>' in client.get("/p/p/owl").text
+    assert 'href="/p/p/owl/boxes">Review</a>' in client.get("/p/p/owl").text
     t = float(page.split('data-t="')[1].split('"')[0])
     got = client.get(f"/p/p/owl/boxes/still?code={code}&t={t}").json()
     assert got["checked"] is False and got["boxes"] and got["threshold"] == 0.30
