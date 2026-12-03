@@ -341,6 +341,11 @@ def main(job: dict) -> None:
                             review_state.reviewed_ids(folder, fr["file"]))
         recs.append({**rec, "seconds": round(time.perf_counter() - t, 2),
                      "masks": {k: len(v["dets"]) for k, v in done.items()},
+                     # QE nits on 253 / 260: per class, the seam re-looks (D23b) and the straddling OWL boxes given a
+                     # region of their own (D23c, one image encoding each), in the job log and its summary
+                     **{key: c for key, c in (("relooks", {k: v["relooks"] for k, v in done.items() if v.get("relooks")}),
+                                              ("wide_boxes", {k: v["wide_boxes"] for k, v in done.items()
+                                                              if v.get("wide_boxes")})) if c},
                      "peak_process_gb": peak_process_gb(),
                      "peak_gpu_gb": round(getattr(pred, "peak_gpu", 0) / 1e9, 2)})
         item(i, n, recs[-1])
@@ -359,7 +364,15 @@ def final_message(recs: list[dict], n: int, what: str = "labeled") -> str:
     bad = [r["file"] for r in recs if r.get("unreadable")]
     note = (f"; {len(bad)} not labeled, their sam_raw file cannot be read (move it aside and "
             f"Run again): {', '.join(bad)}" if bad else "")
-    return f"{what} {done} frames, {n - done - len(bad)} already current" + note
+    extra = ""
+    for key, words in (("relooks", "seam re-looks"), ("wide_boxes", "OWL boxes across tiles")):
+        per: dict[str, int] = {}
+        for r in recs:
+            for k, v in (r.get(key) or {}).items():
+                per[k] = per.get(k, 0) + v
+        if per:
+            extra += f"; {words}: " + ", ".join(f"{k} {v}" for k, v in sorted(per.items()))
+    return f"{what} {done} frames, {n - done - len(bad)} already current" + extra + note
 
 
 def write_estimate(path: Path, load_s: float, recs: list[dict], units: list[dict],

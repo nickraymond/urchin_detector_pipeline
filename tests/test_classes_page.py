@@ -147,3 +147,29 @@ def test_the_form_check_never_saves_on_the_classes_page(tmp_path):
     r = client.post(form["save"] + "&check=1", json=body)
     assert r.status_code == 200 and (folder / "classes.yaml").read_text() == before
     assert not (tmp_path / "data" / "class_sets" / "Reef Check simplified.yaml").exists()
+
+
+def test_an_edited_built_in_set_can_be_reset_and_the_edits_are_kept(tmp_path):
+    """QE 14's nit on 252: Reset puts an edited built-in set back to the built-in one; the edited copy moves to
+    class_sets/replaced/ (never erased); this project's classes.yaml is not changed; a set that is not an edited
+    built-in one cannot be reset."""
+    import json
+    client, folder = make_project(tmp_path, 1)
+    client.post("/p/p/classes/sets/load", data={"set_name": "Reef Check simplified"})
+    assert 'id="set-reset"' not in client.get("/p/p/classes").text                         # not edited: no Reset
+    form = json.loads(client.get("/p/p/classes").text.split('id="class-form-data">')[1].split("</script>")[0])
+    body = {"settings": form["settings"], "classes": [c for c in form["classes"] if c["name"] != "anemone"]}
+    client.post(form["save"], json=body)
+    assert 'id="set-reset"' in client.get("/p/p/classes").text
+    mine = (folder / "classes.yaml").read_text()
+    r = client.post("/p/p/classes/sets/reset", data={"set_name": "Reef Check simplified"}, follow_redirects=True)
+    assert "reset to built-in" in r.text and "class_sets/replaced/Reef Check simplified." in r.text and 'id="set-reset"' not in r.text
+    data = tmp_path / "data"
+    assert {"name": "Reef Check simplified", "built_in": True, "edited": False} in class_sets.list_sets(data)
+    kept = list((data / "class_sets" / "replaced").glob("Reef Check simplified.*.yaml"))
+    assert len(kept) == 1 and "anemone" not in kept[0].read_text()                         # the edits, kept
+    assert (folder / "classes.yaml").read_text() == mine                                    # this project: unchanged
+    for name, why in (("Reef Check simplified", "not edited"), ("mine", "not a built-in set"),
+                      ("../projects/p/classes", "1-60 letters")):
+        r = client.post("/p/p/classes/sets/reset", data={"set_name": name}, follow_redirects=True)
+        assert why in r.text

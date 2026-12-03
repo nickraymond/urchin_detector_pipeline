@@ -351,3 +351,14 @@ def test_a_box_one_tile_holds_whole_is_prompted_there_only():
     out = worker.label_frame(Count({}), img, [unit], st, boxes=[box])
     assert out["sea star"]["wide_boxes"] == 0 and Count.n == tiles_n            # no extra region encoded
     assert [d["box"] for d in out["sea star"]["dets"]] == [[850, 400, 950, 500]]
+
+
+def test_relooks_and_straddling_boxes_reach_the_job_log_and_summary():
+    """QE nits on 253 / 260: the per-class seam re-looks and OWL boxes across tiles go into the frame's item event
+    (the job log) and are summed per class in the done message."""
+    from app.sam import worker
+    recs = [{"file": "a", "relooks": {"urchin": 2}, "wide_boxes": {"urchin": 1}},
+            {"file": "b", "relooks": {"urchin": 1, "fish": 1}}, {"file": "c", "skipped": True}]
+    msg = worker.final_message(recs, 3)
+    assert msg == "labeled 2 frames, 1 already current; seam re-looks: fish 1, urchin 3; OWL boxes across tiles: urchin 1"
+    assert worker.final_message([{"file": "a"}], 1) == "labeled 1 frames, 0 already current"
