@@ -24,6 +24,7 @@ checks its size and sha256 on the board; time runs the same STAGES on it; remove
 
 import array
 import base64
+import fcntl
 import glob
 import hashlib
 import json
@@ -627,6 +628,59 @@ def mask_ports(text):
     return BY_ID.sub(name, text)
 
 
+# --- D126 (Lead call, Build 2 lead 8): a wedged USB CDC data path is cleared by a reset of that board's USB device ---
+# Rig test 6, cards 58-60: after a session ends the board's MCU keeps running but its CDC data path stops answering
+# (mpremote prints b'' and "could not enter raw repl"); a USB port reset (no power loss) brings it back at once.
+USBDEVFS_RESET = 0x5514        # _IO('U', 20), linux/usbdevice_fs.h (as nereus-camera-test-rig's scripts/board_probe.py,
+#                                which measured it 5 of 5 on a healthy AE3, no root with the plugdev udev rule)
+REENUM_S = 15.0                # the board's port back after the reset (board_probe.py waits 15 s; it took ~1.1 s)
+RESET_SETTLE_S = (1.0, 0.5)    # before looking for the port (the old link may not have dropped yet), and after it is back
+#                                (cdc_acm binding; board_probe.py's 0.3 s polls + 0.5 s)
+WEDGE = "could not enter raw repl"
+
+
+def wedged(out):
+    """The CDC wedge's signature in mpremote's output: a line b'' (no byte came back) and "could not enter raw repl"."""
+    return WEDGE in out and any(line.strip() == "b''" for line in out.splitlines())
+
+
+class UsbLayer:
+    """The Pi's USB for D126 (Linux sysfs and usbdevfs; the tests pass a fake). Only the one device behind a board's own
+    serial port is ever looked up or reset: never a hub, never another device, never power. `root` is "" on the Pi
+    (tests point it at a folder standing for /sys)."""
+
+    def __init__(self, root=""):
+        self.root = root
+
+    def device(self, port):
+        """The USB device behind `port` (a /dev/serial/by-id link): {"sys", "bus", "dev", "node"}, or None when the port
+        is not there (the board is not enumerated)."""
+        if not os.path.exists(port):
+            return None
+        tty = os.path.basename(os.path.realpath(port))
+        iface = os.path.realpath(f"{self.root}/sys/class/tty/{tty}/device")      # .../3-1:1.0, the board's CDC interface
+        dev = os.path.dirname(iface)                                    # .../3-1, the board's USB device
+        try:
+            with open(os.path.join(dev, "busnum")) as f:
+                bus = int(f.read())
+            with open(os.path.join(dev, "devnum")) as f:
+                num = int(f.read())
+        except (OSError, ValueError):
+            return None
+        return {"sys": os.path.basename(dev), "bus": bus, "dev": num, "node": "/dev/bus/usb/%03d/%03d" % (bus, num)}
+
+    def reset(self, node):
+        """USBDEVFS_RESET on one device node (needs write access to it: the plugdev udev rule, no sudo)."""
+        fd = os.open(node, os.O_WRONLY)
+        try:
+            fcntl.ioctl(fd, USBDEVFS_RESET, 0)
+        finally:
+            os.close(fd)
+
+
+USB = UsbLayer()
+
+
 N6_PORT_NAME = "Pyboard"       # RESTORE.md: the N6's /dev/serial/by-id name holds Pyboard, the AE3's OpenMV_OpenMV_Camera
 
 
@@ -641,6 +695,7 @@ class N6:
     def __init__(self, folder, mpremote, dfu_util, ports_glob, alive):
         self.folder, self.mpremote, self.dfu_util, self.ports_glob = folder, mpremote, dfu_util, ports_glob
         self.alive, self.port, self.serial = alive, None, None
+        self.usb_resets = []                     # D126: this step's resets, taken into its answer by serve()
 
     def waiting(self, last):
         """One second of a wait for the bootloader or the boot, with an alive line every ALIVE_S seconds (QE PR 123:
@@ -660,7 +715,53 @@ class N6:
 
     def run(self, argv, limit_s, tail=1500):
         """One tool call; its command line, exit code and output go to stderr, which is the run's agent.log (QE 10:
-        dfu-util's own words must be kept)."""
+        dfu-util's own words must be kept). D126: an mpremote call that finds the board's CDC path wedged (b'', "could
+        not enter raw repl") while its port is still there resets that board's USB device once and runs the call once
+        more; a second wedge stops."""
+        rc, out = self.call(argv, limit_s, tail)
+        if argv and argv[0] == self.mpremote and "connect" in argv and wedged(out):
+            port = argv[argv.index("connect") + 1]
+            if self.usb_reset(port):
+                rc, out = self.call(argv, limit_s, tail)
+                if wedged(out):
+                    raise Stop(NO_ANSWER, f"the {self.NAME} still does not answer after one USB reset of its device "
+                                          f"(D126): its USB data path is wedged and the reset did not clear it. "
+                                          f"Nothing more is sent to it. Recovery: power-cycle the {self.NAME} (a "
+                                          "reviewed card), then run the card again as a new card", usb_reset=True)
+        return rc, out
+
+    def usb_reset(self, port):
+        """D126: reset the USB device behind `port` (this board only), log board, port, device and time, and wait for
+        the port to come back. False when the port is gone (not enumerated: nothing is reset; the caller judges)."""
+        dev = USB.device(port)
+        if dev is None:
+            return False
+        sys.stderr.write(self.masked(f"[{time.strftime('%H:%M:%S')}] D126: the {self.NAME} on {port} read b'' (USB data "
+                                     f"path wedged): USB reset of its device {dev['sys']} ({dev['node']}) only\n"))
+        sys.stderr.flush()
+        try:
+            USB.reset(dev["node"])
+        except OSError as e:
+            raise Stop(NO_ANSWER, f"the {self.NAME}'s USB data path is wedged (b''), and the USB reset of its device "
+                                  f"{dev['node']} was refused: {e}. Nothing was reset. Recovery: the agent's user needs "
+                                  "write access to the board's USB node (the plugdev udev rule for 37c5 devices; a "
+                                  f"write under /etc, so a reviewed card), or power-cycle the {self.NAME} (a reviewed "
+                                  "card)", usb_reset=False) from None
+        time.sleep(RESET_SETTLE_S[0])
+        deadline, last = time.monotonic() + REENUM_S, time.monotonic()
+        while not os.path.exists(port):
+            if time.monotonic() >= deadline:
+                raise Stop(NO_ANSWER, f"the {self.NAME}'s port did not come back within {REENUM_S:g} s of the USB reset "
+                                      f"of its device {dev['node']} (D126). Recovery: power-cycle the {self.NAME} (a "
+                                      "reviewed card)", usb_reset=True)
+            last = self.waiting(last)
+        time.sleep(RESET_SETTLE_S[1])
+        self.usb_resets.append({"board": self.NAME, "device": dev["sys"], "at": time.strftime("%H:%M:%S")})
+        sys.stderr.write(f"[{time.strftime('%H:%M:%S')}] D126: the {self.NAME}'s port is back; the step runs once more\n")
+        sys.stderr.flush()
+        return True
+
+    def call(self, argv, limit_s, tail=1500):
         started, t0 = time.strftime("%H:%M:%S"), time.monotonic()
         rc, out = run_steps(argv, None, self.alive, self.folder, limit_s, tail)
         shown = [a if len(a) < 200 else a[:60] + f"… ({len(a)} chars)" for a in argv]     # scripts are long
@@ -1897,6 +1998,16 @@ def masked_json(agent, obj):
     return json.loads(agent.n6.masked(json.dumps(obj)))
 
 
+def usb_resets(agent):
+    """QE 14 on PR 270 (D126): a step whose board needed a USB reset says so in its own answer (the laptop keeps a time
+    answer in timing.jsonl), so a window timed after a reset can be told apart. Each reset is reported once."""
+    done = []
+    for board in (agent.n6, agent.ae3):
+        done += board.usb_resets
+        board.usb_resets = []
+    return {"usb_reset": True, "usb_resets": done} if done else {}
+
+
 def serve(agent, lines, write):
     """Answer each request line; a request that cannot be read is answered too, never silently dropped."""
     for line in lines:
@@ -1912,9 +2023,10 @@ def serve(agent, lines, write):
             continue
         agent.alive = lambda done, rid=rid: write({"id": rid, "alive": True, "done": done})
         try:
-            write(masked_json(agent, {"id": rid, "ok": True, **agent.handle(req)}))
+            answer = {"id": rid, "ok": True, **agent.handle(req)}
+            write(masked_json(agent, {**answer, **usb_resets(agent)}))
         except Stop as e:
-            write({**e.extra, "id": rid, "ok": False, "stop": e.stop, "error": agent.n6.masked(str(e))})
+            write({**e.extra, **usb_resets(agent), "id": rid, "ok": False, "stop": e.stop, "error": agent.n6.masked(str(e))})
         except Exception as e:                         # a fault in the agent itself: reported, the agent keeps going
             write({"id": rid, "ok": False, "stop": LOAD_FAILED, "error": f"agent fault: {type(e).__name__}: {e}"})
         if req.get("op") == "bye":
