@@ -398,4 +398,6 @@ def test_accept_updates_the_thumbnail_tile():
     the tile (class done, status "accepted") as well as the list row."""
     from pathlib import Path
     js = (Path(__file__).parents[1] / "app" / "web" / "static" / "labelreview.js").read_text()
-    assert "#label-grid .tile[data-file=" in js and 'tile.classList.toggle("done", st.accepted)' in js
+    assert "window.reviewGrid.mark(view.frame, st.accepted)" in js        # review module: the shared grid's call
+    grid = (Path(__file__).parents[1] / "app" / "web" / "static" / "reviewgrid.js").read_text()
+    assert "mark(key, done)" in grid and 'setState(t, done ? "done" : "todo")' in grid
