@@ -33,13 +33,21 @@
     const cut = key.lastIndexOf("|");
     return base + "still?code=" + encodeURIComponent(key.slice(0, cut)) + "&t=" + encodeURIComponent(key.slice(cut + 1));
   }
-  async function accept(key, on) {   // on: accept; off: take that accept back
+  // on: accept (returns what was saved, for the undo's check, or false); off: take that accept back, unless the item
+  // changed since (QE 14 on 275: never undo a later edit): returns "kept" then
+  async function accept(key, on, saved) {
     if (kind === "boxes") {
-      if (!on) return post(still(key), {uncheck: true});
       const r = await fetch(still(key), {cache: "no-store"});
       if (!r.ok) return false;
       const d = await r.json();
-      return !d.checked && post(still(key), {boxes: d.boxes});
+      if (!on) return JSON.stringify(d.boxes) !== JSON.stringify(saved) ? "kept" : post(still(key), {uncheck: true});
+      if (d.checked || !await post(still(key), {boxes: d.boxes})) return false;
+      const after = await fetch(still(key), {cache: "no-store"});   // the server's own form of what it saved
+      return after.ok ? (await after.json()).boxes : false;
+    }
+    if (!on) {
+      const v = await fetch(base + "labels/frame/" + encodeURIComponent(key), {cache: "no-store"});
+      if (!v.ok || (await v.json()).last_step !== "accept") return "kept";
     }
     const r = await fetch(base + "labels/act/" + encodeURIComponent(key), {method: "POST",
       headers: {"Content-Type": "application/json"}, body: JSON.stringify({action: on ? "accept" : "undo"})});
@@ -93,12 +101,14 @@
     let left = 0;
     untagged = 0;
     $("rg-accept-all").disabled = true;
+    const saved = {};
     for (const [k, t] of todo.entries()) {
       show("accepting " + (k + 1) + " of " + todo.length + "…");
-      if (await accept(t.dataset.file, true)) { setState(t, "done"); t.dataset.was = "done"; done.push(t.dataset.file); }
+      const got = await accept(t.dataset.file, true);
+      if (got) { setState(t, "done"); t.dataset.was = "done"; done.push(t.dataset.file); saved[t.dataset.file] = got; }
       else left++;
     }
-    if (done.length) drops.push({accept: done});
+    if (done.length) drops.push({accept: done, saved});
     keep(); show(done.length + " accepted" + (untagged ? " · " + untagged + " have untagged urchins" : "") +
                  (left - untagged ? " · " + (left - untagged) + " not accepted" : ""));
   }
@@ -106,12 +116,15 @@
     const last = drops.pop();
     keep();
     if (!last) return show();
-    if (last.accept) {   // an Accept all: each frame back to do
-      for (const key of last.accept.slice().reverse()) if (await accept(key, false)) {
+    if (last.accept) {   // an Accept all: each frame back to do, except one changed since
+      let kept = 0;
+      for (const key of last.accept.slice().reverse()) {
+        const got = await accept(key, false, (last.saved || {})[key]);
+        if (got === "kept") { kept++; continue; }
         const t = byKey(key);
-        if (t) { setState(t, "todo"); t.dataset.was = "todo"; }
+        if (got && t) { setState(t, "todo"); t.dataset.was = "todo"; }
       }
-      return show();
+      return show(kept ? kept + " changed since: kept" : "");
     }
     let gone = false;
     for (const key of last.slice().reverse()) if (await call(key, false)) {

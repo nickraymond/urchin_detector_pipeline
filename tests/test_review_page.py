@@ -472,3 +472,13 @@ def test_accept_all_on_both_review_grids(tmp_path):
     assert 'id="rg-accept-all"' in page and ">Accept all</button>" in page
     r = client.post(f"/p/p/labels/act/{F}", json={"action": "accept"})          # what Accept all sends per frame
     assert r.status_code == 400 and "no type yet" in r.json()["error"]           # the line counts these
+    # QE 14 on 275: the batch Undo leaves a frame alone whose newest step is no longer that accept
+    assert '"kept"' in js and 'last_step !== "accept"' in js and "JSON.stringify(saved)" in js
+    v = client.get(f"/p/p/labels/frame/{F}").json()
+    assert v["last_step"] is None
+    client.post(f"/p/p/labels/act/{F}", json={"action": "tag_all", "class_id": v["types"][0]["id"]})
+    client.post(f"/p/p/labels/act/{F}", json={"action": "accept"})
+    assert client.get(f"/p/p/labels/frame/{F}").json()["last_step"] == "accept"
+    client.post(f"/p/p/labels/act/{F}", json={"action": "delete", "mask_ids": [v["order"][0]]})
+    assert client.get(f"/p/p/labels/frame/{F}").json()["last_step"] == "delete"
+    assert "urchin types and sea star fully checked" in page
