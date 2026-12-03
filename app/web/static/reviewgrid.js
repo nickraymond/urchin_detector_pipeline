@@ -5,6 +5,10 @@
 //   boxes: POST <base>still?code=&t= {drop: true} / {uncheck: true}   (D125i: also rejects the still's frame)
 //   masks: POST <base>review/act {file, key: "D" / "Z"}               (Review frames' D: moved to rejected/)
 // window.reviewGrid.mark(key, done) lets a viewer's Accept update its tile and the "N of M frames" line.
+// Accept all (Nick 2026-12-03: "accept all that are not marked for deletion … to fast approve everything else"): every
+// tile shown that is not dropped or done is accepted as its viewer's Accept would (boxes: the boxes OWL found at or above
+// the score, as the viewer starts; masks: the frame's accept, refused while it has an untagged urchin, D18); Undo takes
+// the whole batch back (boxes: back to check; masks: the frame's own last step undone).
 (function () {
   "use strict";
   const grid = document.querySelector(".rgrid");
@@ -24,6 +28,25 @@
     const r = await fetch(url, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
     if (!r.ok) return false;
     try { return !(await r.json()).error; } catch (e) { return false; }   // "Nothing to undo." is a 200 with an error
+  }
+  function still(key) {
+    const cut = key.lastIndexOf("|");
+    return base + "still?code=" + encodeURIComponent(key.slice(0, cut)) + "&t=" + encodeURIComponent(key.slice(cut + 1));
+  }
+  async function accept(key, on) {   // on: accept; off: take that accept back
+    if (kind === "boxes") {
+      if (!on) return post(still(key), {uncheck: true});
+      const r = await fetch(still(key), {cache: "no-store"});
+      if (!r.ok) return false;
+      const d = await r.json();
+      return !d.checked && post(still(key), {boxes: d.boxes});
+    }
+    const r = await fetch(base + "labels/act/" + encodeURIComponent(key), {method: "POST",
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify({action: on ? "accept" : "undo"})});
+    let d = {};
+    try { d = await r.json(); } catch (e) { return false; }
+    if (on && !r.ok && /no type yet/.test(d.error || "")) untagged++;   // D18: an untagged urchin blocks the accept
+    return r.ok && !d.error;
   }
   function call(key, drop) {
     if (kind === "boxes") {
@@ -49,8 +72,9 @@
     st.textContent = state === "dropped" ? "dropped" : word[state];
     st.classList.toggle("done", state === "done");
   }
-  function show() {
-    $("rg-sel").textContent = selected().length + " selected";
+  function show(note) {
+    $("rg-sel").textContent = note || selected().length + " selected";
+    $("rg-accept-all").disabled = !tiles().some(t => t.classList.contains("todo"));
     $("rg-drop-sel").disabled = !selected().length;
     $("rg-undo").disabled = !drops.length;
     line();
@@ -62,10 +86,33 @@
     if (done.length) drops.push(done);
     keep(); show();
   }
+  let untagged = 0;
+  async function acceptAll() {
+    const todo = tiles().filter(t => t.classList.contains("todo"));
+    const done = [];
+    let left = 0;
+    untagged = 0;
+    $("rg-accept-all").disabled = true;
+    for (const [k, t] of todo.entries()) {
+      show("accepting " + (k + 1) + " of " + todo.length + "…");
+      if (await accept(t.dataset.file, true)) { setState(t, "done"); t.dataset.was = "done"; done.push(t.dataset.file); }
+      else left++;
+    }
+    if (done.length) drops.push({accept: done});
+    keep(); show(done.length + " accepted" + (untagged ? " · " + untagged + " have untagged urchins" : "") +
+                 (left - untagged ? " · " + (left - untagged) + " not accepted" : ""));
+  }
   async function undo() {
     const last = drops.pop();
     keep();
     if (!last) return show();
+    if (last.accept) {   // an Accept all: each frame back to do
+      for (const key of last.accept.slice().reverse()) if (await accept(key, false)) {
+        const t = byKey(key);
+        if (t) { setState(t, "todo"); t.dataset.was = "todo"; }
+      }
+      return show();
+    }
     let gone = false;
     for (const key of last.slice().reverse()) if (await call(key, false)) {
       const t = byKey(key);
@@ -96,6 +143,7 @@
   });
   $("rg-drop-sel").addEventListener("click", () => drop(selected()));
   $("rg-undo").addEventListener("click", undo);
+  $("rg-accept-all").addEventListener("click", e => { e.currentTarget.blur(); acceptAll(); });
   $("rg-next").addEventListener("click", () => {
     const all = tiles(), i = all.findIndex(t => t.classList.contains("todo"));
     if (i >= 0) open(Number(all[i].dataset.i));
