@@ -169,6 +169,7 @@ def test_an_edited_built_in_set_can_be_reset_and_the_edits_are_kept(tmp_path):
     kept = list((data / "class_sets" / "replaced").glob("Reef Check simplified.*.yaml"))
     assert len(kept) == 1 and "anemone" not in kept[0].read_text()                         # the edits, kept
     assert (folder / "classes.yaml").read_text() == mine                                    # this project: unchanged
-    for name, why in (("Reef Check simplified", "not edited"), ("mine", "not a built-in set")):
+    for name, why in (("Reef Check simplified", "not edited"), ("mine", "not a built-in set"),
+                      ("../projects/p/classes", "1-60 letters")):
         r = client.post("/p/p/classes/sets/reset", data={"set_name": name}, follow_redirects=True)
         assert why in r.text

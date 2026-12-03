@@ -47,6 +47,8 @@ def reset_built_in(data_dir: Path, name: str) -> Path:
     copy moves to <data_dir>/class_sets/replaced/<name>.<time>.yaml, where it can be copied back. Projects keep their
     own classes.yaml (a set is used only when loaded). Returns where the edited copy went."""
     import time
+    if not NAME.match(name or ""):   # QE 14 on 271: the name is checked before any path is built from it
+        raise SetError("A set name is 1-60 letters, digits, spaces, dots, dashes or underscores.")
     if not (BUILT_IN / f"{name}.yaml").is_file():
         raise SetError(f"{name!r} is not a built-in set: only an edited built-in set can be reset.")
     edited = saved_dir(data_dir) / f"{name}.yaml"
