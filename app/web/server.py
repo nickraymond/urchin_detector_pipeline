@@ -253,8 +253,13 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         jobs = [job_view(j) for j in jobctl(cfg).list()]
         running = [j for j in jobs if j["state"] in ("running", "pausing")]
         queued = sorted((j for j in jobs if j["state"] == "queued"), key=lambda j: j["id"])   # first in line first
+        paused = [j for j in jobs if j["state"] in ("paused", "interrupted")]
+        newest = max(running + queued, key=lambda j: j["id"], default=None)
+        # mock v5: the job just pressed answers at once with its place in line, behind the running one
+        just = ({"what": newest["what"], "place": queued.index(newest) + 1} if running and newest in queued else None)
         return {"now": (running or queued or [None])[0], "running": len(running),
-                "queued": len(queued) - (0 if running else 1 if queued else 0)}
+                "queued": len(queued) - (0 if running else 1 if queued else 0),
+                "just": just, "paused": paused[0] if paused and not (running or queued) else None}
 
     def job_bar_html() -> str:
         cfg = config.load(config_path)

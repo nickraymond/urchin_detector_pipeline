@@ -1,9 +1,17 @@
-{# UI_BRIEF §1: the header's job bar on every page; /live/jobbar re-renders it every 2 s (live.js). #}
+{# UI_BRIEF §1 / flow mock v5: the header's job bar on every page; /live/jobbar re-renders it every 2 s (live.js).
+   Running: name, project, bar, done / total, time left; the job just queued says its place in line; paused: Resume. #}
 {% set j = bar.now %}
+{% macro ord(n) %}{{ n }}{{ "st" if n == 1 else "nd" if n == 2 else "rd" if n == 3 else "th" }}{% endmacro %}
 {% if j %}<a class="job-bar" href="/jobs" title="All jobs" data-state="{{ j.state }}">
   <span class="jb-what">{{ j.what }}</span>{% if j.project_name %} <span class="jb-project">{{ j.project_name }}</span>{% endif %}
-  {% if j.state == "queued" %}<span class="jb-state">queued</span>
+  {% if j.state == "queued" %}<span class="jb-state">queued · starting</span>
   {% else %}{% if j.total %}<progress max="100" value="{{ j.percent }}"></progress> {{ j.done }} / {{ j.total }}{% endif %}
   {% if j.state == "pausing" %} · pausing{% elif j.eta_s %} · ~{{ minutes(j.eta_s) }}{% endif %}{% endif %}
-  {% if bar.queued %}<span class="jb-queued">+{{ bar.queued }} queued</span>{% endif %}
-</a>{% endif %}
+  {% if bar.just %}<span class="jb-queued">{{ bar.just.what }} queued · {{ ord(bar.just.place) }} in line</span>
+  {% elif bar.queued %}<span class="jb-queued">+{{ bar.queued }} queued</span>{% endif %}
+</a>{% elif bar.paused %}{% set p = bar.paused %}<span class="job-bar" data-state="{{ p.state }}">
+  <a href="/jobs" class="jb-what">{{ p.what }}</a>{% if p.project_name %} <span class="jb-project">{{ p.project_name }}</span>{% endif %}
+  {% if p.total %}<progress max="100" value="{{ p.percent }}"></progress> {{ p.done }} / {{ p.total }}{% endif %}
+  · <span class="jb-paused">{{ p.state }}</span>
+  <form method="post" action="/jobs/{{ p.id }}/resume" class="inline"><input type="hidden" name="back" value="/jobs"><button class="small">Resume</button></form>
+</span>{% endif %}

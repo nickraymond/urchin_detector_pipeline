@@ -283,3 +283,5 @@ header a.job-bar { font-weight: 400; font-size: 14px; display: inline-flex; alig
 .viewer .v-review canvas.rv-closeup { display: block; width: 100%; height: auto; background: #111; }
 #rb-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 4px; border-radius: 2px; }
 #rb-list tr.done td { color: #777; }
+header span.job-bar { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
+.job-bar .jb-paused { color: #b26a00; font-weight: 600; }
