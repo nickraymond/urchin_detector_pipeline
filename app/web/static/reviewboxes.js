@@ -1,6 +1,6 @@
 // Review boxes (OWL_FLOW_SPEC step 4, D125): OWL's boxes on a still, in Review labels' viewer shell (viewer.js
 // does the picture, zoom, pan and box drawing). Boxes are fractions of the picture, drawn in an SVG laid over it.
-// Keys: Tab next box · X delete · B draw a box · Space boxes on/off · [ ] close-up zoom · Enter accept (then the
+// Keys: Tab next box (the close-up shows it; the big picture keeps its zoom) · X delete · B draw a box · Space boxes on/off · [ ] close-up zoom · Enter accept (then the
 // next still to check) · Z undo · ` fold the panel. Accept saves the boxes shown; nothing is saved before it.
 (function () {
   "use strict";
@@ -64,14 +64,6 @@
     g.strokeStyle = colour(b.p); g.lineWidth = 2;
     g.strokeRect((x0 * W - (cx - w / 2)) * k, (y0 * H - (cy - h / 2)) * k, (x1 - x0) * W * k, (y1 - y0) * H * k);
   }
-  function focusSel() {
-    const b = items[sel];
-    if (!b || !img.naturalWidth || !window.viewerFocus) return;
-    const W = img.naturalWidth, H = img.naturalHeight, [x0, y0, x1, y1] = b.xy;
-    const mx = (x1 - x0) * W * 1.5, my = (y1 - y0) * H * 1.5;
-    window.viewerFocus(x0 * W - mx, y0 * H - my, x1 * W + mx, y1 * H + my);
-  }
-
   async function load(i) {
     at = i; sel = -1; undo = []; items = []; msg("Loading…"); draw();
     const r = await fetch(url("still", stills[i]), {cache: "no-store"});
@@ -105,7 +97,7 @@
     const vis = shown();
     if (!vis.length) return;
     const k = vis.findIndex(([, i]) => i === sel);
-    sel = vis[(k + 1) % vis.length][1]; draw(); focusSel();
+    sel = vis[(k + 1) % vis.length][1]; draw();   // Nick 2026-12-02: only the close-up zooms, never the big picture
   }
   function boxMode(on) {
     window.viewerBoxMode = on;
