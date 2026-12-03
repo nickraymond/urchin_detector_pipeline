@@ -1,19 +1,23 @@
 {% extends "base.html" %}
 {% block title %}Review boxes · {{ info.name }}{% endblock %}
 {% block content %}
-<p><a href="/p/{{ info.name }}/owl">&larr; OWL screen</a></p>
 <h1>Review boxes</h1>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
-<p class="totals" id="rb-totals">{{ rows | length }} stills · {{ rows | length - n_checked }} to check{% if n_big %} · {{ n_big }} large boxes not sent to SAM{% endif %}{% if rows | length > n_checked %} <button type="button" class="primary" id="rb-next">Next to check</button>{% endif %}</p>
-<form method="get" class="filters">
-  <label>Class <select name="cls"><option value="">all</option>{% for p in prompts %}<option value="{{ p }}" {% if p == cls %}selected{% endif %}>{{ names.get(p, p) }}</option>{% endfor %}</select></label>
-  <label>Order <select name="order">{% for o in orders %}<option value="{{ o }}" {% if o == order %}selected{% endif %}>{{ {"most": "most boxes", "fewest": "fewest boxes", "name": "by name"}[o] }}</option>{% endfor %}</select></label>
-  <button>Show</button>
-</form>
+{# D125p: the same band as every step page: the main action with its line under it, then filters, then selection #}
+<div class="band" id="rb-top">
+  <div class="run"><button type="button" class="primary" id="rb-next"{% if rows | length == n_checked %} disabled{% endif %}>Next to check</button>
+    <span class="est" id="rb-totals">{{ rows | length }} stills · {{ rows | length - n_checked }} to check{% if n_big %} · {{ n_big }} large boxes not sent to SAM{% endif %}</span></div>
+  <form method="get" class="filters" id="rb-filters">
+    <table class="form"><thead><tr><th>Class</th><th>Order</th></tr></thead><tbody><tr>
+      <td><select name="cls" onchange="this.form.submit()"><option value="">all</option>{% for p in prompts %}<option value="{{ p }}" {% if p == cls %}selected{% endif %}>{{ names.get(p, p) }}</option>{% endfor %}</select></td>
+      <td><select name="order" onchange="this.form.submit()">{% for o in orders %}<option value="{{ o }}" {% if o == order %}selected{% endif %}>{{ {"most": "most boxes", "fewest": "fewest boxes", "name": "by name"}[o] }}</option>{% endfor %}</select></td>
+    </tr></tbody></table><noscript><button>Show</button></noscript>
+  </form>
+  {% if rows %}<div class="run row rb-tools"><span class="est" id="rb-sel">0 selected</span>
+    <button type="button" id="rb-drop-sel" disabled>Drop selected <kbd>X</kbd></button>
+    <button type="button" id="rb-undo-drop" disabled>Undo <kbd>Z</kbd></button></div>{% endif %}
+</div>
 {% if rows %}
-<div class="row rb-tools"><span class="hint" id="rb-sel">0 selected</span>
-  <button type="button" id="rb-drop-sel" disabled>Drop selected <kbd>X</kbd></button>
-  <button type="button" id="rb-undo-drop" disabled>Undo <kbd>Z</kbd></button></div>
 <div class="tgrid" id="rb-list">
   {% for r in rows %}<div class="tile {{ 'dropped' if r.dropped else ('done' if r.checked else 'todo') }}" data-code="{{ r.code }}" data-t="{{ r.t }}" data-i="{{ loop.index0 }}">
     <div class="pic"><img src="/p/{{ info.name }}/owl/boxes/image?code={{ r.code }}&t={{ r.t }}&w=320" alt="" loading="lazy">

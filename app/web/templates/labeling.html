@@ -12,7 +12,7 @@
     <input type="hidden" name="classes_form" value="1">
     {% if sources.owl_boxes %}<input type="hidden" name="owl_boxes" value="1">{% endif %}{% if sources.text %}<input type="hidden" name="text" value="1">{% endif %}
     {# D125o (Nick 2026-12-02): one table, in the Classes page's order: tick, colour, class, frames to run #}
-    <table class="plan" id="sam-class-table">
+    <table class="data" id="sam-class-table">
       <thead><tr><th>Mask</th><th>Class</th><th>Frames to run</th></tr></thead>
       <tbody>{% for u in units %}{% set on = u.key not in sources.skip %}
       <tr{% if not on %} class="off"{% endif %}><td><input type="checkbox" name="cls" value="{{ u.key }}" onchange="this.form.submit()" data-job-lock="queued running pausing"{% if on %} checked{% endif %}{% if job.active %} disabled{% endif %}></td>
@@ -28,14 +28,14 @@
   {% if plan and plan.frames and not plan.estimate_s and not job.active %}{# D125m: timing is a short run, named so #}
   <form method="post" action="/p/{{ info.name }}/labeling/estimate" class="run"><button data-job-lock="queued running pausing scheduled" {% if job.state == "scheduled" %}disabled{% endif %} title="Labels 5 frames to time the run; their results are kept">Time 5 frames</button></form>{% endif %}
 </div>
-<div class="run row" id="sam-review"><a class="button primary{% if not labeled.total %} off{% endif %}" href="/p/{{ info.name }}/labels">Review</a>
-  <span class="est">{% if labeled.total %}{{ labeled.total }} of {{ labeled.kept }} frames labeled · masks and labels to review{% else %}run SAM first{% endif %}</span></div>
-{% if note %}<p class="totals">{{ note }}</p>{% endif %}
 <form method="post" action="/p/{{ info.name }}/labeling/sources" class="inline" id="sources">
   <span class="lbl">Prompts</span>
   <label title="SAM from OWL's boxes, on frames made from OWL stills"><input type="checkbox" name="owl_boxes" value="1" onchange="this.form.submit()" data-job-lock="queued running pausing" {% if sources.owl_boxes %}checked{% endif %} {% if job.active %}disabled{% endif %}> OWL boxes</label>
   <label title="Off: frames with OWL boxes use boxes only; other frames always use text"><input type="checkbox" name="text" value="1" onchange="this.form.submit()" data-job-lock="queued running pausing" {% if sources.text %}checked{% endif %} {% if job.active %}disabled{% endif %}> Text</label>
 </form>
+<div class="band end"><div class="run row" id="sam-review"><a class="button primary{% if not labeled.total %} off{% endif %}" href="/p/{{ info.name }}/labels">Review</a>
+  <span class="est">{% if labeled.total %}{{ labeled.total }} of {{ labeled.kept }} frames labeled · masks and labels to review{% else %}run SAM first{% endif %}</span></div></div>
+{% if note %}<p class="totals">{{ note }}</p>{% endif %}
 
 <h2 id="run">Time</h2>
 {% if plan %}

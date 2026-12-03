@@ -376,7 +376,7 @@ section.picker ul.subfolders { columns: 3; margin: 6px 0; }
 #pick-videos td.thumb img { width: 96px; }
 
 /* D125o: the classes to mask, one table on Frames + SAM */
-#sam-class-table { width: auto; min-width: 360px; }
+#sam-class-table { width: auto; min-width: 420px; }
 #sam-class-table tr.off td { color: var(--mut); }
 #sam-class-table i.sw { width: 10px; height: 10px; display: inline-block; margin-right: 8px; }
 #sam-class-table tfoot td { font-weight: 600; }
@@ -411,3 +411,11 @@ details.more { margin: 28px 0; border-top: 1px solid var(--rule); padding-top: 1
 details.more > summary { cursor: pointer; font: 500 12px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--mut); }
 #sources { display: flex; gap: 14px; align-items: center; margin: 4px 0 14px; }
 #sources .lbl { margin: 0; }
+#owl-top .run:first-of-type { margin-left: 0; }   /* D125p: Run on the left, as Run SAM */
+#rb-top .run:first-of-type { margin-left: 0; } #rb-top .rb-tools { margin-left: auto; align-self: flex-end; }
+#rb-top table.form { margin: 0; } #rb-top table.form td { padding-bottom: 0; }
+#lg-top .run:first-of-type { margin-left: 0; } #lg-top .rb-tools { margin-left: auto; align-self: flex-end; }
+#label-sort p { margin: 0 0 6px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+#label-sort .lbl { margin: 0; }
+.rb-tools, .rb-tools button, .rb-tools .est { white-space: nowrap; flex-shrink: 0; }
+#export-top .run:first-of-type { margin-left: 0; } #export-files { width: auto; margin-left: auto; }
