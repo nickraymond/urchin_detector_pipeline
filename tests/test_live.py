@@ -29,7 +29,7 @@ def test_a_running_job_shows_bar_sign_and_time_left_everywhere(tmp_path, monkeyp
     # the project page's SAM labeling row shows the same job, compact and live
     proj = client.get("/p/p").text
     assert 'data-live="/p/p/live/sam?compact=1' in proj and 'class="running-sign"' in proj
-    assert 'data-live="/p/p/live/extract?compact=1' not in proj   # D125p: Extract is off the main path (old pages hidden)
+    assert 'data-live="/p/p/live/extract?compact=1' in proj
     # the Jobs page: the table is a live fragment; buttons sit in the State cell
     jobs = client.get("/jobs").text
     assert 'data-live="/live/jobs"' in jobs and "location.reload" not in jobs
