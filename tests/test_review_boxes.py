@@ -159,3 +159,10 @@ def test_drop_after_run_owl_rejects_the_made_frame_and_undo_keeps_it(tmp_path, m
     conn.close()
     client.post(f"/p/p/owl/boxes/still?code={code}&t={t}", json={"uncheck": True})
     assert st() != "rejected"
+
+
+def test_tab_moves_only_the_closeup():
+    """Nick 2026-12-02: Tab on Review boxes selects the next box in the left close-up; the big picture does not zoom."""
+    from pathlib import Path
+    js = (Path(__file__).parents[1] / "app" / "web" / "static" / "reviewboxes.js").read_text()
+    assert "viewerFocus" not in js and 'if (k === "Tab") nextBox();' in js
