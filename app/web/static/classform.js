@@ -187,20 +187,22 @@
                       onclick: () => remove(i)}, "Remove")),
     );
   }
+  // D125p (Nick 2026-12-02: classes and SAM settings are the same kind of entry, so the same table)
   function settingsBlock() {
     const model = select("cf-model", settings.model, F.models.map(m => [m, m]), v => { settings.model = v; changed(false); });
-    const fields = SETTINGS.map(([k, label, help, step, min, max]) => {
+    const rows = SETTINGS.map(([k, label, help, step, min, max]) => {
       const input = el("input", {type: "number", step, min, max, value: settings[k] == null ? "" : settings[k],
                                  "data-setting": k});
       input.addEventListener("input", () => {
         settings[k] = input.value === "" ? null : Number(input.value);
         changed(false);
       });
-      return el("label", {"data-setting": k}, el("span", null, label), input, el("small", null, help));
+      return el("tr", {"data-setting": k}, el("td", null, label), el("td", null, input), el("td", {class: "hint"}, help));
     });
-    return el("fieldset", {class: "cf-settings"}, el("legend", null, "SAM settings"),
-      el("label", {"data-setting": "model"}, el("span", null, "SAM model"), model,
-         el("small", null, "sam3 (default, D10) or sam3.1")), fields);
+    return el("table", {class: "classes cf-table cf-settings"},
+      el("thead", null, el("tr", null, ["SAM setting", "Value", ""].map(h => el("th", null, h)))),
+      el("tbody", null, el("tr", {"data-setting": "model"}, el("td", null, "SAM model"), el("td", null, model),
+                           el("td", {class: "hint"}, "sam3 or sam3.1")), rows));
   }
   function render() {  // redraws everything; the focused field gets the focus back
     const a = document.activeElement;
@@ -212,12 +214,12 @@
         el("thead", null, el("tr", null, ["Id", "Colour", "Name", "Kind", "SAM prompts", "Group",
                                           "Pixels count as", ""].map(h => el("th", null, h)))),
         el("tbody", null, rows.map(row))),
-      el("p", null, el("button", {type: "button", onclick: add}, "+ Add class"),
-         el("small", {class: "hint"}, " next id: " + (maxId + 1))),
+      el("p", null, el("button", {type: "button", onclick: add}, "+ Add class")),
+      el("h2", null, "SAM settings"),
       settingsBlock(),
       el("ul", {class: "error cf-errors", hidden: true}),
-      el("p", null, el("button", {type: "button", class: "cf-save", onclick: save}, "Save"), " ",
-         el("span", {class: "cf-status hint"})));
+      el("p", {class: "run row"}, el("button", {type: "button", class: "cf-save primary", onclick: save}, "Save"),
+         el("span", {class: "cf-status est"})));
     if (sel) root.querySelector(sel)?.focus();
     showErrors();
   }
@@ -236,7 +238,7 @@
         root.querySelector('tr[data-row="' + e.row + '"]')?.classList.add("bad");
         where = "Row " + (e.row + 1) + (rows[e.row] && rows[e.row].name ? " (" + rows[e.row].name + ")" : "") + ": ";
       } else if (e.setting) {
-        root.querySelector('label[data-setting="' + e.setting + '"]')?.classList.add("bad");
+        root.querySelector('tr[data-setting="' + e.setting + '"]')?.classList.add("bad");
         const s = SETTINGS.find(x => x[0] === e.setting);
         where = (s ? s[1] : e.setting === "model" ? "SAM model" : "Setting " + e.setting) + ": ";
       }

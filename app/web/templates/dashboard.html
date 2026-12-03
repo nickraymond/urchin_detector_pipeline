@@ -1,34 +1,32 @@
 {% extends "base.html" %}
 {% block content %}
-{% if error %}<p class="error">{{ error }}</p>{% endif %}
+{# D125p (Nick 2026-12-02: "messy and just garbles of text"): one form row to start a project, one table of projects #}
+{% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
 {% if cfg.ok %}
 {% from "_job.html" import waiting_banner %}
 <div data-live="/live/banner?back=/">{{ waiting_banner(waiting, "/") }}</div>
-{% if last and last.summary %}{% set s = last.summary %}
-<section class="totals summary"><b>Last job:</b> {{ last.kind }}{% if last.params.preview %} (preview){% elif last.params.estimate %} (estimate){% endif %}{% if last.project_name %} in
-  <a href="/p/{{ last.project_name }}">{{ last.project_name }}</a>{% endif %} — <b>{{ last.state }}</b>{% if last.stop_reason and last.stop_reason not in ("finished", last.state) %} ({{ last.stop_reason }}){% endif %}{% if last.ended %},
-  {{ last.ended | replace("T", " ") }}{% endif %}.<br>
-  {{ s["items"] }} {{ s.item or "item" }}{{ "s" if s["items"] != 1 }} done{% if last.total %} ({{ last.done }} of {{ last.total }}){% endif %} in {{ minutes(s["seconds"] or 0) }};
-  {{ s.errors }} error{{ "s" if s.errors != 1 }}{% if s.warnings %}, {{ s.warnings }} warning{{ "s" if s.warnings != 1 }}{% endif %}.
-  {% if last.found %}<br>Found: {% for k, n in last.found %}{% if "urchin" in k %}<b>{{ k }} {{ n }}</b>{% else %}{{ k }} {{ n }}{% endif %}{{ ", " if not loop.last }}{% endfor %}.{% endif %}
-  <a class="hint" href="/jobs/{{ last.id }}/log">log</a> · <a class="hint" href="/jobs">Jobs page</a></section>
-{% endif %}
 <h1>Projects</h1>
-<p><a href="/jobs">Jobs</a> — every background job, with Pause / Resume / Cancel.</p>
-<p><a href="/fit">What runs where</a> — which kinds of model each camera can run (Build 2).</p>
-<p><a href="/bench/rig-log">Rig log</a> — the bench units and every change the app made on the rig (Build 2).</p>
-<p><a href="/bench/cards">Test cards</a> — what each bench run asks, its pass bar and stop rules, and who reviewed it (Build 2).</p>
-{% if projects %}
-<ul class="projects">{% for p in projects %}<li><a href="/p/{{ p }}">{{ p }}</a></li>{% endfor %}</ul>
-{% else %}
-<p>No projects yet in {{ cfg.data_dir }}/projects.</p>
-{% endif %}
 <h2>New project</h2>
-<form method="post" action="/projects">
-  <input name="name" value="{{ name }}" placeholder="e.g. reefcheck_2025" required>
-  <button type="submit">Create</button>
-  <p class="hint">{{ name_help }} The folder is made under {{ cfg.data_dir }}/projects/.</p>
+<form method="post" action="/projects" id="new-project">
+<table class="form">
+  <thead><tr><th>Name</th><th>Classes</th><th></th></tr></thead>
+  <tbody><tr>
+    <td><input name="name" value="{{ name }}" placeholder="reefcheck_2026" required size="28" title="{{ name_help }}"></td>
+    <td><select name="set_name"><option value="">Starting list</option>{% for s in sets %}<option value="{{ s.name }}"{% if s.name == "Reef Check simplified" %} selected{% endif %}>{{ s.name }}{% if s.edited %} (edited){% endif %}</option>{% endfor %}</select></td>
+    <td><button class="primary">Create</button></td></tr></tbody>
+</table>
 </form>
+<h2>Projects</h2>
+{% if rows %}
+<table class="data" id="projects">
+  <thead><tr><th>Name</th><th>Classes</th><th class="num">Videos</th><th class="num">Frames</th><th class="num">Labeled</th><th>Created</th></tr></thead>
+  <tbody>{% for r in rows %}
+  <tr><td><a href="/p/{{ r.name }}"><b>{{ r.name }}</b></a></td>
+    <td>{% if r.problem %}<span class="error-text">cannot be read</span>{% else %}{{ r.classes }}{% if r.set %} · {{ r.set }}{% endif %}{% endif %}</td>
+    <td class="num">{{ r.videos if r.videos is not none else "—" }}</td><td class="num">{{ r.frames if r.frames is not none else "—" }}</td>
+    <td class="num">{{ r.labeled if r.labeled is not none else "—" }}</td><td>{{ r.created }}</td></tr>{% endfor %}</tbody>
+</table>
+{% else %}<p class="hint">No projects yet.</p>{% endif %}
 <script src="{{ static('live.js') }}"></script>
 {% endif %}
 {% endblock %}

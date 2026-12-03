@@ -214,11 +214,32 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 if v["state"] in ("pausing", "paused", "interrupted")
                 and (not project_name or v["project_name"] == project_name)]
 
+    def project_row(cfg, name: str) -> dict:
+        """D125p: one row of the Projects table (read only; a project that cannot be read says so)."""
+        row = {"name": name, "set": "", "classes": None, "videos": None, "frames": None, "labeled": None, "created": ""}
+        try:
+            info = project.open_project(cfg.data_dir, name)
+            row["created"] = str(info.get("created", ""))[:10]
+            row["set"] = class_sets.current(info["folder"])
+            row["classes"] = len(review_classes(info) or [])
+            conn = db.connect(info["folder"] / "state.sqlite")
+            try:
+                files = label.frames_to_label(conn)
+                row.update(videos=len(ingest.added(conn)), frames=len(files),
+                           labeled=len(label.labeled_frames(info["folder"], files)))
+            finally:
+                conn.close()
+        except (project.ProjectError, OSError, sqlite3.Error, ValueError):
+            row["problem"] = True
+        return row
+
     def dashboard(request: Request, error: str = "", name: str = "", status: int = 200):
         cfg = config.load(config_path)
         projects = project.list_projects(cfg.data_dir) if cfg.ok else []
         return templates.TemplateResponse(request, "dashboard.html", {
             "cfg": cfg, "projects": projects, "error": error, "name": name,
+            "rows": [project_row(cfg, n) for n in projects],
+            "sets": class_sets.list_sets(cfg.data_dir) if cfg.ok else [],
             "waiting": waiting_jobs(cfg) if cfg.ok else [], "name_help": project.NAME_HELP,
             "last": job_view(jobctl(cfg).last_summary()) if cfg.ok else {}},
             status_code=status)
@@ -370,7 +391,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         return dashboard(request)
 
     @app.post("/projects")
-    def new_project(request: Request, name: str = Form("")):
+    def new_project(request: Request, name: str = Form(""), set_name: str = Form("")):
         cfg = config.load(config_path)
         if not cfg.ok:
             return dashboard(request, status=503)
@@ -383,6 +404,11 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             return dashboard(request, error=f"Could not create the project folder: {e}. "
                              "Check that the SSD is plugged in and not full.", name=name,
                              status=500)
+        if set_name:   # D125p: a new project can start from a class set (it has nothing in use yet)
+            try:
+                class_sets.load_set(cfg.data_dir, project.project_path(cfg.data_dir, name), set_name)
+            except (class_sets.SetError, classes.ClassesError) as e:
+                return RedirectResponse(f"/p/{name}/classes?" + urlencode({"error": str(e)}), status_code=303)
         return RedirectResponse(f"/p/{name}", status_code=303)
 
     def with_project(request: Request, name: str, work):
@@ -435,11 +461,49 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                          counts=f"{n} of {len(files)} frames labeled")
         return stages
 
+    def overview(cfg, info, conn) -> dict:
+        """D125p (Nick 2026-12-02: the project page repeated the rail): the project's numbers in one row, and the one
+        next step (its page and the button's words)."""
+        cl = review_classes(info) or []
+        vids = ingest.added(conn)
+        on = included_videos(info, conn)
+        try:
+            counts = [screen_videos.counts(info["folder"], v["path_code"]) for v in vids]
+        except (OSError, ValueError):
+            counts = []
+        stills = sum(c["stills"] or 0 for c in counts)
+        boxed = sum(c["with_boxes"] or 0 for c in counts)
+        try:
+            rb = box_review.stills(info["folder"], on, owl_prompts(info))
+        except (OSError, ValueError):
+            rb = []
+        files = label.frames_to_label(conn)
+        labeled = len(label.labeled_frames(info["folder"], files))
+        ex = next((s for s in db.stage_statuses(conn) if s["stage"] == "export"), {})
+        n = info["name"]
+        if not classes.file_path(info["folder"]).is_file():
+            nxt = ("Set classes", f"/p/{n}/classes")
+        elif not vids:
+            nxt = ("Add videos", f"/p/{n}/owl")
+        elif not stills:
+            nxt = ("Run OWL", f"/p/{n}/owl")
+        elif any(not r["checked"] for r in rb):
+            nxt = ("Review boxes", f"/p/{n}/owl/boxes")
+        elif files and labeled < len(files):
+            nxt = ("Run SAM", f"/p/{n}/labeling")
+        elif labeled:
+            nxt = ("Review masks", f"/p/{n}/labels") if ex.get("state") != "done" else ("Export", f"/p/{n}/export")
+        else:
+            nxt = ("Run OWL", f"/p/{n}/owl")
+        return {"classes": len(cl), "set": class_sets.current(info["folder"]), "videos": len(vids), "included": len(on),
+                "stills": stills, "boxed": boxed, "to_check": sum(not r["checked"] for r in rb), "frames": len(files),
+                "labeled": labeled, "export": ex.get("state") or "not started", "next": nxt}
+
     @app.get("/p/{name}", response_class=HTMLResponse)
     def project_page(request: Request, name: str):
         return with_project(request, name, lambda cfg, info, conn: templates.TemplateResponse(
             request, "project.html", {
-                "cfg": cfg, "info": info, "stages": stages_with_labels(info, conn),
+                "cfg": cfg, "info": info, "stages": stages_with_labels(info, conn), "o": overview(cfg, info, conn),
                 "class_names": [c["name"] for c in (review_classes(info) or [])],
                 "classes_saved": classes.file_path(info["folder"]).is_file(),
                 "waiting": waiting_jobs(cfg, info["name"]),

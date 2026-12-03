@@ -41,7 +41,7 @@ def test_form_saves_an_added_class_and_check_writes_nothing(tmp_path):
     assert client.post("/p/p/labeling/classes/form", json=body).json() == {"errors": []}
     saved = classes.parse((folder / "classes.yaml").read_text())
     assert saved["classes"][-1]["name"] == "sea cucumber"
-    assert "next free id: 12" in client.get("/p/p/labeling").text
+    assert '"next_id": 12' in client.get("/p/p/labeling").text   # D125p: the id is in the form's data, not page text
 
 
 def test_problems_point_at_the_row_or_setting_and_nothing_is_saved(tmp_path):

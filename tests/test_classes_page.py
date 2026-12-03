@@ -10,13 +10,13 @@ def test_classes_page_project_row_and_saved_sets(tmp_path):
     assert "<h1>Classes</h1>" in page and 'id="class-form-data"' in page and "classform.js" in page
     assert '<option value="Reef Check simplified">Reef Check simplified</option>' in page
     proj = client.get("/p/p").text
-    assert 'href="/p/p/classes">Classes</a>' in proj and "starting list" in proj
+    assert 'href="/p/p/classes"' in proj and 'id="next-step" href="/p/p/classes">Set classes<' in proj   # D125p
     # load the built-in set: one urchin class
     r = client.post("/p/p/classes/sets/load", data={"set_name": "Reef Check simplified"}, follow_redirects=False)
     assert r.status_code == 303 and "Loaded+set" in r.headers["location"]
     names = [c["name"] for c in classes.read(folder)["data"]["classes"]]
     assert names[:2] == ["urchin", "sea star"] and "purple urchin" not in names and "fish" in names
-    assert "<td>set</td>" in client.get("/p/p").text
+    assert "· Reef Check simplified</a>" in client.get("/p/p").text   # D125p: the overview names the set
     # save it under a new name; it is listed, stored under the data dir, not in the project
     r = client.post("/p/p/classes/sets/save", data={"set_name": "my set"}, follow_redirects=False)
     assert "Saved+as+set" in r.headers["location"]
