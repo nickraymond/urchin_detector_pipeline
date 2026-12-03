@@ -59,3 +59,22 @@ def test_reef_check_v10_is_the_manuals_species_list(tmp_path):
     r = client.post("/p/p/classes/sets/load", data={"set_name": "Reef Check v10"}, follow_redirects=False)
     assert "Loaded+set" in r.headers["location"]
     assert len(classes.read(folder)["data"]["classes"]) == 79
+
+
+def test_save_as_set_takes_the_classes_shown_on_the_page(tmp_path):
+    """D125e (Nick, e2e): Save as set saves the edits on the page, saved to classes.yaml or not; the project's file
+    is not changed; a list with problems is refused and writes nothing."""
+    import json
+    client, folder = make_project(tmp_path, 1)
+    before = classes.read(folder)["text"]
+    shown = classes.parse(classes.DEFAULT_FILE.read_text())
+    shown["classes"] = shown["classes"] + [{"id": 40, "name": "sea cucumber", "kind": "object", "prompts": ["sea cucumber"]}]
+    r = client.post("/p/p/classes/sets/save", data={"set_name": "edited", "data": json.dumps(shown)}, follow_redirects=False)
+    assert "Saved+as+set" in r.headers["location"]
+    saved = classes.parse((tmp_path / "data" / "class_sets" / "edited.yaml").read_text())
+    assert "sea cucumber" in [c["name"] for c in saved["classes"]]
+    assert classes.read(folder)["text"] == before                       # the project's file is untouched
+    bad = {**shown, "classes": shown["classes"] + [{"id": 40, "name": "dup id", "kind": "object", "prompts": ["x"]}]}
+    r = client.post("/p/p/classes/sets/save", data={"set_name": "bad", "data": json.dumps(bad)}, follow_redirects=False)
+    assert "error=" in r.headers["location"] and not (tmp_path / "data" / "class_sets" / "bad.yaml").exists()
+    assert 'name="data"' in client.get("/p/p/classes").text and "classFormPayload" in client.get("/p/p/classes").text

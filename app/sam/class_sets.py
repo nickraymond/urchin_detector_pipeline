@@ -40,19 +40,32 @@ def _path(data_dir: Path, name: str) -> Path:
     raise SetError(f"No class set named {name!r}.")
 
 
-def save_set(data_dir: Path, folder: Path, name: str) -> Path:
-    """Save the project's classes.yaml as set `name` (a saved set of that name is replaced)."""
+def save_set(data_dir: Path, folder: Path, name: str, shown: str | None = None) -> Path:
+    """Save set `name` (a saved set of that name is replaced): the classes as shown on the Classes page when
+    `shown` is given (the class form's JSON {settings, classes}, checked as a save would be), else the project's
+    classes.yaml. The project's own file is not changed."""
     if not NAME.match(name or ""):
         raise SetError("A set name is 1-60 letters, digits, spaces, dots, dashes or underscores.")
     if (BUILT_IN / f"{name}.yaml").is_file():
         raise SetError(f"{name!r} is a built-in set; save under another name.")
-    cls = classes.read(folder)
-    if not cls["data"]:
-        raise SetError("This project's classes.yaml has problems; fix them before saving it as a set.")
+    if shown is not None:
+        import json
+        try:
+            form = json.loads(shown)
+            text = classes.dump({"settings": form["settings"], "classes": form["classes"]})
+            data = classes.parse(text)   # the same checks as saving the project's file
+        except (ValueError, KeyError, TypeError) as e:
+            msg = "; ".join(m for _, m in e.errors) if isinstance(e, classes.ClassesError) else str(e)
+            raise SetError(f"The classes on the page have problems, not saved as a set: {msg}") from e
+    else:
+        cls = classes.read(folder)
+        if not cls["data"]:
+            raise SetError("This project's classes.yaml has problems; fix them before saving it as a set.")
+        data = cls["data"]
     p = saved_dir(data_dir) / f"{name}.yaml"
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(classes.dump(cls["data"]))
+    tmp.write_text(classes.dump(data))
     tmp.replace(p)
     return p
 
