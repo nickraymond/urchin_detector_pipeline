@@ -193,7 +193,8 @@ def label_frame(pred, image, units: list[dict], settings: dict, boxes: list | No
             if not (x0r <= cx < x1r and y0r <= cy < y1r):
                 continue
             if tiled and not (x0r <= bx0 and y0r <= by0 and bx1 <= x1r and by1 <= y1r):
-                wide.append((u, prompt, (bx0, by0, bx1, by1)))   # D23c: sticks out of its tile: own region below
+                if (u, prompt, (bx0, by0, bx1, by1)) not in wide:   # its centre can sit in two overlapping tiles: once
+                    wide.append((u, prompt, (bx0, by0, bx1, by1)))   # D23c: sticks out of its tile: own region below
                 continue
             t = time.perf_counter()
             got = pred.box(state, [max(bx0, x0r) - x0r, max(by0, y0r) - y0r, min(bx1, x1r) - x0r, min(by1, y1r) - y0r])
@@ -229,7 +230,8 @@ def label_frame(pred, image, units: list[dict], settings: dict, boxes: list | No
             box_dets = [d for d in tiles.remove_duplicates(boxed[u["key"]], W, H) if tiles.area(d) >= smallest]
             # one source only (Text off): nothing to compare, so no mask is marked "to check"
             dets = sorted(box_dets, key=lambda d: -d["score"]) if no_text else merge_sources(dets, box_dets)
-        out[u["key"]] = {"unit": u, "seconds": secs[u["key"]], "dets": dets, "relooks": looks[u["key"]]}
+        out[u["key"]] = {"unit": u, "seconds": secs[u["key"]], "dets": dets, "relooks": looks[u["key"]],
+                         "wide_boxes": sum(1 for w in wide if w[0]["key"] == u["key"])}   # QE nit on 260 (D23c)
     return out
 
 
