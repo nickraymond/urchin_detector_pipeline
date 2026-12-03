@@ -391,3 +391,11 @@ def test_both_review_pages_use_the_one_review_grid(tmp_path):
         assert ".png" not in cap.split("</div>")[0]            # no file names under the thumbnails
     assert page.count('class="cap">') == 3 and "3 objects" in page
     assert 'id="rg-total">3<' in client.get("/p/p/labels?has=").text   # the Class select's "all"
+
+
+def test_accept_updates_the_thumbnail_tile():
+    """Nick 2026-12-03: after Accept in the detail view the grid tile kept saying "to do"; labelreview.js now updates
+    the tile (class done, status "accepted") as well as the list row."""
+    from pathlib import Path
+    js = (Path(__file__).parents[1] / "app" / "web" / "static" / "labelreview.js").read_text()
+    assert "#label-grid .tile[data-file=" in js and 'tile.classList.toggle("done", st.accepted)' in js
