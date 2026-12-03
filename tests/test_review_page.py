@@ -3,6 +3,7 @@
 
 import io
 import json
+import sqlite3
 
 from PIL import Image
 
@@ -322,6 +323,23 @@ def test_review_opens_on_thumbnails_and_a_frame_can_be_dropped(tmp_path):
     r = client.post("/p/p/review/act", json={"file": files[0], "key": "D"})
     assert r.status_code == 200 and r.json()["status"] == "rejected"
     assert client.post("/p/p/review/act", json={"file": "", "key": "Z"}).json()["status"] != "rejected"
+
+
+def test_grid_z_undoes_only_its_own_frame(tmp_path):
+    """QE nit on 248: Z on the grid sends the dropped frame's name, so a later decision on another frame (made on
+    Review frames) stays; the undo step of the other frame stays in the history."""
+    client, folder = labeled(tmp_path)
+    a, b = (f"v_aaaaaa_{i}.png" for i in range(2))
+    act = lambda f, k: client.post("/p/p/review/act", json={"file": f, "key": k}).json()
+    assert act(a, "D")["status"] == "rejected"           # the grid's drop
+    assert act(b, "D")["status"] == "rejected"           # later, on Review frames
+    z = act(a, "Z")
+    assert z["file"] == a and z["status"] != "rejected"
+    status = dict(sqlite3.connect(folder / "state.sqlite").execute("SELECT file, status FROM frames"))
+    assert status[a] != "rejected" and status[b] == "rejected" and (folder / "rejected" / b).is_file()
+    assert "error" in act(a, "Z")                        # nothing left for that frame: no other frame is touched
+    assert dict(sqlite3.connect(folder / "state.sqlite").execute("SELECT file, status FROM frames"))[b] == "rejected"
+    assert act("", "Z")["file"] == b                     # the page-wide Z (Review frames) still undoes the newest
 
 
 def test_review_names_the_classes_sam_did_not_mask(tmp_path):
