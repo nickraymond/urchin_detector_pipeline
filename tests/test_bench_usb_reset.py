@@ -141,3 +141,14 @@ def test_usb_layer_maps_the_port_to_its_own_device(tmp_path):
     got = ag.UsbLayer(str(tmp_path)).device(str(link))
     assert got == {"sys": "3-1", "bus": 3, "dev": 10, "node": "/dev/bus/usb/003/010"}
     assert ag.UsbLayer(str(tmp_path)).device(str(tmp_path / "missing")) is None
+
+
+def test_the_steps_answer_says_usb_reset(rig, tmp_path):
+    """QE 14 on PR 270: the answer of the step that needed the reset carries usb_reset (timing.jsonl keeps a time
+    answer whole), once; the next step's answer does not."""
+    (rig["state"] / "wedges").write_text("1")
+    rig["board"].find()
+    agent = type("A", (), {"n6": ag.N6(str(tmp_path), "m", "d", "", lambda n: None), "ae3": rig["board"]})()
+    got = ag.usb_resets(agent)
+    assert got["usb_reset"] is True and got["usb_resets"][0]["board"] == "AE3" and got["usb_resets"][0]["device"] == "3-1"
+    assert ag.usb_resets(agent) == {}

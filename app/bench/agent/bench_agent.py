@@ -695,6 +695,7 @@ class N6:
     def __init__(self, folder, mpremote, dfu_util, ports_glob, alive):
         self.folder, self.mpremote, self.dfu_util, self.ports_glob = folder, mpremote, dfu_util, ports_glob
         self.alive, self.port, self.serial = alive, None, None
+        self.usb_resets = []                     # D126: this step's resets, taken into its answer by serve()
 
     def waiting(self, last):
         """One second of a wait for the bootloader or the boot, with an alive line every ALIVE_S seconds (QE PR 123:
@@ -755,6 +756,7 @@ class N6:
                                       "reviewed card)", usb_reset=True)
             last = self.waiting(last)
         time.sleep(RESET_SETTLE_S[1])
+        self.usb_resets.append({"board": self.NAME, "device": dev["sys"], "at": time.strftime("%H:%M:%S")})
         sys.stderr.write(f"[{time.strftime('%H:%M:%S')}] D126: the {self.NAME}'s port is back; the step runs once more\n")
         sys.stderr.flush()
         return True
@@ -1996,6 +1998,16 @@ def masked_json(agent, obj):
     return json.loads(agent.n6.masked(json.dumps(obj)))
 
 
+def usb_resets(agent):
+    """QE 14 on PR 270 (D126): a step whose board needed a USB reset says so in its own answer (the laptop keeps a time
+    answer in timing.jsonl), so a window timed after a reset can be told apart. Each reset is reported once."""
+    done = []
+    for board in (agent.n6, agent.ae3):
+        done += board.usb_resets
+        board.usb_resets = []
+    return {"usb_reset": True, "usb_resets": done} if done else {}
+
+
 def serve(agent, lines, write):
     """Answer each request line; a request that cannot be read is answered too, never silently dropped."""
     for line in lines:
@@ -2011,9 +2023,10 @@ def serve(agent, lines, write):
             continue
         agent.alive = lambda done, rid=rid: write({"id": rid, "alive": True, "done": done})
         try:
-            write(masked_json(agent, {"id": rid, "ok": True, **agent.handle(req)}))
+            answer = {"id": rid, "ok": True, **agent.handle(req)}
+            write(masked_json(agent, {**answer, **usb_resets(agent)}))
         except Stop as e:
-            write({**e.extra, "id": rid, "ok": False, "stop": e.stop, "error": agent.n6.masked(str(e))})
+            write({**e.extra, **usb_resets(agent), "id": rid, "ok": False, "stop": e.stop, "error": agent.n6.masked(str(e))})
         except Exception as e:                         # a fault in the agent itself: reported, the agent keeps going
             write({"id": rid, "ok": False, "stop": LOAD_FAILED, "error": f"agent fault: {type(e).__name__}: {e}"})
         if req.get("op") == "bye":
