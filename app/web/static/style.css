@@ -455,3 +455,6 @@ p.rg-filters, form.rg-filters { margin-bottom: 0; }
 .viewer.rv .v-review table.rv-legend i.sw { display: inline-block; width: 10px; height: 10px; margin-right: 6px; }
 .viewer.rv > button, .viewer.rv .v-caption { border-radius: 0; background: rgba(20, 20, 20, .6); color: #eee; }   /* on the picture: light ink */
 #sets td form { display: inline-flex; gap: 8px; align-items: center; } #set-reset { margin-left: 8px; }   /* QE nit on 252: Reset beside the set list */
+/* D125p restyle of the test card form: the field name in the first column, the entry and its note in the second */
+.card-table td { max-width: 760px; } .card-table textarea, .card-table input[size="80"] { width: 100%; box-sizing: border-box; }
+.card-table th { white-space: nowrap; vertical-align: top; padding-top: 14px; }

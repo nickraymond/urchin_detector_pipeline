@@ -1,15 +1,18 @@
 {% extends "base.html" %}
 {% block title %}Test cards{% endblock %}
 {% block content %}
-<p><a href="/">&larr; Projects</a> · <a href="/bench/rig-log">Rig log</a> · <a href="/fit">What runs where</a></p>
 <h1>Test cards</h1>
-<p class="hint">Every bench run has a test card first: the question, the unit and board, the model files, how many
-  windows of how many inferences, the pass bar and the stop rules. A saved card never changes; to change one, write a
-  new card. A card can be run only after someone other than its writer has reviewed it.</p>
+{# D125p: one band (the main action with its line; the rail has the other bench pages), the list as table.data #}
+<div class="band rg-band" id="cards-top"><div class="rg-row1">
+  <div class="run"><a class="button primary" href="#new">New card</a>
+    <span class="est">{{ cards | length }} card{{ "s" if cards | length != 1 }} · {{ cards | selectattr("reviewed") | list | length }} reviewed</span></div>
+</div>
+<p class="rg-filters"><span class="lbl">Rule</span> a saved card never changes; it runs only after someone else reviewed it</p>
+</div>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 
 {% if cards %}
-<table>
+<table class="data" id="cards">
   <tr><th>Card</th><th>Question</th><th>Unit / board</th><th>Models</th><th>Windows × N</th><th>Written by</th><th>Review</th></tr>
   {% for c in cards %}
   {% if c.unreadable %}
@@ -31,63 +34,64 @@
 <p>No test cards yet.</p>
 {% endif %}
 
-<h2>New card</h2>
+<h2 id="new">New card</h2>
 <form method="post" action="/bench/cards" class="card-form">
-  <p><label>Question<br><textarea name="question" rows="2" cols="80" required>{{ f.question }}</textarea></label></p>
-  <p><label>Unit <select name="unit">{% for u in units %}<option{% if f.unit == u %} selected{% endif %}>{{ u }}</option>{% endfor %}</select></label>
-     <label>Board <select name="board">{% for k in kinds %}<option{% if f.board == k %} selected{% endif %}>{{ k }}</option>{% endfor %}</select></label></p>
-  <p><label>Model files, one path per line (under the data folder; relative paths start there)<br>
-     <textarea name="models" rows="3" cols="80">{{ f.models }}</textarea></label></p>
-  <p><label>AE3 route <select name="ae3_route"><option value="flash"{% if f.ae3_route != "romfs0" %} selected{% endif %}>/flash: each file under the AE3's free heap (bite 5a)</option>
+<table class="form card-table"><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody>
+  <tr><th>Question</th><td><label><textarea name="question" rows="2" cols="80" required>{{ f.question }}</textarea></label></td></tr>
+  <tr><th>Unit · board</th><td><label>Unit <select name="unit">{% for u in units %}<option{% if f.unit == u %} selected{% endif %}>{{ u }}</option>{% endfor %}</select></label>
+     <label>Board <select name="board">{% for k in kinds %}<option{% if f.board == k %} selected{% endif %}>{{ k }}</option>{% endfor %}</select></label></td></tr>
+  <tr><th>Model files</th><td><label>One path per line (under the data folder; relative paths start there)<br>
+     <textarea name="models" rows="3" cols="80">{{ f.models }}</textarea></label></td></tr>
+  <tr><th>AE3 route</th><td><label><select name="ae3_route"><option value="flash"{% if f.ae3_route != "romfs0" %} selected{% endif %}>/flash: each file under the AE3's free heap (bite 5a)</option>
      <option value="romfs0"{% if f.ae3_route == "romfs0" %} selected{% endif %}>ROMFS0: the backup's entries plus our /rom compiles (targets/ae3/rom/), DFU alt 6, needs [bench] ae3_dfu_serial</option></select></label>
      <span class="hint">(AE3 cards only; models already in /rom and a restore-only card always go by ROMFS0, so they also
-     need <code>[bench] ae3_dfu_serial</code>, even a /rom-models card, which writes nothing)</span></p>
-  <p><label>Or, N6 or AE3: models already in its /rom, one name per line (a vendor's, such as yolov8n_192.tflite; on the AE3 the earlier work's stage1 files): timed with no write at all<br>
-     <textarea name="rom_models" rows="2" cols="80">{{ f.rom_models }}</textarea></label></p>
-  <p><label>Or, N6 only: a whole ROMFS0 image to write instead of building one (OpenMV's stock <code>romfs0.img</code>, under the data folder); the /rom models above are then timed in it, and the card ends with the backup restored (D82f)<br>
-     <input name="romfs_image" size="80" value="{{ f.romfs_image }}"></label></p>
-  <p><label><input type="checkbox" name="several"{% if f.several %} checked{% endif %}> Several models on one camera
+     need <code>[bench] ae3_dfu_serial</code>, even a /rom-models card, which writes nothing)</span></td></tr>
+  <tr><th>/rom models</th><td><label>Or, N6 or AE3: models already in its /rom, one name per line (a vendor's, such as yolov8n_192.tflite; on the AE3 the earlier work's stage1 files): timed with no write at all<br>
+     <textarea name="rom_models" rows="2" cols="80">{{ f.rom_models }}</textarea></label></td></tr>
+  <tr><th>ROMFS0 image</th><td><label>Or, N6 only: a whole ROMFS0 image to write instead of building one (OpenMV's stock <code>romfs0.img</code>, under the data folder); the /rom models above are then timed in it, and the card ends with the backup restored (D82f)<br>
+     <input name="romfs_image" size="80" value="{{ f.romfs_image }}"></label></td></tr>
+  <tr><th>Several</th><td><label><input type="checkbox" name="several"{% if f.several %} checked{% endif %}> Several models on one camera
      (2 or 3 model files, S7 bite 6): each window loads them together in one script, every model in memory at once,
      and reads the peak memory; if they do not fit, it loads, runs and unloads them one after the other in one script,
-     timed as a whole. The plain script only</label></p>
-  <p><label><input type="checkbox" name="csi_first"{% if f.csi_first %} checked{% endif %}> CSI first (N6): before
-     ml.Model, set the camera up and take one snapshot, as the earlier work's deploy_probe.py did; the input stays the seeded image (D83c)</label></p>
-  <p><label><input type="checkbox" name="per_stage"{% if f.per_stage %} checked{% endif %}> Per stage (N6 or AE3, for
+     timed as a whole. The plain script only</label></td></tr>
+  <tr><th>CSI first</th><td><label><input type="checkbox" name="csi_first"{% if f.csi_first %} checked{% endif %}> CSI first (N6): before
+     ml.Model, set the camera up and take one snapshot, as the earlier work's deploy_probe.py did; the input stays the seeded image (D83c)</label></td></tr>
+  <tr><th>Per stage</th><td><label><input type="checkbox" name="per_stage"{% if f.per_stage %} checked{% endif %}> Per stage (N6 or AE3, for
     diagnosis): one mpremote session per timing stage, so a hang is pinned to its stage. Without it the card times in
-    one exec, every stage in one session as the earlier work's deploy_probe.py ran (the default, D83f)</label></p>
-  <p><label>End (AE3, /flash, one exec; the session-hang probe's Q3) <select name="end_in_exec">
+    one exec, every stage in one session as the earlier work's deploy_probe.py ran (the default, D83f)</label></td></tr>
+  <tr><th>End</th><td><label>End (AE3, /flash, one exec; the session-hang probe's Q3) <select name="end_in_exec">
     <option value=""{% if not f.end_in_exec %} selected{% endif %}>the default: in the last exec where it can be</option>
     <option value="on"{% if f.end_in_exec == "on" %} selected{% endif %}>in the last exec</option>
     <option value="off"{% if f.end_in_exec == "off" %} selected{% endif %}>in a new session after the windows</option></select></label>
     <span class="hint">In the last exec, the last timing also removes our file, lists /flash and resets the AE3 inside the
     same exec, so no new session opens after model work. It is one extra window, the end window, timed and shown apart and
     never in the median (it runs about 0.44 ms faster, QE 12). Not with short sessions after the windows or with "free the
-    model first": there the default is a new session.</span></p>
-  <p><label>Short sessions (AE3, /flash, one exec; the probe's Q0/Q1) <input name="probe_sessions" size="3"
+    model first": there the default is a new session.</span></td></tr>
+  <tr><th>Short sessions</th><td><label>Short sessions (AE3, /flash, one exec; the probe's Q0/Q1) <input name="probe_sessions" size="3"
     value="{{ f.probe_sessions or "" }}"> new soft-resetting sessions (1-30), each asking only the board type, run
     <select name="probe_when"><option value="after"{% if f.probe_when != "before" %} selected{% endif %}>after the windows (Q1)</option>
     <option value="before"{% if f.probe_when == "before" %} selected{% endif %}>before any model work (Q0)</option></select>;
-    the first that does not answer stops the card</label></p>
-  <p><label><input type="checkbox" name="each_inference"{% if f.each_inference %} checked{% endif %}> Each inference
+    the first that does not answer stops the card</label></td></tr>
+  <tr><th>Each inference</th><td><label><input type="checkbox" name="each_inference"{% if f.each_inference %} checked{% endif %}> Each inference
     kept: every inference's time is kept on the board, and each window adds p50, p95, p99 and how many took over
-    2 × its median. Off by default; on a camera it is a diagnostic until its overhead is measured on a rig card</label></p>
-  <p><label><input type="checkbox" name="input" value="images"{% if f.input == "images" %} checked{% endif %}> Real images
+    2 × its median. Off by default; on a camera it is a diagnostic until its overhead is measured on a rig card</label></td></tr>
+  <tr><th>Real images</th><td><label><input type="checkbox" name="input" value="images"{% if f.input == "images" %} checked{% endif %}> Real images
     after the windows (D116): Urchinbot's
     <select name="images_split">{% for sp in ("test", "valid", "train") %}<option{% if f.images_split == sp %} selected{% endif %}>{{ sp }}</option>{% endfor %}</select>
     split, the first <input name="images_n" type="number" min="1" max="200" value="{{ f.images_n or 20 }}"> images,
     (Urchinbot's own test split by default, not your frames), each prepared as the evaluate job does (its model's eval scale and tiles) and sent through each model file; the raw
     outputs come back to the laptop. Public images only: nothing outside <code>outside_data_dir</code> is sent, and the
-    model files must be models trained here.</label></p>
-  <p><label><input type="checkbox" name="free_first"{% if f.free_first %} checked{% endif %}> Free the model first (the
-    probe's Q2): each window's exec ends with del m; gc.collect() before its session closes</label></p>
-  <p><label><input type="checkbox" name="restore_only"{% if f.restore_only %} checked{% endif %}> Restore only (N6 or AE3): put
+    model files must be models trained here.</label></td></tr>
+  <tr><th>Free first</th><td><label><input type="checkbox" name="free_first"{% if f.free_first %} checked{% endif %}> Free the model first (the
+    probe's Q2): each window's exec ends with del m; gc.collect() before its session closes</label></td></tr>
+  <tr><th>Restore only</th><td><label><input type="checkbox" name="restore_only"{% if f.restore_only %} checked{% endif %}> Restore only (N6 or AE3): put
      ROMFS0 back, read it back, boot and list /rom; no models, nothing timed. The AE3's target is always the rig backup</label>
      <label>to <select name="restore_to"><option value="stock"{% if f.restore_to != "backup" %} selected{% endif %}>the stock v5.0.1 image (D82g)</option>
-     <option value="backup"{% if f.restore_to == "backup" %} selected{% endif %}>the rig backup (the October state)</option></select></label></p>
-  <p><label><input type="checkbox" name="power_cycle"{% if f.power_cycle %} checked{% endif %}> Power cycle the rig (Pi
+     <option value="backup"{% if f.restore_to == "backup" %} selected{% endif %}>the rig backup (the October state)</option></select></label></td></tr>
+  <tr><th>Power cycle</th><td><label><input type="checkbox" name="power_cycle"{% if f.power_cycle %} checked{% endif %}> Power cycle the rig (Pi
     board, no models): the UPS's wake time set to 2 minutes (not saved), the Pi shut down, then its boot, services and both
-    cameras checked; both cameras lose power too. Logged in the rig log (Nick, 2026-11-28: a tool for future sessions)</label></p>
-  <p><label><input type="checkbox" name="meter_check"{% if f.meter_check %} checked{% endif %}> Known-load check of the
+    cameras checked; both cameras lose power too. Logged in the rig log (Nick, 2026-11-28: a tool for future sessions)</label></td></tr>
+  <tr><th>Meter check</th><td><label><input type="checkbox" name="meter_check"{% if f.meter_check %} checked{% endif %}> Known-load check of the
     unit's meter on this board's channel (no models; D86): the load attached is <input name="load_what" size="40"
     value="{{ f.load_what }}" placeholder="e.g. a 10 ohm 1 % resistor on the 5 V supply"></label>
     <label>its expected mW comes from <input name="load_source" size="40" value="{{ f.load_source }}"
@@ -96,20 +100,21 @@
     <label>± <input name="tolerance_pct" type="number" step="any" min="0.1" max="50" value="{{ f.tolerance_pct or 5 }}"> %</label>
     <label>for <input name="check_s" type="number" step="any" min="1" max="600" value="{{ f.check_s or 10 }}"> s</label>
     <br><span class="hint">A pass is saved and makes later runs on that channel "validated"; a fail is saved too. On a real
-    unit the load is attached by hand, a hardware step: the card says who attaches it (Nick) and when, and its review checks that.</span></p>
-  <p><label>Windows (at least {{ min_windows }}) <input name="windows" type="number" min="{{ min_windows }}" value="{{ f.windows }}"></label>
+    unit the load is attached by hand, a hardware step: the card says who attaches it (Nick) and when, and its review checks that.</span></td></tr>
+  <tr><th>Windows</th><td><label>Windows (at least {{ min_windows }}) <input name="windows" type="number" min="{{ min_windows }}" value="{{ f.windows }}"></label>
      <label>N per window <input name="n" type="number" min="1" value="{{ f.n }}"></label>
      <label>Threads (Pi board only) <input name="threads" type="number" min="1" max="4" value="{{ f.threads }}"></label>
-     <label>Cost, minutes on the rig <input name="cost_minutes" type="number" min="1" value="{{ f.cost_minutes }}" required></label></p>
-  <p class="hint">Frames: one seeded synthetic image at each model's input size, sent as a file (D83); on the N6 and the
+     <label>Cost, minutes on the rig <input name="cost_minutes" type="number" min="1" value="{{ f.cost_minutes }}" required></label></td></tr>
+  <tr><th>Frames</th><td>Frames: one seeded synthetic image at each model's input size, sent as a file (D83); on the N6 and the
      AE3, made on the board from seed 0 and checked by its sha256 (D83a). Every N6 card ends with ROMFS0 put back from the
      backup. An AE3 card copies each model to /flash as <code>nb_&lt;name&gt;.tflite</code> (only under the AE3's free heap) and
      ends with those files removed and a hard reset; on the ROMFS0 route it ends with the backup's ROMFS0 put back and
-     read back, then a hard reset.</p>
-  <p><label>Metric<br><textarea name="metric" rows="2" cols="80">{{ f.metric }}</textarea></label></p>
-  <p><label>Pass bar<br><textarea name="pass_bar" rows="2" cols="80" required>{{ f.pass_bar }}</textarea></label></p>
-  <p><label>Stop rules, one per line (a card for a real unit keeps "RESTORE.md matches the rig log", D87)<br><textarea name="stop_rules" rows="5" cols="80">{{ f.stop_rules }}</textarea></label></p>
-  <p><label>Written by <input name="written_by" value="{{ f.written_by }}" required></label></p>
+     read back, then a hard reset.</td></tr>
+  <tr><th>Metric</th><td><label><textarea name="metric" rows="2" cols="80">{{ f.metric }}</textarea></label></td></tr>
+  <tr><th>Pass bar</th><td><label><textarea name="pass_bar" rows="2" cols="80" required>{{ f.pass_bar }}</textarea></label></td></tr>
+  <tr><th>Stop rules</th><td><label>One per line (a card for a real unit keeps "RESTORE.md matches the rig log", D87)<br><textarea name="stop_rules" rows="5" cols="80">{{ f.stop_rules }}</textarea></label></td></tr>
+  <tr><th>Written by</th><td><label><input name="written_by" value="{{ f.written_by }}" required></label></td></tr>
+</tbody></table>
   <button>Save the card</button>
 </form>
 {% endblock %}

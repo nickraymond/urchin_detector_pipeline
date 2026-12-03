@@ -35,9 +35,10 @@ WAIT_S, EVERY_S = 600.0, 60.0   # ssh tried once a minute for up to 10 minutes
 SERVICES = ("lifepo4wered-daemon", "field-power-log", "video-review", "workbench")
 CLI = "lifepo4wered-cli"
 POWER_REFUSED = "power_refused"     # a stop rule: the UPS's state does not allow a cycle; nothing was done
-NOT_BACK = ("the Pi did not answer ssh within 10 minutes. First check whether ssh stops at the Tailscale browser check "
-            "(then the Pi is up: the lead asks Nick to pass it). Otherwise only the LiFePO4wered's button brings it "
-            "back (Nick). Laptop jobs are not affected")
+NOT_BACK = ("the Pi did not answer ssh (plain LAN ssh to its nereusNNN.local name) within 10 minutes. First check that "
+            "the laptop is on the rig's network and that the .local name resolves (then the Pi may be up: the lead "
+            "checks the network). Otherwise only the LiFePO4wered's button brings it back (Nick). Laptop jobs are not "
+            "affected")
 
 
 def parse_get(text: str) -> dict:

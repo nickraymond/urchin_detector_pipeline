@@ -62,7 +62,7 @@ def test_a_pi_that_does_not_come_back_says_what_next(tmp_path):
     rig = power.FakeRig(back_after=None)
     with pytest.raises(BoardError) as e:
         cycle(tmp_path, rig)
-    assert e.value.stop == NO_ANSWER and "Tailscale" in str(e.value) and "button" in str(e.value)
+    assert e.value.stop == NO_ANSWER and ".local" in str(e.value) and "Tailscale" not in str(e.value) and "button" in str(e.value)
     assert len((tmp_path / "run" / "power_wait.txt").read_text().splitlines()) == 10       # once a minute, 10 min
 
 
