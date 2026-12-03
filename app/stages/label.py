@@ -310,7 +310,7 @@ def labeled_frames(folder: Path, files: list[str]) -> list[tuple[str, int]]:
 
 def unit_colour(unit: dict) -> str:
     """A group's masks have no class until tagged: grey (D22 rule 7); else the class colour."""
-    return classes.UNTAGGED_COLOUR if unit["group"] else classes.colour(next(iter(unit["classes"])))
+    return classes.UNTAGGED_COLOUR if unit["group"] else (unit.get("colour") or classes.colour(next(iter(unit["classes"]))))
 
 
 def overlay(folder: Path, frame: str, units: list[dict], hidden: set[str],
@@ -408,6 +408,6 @@ def class_map_layer(raw: dict, class_list: list[dict], size: tuple[int, int]):
         size, Image.NEAREST))
     lut = np.zeros((256, 4), np.uint8)
     for c in class_list:
-        lut[c["id"]] = (*ImageColor.getrgb(classes.colour(c["id"])), 140)
+        lut[c["id"]] = (*ImageColor.getrgb(classes.colour(c["id"], [c])), 140)
     lut[overlap.UNTAGGED] = (*ImageColor.getrgb(classes.UNTAGGED_COLOUR), 140)
     return Image.fromarray(lut[small], "RGBA")

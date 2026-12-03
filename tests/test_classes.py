@@ -44,7 +44,7 @@ def test_urchins_are_one_run_unit_with_one_prompt():
     units = classes.run_units(classes.parse(DEFAULT)["classes"])
     urchin = units[0]
     assert urchin == {"key": "urchin", "group": True, "kind": "object", "prompts": ["urchin"],
-                      "classes": {1: "purple urchin", 2: "red urchin", 10: "black urchin"}}
+                      "classes": {1: "purple urchin", 2: "red urchin", 10: "black urchin"}, "colour": None}
     assert len(units) == 8 and all(not u["group"] for u in units[1:])
 
 
@@ -75,7 +75,7 @@ def test_yaml_syntax_error_names_the_line():
     ("{id: 6, name: fish,", "{id: 0, name: fish,", "0 means unknown"),
     ("{id: 6, name: fish,", "{id: 6, name: Kelp,", "is used twice"),
     ("prompts: [fish]}", "prompts: []}", "prompts must be a list"),
-    ("prompts: [fish]}", "prompts: [fish], colour: red}", "unknown key 'colour'"),
+    ("prompts: [fish]}", "prompts: [fish], colour: red}", "colour must be like"),   # D125l: '#rrggbb' only
     ("confidence: 0.4", "confidence: 1.5", "confidence must be"),
     ("tile_px: 1008", "tile_pix: 1008", "unknown setting 'tile_pix'"),
     ("{id: 6, name: fish, kind: object, prompts: [fish]}",

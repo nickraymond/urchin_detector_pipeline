@@ -382,3 +382,7 @@ section.picker ul.subfolders { columns: 3; margin: 6px 0; }
 #sam-class-table tfoot td { font-weight: 600; }
 #sam-class-table th:nth-child(-n+2), #sam-class-table td:nth-child(-n+2) { text-align: left; }
 #sam-class-table th:last-child, #sam-class-table td:last-child { text-align: right; }
+/* D125l: the class colour square is a colour picker */
+input.cf-colour { width: 22px; height: 22px; padding: 0; border: 1px solid var(--rule); background: none; cursor: pointer; }
+input.cf-colour::-webkit-color-swatch-wrapper { padding: 0; }
+input.cf-colour::-webkit-color-swatch { border: 0; }

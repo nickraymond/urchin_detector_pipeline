@@ -720,7 +720,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "box_threshold": screen_videos.BOX_THRESHOLD, "n_frames": n_frames,
                 "extract": extract_job(cfg, info),
                 "job": job_view(jobctl(cfg).latest("screen", str(info["folder"]))),
-                "colours": {c["id"]: classes.colour(c["id"]) for c in cl}, "picker": picker})
+                "colours": {c["id"]: classes.colour(c["id"], [c]) for c in cl}, "picker": picker})
         return with_project(request, name, work)
 
     def included_videos(info, conn) -> list[dict]:
@@ -745,7 +745,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "n_big": sum(r["big"] for r in rows),
                 "names": {p: c["name"] for c in reversed(review_classes(info) or [])
                           if c["kind"] == "object" for p in c["prompts"]},
-                "colours": {p: classes.colour(c["id"]) for c in reversed(review_classes(info) or [])
+                "colours": {p: classes.colour(c["id"], [c]) for c in reversed(review_classes(info) or [])
                             if c["kind"] == "object" for p in c["prompts"]}})
         return with_project(request, name, work)
 
@@ -1321,7 +1321,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "used": {str(k): v for k, v in cls["used"].items()},
                 "next_id": max(ids) + 1, "kinds": list(classes.KINDS),
                 "models": list(classes.MODELS), "untagged": classes.UNTAGGED_COLOUR,
-                "palette": classes.PALETTE, "save": f"/p/{info['name']}/labeling/classes/form"}
+                "palette": classes.PALETTE, "brand": classes.BRAND, "save": f"/p/{info['name']}/labeling/classes/form"}
 
     def classes_page_for(request, cfg, info, text=None, errors=None, note="", error="", status=200):
         """Nick 2026-12-01 (OWL_FLOW_SPEC step 1): classes on their own page, before videos, with saved sets."""
@@ -1379,7 +1379,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         if text is not None:  # a refused save: show what was typed, with its problems
             cls = {**cls, "text": text, "errors": errors or []}
         data = cls["data"]
-        rows = [{**c, "colour": classes.colour(c["id"])} for c in data["classes"]] if data else []
+        rows = [{**c, "colour": classes.colour(c["id"], [c])} for c in data["classes"]] if data else []
         ids = [c["id"] for c in rows] + list(cls["used"]) + [0]
         units = classes.run_units(data["classes"]) if data else []
         prev = label.read_preview(info["folder"])
@@ -1553,7 +1553,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "missing_types": classes.missing_types(info["folder"], cl) if cl else [],
                 "todo": todo, "any_frames": any_frames,
                 "totals": review_labels.totals(info["folder"], conn, cl) if cl else [],
-                "colours": {c["id"]: classes.colour(c["id"]) for c in cl or []}})
+                "colours": {c["id"]: classes.colour(c["id"], [c]) for c in cl or []}})
         return with_project(request, name, work)
 
     @app.post("/p/{name}/labels/add-type")
