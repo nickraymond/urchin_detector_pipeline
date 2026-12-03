@@ -1346,7 +1346,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         files = label.frames_to_label(conn)
         estimate = label.read_estimate(info["folder"])
         try:
-            plan = (label.run_plan(info["folder"], files, units, data["settings"], prev,
+            plan = (label.run_plan(info["folder"], files, sam_results.active_units(info["folder"], units), data["settings"], prev,
                                    estimate)
                     if data else None)
         except ValueError:
@@ -1658,7 +1658,8 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         if estimate:   # D35: 1 warm-up + 5 frames spread over the frames Run would label
             cls = classes.ensure(info["folder"])
             work = label.frames_with_work(info["folder"], files,
-                                          classes.run_units(cls["classes"]), cls["settings"])
+                                          sam_results.active_units(info["folder"], classes.run_units(cls["classes"])),
+                                          cls["settings"])
             if not work:
                 return "Nothing to estimate: every class is current on every kept frame."
             picks = label.estimate_frames(work)
@@ -1702,15 +1703,26 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         return with_project(request, name, work)
 
     @app.post("/p/{name}/labeling/sources")
-    def labeling_sources(request: Request, name: str, owl_boxes: str = Form(""), text: str = Form("")):
+    async def labeling_sources(request: Request, name: str):
         """The SAM page's two ticks (D125 step 5): prompt SAM with OWL boxes, text prompts or both. Refused while a
         SAM job is queued or running (its frames would mix both settings) and with both off."""
+        form = await request.form()
+        owl_boxes, text = form.get("owl_boxes", ""), form.get("text", "")
+        ticked = set(form.getlist("cls")) if form.get("classes_form") else None   # D125h: classes to mask
+
         def work(cfg, info, conn):
             if sam_busy(cfg, info):
                 note = "Not changed: a SAM job is queued or running."
             else:
                 try:
-                    sam_results.save_sources(info["folder"], bool(owl_boxes), bool(text))
+                    skip = None
+                    if ticked is not None:
+                        data = classes.read(info["folder"])["data"]
+                        keys = [u["key"] for u in classes.run_units(data["classes"])] if data else []
+                        skip = [k for k in keys if k not in ticked]
+                        if keys and len(skip) == len(keys):
+                            raise ValueError("Tick at least one class.")
+                    sam_results.save_sources(info["folder"], bool(owl_boxes), bool(text), skip)
                     note = ""
                 except ValueError as e:
                     note = f"Not changed: {e}"

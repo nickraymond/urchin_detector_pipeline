@@ -72,7 +72,7 @@ def test_the_sam_page_ticks(tmp_path):
     (folder / "screen" / code / "stills.jsonl").write_text(json.dumps(
         {"w": 3, "t": 7.5, "status": "screened", "scores": {}, "boxes": [["urchin", 0.5, [0.1, 0.1, 0.2, 0.2]]]}) + "\n")
     frame = f"Example-Reef-25-10-16-1130-A-c1_{code}_7500.jpg"
-    assert results.sources(folder) == {"owl_boxes": True, "text": True}       # no file: both on
+    assert results.sources(folder) == {"owl_boxes": True, "text": True, "skip": []}       # no file: both on
     both = results.frame_settings(folder, frame, SETTINGS)
     results.save_sources(folder, True, False)
     boxes_only = results.frame_settings(folder, frame, SETTINGS)
@@ -85,9 +85,9 @@ def test_the_sam_page_ticks(tmp_path):
     import pytest
     with pytest.raises(ValueError):
         results.save_sources(folder, False, False)
-    assert results.sources(folder) == {"owl_boxes": False, "text": True}       # the refused save wrote nothing
+    assert results.sources(folder) == {"owl_boxes": False, "text": True, "skip": []}       # the refused save wrote nothing
     (folder / results.SOURCES_FILE).write_text("{bad")
-    assert results.sources(folder) == {"owl_boxes": True, "text": True}       # damaged: both on
+    assert results.sources(folder) == {"owl_boxes": True, "text": True, "skip": []}       # damaged: both on
 
 
 def test_the_ticks_on_the_sam_page(tmp_path):
@@ -97,6 +97,24 @@ def test_the_ticks_on_the_sam_page(tmp_path):
     assert 'name="owl_boxes" value="1"' in page and page.count("checked") >= 2
     r = client.post("/p/p/labeling/sources", data={"owl_boxes": "1"}, follow_redirects=False)
     assert r.status_code == 303 and "note" not in r.headers["location"]
-    assert results.sources(folder) == {"owl_boxes": True, "text": False}
+    assert results.sources(folder) == {"owl_boxes": True, "text": False, "skip": []}
     r = client.post("/p/p/labeling/sources", data={}, follow_redirects=False)       # both off: refused
     assert "Not+changed" in r.headers["location"] and results.sources(folder)["owl_boxes"] is True
+
+
+def test_classes_to_mask_ticks_limit_the_run(tmp_path):
+    """D125h (flow mock v5): an unticked class is left out of SAM runs and the Run plan; none ticked is refused."""
+    from tests.test_class_form import start
+    client, folder = start(tmp_path)
+    page = client.get("/p/p/labeling").text
+    assert "<h1>Frames + SAM</h1>" in page and 'id="sam-classes"' in page and ">Run SAM</button>" in page
+    keys = [u["key"] for u in classes.run_units(classes.read(folder)["data"]["classes"])]
+    r = client.post("/p/p/labeling/sources", data={"classes_form": "1", "owl_boxes": "1", "text": "1", "cls": keys[:2]},
+                    follow_redirects=False)
+    assert "note" not in r.headers["location"]
+    assert results.sources(folder)["skip"] == sorted(keys[2:])
+    assert [u["key"] for u in results.active_units(folder, classes.run_units(classes.read(folder)["data"]["classes"]))] == keys[:2]
+    r = client.post("/p/p/labeling/sources", data={"classes_form": "1", "owl_boxes": "1", "text": "1"}, follow_redirects=False)
+    assert "Not+changed" in r.headers["location"]                     # none ticked
+    r = client.post("/p/p/labeling/sources", data={"owl_boxes": "1"}, follow_redirects=False)   # the prompt ticks keep skip
+    assert results.sources(folder)["skip"] == sorted(keys[2:])
