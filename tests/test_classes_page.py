@@ -131,3 +131,19 @@ def test_a_class_keeps_the_colour_picked_for_it(tmp_path):
     bad = {**body, "classes": [{**c, "colour": "red"} for c in body["classes"]]}
     r = client.post("/p/p/labeling/classes/form?check=1", json=bad)
     assert r.status_code == 400 and "colour must be like" in r.text
+
+
+def test_the_form_check_never_saves_on_the_classes_page(tmp_path):
+    """QE-style guard found by builder 14: with ?set=… in the save URL, the live check must still only check."""
+    import json
+    from pathlib import Path
+    client, folder = make_project(tmp_path, 1)
+    client.post("/p/p/classes/sets/load", data={"set_name": "Reef Check simplified"})
+    form = json.loads(client.get("/p/p/classes").text.split('id="class-form-data">')[1].split("</script>")[0])
+    js = (Path(__file__).parents[1] / "app" / "web" / "static" / "classform.js").read_text()
+    assert 'F.save + (F.save.includes("?") ? "&" : "?") + "check=1"' in js
+    before = (folder / "classes.yaml").read_text()
+    body = {"settings": form["settings"], "classes": form["classes"][:-1]}
+    r = client.post(form["save"] + "&check=1", json=body)
+    assert r.status_code == 200 and (folder / "classes.yaml").read_text() == before
+    assert not (tmp_path / "data" / "class_sets" / "Reef Check simplified.yaml").exists()

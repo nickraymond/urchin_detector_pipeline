@@ -79,7 +79,8 @@
                                           msg: "the app did not answer; is it still running?"}]}));
   }
   function check() {
-    post(F.save + "?check=1").then(r => { errors = r.errors; showErrors(); });
+    // the Classes page's save URL already has ?set=… (D125k): add check=1 to it, never a second "?"
+    post(F.save + (F.save.includes("?") ? "&" : "?") + "check=1").then(r => { errors = r.errors; showErrors(); });
   }
   function save() {
     clearTimeout(timer);
