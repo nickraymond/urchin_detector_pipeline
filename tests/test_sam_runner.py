@@ -227,3 +227,29 @@ def test_an_owl_box_sticking_out_of_its_tile_gets_its_own_region():
     box = ["sea star", 0.6, [590 / W, 390 / H, 1610 / W, 710 / H]]   # centre x 1100: tile 806-1814; x0 590 is outside it
     out = worker.label_frame(FakeBoxPredictor({}), img, [unit], st, boxes=[box])
     assert [d["box"] for d in out["sea star"]["dets"]] == [[600, 400, 1600, 700]]
+    assert out["sea star"]["wide_boxes"] == 1                       # QE nit on 260: counted per class
+
+
+def test_a_box_one_tile_holds_whole_is_prompted_there_only():
+    """QE nit on 263: a box whole in tile A whose centre is also in tile B (where it sticks out) is prompted in A, not
+    again in a region of its own."""
+    from app.sam import worker
+    from tests.fake_sam import FakeBoxPredictor
+
+    class Count(FakeBoxPredictor):
+        n = 0
+
+        def set_image(self, image):
+            Count.n += 1
+            return super().set_image(image)
+
+    W, H = 3000, 1200
+    img = Image.new("RGB", (W, H), (0, 60, 90))
+    ImageDraw.Draw(img).rectangle([850, 400, 949, 499], fill=COLOURS["sea star"])   # in tile 806-1814 whole
+    unit = {"key": "sea star", "group": False, "kind": "object", "prompts": ["sea star"], "classes": {3: "sea star"}}
+    st = {"tile_px": 1008, "tile_overlap": 0.2, "tile_above_px": 2000, "min_mask_area_px": 0, "no_text": True}
+    box = ["sea star", 0.6, [840 / W, 390 / H, 1010 / W, 510 / H]]   # centre x 925: also in tile 0-1008, sticking out
+    tiles_n = len(tiles.tile_grid(W, H, 1008, 0.2))
+    out = worker.label_frame(Count({}), img, [unit], st, boxes=[box])
+    assert out["sea star"]["wide_boxes"] == 0 and Count.n == tiles_n            # no extra region encoded
+    assert [d["box"] for d in out["sea star"]["dets"]] == [[850, 400, 950, 500]]
