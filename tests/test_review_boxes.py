@@ -131,3 +131,31 @@ def test_drop_route_thumbnail_and_a_bad_body(tmp_path, monkeypatch):
     assert client.post(f"/p/p/owl/boxes/still?code={code}&t={t}", json=[1, 2]).status_code == 400
     assert client.post(f"/p/p/owl/boxes/still?code={code}&t={t}", json={"drop": True}).json()["dropped"] is True
     assert "dropped" in client.get("/p/p/owl/boxes").text
+
+
+def test_drop_after_run_owl_rejects_the_made_frame_and_undo_keeps_it(tmp_path, monkeypatch):
+    """D125i (lead 8 on QE 14's PR 244 FAIL): the frame Run OWL made from a dropped still is rejected (moved to
+    rejected/, never erased), so SAM never labels it; Undo brings it back."""
+    import sqlite3
+    from tests.test_screen import code_of, project, status, wait_for
+    client, lib, folder = project(tmp_path, monkeypatch, hook="tests.fake_owl:FakeOwlBoxes")
+    client.post("/p/p/owl/run")
+    assert wait_for(lambda: status(client)["job"].get("state") == "done", 90), status(client)
+    code = code_of(folder)
+    page = client.get("/p/p/owl/boxes").text
+    t = float(page.split('data-t="')[1].split('"')[0])
+    r = client.post(f"/p/p/owl/boxes/still?code={code}&t={t}", json={"drop": True}).json()
+    assert r["frame"]
+
+    def st():
+        conn = sqlite3.connect(folder / "state.sqlite")
+        v = conn.execute("SELECT status FROM frames WHERE file = ?", (r["frame"],)).fetchone()[0]
+        conn.close()
+        return v
+    assert st() == "rejected"
+    from app.stages import label
+    conn = sqlite3.connect(folder / "state.sqlite")
+    assert r["frame"] not in label.frames_to_label(conn)               # SAM never sees it
+    conn.close()
+    client.post(f"/p/p/owl/boxes/still?code={code}&t={t}", json={"uncheck": True})
+    assert st() != "rejected"
