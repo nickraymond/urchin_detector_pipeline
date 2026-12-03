@@ -205,6 +205,11 @@ def test_the_card_page_offers_scoring_and_shows_the_score(site):
     (folder / score.SCORE_NAME).write_text(json.dumps(sc))
     r = client.get(f"/bench/cards/{n}")
     assert r.status_code == 200 and "<td>class 1</td>" in r.text and r.text.count("0.500") == 8
+    del sc["models"]["m"]["figures"]["laptop_int8"]["classes"]["1"]                # QE 14 on 276: one side lacks it
+    sc["models"]["m"]["figures"]["laptop_int8"]["classes"]["2"] = sc["models"]["m"]["figures"]["board"]["classes"]["1"]
+    (folder / score.SCORE_NAME).write_text(json.dumps(sc))
+    r = client.get(f"/bench/cards/{n}")
+    assert r.status_code == 200 and "<td>class 2</td>" in r.text and r.text.count('<td colspan="4" class="hint">—</td>') == 2
     r = client.post(f"/bench/cards/{n}/runs/20261129-000000-card99/score", follow_redirects=False)
     assert r.status_code == 303 and "error" in r.headers["location"]          # another card's run
     assert client.post(f"/bench/cards/{n}/runs/..%2F..%2Fx/score").status_code == 404    # never a path
