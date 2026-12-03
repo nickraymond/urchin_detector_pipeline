@@ -297,7 +297,7 @@ start 2 minutes ahead with "Keep laptop awake" on, wait, read the summary page.
 - [~] SAM page ticks (OWL boxes / text prompts); both on by default (D125b) (combined PR)
 - [x] job bar on every page (UI_BRIEF §1) (PR 237)
 - [x] review module (D125r, Nick 2026-12-03): one grid for Review boxes and Review masks (PR 265), one detail panel (Tab / Shift+Tab, close-up zoom only, SAM score slider, dark grey backdrop; PR 266), Accept's delete count (QE nit, PR 267)
-- [ ] step pages (Nick 2026-12-03, point 5): Videos + OWL and Frames + SAM keep their filters (Sort, Prompts) on a sub-line under the main button, as the review pages
+- [x] step pages (Nick 2026-12-03, point 5; PR 268): Videos + OWL and Frames + SAM keep their filters (Sort, Prompts) on a sub-line under the main button, as the review pages
 
 ### S5 — Review labels and export  `[ ]`
 **Goal:** spec stage 6 and all outputs; the spec's acceptance criteria pass on Nick's videos.
@@ -763,6 +763,8 @@ against the fake board only; the rig test session runs each board's first card a
       Q0-Q2 code: `probe_sessions` k before/after the windows, `free_first`, `sessions.jsonl`; then the cards (the
       lead writes them, QE pre-reviews, Q3 first, cap 2 stalls)
 - [ ] first real card: YOLOX Nano against the earlier 26.4 ms (the lead writes it, QE pre-reviews it)
+- [~] D126: a wedged USB CDC path (b'') gets one USB reset of that board's device and one retry, else a loud stop
+      (agent code + fake-USB tests, builder 15; the rig card is rig test 6's, QE 13)
 - [x] the AE3's undo texts (`/flash` and ROMFS0) set from what the routes really do (QE PR 98 nit 4)
       *(/flash: 5a; ROMFS0: 5b-ii-a, `ae3_board.WRITE_UNDO` and `RESTORE_UNDO`)*
 
