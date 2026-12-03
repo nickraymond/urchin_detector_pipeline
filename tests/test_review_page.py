@@ -309,3 +309,16 @@ def test_masks_found_by_one_source_only_are_to_check_until_reviewed(tmp_path):
     # a decision on the mask (here: its class) clears it
     client.post(f"/p/p/labels/act/{F}", json={"action": "class", "mask_ids": [masks[0]["mask_id"]], "class_id": 3})
     assert client.get(f"/p/p/labels/frame/{F}").json()["to_check"] == []
+
+
+def test_review_opens_on_thumbnails_and_a_frame_can_be_dropped(tmp_path):
+    """Flow mock v5: Review masks + labels opens on a thumbnail grid (masks drawn); × drops a frame (Review frames'
+    D: rejected/, never erased) and Z brings it back."""
+    client, folder = labeled(tmp_path)
+    files = [f"v_aaaaaa_{i}.png" for i in range(2)]
+    page = client.get("/p/p/labels").text
+    assert "<h1>Review masks + labels</h1>" in page and page.count('<div class="tile ') == len(files)
+    assert "labelgrid.js" in page and "/labeling/overlay/" in page
+    r = client.post("/p/p/review/act", json={"file": files[0], "key": "D"})
+    assert r.status_code == 200 and r.json()["status"] == "rejected"
+    assert client.post("/p/p/review/act", json={"file": "", "key": "Z"}).json()["status"] != "rejected"
