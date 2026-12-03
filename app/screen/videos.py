@@ -120,7 +120,7 @@ def empty_samples(folder: Path, videos: list[dict], prompts: list[str], share: f
     for v in videos:
         checked = box_review.read(folder, v["path_code"])
         empty = [s for s in index.read_stills(folder, v["path_code"])
-                 if s.get("status") == "screened" and "boxes" in s
+                 if s.get("status") == "screened" and "boxes" in s and not box_review.is_dropped(s, checked)
                  and not any(b[0] in want for b in box_review.boxes(s, checked))]
         out += [{"video": v, "t": float(s["t"])} for s in empty[every // 2::every]]
     return out

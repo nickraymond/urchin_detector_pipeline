@@ -51,6 +51,8 @@ def _check(d):
         if not isinstance(v, dict) or not isinstance(v.get("boxes"), list):
             raise ValueError(f"still {k}: expected {{\"boxes\": [...]}}")
         v["boxes"] = [_box(b) for b in v["boxes"]]
+        if not isinstance(v.get("dropped", False), bool):
+            raise ValueError(f"still {k}: dropped must be true or false")
     return d
 
 
@@ -71,7 +73,13 @@ def owl_boxes(still: dict) -> list:
 def boxes(still: dict, checked: dict) -> list:
     """The boxes a still goes on with: its checked list, else OWL's boxes >= BOX_THRESHOLD."""
     c = checked.get(ms(still["t"]))
+    if c is not None and c.get("dropped"):   # dropped on Review boxes: no frame, not an empty example
+        return []
     return list(c["boxes"]) if c is not None else owl_boxes(still)
+
+
+def is_dropped(still: dict, checked: dict) -> bool:
+    return bool((checked.get(ms(still["t"])) or {}).get("dropped"))
 
 
 def save(folder: Path, code: str, t: float, new_boxes: list) -> list:
@@ -85,6 +93,17 @@ def save(folder: Path, code: str, t: float, new_boxes: list) -> list:
     path(folder, code).parent.mkdir(parents=True, exist_ok=True)
     jsonfile.write(path(folder, code), data, _check)
     return cleaned
+
+
+def drop(folder: Path, code: str, t: float) -> None:
+    """Drop a still from the analysis (Review boxes' thumbnails, flow mock v5): no frame is made from it and it is
+    never an empty example. Undo = uncheck."""
+    if not any(s.get("status") == "screened" and ms(s["t"]) == ms(t) for s in index.read_stills(folder, code)):
+        raise ValueError(f"No screened still at {t} s in video {code}.")
+    data = jsonfile.read(path(folder, code), _check) or {"stills": {}}
+    data.setdefault("stills", {})[ms(t)] = {"boxes": [], "dropped": True}
+    path(folder, code).parent.mkdir(parents=True, exist_ok=True)
+    jsonfile.write(path(folder, code), data, _check)
 
 
 def uncheck(folder: Path, code: str, t: float) -> None:
@@ -106,14 +125,21 @@ def stills(folder: Path, videos: list[dict], prompts: list[str], cls: str = "", 
             if s.get("status") != "screened":
                 continue
             bx = [b for b in boxes(s, checked) if b[0] in want]
-            if not bx or (cls and not any(b[0] == cls for b in bx)):
+            dropped = is_dropped(s, checked)
+            if dropped:   # shown greyed with Undo, unless a class filter is on
+                if cls:
+                    continue
+                own = [b for b in owl_boxes(s) if b[0] in want]
+                if not own:
+                    continue
+            elif not bx or (cls and not any(b[0] == cls for b in bx)):
                 continue
             per = {}
             for b in bx:
                 per[b[0]] = per.get(b[0], 0) + 1
             out.append({"code": code, "video": Path(v["path"]).name, "t": float(s["t"]), "n": len(bx),
                         "per": per, "checked": ms(s["t"]) in checked,
-                        "big": len(bx) - len(prompt_boxes(bx))})
+                        "big": len(bx) - len(prompt_boxes(bx)), "dropped": dropped, "boxes": bx})
     key = {"most": lambda r: (-r["n"], r["video"], r["t"]), "fewest": lambda r: (r["n"], r["video"], r["t"]),
            "name": lambda r: (r["video"], r["t"])}[order if order in ORDERS else "most"]
     return sorted(out, key=key)

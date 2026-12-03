@@ -64,7 +64,7 @@ def test_the_page_and_the_still_api(tmp_path, monkeypatch):
     code = code_of(folder)
     page = client.get("/p/p/owl/boxes").text
     assert "<h1>Review boxes</h1>" in page and "to check" in page
-    n = page.count("<tr data-code=")
+    n = page.count('<div class="tile ')
     assert n and f"{n} stills · {n} to check" in page
     assert 'href="/p/p/owl/boxes">Review</a>' in client.get("/p/p/owl").text
     t = float(page.split('data-t="')[1].split('"')[0])
@@ -78,7 +78,7 @@ def test_the_page_and_the_still_api(tmp_path, monkeypatch):
     img = client.get(f"/p/p/owl/boxes/image?code={code}&t={t}")
     assert img.status_code == 200 and img.content[:2] == b"\xff\xd8"                     # the still, a JPEG
     assert client.get(f"/p/p/owl/boxes/image?code={code}&t={t + 0.123}").status_code == 404   # not a still
-    assert 'id="viewer"' in page and "reviewboxes.js" in page and 'data-i="0">Open' in page
+    assert 'id="viewer"' in page and "reviewboxes.js" in page and 'data-i="0"' in page and "&w=320" in page
     client.post(f"/p/p/owl/boxes/still?code={code}&t={t}", json={"uncheck": True})
     assert f"{n} to check" in client.get("/p/p/owl/boxes").text
 
@@ -98,3 +98,36 @@ def test_a_box_edit_after_sam_makes_only_that_class_stale(tmp_path):
     assert key("urchin") == before["urchin"] and key("sea star") != before["sea star"]   # only the moved class
     box_review.save(tmp_path, CODE, 2.5, [])                      # checked to zero boxes: back to text only
     assert results.frame_settings(tmp_path, frame, st) == st
+
+
+
+def test_drop_a_still_from_the_thumbnails(tmp_path, monkeypatch):
+    """Flow mock v5: a still dropped on the thumbnails makes no frame and is never an empty example; Undo restores."""
+    vids = screened(tmp_path, [
+        {"t": 2.5, "boxes": [["urchin", 0.6, [0.1, 0.1, 0.2, 0.2]]]},
+        {"t": 5.0, "boxes": [["urchin", 0.7, [0.3, 0.3, 0.4, 0.4]]]}])
+    box_review.drop(tmp_path, CODE, 2.5)
+    assert [s["t"] for s in videos.frame_samples(tmp_path, vids, ["urchin"])] == [5.0]
+    assert videos.boxes_for_frame(tmp_path, f"x_{CODE}_2500.jpg") == []
+    assert all(s["t"] != 2.5 for s in videos.empty_samples(tmp_path, vids, ["urchin"], share=1.0))
+    rows = {r["t"]: r for r in box_review.stills(tmp_path, vids, ["urchin"])}
+    assert rows[2.5]["dropped"] and rows[2.5]["checked"] and not rows[5.0]["dropped"]
+    box_review.uncheck(tmp_path, CODE, 2.5)
+    assert len(videos.frame_samples(tmp_path, vids, ["urchin"])) == 2
+
+
+def test_drop_route_thumbnail_and_a_bad_body(tmp_path, monkeypatch):
+    from PIL import Image
+    import io
+    from tests.test_screen import code_of, project, status, wait_for
+    client, lib, folder = project(tmp_path, monkeypatch, hook="tests.fake_owl:FakeOwlBoxes")
+    client.post("/p/p/owl/run")
+    assert wait_for(lambda: status(client)["job"].get("state") == "done", 60), status(client)
+    code = code_of(folder)
+    page = client.get("/p/p/owl/boxes").text
+    t = float(page.split('data-t="')[1].split('"')[0])
+    small = client.get(f"/p/p/owl/boxes/image?code={code}&t={t}&w=320")
+    assert small.status_code == 200 and max(Image.open(io.BytesIO(small.content)).size) <= 320
+    assert client.post(f"/p/p/owl/boxes/still?code={code}&t={t}", json=[1, 2]).status_code == 400
+    assert client.post(f"/p/p/owl/boxes/still?code={code}&t={t}", json={"drop": True}).json()["dropped"] is True
+    assert "dropped" in client.get("/p/p/owl/boxes").text

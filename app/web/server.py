@@ -731,7 +731,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         return with_project(request, name, work)
 
     @app.get("/p/{name}/owl/boxes/image")
-    def owl_boxes_image(request: Request, name: str, code: str, t: float):
+    def owl_boxes_image(request: Request, name: str, code: str, t: float, w: int = 0):
         """The still at full size from the original video (read only), for the viewer; only a screened still
         of an added video, cached in owl_review/img/ (so a web page cannot make the app decode any time)."""
         def work(cfg, info, conn):
@@ -750,6 +750,16 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 tmp = out.with_name(out.stem + ".tmp.jpg")
                 im.save(tmp, quality=90)
                 os.replace(tmp, out)
+            if w == 320:   # the thumbnail grid (flow mock v5): a small copy, cached beside the full one
+                small = out.with_name(out.stem + "_320.jpg")
+                if not small.is_file():
+                    from PIL import Image
+                    with Image.open(out) as im:
+                        im.thumbnail((320, 320))
+                        tmp = small.with_name(small.stem + ".tmp.jpg")
+                        im.save(tmp, quality=80)
+                    os.replace(tmp, small)
+                return FileResponse(small, media_type="image/jpeg")
             return FileResponse(out, media_type="image/jpeg")
         return with_project(request, name, work)
 
@@ -758,9 +768,14 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         """Accept a still: body {"boxes": [[prompt, score, [x0, y0, x1, y1]], ...]} (fractions); {"uncheck": true}
         puts it back to OWL's boxes."""
         body = await request.json()
+        if not isinstance(body, dict):   # QE nit on PR 236: a non-object body is a 400, not a 500
+            return JSONResponse({"error": "expected a JSON object"}, 400)
 
         def work(cfg, info, conn):
             try:
+                if body.get("drop"):
+                    box_review.drop(info["folder"], code, t)
+                    return JSONResponse({"checked": True, "dropped": True})
                 if body.get("uncheck"):
                     box_review.uncheck(info["folder"], code, t)
                     return JSONResponse({"checked": False})
