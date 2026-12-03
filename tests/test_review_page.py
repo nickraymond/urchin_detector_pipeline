@@ -369,3 +369,11 @@ def test_frames_sam_review_line_counts_masks_to_check(tmp_path):
     assert f'<span id="sam-to-check">{len(want)} masks to check</span>' in page and len(want) == 2
     client.post(f"/p/p/labels/act/{F}", json={"action": "class", "mask_ids": [want[0]], "class_id": 3})
     assert '<span id="sam-to-check">1 mask to check</span>' in client.get("/p/p/labeling").text
+
+
+def test_accept_updates_the_thumbnail_tile():
+    """Nick 2026-12-03: after Accept in the detail view the grid tile kept saying "to do"; labelreview.js now updates
+    the tile (class done, status "accepted") as well as the list row."""
+    from pathlib import Path
+    js = (Path(__file__).parents[1] / "app" / "web" / "static" / "labelreview.js").read_text()
+    assert "#label-grid .tile[data-file=" in js and 'tile.classList.toggle("done", st.accepted)' in js
