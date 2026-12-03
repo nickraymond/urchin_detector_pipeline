@@ -34,7 +34,7 @@
   <label title="Off: frames with OWL boxes use boxes only; other frames always use text"><input type="checkbox" name="text" value="1" onchange="this.form.submit()" data-job-lock="queued running pausing" {% if sources.text %}checked{% endif %} {% if job.active %}disabled{% endif %}> Text</label>
 </form>
 <div class="band end"><div class="run row" id="sam-review"><a class="button primary{% if not labeled.total %} off{% endif %}" href="/p/{{ info.name }}/labels">Review</a>
-  <span class="est">{% if labeled.total %}{{ labeled.total }} of {{ labeled.kept }} frames labeled · masks and labels to review{% else %}run SAM first{% endif %}</span></div></div>
+  <span class="est">{% if labeled.total %}{{ labeled.total }} of {{ labeled.kept }} frames labeled{% if to_check %} · <span id="sam-to-check">{{ to_check }} mask{{ "s" if to_check != 1 }} to check</span>{% endif %}{% else %}run SAM first{% endif %}</span></div></div>
 {% if note %}<p class="totals">{{ note }}</p>{% endif %}
 
 <h2 id="run">Time</h2>

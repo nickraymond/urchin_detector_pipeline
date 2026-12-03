@@ -247,6 +247,26 @@ def to_check_count(folder: Path, conn, frame: str, class_list: list[dict]) -> in
     return sum(1 for o in state.final(folder, conn, frame, class_list)["objects"] if o["to_check"])
 
 
+def to_check_total(folder: Path, conn, frames: list[str], class_list: list[dict]) -> int:
+    """Handoff item (flow mock v5: Review with what is left beside it): masks to check on these frames, as
+    to_check_count counts them. A frame whose sam_raw holds no unreviewed text- or box-only mask is skipped without
+    the overlap rules (most frames), so the SAM page stays quick."""
+    total = 0
+    for f in frames:
+        try:
+            raw = results.read(folder, f)
+        except ValueError:
+            continue
+        if not raw or not any(m.get("source") in ("text", "box") and not m.get("reviewed")
+                              for u in raw.get("units", {}).values() for m in u.get("masks", [])):
+            continue
+        try:
+            total += to_check_count(folder, conn, f, class_list)
+        except state.ReviewError:
+            continue
+    return total
+
+
 def filter_order(folder: Path, conn, class_list: list[dict], has: list[int], order: str = "") -> list[dict]:
     """Nick, 2026-11-30: the frames that hold every class in `has` (none: all frames), each with `count` = its
     objects of those classes (none: of every object class) after review, as the viewer shows them; an urchin

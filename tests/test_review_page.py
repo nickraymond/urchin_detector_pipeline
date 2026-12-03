@@ -350,3 +350,22 @@ def test_review_names_the_classes_sam_did_not_mask(tmp_path):
     results.save_sources(folder, True, True, ["fish"])
     page = client.get("/p/p/labels").text
     assert 'id="skipped-classes"' in page and "<b>fish</b>" in page
+
+
+def test_frames_sam_review_line_counts_masks_to_check(tmp_path):
+    """Handoff item (mock v5: Review with what is left beside it): Frames + SAM's Review line says how many masks are
+    left to check, the same count Review labels uses; a decision on the mask takes it off."""
+    from app.sam import results
+    from app.stages import review_labels
+    client, folder = labeled(tmp_path)
+    assert 'id="sam-to-check"' not in client.get("/p/p/labeling").text            # no one-source masks yet
+    p = results.raw_path(folder, F)
+    raw = json.loads(p.read_text())
+    masks = [m for u in raw["units"].values() for m in u["masks"]]
+    masks[0]["source"], masks[1]["source"] = "box", "text"
+    p.write_text(json.dumps(raw))
+    want = client.get(f"/p/p/labels/frame/{F}").json()["to_check"]
+    page = client.get("/p/p/labeling").text
+    assert f'<span id="sam-to-check">{len(want)} masks to check</span>' in page and len(want) == 2
+    client.post(f"/p/p/labels/act/{F}", json={"action": "class", "mask_ids": [want[0]], "class_id": 3})
+    assert '<span id="sam-to-check">1 mask to check</span>' in client.get("/p/p/labeling").text

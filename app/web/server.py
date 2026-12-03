@@ -1499,6 +1499,9 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                        if plan and plan.get("estimate_s") else None),
             "n_label": len(files),
             "labeled": labeled_view(info, conn, n_labeled),
+            # handoff item: Review's line says how many masks are left to check (to_check_total)
+            "to_check": review_labels.to_check_total(info["folder"], conn, label.frames_to_label(conn),
+                                                     data["classes"]) if data else 0,
             "next_id": max(ids) + 1, "untagged": classes.UNTAGGED_COLOUR,
             "kept": review.summary(conn), "refused": text is not None,
             "sources": sam_results.sources(info["folder"])}, status_code=status)
