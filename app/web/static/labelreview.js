@@ -142,6 +142,13 @@
     }));
     const row = document.querySelector('#label-frames tr[data-file="' + CSS.escape(view.frame) + '"]');
     if (row) row.querySelector(".st").textContent = st.accepted ? "accepted" : "to do";
+    // Nick 2026-12-03: the thumbnail tile follows too (it kept saying "to do" after Accept)
+    const tile = document.querySelector('#label-grid .tile[data-file="' + CSS.escape(view.frame) + '"]');
+    if (tile && !tile.classList.contains("dropped")) {
+      tile.classList.toggle("done", st.accepted); tile.classList.toggle("todo", !st.accepted);
+      const s = tile.querySelector(".st");
+      s.textContent = st.accepted ? "accepted" : "to do"; s.classList.toggle("done", st.accepted);
+    }
     frames[at].accepted = st.accepted;
     if (!document.getElementById("filter-note"))   // a filtered list holds only some frames
       $("todo-count").textContent = frames.filter(f => !f.accepted).length;
