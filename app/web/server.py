@@ -1439,6 +1439,19 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 {"note": f"Saved as set {set_name.strip()!r}."}), status_code=303)
         return with_project(request, name, work)
 
+    @app.post("/p/{name}/classes/sets/reset")
+    def classes_set_reset(request: Request, name: str, set_name: str = Form("")):
+        """QE 14's nit on 252: an edited built-in set back to the built-in one; the edited copy is kept aside."""
+        def work(cfg, info, conn):
+            try:
+                kept = class_sets.reset_built_in(cfg.data_dir, set_name)
+            except class_sets.SetError as e:
+                return RedirectResponse(f"/p/{name}/classes?" + urlencode({"error": str(e)}), status_code=303)
+            return RedirectResponse(f"/p/{name}/classes?" + urlencode(
+                {"note": f"Set {set_name!r} reset to built-in. Your edits: class_sets/replaced/{kept.name}"}),
+                status_code=303)
+        return with_project(request, name, work)
+
     @app.post("/p/{name}/classes/sets/load")
     def classes_set_load(request: Request, name: str, set_name: str = Form("")):
         def work(cfg, info, conn):

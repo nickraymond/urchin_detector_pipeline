@@ -42,6 +42,22 @@ def _path(data_dir: Path, name: str) -> Path:
     raise SetError(f"No class set named {name!r}.")
 
 
+def reset_built_in(data_dir: Path, name: str) -> Path:
+    """QE 14's nit on 252: an edited built-in set (D125k) goes back to the built-in one. Nothing is erased: the edited
+    copy moves to <data_dir>/class_sets/replaced/<name>.<time>.yaml, where it can be copied back. Projects keep their
+    own classes.yaml (a set is used only when loaded). Returns where the edited copy went."""
+    import time
+    if not (BUILT_IN / f"{name}.yaml").is_file():
+        raise SetError(f"{name!r} is not a built-in set: only an edited built-in set can be reset.")
+    edited = saved_dir(data_dir) / f"{name}.yaml"
+    if not edited.is_file():
+        raise SetError(f"Set {name!r} is not edited: it is the built-in one already.")
+    dest = saved_dir(data_dir) / "replaced" / f"{name}.{time.strftime('%Y%m%d-%H%M%S')}.yaml"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    edited.replace(dest)
+    return dest
+
+
 def save_set(data_dir: Path, folder: Path, name: str, shown: str | None = None) -> Path:
     """Save set `name` (a saved set of that name is replaced): the classes as shown on the Classes page when
     `shown` is given (the class form's JSON {settings, classes}, checked as a save would be), else the project's
