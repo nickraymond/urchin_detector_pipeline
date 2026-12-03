@@ -11,8 +11,15 @@
   <form method="post" action="/p/{{ info.name }}/labeling/sources" id="sam-classes">
     <input type="hidden" name="classes_form" value="1">
     {% if sources.owl_boxes %}<input type="hidden" name="owl_boxes" value="1">{% endif %}{% if sources.text %}<input type="hidden" name="text" value="1">{% endif %}
-    <div class="lbl">Classes to mask</div>
-    <p class="cls">{% for u in units %}<label><input type="checkbox" name="cls" value="{{ u.key }}" onchange="this.form.submit()" data-job-lock="queued running pausing"{% if u.key not in sources.skip %} checked{% endif %}{% if job.active %} disabled{% endif %}> <i style="background: {{ colours[u.key] }}"></i>{{ u.key }}</label> {% endfor %}</p>
+    {# D125o (Nick 2026-12-02): one table, in the Classes page's order: tick, colour, class, frames to run #}
+    <table class="plan" id="sam-class-table">
+      <thead><tr><th>Mask</th><th>Class</th><th>Frames to run</th></tr></thead>
+      <tbody>{% for u in units %}{% set on = u.key not in sources.skip %}
+      <tr{% if not on %} class="off"{% endif %}><td><input type="checkbox" name="cls" value="{{ u.key }}" onchange="this.form.submit()" data-job-lock="queued running pausing"{% if on %} checked{% endif %}{% if job.active %} disabled{% endif %}></td>
+        <td><i class="sw" style="background: {{ colours[u.key] }}"></i>{{ u.key }}{% if u.group %} <span class="hint">({{ u.classes.values() | join(", ") }})</span>{% endif %}</td>
+        <td>{% if not on %}left out{% elif plan and u.key in plan.units %}{{ plan.units[u.key] if plan.units[u.key] else "done" }}{% else %}—{% endif %}</td></tr>{% endfor %}</tbody>
+      {% if plan %}<tfoot><tr><td></td><td>Frames with work</td><td>{{ plan.frames }} of {{ plan.total }}</td></tr></tfoot>{% endif %}
+    </table>
   </form>
   <form method="post" action="/p/{{ info.name }}/labeling/run" class="run">
     <button class="primary" data-job-lock="queued running pausing scheduled" {% if plan and not plan.frames %}data-off-anyway{% endif %} {% if job.active or job.state == "scheduled" or (plan and not plan.frames) %}disabled{% endif %}>Run SAM</button>
@@ -91,11 +98,6 @@
     frames, rescaled to these classes{% else %}from the preview{% endif %}){% else %}not known yet: Time 5 frames{% endif %}.</p>
   {% if plan.estimate_s %}<p>Finishes: about <b>{{ finish }}</b>{% if job.state == "scheduled" %} if it starts at
     {{ job.start_show }}{% else %} if started now{% endif %}.</p>{% endif %}
-  <table class="plan">
-    <tr><th>Class</th><th>Frames to run</th></tr>
-    {% for k, n in plan.units | dictsort %}<tr><td>{{ k }}</td><td>{{ n if n else "unchanged" }}</td></tr>{% endfor %}
-    <tr><td><b>Frames with work</b></td><td><b>{{ plan.frames }} of {{ plan.total }}</b></td></tr>
-  </table>
   {% else %}<p>Nothing to run: every class is current on all {{ plan.total }} frames.</p>{% endif %}
 </div>
 {% if plan.unreadable %}<p class="error">These results files cannot be read; move them aside in

@@ -118,3 +118,22 @@ def test_classes_to_mask_ticks_limit_the_run(tmp_path):
     assert "Not+changed" in r.headers["location"]                     # none ticked
     r = client.post("/p/p/labeling/sources", data={"owl_boxes": "1"}, follow_redirects=False)   # the prompt ticks keep skip
     assert results.sources(folder)["skip"] == sorted(keys[2:])
+
+
+
+def test_classes_show_once_as_a_table(tmp_path):
+    """D125o (Nick 2026-12-02: one line of classes is hard to scan, and repeating it on each page is messy): Frames + SAM
+    has one table (tick, colour, class, frames to run) in the Classes page's order; Videos + OWL shows no class list."""
+    from tests.test_preview import make_project
+    from app.sam import classes, results
+    client, folder = make_project(tmp_path, 2)
+    page = client.get("/p/p/labeling").text
+    keys = [u["key"] for u in classes.run_units(classes.read(folder)["data"]["classes"])]
+    table = page.split('id="sam-class-table"')[1].split("</table>")[0]
+    assert [k for k in keys if f'value="{k}"' in table] == keys and table.count('type="checkbox"') == len(keys)
+    assert "<td>2 of 2</td>" in table and 'class="cls"' not in page and page.count("Frames to run") == 1
+    results.save_sources(folder, True, True, [keys[-1]])
+    table = client.get("/p/p/labeling").text.split('id="sam-class-table"')[1].split("</table>")[0]
+    assert table.count('class="off"') == 1 and "left out" in table
+    owl = client.get("/p/p/owl").text
+    assert 'id="owl-classes"' not in owl and "Classes" not in owl.split("<main>")[1].split('id="owl-run"')[0]

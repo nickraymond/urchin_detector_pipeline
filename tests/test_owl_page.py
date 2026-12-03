@@ -18,7 +18,7 @@ def test_owl_page_include_exclude_and_run_with_boxes(tmp_path, monkeypatch):
     client, lib, folder = project(tmp_path, monkeypatch, hook="tests.fake_owl:FakeOwlBoxes")
     page = client.get("/p/p/owl").text
     assert "<h1>Videos + OWL</h1>" in page and 'id="owl-videos"' in page and ">Run OWL</button>" in page and "1 video · ~" in page
-    assert "urchin" in page                                   # the project's classes (starting list)
+    assert 'id="owl-classes"' not in page                     # D125o: classes live on the Classes page
     code = page.split('data-code="')[1].split('"')[0]
     # untick it: greyed, Run off, nothing to run
     r = client.post("/p/p/owl/include", data={"sort": "site"}, follow_redirects=False)

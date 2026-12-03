@@ -40,9 +40,9 @@ def test_estimate_through_the_page_keeps_its_results_and_times_five_frames(tmp_p
     assert est["seconds_per_frame"] > 0
     page = client.get("/p/p/labeling").text
     assert f"Timed: <b>{est['seconds_per_frame']} s / frame</b>" in page
-    assert "<b>6 of 12</b>" in page and "from 5 timed frames)" in page
+    assert "<td>6 of 12</td>" in page and "from 5 timed frames)" in page
     # bite 6 (Nick): how long, then when it finishes, then what runs (the table)
-    assert page.index("Takes: about") < page.index("Finishes: about") < page.index('<table class="plan">')
+    assert page.index('id="sam-class-table"') < page.index("Takes: about") < page.index("Finishes: about")   # D125o
     monkeypatch.setattr(label, "PREDICTOR", FAKE)
     assert run_and_wait(client) == "labeled 6 frames, 6 already current"   # Run skips them
 

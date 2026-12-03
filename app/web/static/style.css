@@ -373,3 +373,11 @@ section.picker { border-bottom: 1px solid var(--rule); padding: 8px 0 16px; marg
 section.picker form.folder { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
 section.picker ul.subfolders { columns: 3; margin: 6px 0; }
 #pick-videos td.thumb img { width: 96px; }
+
+/* D125o: the classes to mask, one table on Frames + SAM */
+#sam-class-table { width: auto; min-width: 360px; }
+#sam-class-table tr.off td { color: var(--mut); }
+#sam-class-table i.sw { width: 10px; height: 10px; display: inline-block; margin-right: 8px; }
+#sam-class-table tfoot td { font-weight: 600; }
+#sam-class-table th:nth-child(-n+2), #sam-class-table td:nth-child(-n+2) { text-align: left; }
+#sam-class-table th:last-child, #sam-class-table td:last-child { text-align: right; }
