@@ -113,10 +113,17 @@ class Transport:
                 break                                 # an "alive" line restarts the wait; anything else is the answer
         if answer.get("id") != rid:
             raise BoardError(NO_ANSWER, f"the bench agent answered request {answer.get('id')}, not {rid}")
+        if answer.get("usb_resets"):                  # D126 (card 62): kept until the step's record takes them
+            self.__dict__.setdefault("_usb_resets", []).extend(answer["usb_resets"])
         if not answer.get("ok"):
             raise BoardError(answer.get("stop") or NO_ANSWER, answer.get("error") or "the agent refused",
                              detail={k: v for k, v in answer.items() if k not in ("id", "ok", "stop", "error")})
         return {k: v for k, v in answer.items() if k not in ("id", "ok")}
+
+    def take_usb_resets(self) -> list:
+        """D126: the board USB resets the agent reported since the last call (each once), for the step's own record
+        (lead 8, card 62: an image step's reset reached only agent.log)."""
+        return self.__dict__.pop("_usb_resets", [])
 
     def _readline(self) -> str | None:
         """The next whole line; "" after timeout_s of silence; None when the agent's stdout has closed."""
