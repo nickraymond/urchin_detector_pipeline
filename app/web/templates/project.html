@@ -3,7 +3,7 @@
 {% block content %}
 {# D125p (Nick 2026-12-02: the page "just repeats what you already know from the sidebar"): the project's numbers in
    one table and the one next step; the steps themselves live in the rail #}
-{% from "_job.html" import waiting_banner %}
+{% from "_job.html" import job_panel, waiting_banner %}
 <div data-live="/live/banner?project={{ info.name | urlencode }}&back={{ ('/p/' ~ info.name) | urlencode }}">{{ waiting_banner(waiting, "/p/" ~ info.name) }}</div>
 <div class="head-row"><h1>{{ info.name }}</h1>
   <span class="run"><a class="button primary" id="next-step" href="{{ o.next[1] }}">{{ o.next[0] }}</a><span class="est">next step</span></span></div>
@@ -19,5 +19,7 @@
     <td class="num"><a href="/p/{{ info.name }}/labels">{{ o.labeled }}{% if o.frames %} of {{ o.frames }}{% endif %}</a></td>
     <td><a href="/p/{{ info.name }}/export">{{ o.export }}</a></td></tr></tbody>
 </table>
+{# a SAM run shows here too, live (bite 6b item 8) #}
+<div data-live="/p/{{ info.name }}/live/sam?compact=1&back={{ ('/p/' ~ info.name) | urlencode }}">{{ job_panel(jobs["sam"], "/p/" ~ info.name, true) }}</div>
 <script src="{{ static('live.js') }}"></script>
 {% endblock %}
