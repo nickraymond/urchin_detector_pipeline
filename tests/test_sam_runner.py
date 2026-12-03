@@ -199,6 +199,7 @@ def test_a_mask_cut_at_a_tile_seam_is_looked_at_again_centred_on_it():
     assert region == (528, 0, 1719, 1191)          # 1.5 × the longer side; the room on the cut (left) side
     whole = det((2000, 100, 2100, 200), (1612, 0, 2620, 1008))   # not cut: not looked at again
     assert worker.relook(fake, img, [whole], {"tile_px": 1008}) == ([whole], 0)
+<<<<<<< HEAD
 
 
 def test_an_owl_box_sticking_out_of_its_tile_gets_its_own_region():
@@ -214,3 +215,5 @@ def test_an_owl_box_sticking_out_of_its_tile_gets_its_own_region():
     box = ["sea star", 0.6, [590 / W, 390 / H, 1610 / W, 710 / H]]   # centre x 1100: tile 806-1814; x0 590 is outside it
     out = worker.label_frame(FakeBoxPredictor({}), img, [unit], st, boxes=[box])
     assert [d["box"] for d in out["sea star"]["dets"]] == [[600, 400, 1600, 700]]
+=======
+>>>>>>> origin/main
