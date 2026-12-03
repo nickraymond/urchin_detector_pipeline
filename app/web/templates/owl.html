@@ -13,12 +13,11 @@
     <button class="primary" data-job-lock="queued running pausing"{% if not n_on or not classes %} disabled{% endif %}>Run OWL</button>
     <span class="est">{% if job.active %}running{% elif n_todo %}{{ n_todo }} video{{ "s" if n_todo != 1 }} · ~{{ minutes_todo }} min{% elif n_on %}complete{% else %}no videos included{% endif %}</span>
   </form>
-  <div class="run"><a class="button" href="/p/{{ info.name }}/ingest">Add videos</a><span class="est">from a folder</span></div>
+  <div class="run"><a class="button" href="?add=1#add">Add videos</a><span class="est">from a folder</span></div>
 </div>
 <div data-live="/p/{{ info.name }}/live/screen?back={{ ('/p/' ~ info.name ~ '/owl') | urlencode }}">{{ job_panel(job, "/p/" ~ info.name ~ "/owl") }}</div>
-{% if not rows %}
-<p>No videos yet. <a href="/p/{{ info.name }}/ingest">Add videos</a></p>
-{% else %}
+{% if picker %}{% include "_video_picker.html" %}{% endif %}
+{% if rows %}
 <form method="post" action="/p/{{ info.name }}/owl/include" id="owl-include">
   <input type="hidden" name="sort" value="{{ sort }}">
   <p class="hint">Sort {% for s in sorts %}{% if s == sort %}<b>{{ s }}</b>{% else %}<a href="?sort={{ s }}">{{ s }}</a>{% endif %}{{ " · " if not loop.last }}{% endfor %}</p>

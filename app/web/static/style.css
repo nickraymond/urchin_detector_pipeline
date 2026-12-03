@@ -367,3 +367,9 @@ a.button { border: 1px solid #bdbdc3; padding: 8px 16px; background: #fff; color
 header span.job-bar { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
 .job-bar .jb-paused { color: #b26a00; font-weight: 600; }
 header a.jb-what, header .job-bar a { color: var(--ink); }   /* paused job bar link (preview finding) */
+
+/* D125n: the video picker on Videos + OWL */
+section.picker { border-bottom: 1px solid var(--rule); padding: 8px 0 16px; margin-bottom: 16px; }
+section.picker form.folder { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+section.picker ul.subfolders { columns: 3; margin: 6px 0; }
+#pick-videos td.thumb img { width: 96px; }

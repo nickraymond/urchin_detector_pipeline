@@ -450,6 +450,30 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
     def ingest_url(name: str, folder: str) -> str:
         return f"/p/{name}/ingest?" + urlencode({"folder": folder})
 
+    def folder_view(cfg, conn, folder: str) -> dict:
+        """A folder's videos to add (Ingest; Nick 2026-12-02 also on Videos + OWL, D125n): here, error, subfolders,
+        videos (with thumbnails), added_paths, added_elsewhere."""
+        start = folder.strip() or next((str(r) for r in cfg.video_roots if r.is_dir()), "")
+        here = Path(start).expanduser() if start else None
+        error, subfolders, videos = "", [], []
+        if here is None:
+            error = "No video folder found. Paste a folder path."
+        elif not here.is_dir():
+            error = f"Folder not found: {here}. Check the path, or plug in the SSD."
+        else:
+            subfolders = sorted(p for p in here.iterdir() if p.is_dir() and not p.name.startswith("."))
+            try:
+                videos = ingest.scan(here)
+            except ingest.IngestError as e:
+                error = str(e)
+        for v in videos:
+            ingest.thumbnail(v, cfg.data_dir / "thumbs")
+        keys = ingest.added_keys(conn)
+        return {"here": here, "error": error, "subfolders": subfolders, "videos": videos,
+                "added_paths": set(keys.values()),
+                "added_elsewhere": {str(v.path): keys[(v.path.name, v.size)] for v in videos
+                                    if (v.path.name, v.size) in keys and keys[(v.path.name, v.size)] != str(v.path)}}
+
     @app.get("/p/{name}/ingest", response_class=HTMLResponse)
     def ingest_page(request: Request, name: str, folder: str = "", note: str = ""):
         def work(cfg, info, conn):
@@ -497,7 +521,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
 
     @app.post("/p/{name}/ingest/add")
     def ingest_add(request: Request, name: str, folder: str = Form(""),
-                   paths: list[str] = Form([])):
+                   paths: list[str] = Form([]), back: str = Form("")):
         def work(cfg, info, conn):
             # Only videos the scan of this folder found can be added, never an arbitrary path.
             picked = set(paths)
@@ -506,6 +530,9 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             except ingest.IngestError:
                 videos = []
             ingest.add(conn, [v for v in videos if str(v.path) in picked])
+            if back == "owl":   # D125n: added from Videos + OWL, back there with the same folder open
+                return RedirectResponse(f"/p/{name}/owl?" + urlencode({"folder": folder, "add": 1}) + "#add",
+                                        status_code=303)
             return RedirectResponse(ingest_url(name, folder), status_code=303)
         return with_project(request, name, work)
 
@@ -663,9 +690,12 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         return list(dict.fromkeys(p for c in cl if c["kind"] == "object" for p in c["prompts"]))
 
     @app.get("/p/{name}/owl", response_class=HTMLResponse)
-    def owl_page(request: Request, name: str, sort: str = "site", error: str = ""):
+    def owl_page(request: Request, name: str, sort: str = "site", error: str = "", folder: str = "", add: int = 0):
         def work(cfg, info, conn):
             vids = ingest.added(conn)
+            # D125n (Nick 2026-12-02): the video picker is on this page: open when there are no videos yet, or
+            # after Add videos / a folder was opened here; no separate Ingest page in the flow
+            picker = folder_view(cfg, conn, folder) if (add or folder or not vids) else None
             try:
                 rows = screen_videos.rows(info["folder"], vids, sort)
             except screen_files.Unreadable as e:
@@ -690,7 +720,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "box_threshold": screen_videos.BOX_THRESHOLD, "n_frames": n_frames,
                 "extract": extract_job(cfg, info),
                 "job": job_view(jobctl(cfg).latest("screen", str(info["folder"]))),
-                "colours": {c["id"]: classes.colour(c["id"]) for c in cl}})
+                "colours": {c["id"]: classes.colour(c["id"]) for c in cl}, "picker": picker})
         return with_project(request, name, work)
 
     def included_videos(info, conn) -> list[dict]:
