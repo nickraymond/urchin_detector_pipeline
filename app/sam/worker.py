@@ -213,7 +213,7 @@ def label_frame(pred, image, units: list[dict], settings: dict, boxes: list | No
             boxed[u["key"]].append(det)
         secs[u["key"]] += time.perf_counter() - t
     smallest = settings.get("min_mask_area_px") or 0
-    out = {}
+    out, looks = {}, {u["key"]: 0 for u in units}
     for u in units:
         if u["kind"] == "area":
             dets = tiles.union_by_prompt(found[u["key"]])
@@ -221,7 +221,7 @@ def label_frame(pred, image, units: list[dict], settings: dict, boxes: list | No
             dets = tiles.remove_duplicates(found[u["key"]], W, H)
             if tiled and dets:   # D23b: masks cut at a tile seam, once more in a tile centred on them
                 t = time.perf_counter()
-                dets, _ = relook(pred, image, dets, settings)
+                dets, looks[u["key"]] = relook(pred, image, dets, settings)   # QE nit on 253: counted per class
                 dets = tiles.remove_duplicates(dets, W, H)
                 secs[u["key"]] += time.perf_counter() - t
             dets = [d for d in dets if tiles.area(d) >= smallest]
@@ -229,7 +229,7 @@ def label_frame(pred, image, units: list[dict], settings: dict, boxes: list | No
             box_dets = [d for d in tiles.remove_duplicates(boxed[u["key"]], W, H) if tiles.area(d) >= smallest]
             # one source only (Text off): nothing to compare, so no mask is marked "to check"
             dets = sorted(box_dets, key=lambda d: -d["score"]) if no_text else merge_sources(dets, box_dets)
-        out[u["key"]] = {"unit": u, "seconds": secs[u["key"]], "dets": dets}
+        out[u["key"]] = {"unit": u, "seconds": secs[u["key"]], "dets": dets, "relooks": looks[u["key"]]}
     return out
 
 
