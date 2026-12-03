@@ -13,84 +13,84 @@ settings:
   areas_whole_px: 2016
 classes:
   # Table 3
-  - {id: 11, name: "red abalone", kind: object, prompts: ["red abalone"]}
-  - {id: 12, name: "flat abalone", kind: object, prompts: ["flat abalone"]}
-  - {id: 13, name: "pinto/threaded abalone", kind: object, prompts: ["pinto/threaded abalone"]}
-  - {id: 14, name: "black abalone", kind: object, prompts: ["black abalone"]}
-  - {id: 15, name: "green abalone", kind: object, prompts: ["green abalone"]}
-  - {id: 16, name: "pink abalone", kind: object, prompts: ["pink abalone"]}
-  - {id: 17, name: "white abalone", kind: object, prompts: ["white abalone"]}
-  - {id: 18, name: "CA spiny lobster", kind: object, prompts: ["ca spiny lobster"]}
-  - {id: 19, name: "CA sea cucumber", kind: object, prompts: ["ca sea cucumber"]}
-  - {id: 20, name: "warty sea cucumber", kind: object, prompts: ["warty sea cucumber"]}
-  - {id: 21, name: "bat star", kind: object, prompts: ["bat star"]}
-  - {id: 22, name: "leather star", kind: object, prompts: ["leather star"]}
-  - {id: 23, name: "short-spined star", kind: object, prompts: ["short-spined star"]}
-  - {id: 24, name: "giant-spined star", kind: object, prompts: ["giant-spined star"]}
-  - {id: 25, name: "ochre star", kind: object, prompts: ["ochre star"]}
-  - {id: 4, name: "sunflower sea star", kind: object, prompts: ["sunflower sea star"]}
-  - {id: 26, name: "sun star", kind: object, prompts: ["sun star"]}
-  - {id: 27, name: "chestnut cowrie", kind: object, prompts: ["chestnut cowrie"]}
-  - {id: 28, name: "Kellet's whelk", kind: object, prompts: ["kellet's whelk"]}
-  - {id: 29, name: "rock crab", kind: object, prompts: ["rock crab"]}
-  - {id: 30, name: "sheep and masking crabs", kind: object, prompts: ["sheep and masking crabs"]}
-  - {id: 31, name: "wavy and red turban snails", kind: object, prompts: ["wavy and red turban snails"]}
-  - {id: 32, name: "giant keyhole limpet", kind: object, prompts: ["giant keyhole limpet"]}
-  - {id: 33, name: "gumboot chiton", kind: object, prompts: ["gumboot chiton"]}
-  - {id: 34, name: "rock scallop", kind: object, prompts: ["rock scallop"]}
-  - {id: 35, name: "CA sea hare", kind: object, prompts: ["ca sea hare"]}
-  - {id: 36, name: "black sea hare", kind: object, prompts: ["black sea hare"]}
-  - {id: 2, name: "red urchin", kind: object, prompts: ["red urchin"]}
-  - {id: 1, name: "purple urchin", kind: object, prompts: ["purple urchin"]}
-  - {id: 37, name: "crowned urchin", kind: object, prompts: ["crowned urchin"]}
-  - {id: 38, name: "CA golden and brown gorgonians", kind: object, prompts: ["ca golden and brown gorgonians"]}
-  - {id: 39, name: "red gorgonians", kind: object, prompts: ["red gorgonians"]}
-  - {id: 40, name: "large anemones", kind: object, prompts: ["large anemones"]}
+  - {id: 11, name: "red abalone", kind: object, prompts: ["red abalone"], colour: '#e0218a'}
+  - {id: 12, name: "flat abalone", kind: object, prompts: ["flat abalone"], colour: '#7c3aed'}
+  - {id: 13, name: "pinto/threaded abalone", kind: object, prompts: ["pinto/threaded abalone"], colour: '#0f9f8c'}
+  - {id: 14, name: "black abalone", kind: object, prompts: ["black abalone"], colour: '#f59e0b'}
+  - {id: 15, name: "green abalone", kind: object, prompts: ["green abalone"], colour: '#c026d3'}
+  - {id: 16, name: "pink abalone", kind: object, prompts: ["pink abalone"], colour: '#1e3a8a'}
+  - {id: 17, name: "white abalone", kind: object, prompts: ["white abalone"], colour: '#3b1f6b'}
+  - {id: 18, name: "CA spiny lobster", kind: object, prompts: ["ca spiny lobster"], colour: '#6b6b70'}
+  - {id: 19, name: "CA sea cucumber", kind: object, prompts: ["ca sea cucumber"], colour: '#e0218a'}
+  - {id: 20, name: "warty sea cucumber", kind: object, prompts: ["warty sea cucumber"], colour: '#7c3aed'}
+  - {id: 21, name: "bat star", kind: object, prompts: ["bat star"], colour: '#0f9f8c'}
+  - {id: 22, name: "leather star", kind: object, prompts: ["leather star"], colour: '#f59e0b'}
+  - {id: 23, name: "short-spined star", kind: object, prompts: ["short-spined star"], colour: '#c026d3'}
+  - {id: 24, name: "giant-spined star", kind: object, prompts: ["giant-spined star"], colour: '#1e3a8a'}
+  - {id: 25, name: "ochre star", kind: object, prompts: ["ochre star"], colour: '#3b1f6b'}
+  - {id: 4, name: "sunflower sea star", kind: object, prompts: ["sunflower sea star"], colour: '#6b6b70'}
+  - {id: 26, name: "sun star", kind: object, prompts: ["sun star"], colour: '#e0218a'}
+  - {id: 27, name: "chestnut cowrie", kind: object, prompts: ["chestnut cowrie"], colour: '#7c3aed'}
+  - {id: 28, name: "Kellet's whelk", kind: object, prompts: ["kellet's whelk"], colour: '#0f9f8c'}
+  - {id: 29, name: "rock crab", kind: object, prompts: ["rock crab"], colour: '#f59e0b'}
+  - {id: 30, name: "sheep and masking crabs", kind: object, prompts: ["sheep and masking crabs"], colour: '#c026d3'}
+  - {id: 31, name: "wavy and red turban snails", kind: object, prompts: ["wavy and red turban snails"], colour: '#1e3a8a'}
+  - {id: 32, name: "giant keyhole limpet", kind: object, prompts: ["giant keyhole limpet"], colour: '#3b1f6b'}
+  - {id: 33, name: "gumboot chiton", kind: object, prompts: ["gumboot chiton"], colour: '#6b6b70'}
+  - {id: 34, name: "rock scallop", kind: object, prompts: ["rock scallop"], colour: '#e0218a'}
+  - {id: 35, name: "CA sea hare", kind: object, prompts: ["ca sea hare"], colour: '#7c3aed'}
+  - {id: 36, name: "black sea hare", kind: object, prompts: ["black sea hare"], colour: '#0f9f8c'}
+  - {id: 2, name: "red urchin", kind: object, prompts: ["red urchin"], colour: '#f59e0b'}
+  - {id: 1, name: "purple urchin", kind: object, prompts: ["purple urchin"], colour: '#c026d3'}
+  - {id: 37, name: "crowned urchin", kind: object, prompts: ["crowned urchin"], colour: '#1e3a8a'}
+  - {id: 38, name: "CA golden and brown gorgonians", kind: object, prompts: ["ca golden and brown gorgonians"], colour: '#3b1f6b'}
+  - {id: 39, name: "red gorgonians", kind: object, prompts: ["red gorgonians"], colour: '#6b6b70'}
+  - {id: 40, name: "large anemones", kind: object, prompts: ["large anemones"], colour: '#e0218a'}
   # Table 4
-  - {id: 41, name: "giant kelp", kind: object, prompts: ["giant kelp"]}
-  - {id: 42, name: "southern sea palm", kind: object, prompts: ["southern sea palm"]}
-  - {id: 43, name: "Pterygophora", kind: object, prompts: ["pterygophora"]}
-  - {id: 44, name: "bull kelp", kind: object, prompts: ["bull kelp"]}
-  - {id: 45, name: "feather boa kelp", kind: object, prompts: ["feather boa kelp"]}
-  - {id: 46, name: "Laminaria setchellii", kind: object, prompts: ["laminaria setchellii"]}
-  - {id: 47, name: "Laminaria farlowii", kind: object, prompts: ["laminaria farlowii"]}
-  - {id: 48, name: "Sargassum horneri", kind: object, prompts: ["sargassum horneri"]}
-  - {id: 49, name: "Sargassum muticum", kind: object, prompts: ["sargassum muticum"]}
-  - {id: 50, name: "Undaria", kind: object, prompts: ["undaria"]}
-  - {id: 51, name: "Caulerpa", kind: object, prompts: ["caulerpa"]}
+  - {id: 41, name: "giant kelp", kind: object, prompts: ["giant kelp"], colour: '#7c3aed'}
+  - {id: 42, name: "southern sea palm", kind: object, prompts: ["southern sea palm"], colour: '#0f9f8c'}
+  - {id: 43, name: "Pterygophora", kind: object, prompts: ["pterygophora"], colour: '#f59e0b'}
+  - {id: 44, name: "bull kelp", kind: object, prompts: ["bull kelp"], colour: '#c026d3'}
+  - {id: 45, name: "feather boa kelp", kind: object, prompts: ["feather boa kelp"], colour: '#1e3a8a'}
+  - {id: 46, name: "Laminaria setchellii", kind: object, prompts: ["laminaria setchellii"], colour: '#3b1f6b'}
+  - {id: 47, name: "Laminaria farlowii", kind: object, prompts: ["laminaria farlowii"], colour: '#6b6b70'}
+  - {id: 48, name: "Sargassum horneri", kind: object, prompts: ["sargassum horneri"], colour: '#e0218a'}
+  - {id: 49, name: "Sargassum muticum", kind: object, prompts: ["sargassum muticum"], colour: '#7c3aed'}
+  - {id: 50, name: "Undaria", kind: object, prompts: ["undaria"], colour: '#0f9f8c'}
+  - {id: 51, name: "Caulerpa", kind: object, prompts: ["caulerpa"], colour: '#f59e0b'}
   # Table 5
-  - {id: 52, name: "blue rockfish", kind: object, prompts: ["blue rockfish"]}
-  - {id: 53, name: "black rockfish", kind: object, prompts: ["black rockfish"]}
-  - {id: 54, name: "olive rockfish", kind: object, prompts: ["olive rockfish"]}
-  - {id: 55, name: "kelp rockfish", kind: object, prompts: ["kelp rockfish"]}
-  - {id: 56, name: "grass rockfish", kind: object, prompts: ["grass rockfish"]}
-  - {id: 57, name: "brown rockfish", kind: object, prompts: ["brown rockfish"]}
-  - {id: 58, name: "black and yellow rockfish", kind: object, prompts: ["black and yellow rockfish"]}
-  - {id: 59, name: "gopher rockfish", kind: object, prompts: ["gopher rockfish"]}
-  - {id: 60, name: "copper rockfish", kind: object, prompts: ["copper rockfish"]}
-  - {id: 61, name: "vermilion rockfish", kind: object, prompts: ["vermilion rockfish"]}
-  - {id: 62, name: "China rockfish", kind: object, prompts: ["china rockfish"]}
-  - {id: 63, name: "treefish", kind: object, prompts: ["treefish"]}
-  - {id: 64, name: "kelp greenling", kind: object, prompts: ["kelp greenling"]}
-  - {id: 65, name: "lingcod", kind: object, prompts: ["lingcod"]}
-  - {id: 66, name: "cabezon", kind: object, prompts: ["cabezon"]}
-  - {id: 67, name: "black perch", kind: object, prompts: ["black perch"]}
-  - {id: 68, name: "striped seaperch", kind: object, prompts: ["striped seaperch"]}
-  - {id: 69, name: "rainbow seaperch", kind: object, prompts: ["rainbow seaperch"]}
-  - {id: 70, name: "pile perch", kind: object, prompts: ["pile perch"]}
-  - {id: 71, name: "rubberlip seaperch", kind: object, prompts: ["rubberlip seaperch"]}
-  - {id: 72, name: "señorita", kind: object, prompts: ["señorita"]}
-  - {id: 73, name: "CA sheephead", kind: object, prompts: ["ca sheephead"]}
-  - {id: 74, name: "rock wrasse", kind: object, prompts: ["rock wrasse"]}
-  - {id: 75, name: "blacksmith", kind: object, prompts: ["blacksmith"]}
-  - {id: 76, name: "garibaldi", kind: object, prompts: ["garibaldi"]}
-  - {id: 77, name: "kelp bass", kind: object, prompts: ["kelp bass"]}
-  - {id: 78, name: "barred sand bass", kind: object, prompts: ["barred sand bass"]}
-  - {id: 79, name: "opaleye", kind: object, prompts: ["opaleye"]}
-  - {id: 80, name: "halfmoon", kind: object, prompts: ["halfmoon"]}
-  - {id: 81, name: "sargo", kind: object, prompts: ["sargo"]}
-  - {id: 82, name: "giant sea bass", kind: object, prompts: ["giant sea bass"]}
-  - {id: 83, name: "finescale triggerfish", kind: object, prompts: ["finescale triggerfish"]}
-  - {id: 84, name: "horn shark", kind: object, prompts: ["horn shark"]}
-  - {id: 85, name: "California moray", kind: object, prompts: ["california moray"]}
-  - {id: 86, name: "largemouth blenny", kind: object, prompts: ["largemouth blenny"]}
+  - {id: 52, name: "blue rockfish", kind: object, prompts: ["blue rockfish"], colour: '#c026d3'}
+  - {id: 53, name: "black rockfish", kind: object, prompts: ["black rockfish"], colour: '#1e3a8a'}
+  - {id: 54, name: "olive rockfish", kind: object, prompts: ["olive rockfish"], colour: '#3b1f6b'}
+  - {id: 55, name: "kelp rockfish", kind: object, prompts: ["kelp rockfish"], colour: '#6b6b70'}
+  - {id: 56, name: "grass rockfish", kind: object, prompts: ["grass rockfish"], colour: '#e0218a'}
+  - {id: 57, name: "brown rockfish", kind: object, prompts: ["brown rockfish"], colour: '#7c3aed'}
+  - {id: 58, name: "black and yellow rockfish", kind: object, prompts: ["black and yellow rockfish"], colour: '#0f9f8c'}
+  - {id: 59, name: "gopher rockfish", kind: object, prompts: ["gopher rockfish"], colour: '#f59e0b'}
+  - {id: 60, name: "copper rockfish", kind: object, prompts: ["copper rockfish"], colour: '#c026d3'}
+  - {id: 61, name: "vermilion rockfish", kind: object, prompts: ["vermilion rockfish"], colour: '#1e3a8a'}
+  - {id: 62, name: "China rockfish", kind: object, prompts: ["china rockfish"], colour: '#3b1f6b'}
+  - {id: 63, name: "treefish", kind: object, prompts: ["treefish"], colour: '#6b6b70'}
+  - {id: 64, name: "kelp greenling", kind: object, prompts: ["kelp greenling"], colour: '#e0218a'}
+  - {id: 65, name: "lingcod", kind: object, prompts: ["lingcod"], colour: '#7c3aed'}
+  - {id: 66, name: "cabezon", kind: object, prompts: ["cabezon"], colour: '#0f9f8c'}
+  - {id: 67, name: "black perch", kind: object, prompts: ["black perch"], colour: '#f59e0b'}
+  - {id: 68, name: "striped seaperch", kind: object, prompts: ["striped seaperch"], colour: '#c026d3'}
+  - {id: 69, name: "rainbow seaperch", kind: object, prompts: ["rainbow seaperch"], colour: '#1e3a8a'}
+  - {id: 70, name: "pile perch", kind: object, prompts: ["pile perch"], colour: '#3b1f6b'}
+  - {id: 71, name: "rubberlip seaperch", kind: object, prompts: ["rubberlip seaperch"], colour: '#6b6b70'}
+  - {id: 72, name: "señorita", kind: object, prompts: ["señorita"], colour: '#e0218a'}
+  - {id: 73, name: "CA sheephead", kind: object, prompts: ["ca sheephead"], colour: '#7c3aed'}
+  - {id: 74, name: "rock wrasse", kind: object, prompts: ["rock wrasse"], colour: '#0f9f8c'}
+  - {id: 75, name: "blacksmith", kind: object, prompts: ["blacksmith"], colour: '#f59e0b'}
+  - {id: 76, name: "garibaldi", kind: object, prompts: ["garibaldi"], colour: '#c026d3'}
+  - {id: 77, name: "kelp bass", kind: object, prompts: ["kelp bass"], colour: '#1e3a8a'}
+  - {id: 78, name: "barred sand bass", kind: object, prompts: ["barred sand bass"], colour: '#3b1f6b'}
+  - {id: 79, name: "opaleye", kind: object, prompts: ["opaleye"], colour: '#6b6b70'}
+  - {id: 80, name: "halfmoon", kind: object, prompts: ["halfmoon"], colour: '#e0218a'}
+  - {id: 81, name: "sargo", kind: object, prompts: ["sargo"], colour: '#7c3aed'}
+  - {id: 82, name: "giant sea bass", kind: object, prompts: ["giant sea bass"], colour: '#0f9f8c'}
+  - {id: 83, name: "finescale triggerfish", kind: object, prompts: ["finescale triggerfish"], colour: '#f59e0b'}
+  - {id: 84, name: "horn shark", kind: object, prompts: ["horn shark"], colour: '#c026d3'}
+  - {id: 85, name: "California moray", kind: object, prompts: ["california moray"], colour: '#1e3a8a'}
+  - {id: 86, name: "largemouth blenny", kind: object, prompts: ["largemouth blenny"], colour: '#3b1f6b'}

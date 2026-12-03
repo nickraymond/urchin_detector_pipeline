@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import re
 from pathlib import Path
 
 import yaml
@@ -28,7 +29,7 @@ USED_FILE = "class_ids.json"
 KINDS = ("object", "area")
 MODELS = ("sam3", "sam3.1")
 MAX_ID = 254  # the class map is one byte per pixel and 255 marks an untagged urchin (QE PR 24)
-CLASS_KEYS = ("id", "name", "kind", "prompts", "sam_group", "seg_as")
+CLASS_KEYS = ("id", "name", "kind", "prompts", "sam_group", "seg_as", "colour")
 # name: (check, help) for the settings block
 SETTINGS = {
     "model": (lambda v: v in MODELS, "sam3 or sam3.1"),
@@ -58,7 +59,17 @@ def _num(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
-def colour(class_id: int) -> str:
+BRAND = ["#e0218a", "#7c3aed", "#0f9f8c", "#f59e0b", "#c026d3", "#1e3a8a", "#3b1f6b", "#6b6b70"]   # D125l: Nick's
+# palette (style guide: urchin, sea star, fish, kelp; then the brand's Fuchsia, deep blue, deep violet, grey)
+HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def colour(class_id: int, class_list: list[dict] | None = None) -> str:
+    """The class's own colour (classes.yaml `colour`, D125l: picked on the Classes page or from a set), else the
+    fixed palette by id, so a class without one keeps its colour."""
+    for c in class_list or []:
+        if c.get("id") == class_id and c.get("colour"):
+            return c["colour"]
     return PALETTE[(class_id - 1) % len(PALETTE)]
 
 
@@ -198,6 +209,8 @@ def _check_classes(classes: list, lines: list[dict], used: dict[int, str]) -> li
         if old is not None and _int(cid) and cid != old and file_ids.get(old) in (None, name):
             errs.append((line(i, "id"), f"{name!r} has SAM results under id {old}; ids are "
                          "never renumbered (D6)"))
+        if c.get("colour") is not None and not (isinstance(c["colour"], str) and HEX.match(c["colour"])):
+            errs.append((line(i, "colour"), f"colour must be like \"#e0218a\" (got {c['colour']!r})"))
         g = c.get("sam_group")
         if g is not None:
             if not isinstance(g, str) or not g.strip():
@@ -235,7 +248,8 @@ def run_units(classes: list[dict]) -> list[dict]:
     for c in classes:
         key = c.get("sam_group") or c["name"]
         u = units.setdefault(key, {"key": key, "group": bool(c.get("sam_group")),
-                                   "classes": {}, "kind": c["kind"], "prompts": c["prompts"]})
+                                   "classes": {}, "kind": c["kind"], "prompts": c["prompts"],
+                                   "colour": c.get("colour")})   # not in the SAM key (results.unit_settings)
         u["classes"][c["id"]] = c["name"]
     return list(units.values())
 

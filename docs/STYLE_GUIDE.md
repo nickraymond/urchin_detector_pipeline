@@ -31,7 +31,9 @@ body { background: var(--bg); color: var(--ink); font-family: var(--sans); font-
 ```
 
 Class colours (objects in pictures, legends): urchin `#e0218a`, sea star `#7c3aed`, fish `#0f9f8c`, kelp `#f59e0b`.
-New classes take the next colour from the app's fixed palette; a class keeps its colour forever.
+Nick's class palette (D125l): `#e0218a` `#7c3aed` `#0f9f8c` `#f59e0b` `#c026d3` `#1e3a8a` `#3b1f6b` `#6b6b70`. A new class takes
+the next unused one; click a class's colour square to pick any colour (saved in classes.yaml). A class with no colour
+keeps its old one from the app's fixed palette.
 
 ## 2. Rules
 

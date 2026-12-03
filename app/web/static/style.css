@@ -367,3 +367,8 @@ a.button { border: 1px solid #bdbdc3; padding: 8px 16px; background: #fff; color
 header span.job-bar { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
 .job-bar .jb-paused { color: #b26a00; font-weight: 600; }
 header a.jb-what, header .job-bar a { color: var(--ink); }   /* paused job bar link (preview finding) */
+
+/* D125l: the class colour square is a colour picker */
+input.cf-colour { width: 22px; height: 22px; padding: 0; border: 1px solid var(--rule); background: none; cursor: pointer; }
+input.cf-colour::-webkit-color-swatch-wrapper { padding: 0; }
+input.cf-colour::-webkit-color-swatch { border: 0; }

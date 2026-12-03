@@ -78,3 +78,30 @@ def test_save_as_set_takes_the_classes_shown_on_the_page(tmp_path):
     r = client.post("/p/p/classes/sets/save", data={"set_name": "bad", "data": json.dumps(bad)}, follow_redirects=False)
     assert "error=" in r.headers["location"] and not (tmp_path / "data" / "class_sets" / "bad.yaml").exists()
     assert 'name="data"' in client.get("/p/p/classes").text and "classFormPayload" in client.get("/p/p/classes").text
+
+
+def test_a_class_keeps_the_colour_picked_for_it(tmp_path):
+    """D125l (Nick 2026-12-02): the built-in sets use Nick's palette; a colour picked on the Classes page is saved
+    in classes.yaml and used for masks, legends and export; a bad colour is refused; no colour = the old one by id."""
+    import json
+    client, folder = make_project(tmp_path, 1)
+    client.post("/p/p/classes/sets/load", data={"set_name": "Reef Check simplified"})
+    data = classes.read(folder)["data"]
+    assert {c["name"]: c["colour"] for c in data["classes"]}["urchin"] == "#e0218a"
+    assert classes.colour(1, data["classes"]) == "#e0218a" and classes.colour(1) == classes.PALETTE[0]
+    form = json.loads(client.get("/p/p/classes").text.split('id="class-form-data">')[1].split("</script>")[0])
+    assert form["brand"] == classes.BRAND
+    body = {"settings": form["settings"], "classes": [{**c, "colour": "#123456"} if c["name"] == "fish" else c
+                                                      for c in form["classes"]]}
+    assert client.post("/p/p/labeling/classes/form", json=body).status_code == 200
+    fish = next(c for c in classes.read(folder)["data"]["classes"] if c["name"] == "fish")
+    assert fish["colour"] == "#123456"
+    unit = next(u for u in classes.run_units(classes.read(folder)["data"]["classes"]) if u["key"] == "fish")
+    from app.stages import label
+    from app.sam import results
+    assert label.unit_colour(unit) == "#123456"
+    st = classes.read(folder)["data"]["settings"]
+    assert results.settings_key(unit, st) == results.settings_key({**unit, "colour": None}, st)   # no SAM re-run
+    bad = {**body, "classes": [{**c, "colour": "red"} for c in body["classes"]]}
+    r = client.post("/p/p/labeling/classes/form?check=1", json=bad)
+    assert r.status_code == 400 and "colour must be like" in r.text

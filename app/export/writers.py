@@ -176,7 +176,7 @@ def build(folder: Path, conn, class_list: list[dict], out: Path,
     _write_json(out / "detector_coco.json", coco)
     _write_json(out / "seg_masks" / "classes.json", {"classes": [
         {"id": 0, "name": "unknown", "kind": "area", "colour": "#000000"}] + [
-        {"id": c["id"], "name": c["name"], "kind": c["kind"], "colour": classes_mod.colour(c["id"]),
+        {"id": c["id"], "name": c["name"], "kind": c["kind"], "colour": classes_mod.colour(c["id"], [c]),
          **({"seg_as": c["seg_as"]} if c.get("seg_as") else {})} for c in class_list]})
     for s in splits_mod.SPLITS:
         (out / "splits" / f"{s}.txt").write_text(
