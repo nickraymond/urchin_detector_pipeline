@@ -31,6 +31,9 @@ from app import sidecars
 from app.sam.classes import USED_FILE
 
 FORMAT = 1
+# D23d: object units labeled on a tiled frame by the worker that completes seam-cut masks with a click record
+# seam_fix = SEAM_FIX. An older unit with an unreviewed mask on a tile seam is work for Run again (seam_cut).
+SEAM_FIX = 1
 KEY_SETTINGS = ("model", "confidence", "tile_px", "tile_overlap", "tile_above_px",
                 "min_mask_area_px")
 
@@ -199,12 +202,46 @@ def frame_settings(folder: Path, frame: str, settings: dict) -> dict:
     return {**settings, "owl_boxes": True, "owl_box_list": boxes, **({} if src["text"] else {"no_text": True})}
 
 
+def seam_cut(unit: dict, width: int | None, height: int | None) -> bool:
+    """D23d: a saved object unit from before SEAM_FIX that has an unreviewed mask whose box ends on an inner tile
+    edge of its frame (a mask that starts at a tile's left / top edge or ends at its right / bottom edge, as
+    tiles.touches_inner_edge, from the box alone). Such masks may be cut; Run does that class on that frame again."""
+    st = unit.get("settings") or {}
+    if (unit.get("kind") != "object" or unit.get("seam_fix", 0) >= SEAM_FIX or not width or not height
+            or not st.get("tile_px") or max(width, height) <= (st.get("tile_above_px") or 0)):
+        return False
+    from app.sam import tiles
+    grid = tiles.tile_grid(width, height, st["tile_px"], st.get("tile_overlap") or 0)
+    lo_x, hi_x = {g[0] for g in grid if g[0] > 0}, {g[2] for g in grid if g[2] < width}
+    lo_y, hi_y = {g[1] for g in grid if g[1] > 0}, {g[3] for g in grid if g[3] < height}
+    e = tiles.EDGE_PX
+
+    def near(v, lines):
+        return any(abs(v - L) <= e for L in lines)
+
+    return any(not m.get("reviewed") and (near(m["box"][0], lo_x) or near(m["box"][1], lo_y)
+                                          or near(m["box"][2], hi_x) or near(m["box"][3], hi_y))
+               for m in unit.get("masks", []))
+
+
 def to_run(folder: Path, frame: str, units: list[dict], settings: dict) -> list[dict]:
-    """The units whose saved settings key for this frame differs or is missing."""
+    """The units whose saved settings key for this frame differs or is missing, or whose saved masks may be cut at a
+    tile seam by a worker from before D23d (seam_cut; never when that unit has a reviewed mask on this frame)."""
     settings = frame_settings(folder, frame, settings)
-    saved = (read(folder, frame) or {}).get("units", {})
-    return [u for u in units
-            if saved.get(u["key"], {}).get("settings_key") != settings_key(u, settings)]
+    data = read(folder, frame) or {}
+    saved = data.get("units", {})
+    out, reviewed = [], None
+    for u in units:
+        s = saved.get(u["key"], {})
+        if s.get("settings_key") != settings_key(u, settings):
+            out.append(u)
+        elif seam_cut(s, data.get("width"), data.get("height")):
+            if reviewed is None:
+                from app.review import state as review_state
+                reviewed = review_state.reviewed_ids(folder, frame)
+            if not any(m.get("reviewed") or m["mask_id"] in reviewed for m in s.get("masks", [])):
+                out.append(u)
+    return out
 
 
 def _atomic(p: Path, data: dict) -> None:
@@ -240,6 +277,8 @@ def write_frame(folder: Path, frame: str, width: int, height: int, settings: dic
             "classes": {str(k): v for k, v in unit["classes"].items()},
             "seconds": round(res["seconds"], 2), **({"relooks": res["relooks"]} if res.get("relooks") else {}),
             **({"wide_boxes": res["wide_boxes"]} if res.get("wide_boxes") else {}),
+            **({"relook_clicks": res["relook_clicks"]} if res.get("relook_clicks") else {}),   # D23d
+            **({"seam_fix": res["seam_fix"]} if res.get("seam_fix") else {}),
             "run_at": datetime.now().isoformat(timespec="seconds"), "masks": masks}
     _atomic(raw_path(folder, frame), data)
     note_class_ids(folder, done)

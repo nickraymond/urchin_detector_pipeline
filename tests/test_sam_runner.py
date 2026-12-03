@@ -193,12 +193,110 @@ def test_a_mask_cut_at_a_tile_seam_is_looked_at_again_centred_on_it():
             return [(m, s) for m, s in super().find(state, prompt) if not m[:, 0].any() or m.shape[1] > 1100]
 
     cut = det((806, 400, 1600, 700), (806, 0, 1814, 1008))   # the piece the tiles found: cut at x = 806
-    dets, looks = worker.relook(Partial({}), img, [cut], {"tile_px": 1008})
-    assert looks == 1 and dets[0]["box"] == [600, 400, 1600, 700] and tiles.area(dets[0]) == 1000 * 300
+    dets, looks, clicks = worker.relook(Partial({}), img, [cut], {"tile_px": 1008})
+    assert looks == 1 and clicks == 0 and dets[0]["box"] == [600, 400, 1600, 700] and tiles.area(dets[0]) == 1000 * 300
     region = tiles.relook_region(cut, W, H, 1008)
     assert region == (528, 0, 1719, 1191)          # 1.5 × the longer side; the room on the cut (left) side
     whole = det((2000, 100, 2100, 200), (1612, 0, 2620, 1008))   # not cut: not looked at again
-    assert worker.relook(fake, img, [whole], {"tile_px": 1008}) == ([whole], 0)
+    assert worker.relook(fake, img, [whole], {"tile_px": 1008}) == ([whole], 0, 0)
+
+
+class Clicker:
+    """SAM 3 on a re-look tile: the text prompt finds nothing (Nick's urchins scored 0.41-0.59 in their tile and
+    under 0.4 in the re-look); a click answers the blob under it with `score`."""
+    def __init__(self, score=0.6):
+        from tests.fake_sam import FakePredictor
+        self.fake, self.score, self.clicked = FakePredictor({}), score, []
+
+    def set_image(self, image):
+        return self.fake.set_image(image)
+
+    def find(self, state, prompt):
+        return []
+
+    def point(self, state, xy):
+        from scipy import ndimage
+        self.clicked.append(tuple(xy))
+        labels, _ = ndimage.label(np.abs(state - COLOURS["urchin"]).sum(axis=2) < 30)
+        lab = labels[xy[1], xy[0]]
+        return (labels == lab, self.score) if lab else None
+
+
+def seam_image():
+    W, H = 3000, 1200
+    img = Image.new("RGB", (W, H), (0, 60, 90))
+    ImageDraw.Draw(img).rectangle([1700, 500, 1899, 699], fill=COLOURS["urchin"])   # crosses the x 1814 tile end
+    return img, det((1700, 500, 1814, 700), (806, 0, 1814, 1008), score=0.45)        # the piece tile 806-1814 found
+
+
+def test_a_cut_mask_the_text_relook_misses_is_completed_by_a_click():
+    """D23d (Nick 2026-12-03, urchins cut at x 3426 on main 03fa4d9): the re-look's text prompt finds nothing, so
+    one click inside the cut piece, in the re-look region, gives the whole urchin."""
+    from app.sam import worker
+    img, cut = seam_image()
+    pred = Clicker()
+    dets, looks, clicks = worker.relook(pred, img, [cut], {"tile_px": 1008, "confidence": 0.4})
+    assert looks == 1 and clicks == 1 and dets[0]["box"] == [1700, 500, 1900, 700]
+    assert tiles.area(dets[0]) == 200 * 200 and dets[0]["score"] == 0.6
+    reg = tiles.relook_region(cut, *img.size, 1008)
+    x, y = pred.clicked[0]
+    assert cut["box"][0] <= x + reg[0] < cut["box"][2] and cut["box"][1] <= y + reg[1] < cut["box"][3]
+
+
+def test_a_click_mask_under_the_confidence_is_not_used():
+    """D23d: a click answer scoring under the job's confidence (Nick's frame: 0.31, a clump of urchins) is dropped;
+    the cut mask stays as it was."""
+    from app.sam import worker
+    img, cut = seam_image()
+    dets, looks, clicks = worker.relook(Clicker(score=0.31), img, [cut], {"tile_px": 1008, "confidence": 0.4})
+    assert (looks, clicks) == (1, 0) and dets[0]["box"] == [1700, 500, 1814, 700]
+
+
+def test_label_frame_completes_a_seam_cut_mask_and_marks_the_unit():
+    """D23d through label_frame: the tiles see the urchin only cut (the fake's text finds nothing in the tile that
+    holds it whole, nor in the re-look); a click completes it, and the unit records seam_fix and the click."""
+    from app.sam import worker
+
+    class TileCut(Clicker):
+        def find(self, state, prompt):   # a 1008 px tile: only a blob touching its right edge is found
+            if state.shape[1] != 1008:
+                return []
+            return [(m, s) for m, s in self.fake.find(state, prompt) if m[:, -1].any()]
+
+    img, _ = seam_image()
+    unit = {"key": "urchin", "group": False, "kind": "object", "prompts": ["urchin"], "classes": {1: "urchin"}}
+    st = {"tile_px": 1008, "tile_overlap": 0.2, "tile_above_px": 2000, "min_mask_area_px": 0, "confidence": 0.4}
+    out = worker.label_frame(TileCut(), img, [unit], st)["urchin"]
+    assert [d["box"] for d in out["dets"]] == [[1700, 500, 1900, 700]]
+    assert out["relook_clicks"] == 1 and out["seam_fix"] == results.SEAM_FIX
+
+
+def test_run_redoes_a_class_whose_old_masks_end_on_a_tile_seam(tmp_path):
+    """D23d: a unit saved before SEAM_FIX with an unreviewed mask on a tile seam is work for Run again (that class on
+    that frame only); one saved with seam_fix, one with a reviewed mask, or one with no mask on a seam is not."""
+    folder, files = project_with_frames(tmp_path, n=1)
+    cfg = classes.ensure(folder)
+    units = classes.run_units(cfg["classes"])
+    st = cfg["settings"]
+    run_sam(folder, files)
+    assert results.to_run(folder, files[0], units, st) == []
+    p = results.raw_path(folder, files[0])
+    data = json.loads(p.read_text())
+    assert data["units"]["urchin"].get("seam_fix") == results.SEAM_FIX   # 2600 px: tiled, so marked
+    for u in data["units"].values():
+        u.pop("seam_fix", None)                                         # as saved by a worker from before D23d
+    seam = data["units"]["urchin"]["masks"][0]
+    seam_box = list(seam["box"])
+    seam["box"] = [seam_box[0], seam_box[1], 1008, seam_box[3]]          # ends on tile 0-1008's right edge
+    p.write_text(json.dumps(data))
+    assert [u["key"] for u in results.to_run(folder, files[0], units, st)] == ["urchin"]
+    seam["box"] = [seam_box[0], seam_box[1], 1100, seam_box[3]]          # not on a seam line
+    p.write_text(json.dumps(data))
+    assert results.to_run(folder, files[0], units, st) == []
+    seam["box"] = [seam_box[0], seam_box[1], 1008, seam_box[3]]
+    data["units"]["urchin"]["masks"][-1]["reviewed"] = True               # Nick checked one: the unit stays as it is
+    p.write_text(json.dumps(data))
+    assert results.to_run(folder, files[0], units, st) == []
 
 
 def test_relooks_are_recorded_per_class():

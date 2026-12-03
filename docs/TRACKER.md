@@ -296,6 +296,7 @@ start 2 minutes ahead with "Keep laptop awake" on, wait, read the summary page.
 - [~] "to check" (text- or box-only masks): marks, Tab first, "to check first" order on Review labels (combined PR)
 - [~] SAM page ticks (OWL boxes / text prompts); both on by default (D125b) (combined PR)
 - [x] job bar on every page (UI_BRIEF §1) (PR 237)
+- [~] SAM masks cut at tile seams: a click completes what the re-look's text misses; old seam-cut classes are Run work again (D23d; Nick 2026-12-03)
 
 ### S5 — Review labels and export  `[ ]`
 **Goal:** spec stage 6 and all outputs; the spec's acceptance criteria pass on Nick's videos.

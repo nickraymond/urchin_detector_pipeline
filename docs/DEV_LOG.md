@@ -17,6 +17,18 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-03 — Sprint SO — SAM masks still cut at tile seams (builder 16)
+**Branch:** sprint/so-seam-point (D23d).
+**Done:** found Nick's clipped urchins (test_04, 4K frame run at 09:23 on main) are live: they scored 0.41-0.59 in the tile
+that cut them and under 0.4 in D23b's re-look, so nothing joined them. The re-look now clicks inside the cut piece with SAM's
+interactive head when the text prompt misses (kept if it scores >= the job's confidence). Units from before carry no
+`seam_fix`, so Run redoes a class on a frame where an unreviewed mask ends on a seam; reviewed units are never redone.
+Real SAM before/after on 10 scratch frames: seam cuts 26 -> 3, other masks unchanged, not slower.
+**Broke/surprised us:** OWL box edges were not the cause (no box mask with a straight side on its box). Nick reviewed all
+masks on his screenshot frame's urchin class, so Run leaves that frame's cut urchin as he accepted it.
+**Next:** QE 14 on the PR; 2 clump cases left (SAM's single-urchin mask scores ~0.1); Nick re-runs SAM on test_04 /
+owl_sam_test_01 to fix old frames (Run plan shows them).
+
 ## 2026-12-02 — Sprint SO — Nick's first-run fixes and one look for every page (builder 14)
 **Branches (PRs, each on main 4675f2b):** so-z-undo (249), so-tab-no-zoom (250), so-white-work (251), so-class-sets-edit (252),
 so-sam-box-clip (253), so-estimate (254), so-ingest-in-owl (255), so-class-colours (256), so-classes-table (257), so-uniform (258: all of them + D125p, this entry).
