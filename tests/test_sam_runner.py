@@ -199,3 +199,18 @@ def test_a_mask_cut_at_a_tile_seam_is_looked_at_again_centred_on_it():
     assert region == (528, 0, 1719, 1191)          # 1.5 × the longer side; the room on the cut (left) side
     whole = det((2000, 100, 2100, 200), (1612, 0, 2620, 1008))   # not cut: not looked at again
     assert worker.relook(fake, img, [whole], {"tile_px": 1008}) == ([whole], 0)
+
+
+def test_an_owl_box_sticking_out_of_its_tile_gets_its_own_region():
+    """D23c (builder 13's 232 nit; Nick's seam clipping): an OWL box wider than the tile holding its centre is prompted
+    in one region that holds the whole box, so the box mask is not cut at the tile edge."""
+    from app.sam import worker
+    from tests.fake_sam import FakeBoxPredictor
+    W, H = 3000, 1200
+    img = Image.new("RGB", (W, H), (0, 60, 90))
+    ImageDraw.Draw(img).rectangle([600, 400, 1599, 699], fill=COLOURS["sea star"])
+    unit = {"key": "sea star", "group": False, "kind": "object", "prompts": ["sea star"], "classes": {3: "sea star"}}
+    st = {"tile_px": 1008, "tile_overlap": 0.2, "tile_above_px": 2000, "min_mask_area_px": 0, "no_text": True}
+    box = ["sea star", 0.6, [590 / W, 390 / H, 1610 / W, 710 / H]]   # centre x 1100: tile 806-1814; x0 590 is outside it
+    out = worker.label_frame(FakeBoxPredictor({}), img, [unit], st, boxes=[box])
+    assert [d["box"] for d in out["sea star"]["dets"]] == [[600, 400, 1600, 700]]
