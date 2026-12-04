@@ -2,25 +2,27 @@
 {% block title %}Train · {{ info.name }}{% endblock %}
 {% block content %}
 {% from "_job.html" import job_panel %}
-<p><a href="/p/{{ info.name }}">&larr; Project {{ info.name }}</a> · <a href="/p/{{ info.name }}/datasets">Datasets</a> · <a href="/p/{{ info.name }}/models">Models</a></p>
 <h1>Train</h1>
-<p class="hint">A model is trained on a frozen dataset version, as a job: it can be paused and resumed from its
-  last checkpoint, scheduled, and it follows the limits on the <a href="/jobs">Jobs page</a>. One job runs at a
-  time across the app. Models are kept in <code>{{ info.folder }}/models/</code> and never erased.</p>
 {% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
 {% if not versions %}<p class="problem">No dataset version yet: <a href="/p/{{ info.name }}/datasets">freeze one</a> first.</p>
 {% elif not types %}<p class="problem">No model type can be trained yet (the first one, YOLOX, comes with S8 bite 4b).</p>
 {% else %}
-<h2>New run</h2>
-<form method="get" action="/p/{{ info.name }}/train" class="inline"><label>Dataset version
-  <select name="version" onchange="this.form.submit()">{% for v in versions %}<option value="{{ v.number }}"{% if v.number == picked.number %} selected{% endif %}>{{ v.number }}{% if v.name %}: {{ v.name }}{% endif %} ({{ v.frames | length }} frames, {{ v.hash[:8] }})</option>{% endfor %}</select></label>
-  <span class="hint">Why: results can be repeated only on a frozen version.</span></form>
+{# D125p: the main actions on top with their line, the dataset version on a sub-line, then the settings table #}
+{% set busy = job.state in ("scheduled", "queued", "running", "pausing", "paused", "interrupted") %}
+<div class="band rg-band" id="train-top"><div class="rg-row1">
+  <div class="run"><button class="primary" form="train-form" data-job-lock="scheduled queued running pausing paused interrupted"{% if busy %} disabled{% endif %}>Run</button>
+    <span class="est">{% if estimate %}~{{ minutes(estimate.total_seconds) }} · {{ estimate.epochs }} epochs{% else %}time not known{% endif %}</span></div>
+  <div class="run"><button form="train-form" formaction="/p/{{ info.name }}/train/estimate" data-job-lock="scheduled queued running pausing paused interrupted"{% if busy %} disabled{% endif %}>Estimate</button>
+    <span class="est">{{ estimate_steps }} steps + 1 validation</span></div>
+</div>
+<form method="get" action="/p/{{ info.name }}/train" class="rg-filters"><span class="lbl">Dataset version</span>
+  <select name="version" onchange="this.form.submit()">{% for v in versions %}<option value="{{ v.number }}"{% if v.number == picked.number %} selected{% endif %}>{{ v.number }}{% if v.name %}: {{ v.name }}{% endif %} ({{ v.frames | length }} frames, {{ v.hash[:8] }})</option>{% endfor %}</select></form>
+</div>
 <form method="post" action="/p/{{ info.name }}/train/run" id="train-form">
   <input type="hidden" name="version" value="{{ picked.number }}">
-  <table class="stages form-table"><tbody>
+  <table class="form" id="train-settings"><thead><tr><th>Setting</th><th>Value</th><th>Why</th></tr></thead><tbody>
   <tr><th>Model type</th><td><select name="model_type" id="model-type">{% for k, t in types.items() %}<option value="{{ k }}"{% if k == form.model_type %} selected{% endif %}>{{ t.name }} ({{ t.kind }})</option>{% endfor %}</select></td>
-    <td class="hint">{% for k, t in types.items() %}{{ t.name }}: {{ t.why.type }} {% endfor %}</td></tr>
-  {% set t0 = types[form.model_type] %}
+    {% set t0 = types[form.model_type] %}<td class="hint" data-why="type">{{ t0.why.type }}</td></tr>
   {% set on_outside = form.data == "outside" and picked.outside %}{# never ticked and greyed out at once #}
   <tr><th>Train on</th><td><label><input type="radio" name="data" value="project"{% if not on_outside %} checked{% endif %}> this project's frames</label><br>
     <label><input type="radio" name="data" value="outside"{% if on_outside %} checked{% endif %}{% if not picked.outside %} disabled{% endif %}> the version's outside data (pre-training)</label></td>
@@ -44,11 +46,8 @@
   <tr><th>Start at / Stop by</th><td><input name="start" type="time" aria-label="Start at"> / <input name="stop" type="time" aria-label="Stop by"></td><td class="hint">Optional clock times; the app must stay running. Stop by pauses the run; Resume continues it.</td></tr>
   <tr><th>Keep laptop awake</th><td><label><input type="checkbox" name="keep_awake" value="1"> while this job waits or runs</label></td><td class="hint">Plugged in, lid open.</td></tr>
   </tbody></table>
-  {% set busy = job.state in ("scheduled", "queued", "running", "pausing", "paused", "interrupted") %}
-  <p><button formaction="/p/{{ info.name }}/train/estimate" data-job-lock="scheduled queued running pausing paused interrupted"{% if busy %} disabled{% endif %}>Estimate</button>
-    <button class="primary" data-job-lock="scheduled queued running pausing paused interrupted"{% if busy %} disabled{% endif %}>Run</button>
-    <span class="hint">Estimate trains {{ estimate_steps }} steps (after 1 warm-up step) and checks the validation frames once, as a short job; it makes no model.
-      That check runs after <b>every</b> epoch: each whole validation frame at the evaluation scale, in tiles (a 4K frame can be hundreds of tiles), so it can take longer than the training steps. Cancel stops it (a paused estimate starts over on Resume).</span></p>
+  <details class="more"><summary>About Estimate</summary><p class="hint">Estimate trains {{ estimate_steps }} steps (after 1 warm-up step) and checks the validation frames once, as a short job; it makes no model.
+      That check runs after <b>every</b> epoch: each whole validation frame at the evaluation scale, in tiles (a 4K frame can be hundreds of tiles), so it can take longer than the training steps. Cancel stops it (a paused estimate starts over on Resume).</p></details>
 </form>
 <script type="application/json" id="model-types">{{ types | tojson }}</script>
 {% if estimate %}{% set er = estimate.recipe %}

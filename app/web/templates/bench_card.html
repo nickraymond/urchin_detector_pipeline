@@ -93,9 +93,11 @@
       ({{ a.outputs | sum(attribute="differing") }} of {{ a.outputs | sum(attribute="values") }} values differ);
       boxes {{ a.boxes.matched }} of {{ a.boxes.laptop_boxes }} matched{% if a.boxes.match_rate is not none %} ({{ "%.1f" | format(100 * a.boxes.match_rate) }} %){% endif %}, {{ a.boxes.board_only }} on the board only
       <span class="hint">(IoU {{ a.boxes.iou }}, score ≥ {{ a.boxes.threshold }}; a gap means a runtime bug)</span>
-      {% if m.figures %}<table class="data"><tr><th></th><th>Precision</th><th>Recall</th><th>AP50</th><th>Count within ±20 %</th></tr>
-      {% for side, label in (("board", "On the board"), ("laptop_int8", "Laptop int8")) %}{% set f = m.figures[side].classes["0"] %}
-      <tr><td>{{ label }}</td>{% for k in ("precision", "recall", "ap50", "within_20") %}<td>{% if f[k].value is not none %}{{ "%.3f" | format(f[k].value) }}{% if f[k].interval %} <span class="hint">({{ "%.3f" | format(f[k].interval[0]) }}–{{ "%.3f" | format(f[k].interval[1]) }})</span>{% endif %}{% else %}<span class="hint">none</span>{% endif %}</td>{% endfor %}</tr>{% endfor %}
+      {% if m.figures %}<table class="data scores"><tr><th></th><th>Class</th><th>Precision</th><th>Recall</th><th>AP50</th><th>Count within ±20 %</th></tr>
+      {# lead 8, card 64: the card's own class ids (a class-1 card scored only class 1; "0" was hard-coded) #}
+      {% set ids = ((m.figures.board or {}).classes or {}) | list + ((m.figures.laptop_int8 or {}).classes or {}) | list %}
+      {% for cid in ids | unique | sort %}{% for side, label in (("board", "On the board"), ("laptop_int8", "Laptop int8")) %}{% set f = ((m.figures[side] or {}).classes or {}).get(cid) %}
+      <tr><td>{{ label }}</td><td>class {{ cid }}</td>{% if not f %}<td colspan="4" class="hint">—</td>{% else %}{% for k in ("precision", "recall", "ap50", "within_20") %}<td>{% if f[k].value is not none %}{{ "%.3f" | format(f[k].value) }}{% if f[k].interval %} <span class="hint">({{ "%.3f" | format(f[k].interval[0]) }}–{{ "%.3f" | format(f[k].interval[1]) }})</span>{% endif %}{% else %}<span class="hint">none</span>{% endif %}</td>{% endfor %}{% endif %}</tr>{% endfor %}{% endfor %}
       </table>{% else %}<span class="hint">{{ m.not_scored }}</span>{% endif %}
     {% endfor %}{% endif %}</td></tr>{% endif %}
   {% endfor %}

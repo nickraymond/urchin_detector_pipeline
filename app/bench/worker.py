@@ -53,7 +53,26 @@ def _now() -> str:
     return datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
 
 
+def _usb_resets(folder: Path) -> list:
+    """D126: every board USB reset the run's records hold (timing.jsonl lines carry the time answer whole; images.jsonl
+    lines get them from the transport), in order, for run.json (lead 8, card 62)."""
+    out = []
+    for name in ("timing.jsonl", "images.jsonl"):
+        p = folder / name
+        if p.is_file():
+            for line in p.read_text().splitlines():
+                try:
+                    out += json.loads(line).get("usb_resets") or []
+                except ValueError:
+                    continue
+    return out
+
+
 def _write(path, body: dict) -> None:
+    if path.name == "run.json":                   # D126: run.json says when a board needed a USB reset
+        found = _usb_resets(path.parent) + [r for r in body.get("usb_resets_stopped") or []]
+        if found:
+            body = {**body, "usb_reset": True, "usb_resets": found}
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(body, indent=1, sort_keys=True))
     os.replace(tmp, path)
@@ -274,6 +293,8 @@ def _images_stage(board, c: dict, folder: Path, ctl) -> bool:
                 return True
             if cards.sha256_file(im["path"]) != im["sha256"]:
                 raise RuntimeError(f"image {im['path']} changed since card {c['number']} was written; write a new card")
+            take = getattr(getattr(board, "transport", None), "take_usb_resets", lambda: [])
+            take()                                     # D126: only this image's resets go on its line
             t0 = time.perf_counter()
             sample = cards.image_sample(im)            # D123: a project frame's own labels and greyed regions
             got, size, tiles_ = cut(sample, prep["factor"], prep["canvas"], prep["overlap"])
@@ -288,6 +309,9 @@ def _images_stage(board, c: dict, folder: Path, ctl) -> bool:
                     "shapes": {k: list(v.shape) for k, v in arrays.items()}, "dtypes": {k: str(v.dtype) for k, v in
                                                                                    arrays.items()},
                     "seconds": round(time.perf_counter() - t0, 3), "at": _now()}
+            resets = take()
+            if resets:                                 # card 62: the reset happened inside an image step
+                line.update(usb_reset=True, usb_resets=resets)
             with open(folder / "images.jsonl", "a", encoding="utf-8") as f:
                 f.write(json.dumps(line) + "\n")
             i += 1
@@ -525,6 +549,8 @@ def main() -> None:
         if e.detail.get("stage_failed"):                  # the N6's stages: which one, and the last that answered
             run["stage"] = {k: e.detail[k] for k in ("stage_failed", "stage_name", "last_stage", "printed")
                             if k in e.detail}             # printed: its marker came, then it hung (QE 11, card 10)
+        if e.detail.get("usb_resets"):                    # D126: a step that stopped after its USB reset
+            run["usb_resets_stopped"] = e.detail["usb_resets"]
         run.update(outcome=f"stopped: {e.stop}", ended=_now(), error=str(e),
                    restores=getattr(locals().get("board"), "restores", []))     # the N6's built-in restore (bite 4b)
         _write(folder / "run.json", run)
