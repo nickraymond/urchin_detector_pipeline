@@ -1,15 +1,16 @@
 {% extends "base.html" %}
 {% block title %}Rig log{% endblock %}
 {% block content %}
-<p><a href="/">&larr; Projects</a> · <a href="/bench/cards">Test cards</a> · <a href="/fit">What runs where</a> · <a href="/jobs">Jobs</a></p>
 <h1>Rig log</h1>
-<p class="hint">Every change the app made on the bench rig (a file copied, a model area written, a package installed),
-  written before the change starts and again when it ends, with what undoes it. The rig is put back from the backup
-  at the end of the bench work. The log is <code>{{ log_path }}</code>; it is only ever added to.</p>
-
+{# D125p: one band (Test cards, the log's file as its line; the rail has the rest), tables as table.data #}
+<div class="band rg-band" id="riglog-top"><div class="rg-row1">
+  <div class="run"><a class="button primary" href="/bench/cards">Test cards</a><span class="est">{{ log_path }}</span></div>
+</div>
+<p class="rg-filters"><span class="lbl">Log</span> every change the app made on the rig, before and after, with its undo; only ever added to</p>
+</div>
 <h2>Bench units</h2>
 {% if units %}
-<table>
+<table class="data" id="units">
   <tr><th>Unit</th><th>Boards</th></tr>
   {% for u in units %}<tr><td>{{ u.name }}</td><td>{{ u.kinds | join(", ") }}</td></tr>{% endfor %}
 </table>
@@ -23,7 +24,7 @@
 {% if unfinished %}<p class="error">{{ unfinished }} change{{ "s" if unfinished != 1 }} did not finish: check the rig
   against the undo before the next run.</p>{% endif %}
 {% if rows %}
-<table>
+<table class="data" id="changes">
   <tr><th>Started</th><th>Unit</th><th>Board</th><th>What</th><th>Undo</th><th>State</th></tr>
   {% for r in rows %}
   <tr>

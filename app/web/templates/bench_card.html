@@ -1,11 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Test card {{ c.number }}{% endblock %}
 {% block content %}
-<p><a href="/bench/cards">&larr; Test cards</a> · <a href="/bench/rig-log">Rig log</a></p>
 <h1>Test card {{ c.number }}</h1>
 {% if note %}<p class="totals">{{ note }}</p>{% endif %}
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
-<table>
+<table class="data" id="card">
   <tr><th>Question</th><td>{{ c.question }}</td></tr>
   <tr><th>Unit / board</th><td>{{ c.unit }} / {{ c.board }}{% if c.unit == "fake" %} <span class="hint">(the fake board: no hardware)</span>{% endif %}</td></tr>
   <tr><th>Models</th><td><ul>{% for m in c.models %}<li>{{ m.name }}: <code>{{ m.path }}</code>, {{ m.bytes }} bytes, sha256 <code>{{ m.sha256[:16] }}…</code></li>{% endfor %}</ul></td></tr>
@@ -50,7 +49,7 @@
 <p class="hint">Run is refused until the card is reviewed by someone other than its writer.</p>
 {% endif %}
 {% if runs %}
-<table>
+<table class="data">
   <tr><th>Run</th><th>State</th><th>Model</th><th>Windows</th><th>Median ms</th><th>Spread (window means)</th><th>Free after load</th><th>Energy per inference</th></tr>
   {% for r in runs %}{% set ms = r.models.items() | list %}
   {% for name, m in (ms or [("—", None)]) %}
@@ -94,7 +93,7 @@
       ({{ a.outputs | sum(attribute="differing") }} of {{ a.outputs | sum(attribute="values") }} values differ);
       boxes {{ a.boxes.matched }} of {{ a.boxes.laptop_boxes }} matched{% if a.boxes.match_rate is not none %} ({{ "%.1f" | format(100 * a.boxes.match_rate) }} %){% endif %}, {{ a.boxes.board_only }} on the board only
       <span class="hint">(IoU {{ a.boxes.iou }}, score ≥ {{ a.boxes.threshold }}; a gap means a runtime bug)</span>
-      {% if m.figures %}<table class="scores"><tr><th></th><th>Class</th><th>Precision</th><th>Recall</th><th>AP50</th><th>Count within ±20 %</th></tr>
+      {% if m.figures %}<table class="data scores"><tr><th></th><th>Class</th><th>Precision</th><th>Recall</th><th>AP50</th><th>Count within ±20 %</th></tr>
       {# lead 8, card 64: the card's own class ids (a class-1 card scored only class 1; "0" was hard-coded) #}
       {% set ids = ((m.figures.board or {}).classes or {}) | list + ((m.figures.laptop_int8 or {}).classes or {}) | list %}
       {% for cid in ids | unique | sort %}{% for side, label in (("board", "On the board"), ("laptop_int8", "Laptop int8")) %}{% set f = ((m.figures[side] or {}).classes or {}).get(cid) %}
