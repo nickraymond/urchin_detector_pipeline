@@ -17,6 +17,8 @@
   const $ = id => document.getElementById(id);
   const kind = grid.dataset.kind, base = grid.dataset.base;
   const tagRest = grid.dataset.tagRest != null ? Number(grid.dataset.tagRest) : null;
+  const tagName = grid.dataset.tagRestName || "";   // QE 14 on 279: the type used, not always "purple"
+  if (tagName) $("rg-accept-all").title = $("rg-accept-all").title.replace("the first urchin type", tagName);
   const word = {done: grid.dataset.done, todo: grid.dataset.todo};
   const tiles = () => Array.from(grid.querySelectorAll(".tile"));
   const selected = () => tiles().filter(t => t.classList.contains("selected"));
@@ -113,7 +115,7 @@
       else left++;
     }
     if (done.length) drops.push({accept: done, saved});
-    keep(); show(done.length + " accepted" + (tagged ? " · " + tagged + " urchins tagged purple" : "") +
+    keep(); show(done.length + " accepted" + (tagged ? " · " + tagged + " untagged urchins tagged " + tagName : "") +
                  (left ? " · " + left + " not accepted" : ""));
   }
   async function undo() {
@@ -172,6 +174,29 @@
     if ((e.key === "x" || e.key === "X") && selected().length) { e.preventDefault(); drop(selected()); }
     else if ((e.key === "z" || e.key === "Z") && drops.length) { e.preventDefault(); undo(); }
   });
+  // D125t (Nick 2026-12-03: "give me a way to toggle the display on and off"): the SAM ≠ OWL marks (the viewer's dotted
+  // boxes, the tiles' counts) on or off, M or the Diff marks box; remembered per viewer (this browser)
+  const MARKS = "review-marks";
+  let marks = true;
+  try { marks = localStorage.getItem(MARKS) !== "off"; } catch (e) {}
+  function setMarks(on) {
+    marks = on;
+    try { localStorage.setItem(MARKS, on ? "on" : "off"); } catch (e) {}
+    document.body.classList.toggle("no-marks", !on);
+    if ($("rg-marks")) $("rg-marks").checked = on;
+    document.dispatchEvent(new CustomEvent("reviewmarks"));
+  }
+  if ($("rg-marks")) {
+    $("rg-marks").addEventListener("change", e => { e.target.blur(); setMarks(e.target.checked); });
+    document.addEventListener("keydown", e => {
+      const v = $("viewer");
+      if ((v && !v.hidden) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.target instanceof Element && e.target.closest("input:not([type=checkbox]), select, textarea")) return;
+      if (e.key === "m" || e.key === "M") { e.preventDefault(); setMarks(!marks); }
+    });
+    setMarks(marks);
+  }
+  window.reviewMarks = {on: () => marks, toggle: () => setMarks(!marks)};
   window.reviewGrid = {
     mark(key, done) {
       const t = byKey(key);

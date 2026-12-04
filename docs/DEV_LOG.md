@@ -24,6 +24,8 @@ what broke, what's next.*
 273 usb_reset in images.jsonl and run.json; 275 Accept all on both review grids; 276 the test card page's score table
 by the card's own class ids (card 64's HTTP 500). This PR (D125t): Accept all tags untagged urchins purple in the
 accept's step; SAM ≠ OWL masks dashed amber in the viewer, chips on tiles, a Show filter, SAM ≠ OWL first by default.
+Then (D125u, Nick's feedback on 279): the dashed amber box became the object's own box dotted, with a Diff marks
+toggle (M); Accept all names the type it tags with.
 **Broke/surprised us:** a scratch server started from a tools folder imported the installed `app`, not the worktree's
 (PYTHONPATH fixes it); the first dashed box (2 px) was invisible at the viewer's scale, now 4 px.
 **Next:** QE 14's 265 nit (Undo of a dropped still whose boxes were edited brings back OWL's boxes); the SAM viewer

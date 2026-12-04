@@ -6,7 +6,7 @@
    band(todo, total): `caller()` gives the filter cells (label + select pairs) inside a GET form.
    grid(kind, base, done_word, todo_word, grid_id): `caller()` gives the tiles (tile() below).
    tile(i, key, src, cap, status, ...): cap = list of [text, title] or [text, title, class]; no file or video names
-   (Nick's point b). grid's tag_rest: the masks page's Accept all tags untagged urchins with it (Nick 2026-12-03). #}
+   (Nick's point b). grid's tag_rest {id, name}: the masks page's Accept all tags untagged urchins with it (Nick 2026-12-03). #}
 
 {% macro band(todo, total) %}
 <div class="band rg-band" id="rg-top">
@@ -14,7 +14,7 @@
     <div class="run"><button type="button" class="primary" id="rg-next"{% if not todo %} disabled{% endif %}>Review next</button>
       <span class="est" id="rg-line"><b id="todo-count">{{ todo }}</b> of <span id="rg-total">{{ total }}</span> frames</span></div>
     <div class="run row rb-tools"><span class="est" id="rg-sel">0 selected</span>
-      <button type="button" id="rg-accept-all"{% if not todo %} disabled{% endif %} title="Accept every frame shown that is not dropped or done yet, as each viewer's Accept would (masks: untagged urchins become purple, and the urchin types and sea star fully checked, D64a). Undo takes them back, except a frame changed since">Accept all</button>
+      <button type="button" id="rg-accept-all"{% if not todo %} disabled{% endif %} title="Accept every frame shown that is not dropped or done yet, as each viewer's Accept would (masks: untagged urchins get the first urchin type, and the urchin types and sea star fully checked, D64a). Undo takes them back, except a frame changed since">Accept all</button>
       <button type="button" id="rg-drop-sel" disabled>Drop selected <kbd>X</kbd></button>
       <button type="button" id="rg-undo" disabled>Undo <kbd>Z</kbd></button></div>
   </div>
@@ -23,7 +23,7 @@
 {% endmacro %}
 
 {% macro grid(kind, base, done_word, todo_word, grid_id="review-grid", tag_rest=None) %}
-<div class="tgrid rgrid" id="{{ grid_id }}" data-kind="{{ kind }}" data-base="{{ base }}"{% if tag_rest is not none %} data-tag-rest="{{ tag_rest }}"{% endif %}
+<div class="tgrid rgrid" id="{{ grid_id }}" data-kind="{{ kind }}" data-base="{{ base }}"{% if tag_rest %} data-tag-rest="{{ tag_rest.id }}" data-tag-rest-name="{{ tag_rest.name }}"{% endif %}
      data-done="{{ done_word }}" data-todo="{{ todo_word }}">{{ caller() }}</div>
 {% endmacro %}
 

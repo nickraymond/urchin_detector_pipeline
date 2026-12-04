@@ -35,6 +35,7 @@
     <option value="fewest"{% if sort == "fewest" %} selected{% endif %}>fewest objects first</option>
     {% for c in class_list if c.kind == "object" %}<option value="sam-{{ c.id }}"{% if sort == "sam-" ~ c.id %} selected{% endif %}>most SAM objects first: {{ c.name }}</option>{% endfor %}
   </select>
+  <label class="rg-marks" title="Dotted box on each object SAM and OWL disagree on, and the tiles' SAM ≠ OWL count"><input type="checkbox" id="rg-marks" checked> Diff marks <kbd>M</kbd></label>
 {% endcall %}
 {% call rg.grid("masks", "/p/" ~ info.name ~ "/", "accepted", "to do", "label-grid", tag_rest) %}
   {% for f in frames %}{% set cap = ([[f.count ~ (" object" if f.count == 1 else " objects"), ""]] if f.count is defined else []) + ([[f.to_check ~ " SAM ≠ OWL", "masks found by SAM's text or an OWL box, not both (dashed amber in the viewer)", "rg-disagree"]] if f.to_check else []) %}

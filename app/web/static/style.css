@@ -359,6 +359,7 @@ a.button { border: 1px solid #bdbdc3; padding: 8px 16px; background: #fff; color
 .tile .pic rect { fill: none; stroke-width: 2; }
 .tile .sel { position: absolute; left: 4px; top: 4px; background: rgba(255,255,255,.85); padding: 0 3px; }
 .tile .x { position: absolute; right: 4px; top: 4px; background: rgba(20,20,20,.7); color: #fff; border: 0; padding: 0 7px; font-size: 16px; line-height: 22px; }
+body.no-marks .tile .cap .rg-disagree { display: none; }
 .tile .cap .rg-disagree { background: #ffb000; color: #000; border-radius: 3px; padding: 0 5px; font-weight: 600; }
 .tile .cap { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; margin-top: 5px; color: var(--mut, #777); }
 .tile.done { opacity: .75; }
@@ -454,6 +455,12 @@ p.rg-filters, form.rg-filters { margin-bottom: 0; }
 .viewer.rv .v-review table.rv-legend td { padding: 3px 4px; border-bottom: 1px solid var(--rv-line); }
 .viewer.rv .v-review table.rv-legend th:last-child, .viewer.rv .v-review table.rv-legend td.n { text-align: right; }
 .viewer.rv .v-review table.rv-legend i.sw { display: inline-block; width: 10px; height: 10px; margin-right: 6px; }
+.viewer.rv .v-review table.rv-legend button.sw { width: 12px; height: 12px; padding: 0; margin: 0 6px -1px 0; cursor: pointer;
+  border: 2px solid var(--c, #888); background: var(--c, #888); border-radius: 0; vertical-align: baseline; }
+.viewer.rv .v-review table.rv-legend button.sw.off { background: transparent; border-color: #9a9aa0; }
+.viewer.rv .v-review table.rv-legend button.sw.dots { background: transparent; border: 2px dotted var(--ink, #141414); }
+.viewer.rv .v-review table.rv-legend button.sw.dots.off { border-color: #b8b8be; }
+.viewer.rv .v-review table.rv-legend tr.off td:first-child { color: var(--rv-muted, #6b6b70); }
 .viewer.rv > button, .viewer.rv .v-caption { border-radius: 0; background: rgba(20, 20, 20, .6); color: #eee; }   /* on the picture: light ink */
 /* D125p restyle of Train: the Why column stays a column, not a wall */
 #train-settings td.hint { min-width: 320px; max-width: 460px; font-size: 12px; } #train-settings th { white-space: nowrap; }

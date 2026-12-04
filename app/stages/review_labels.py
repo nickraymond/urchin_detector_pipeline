@@ -65,16 +65,28 @@ def view(folder: Path, conn, frame: str, class_list: list[dict]) -> dict:
             "masks": masks, "types": types, "order": order, "last_step": state.last_action(conn, frame)}
 
 
+def class_key(m: dict) -> str:
+    """The legend's key for a mask's class (Nick 2026-12-03, a color chip shows or hides its class): the class id, or
+    "u" for an untagged urchin."""
+    return "u" if m.get("class_id") is None else str(m["class_id"])
+
+
+def hidden_classes(fin: dict, hide) -> list[int]:
+    """The masks of the classes in `hide` (class_key values), for state.without."""
+    hide = set(hide or ())
+    return [m["mask_id"] for m in fin["objects"] + fin["areas"] if class_key(m) in hide] if hide else []
+
+
 def _rles(fin: dict) -> dict[int, dict]:
     return {m["mask_id"]: m for u in fin["raw"]["units"].values() for m in u["masks"]}
 
 
 def mask_at(folder: Path, conn, frame: str, class_list: list[dict], x: int, y: int,
-            min_score: float | None = None) -> int | None:
+            min_score: float | None = None, hide=()) -> int | None:
     """The mask under frame pixel (x, y): objects first, the smallest first; then areas. Objects the score slider
     hides (under `min_score`, D125r) are not picked."""
     fin = state.final(folder, conn, frame, class_list)
-    fin = state.without(fin, state.below_score(fin, min_score))
+    fin = state.without(fin, state.below_score(fin, min_score) + hidden_classes(fin, hide))   # nor hidden classes
     rles = _rles(fin)
 
     def hit(m):
@@ -140,17 +152,20 @@ def closeup(folder: Path, conn, frame: str, class_list: list[dict], mask_id: int
 
 
 def picture(folder: Path, conn, frame: str, class_list: list[dict], mode: str = "all",
-            selected: int | None = None, width: int = WIDTH, min_score: float | None = None) -> bytes | None:
+            selected: int | None = None, width: int = WIDTH, min_score: float | None = None,
+            marks: bool = True, hide=()) -> bytes | None:
     """The frame scaled to `width` with its final masks: areas faint, objects on top with a
     box; `mode` objects / areas shows one kind, map the final class map, none the raw frame. The selected mask
-    gets a white outline. JPEG bytes, None if the frame or its results are missing."""
+    gets a white outline. `marks` (D125t): an object SAM and OWL disagree on has its box dotted; off, solid like the
+    rest. JPEG bytes, None if the frame or its results are missing."""
     path = extract.find_file(folder, frame)
     if path is None or not results.raw_path(folder, frame).is_file():
         return None
     st = path.stat()
     im = label._scaled_frame(str(path), (st.st_mtime_ns, st.st_size), width)
     fin = state.final(folder, conn, frame, class_list)
-    fin = state.without(fin, state.below_score(fin, min_score))   # the score slider hides them (D125r)
+    # the score slider hides them (D125r); so does a class whose legend chip is off (hide: class_key values)
+    fin = state.without(fin, state.below_score(fin, min_score) + hidden_classes(fin, hide))
     sx, sy = im.width / fin["width"], im.height / fin["height"]
     layer = Image.new("RGBA", im.size, (0, 0, 0, 0))
     draw = ImageDraw.Draw(layer)
@@ -185,15 +200,11 @@ def picture(folder: Path, conn, frame: str, class_list: list[dict], mode: str = 
                 pos, wh, mk = scaled(o)
                 rgb = ImageColor.getrgb(colour_of(o["class_id"], class_list))
                 layer.paste(Image.new("RGBA", wh, (*rgb, 150)), pos, mk)
-                draw.rectangle([pos[0], pos[1], pos[0] + wh[0], pos[1] + wh[1]],
-                               outline=(*rgb, 255), width=line)
-    if mode != "none":   # D125t: where SAM and OWL disagree, a dashed amber box (no class box is dashed)
-        for o in fin["objects"]:
-            if o["to_check"]:
-                pos, wh, _ = scaled(o)
-                w = max(4, 4 * line)   # thick enough to read when the picture is shown at a third of its size
-                pad = 2 * w
-                _dashed(draw, [pos[0] - pad, pos[1] - pad, pos[0] + wh[0] + pad, pos[1] + wh[1] + pad], w)
+                box = [pos[0], pos[1], pos[0] + wh[0], pos[1] + wh[1]]
+                if marks and o["to_check"]:   # D125t: SAM and OWL disagree on it: its own box, dotted
+                    _dotted(draw, box, (*rgb, 255), line)
+                else:
+                    draw.rectangle(box, outline=(*rgb, 255), width=line)
     sel = next((m for m in fin["objects"] + fin["areas"] if m["mask_id"] == selected), None)
     if sel is not None and mode != "none":   # none: the raw frame, no outline either
         pos, wh, mk = scaled(sel)
@@ -206,21 +217,17 @@ def picture(folder: Path, conn, frame: str, class_list: list[dict], mode: str = 
     return out.getvalue()
 
 
-DISAGREE_COLOUR = "#ffb000"   # D125t: the dashed box around a mask found by SAM's text or an OWL box, not both
-
-
-def _dashed(draw, box: list[int], width: int) -> None:
-    """A dashed rectangle: amber dashes edged in black, so it reads on sand and on kelp alike."""
+def _dotted(draw, box: list[int], fill, width: int) -> None:
+    """D125t as Nick asked (2026-12-03: "make the thin bounding box already around the object to be dotted"): the
+    object's own box, its own colour and width, drawn in dots instead of a solid line."""
     x0, y0, x1, y1 = box
-    dash = 3 * width
-    amber = (*ImageColor.getrgb(DISAGREE_COLOUR), 255)
+    dot = 3 * width
     for a, b in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))):
         length = max(abs(b[0] - a[0]), abs(b[1] - a[1]))
-        for t in range(0, length, 2 * dash):
-            t1 = min(length, t + dash)
-            seg = [(a[0] + (b[0] - a[0]) * u / length, a[1] + (b[1] - a[1]) * u / length) for u in (t, t1)]
-            draw.line(seg, fill=(0, 0, 0, 255), width=width + 2)
-            draw.line(seg, fill=amber, width=width)
+        for t in range(0, length, 2 * dot):
+            t1 = min(length, t + dot)
+            draw.line([(a[0] + (b[0] - a[0]) * u / length, a[1] + (b[1] - a[1]) * u / length) for u in (t, t1)],
+                      fill=fill, width=width)
 
 
 _TOTALS: dict[tuple, tuple] = {}  # (folder, frame) -> (version, ({class id: objects}, {SAM prompt: untagged})); bite 3b
