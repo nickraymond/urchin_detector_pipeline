@@ -56,6 +56,7 @@ from app.screen import accept as screen_accept
 from app.screen import videos as screen_videos
 from app.screen import box_review
 from app.review import state as review_state
+from app.review import tagging as review_tagging
 from app.stages import clips, extract, ingest, label, review, review_labels
 
 HOST = "127.0.0.1"  # never 0.0.0.0: images never leave the laptop (SPEC constraint 1)
@@ -1616,7 +1617,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         return with_project(request, name, work)
 
     @app.get("/p/{name}/labels", response_class=HTMLResponse)
-    def labels_page(request: Request, name: str, error: str = "", sort: str = "",
+    def labels_page(request: Request, name: str, error: str = "", sort: str = "", show: str = "",
                     has_: list[str] = Query([], alias="has")):
         # the review grid's one Class select (review module): "" = all classes
         has = [int(h) for h in has_ if h.strip().lstrip("-").isdigit()]
@@ -1628,9 +1629,10 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             any_frames = bool(frames)   # a filter may list none of them
             # Nick 2026-11-30: only frames holding every ticked class; most / fewest of them first
             listed, filter_error = None, ""
-            if cl and (has or sort in review_labels.ORDERS):
+            shown = show if show in review_labels.SHOWS else ""   # D125t: SAM and OWL disagree / agree
+            if cl and (has or sort in review_labels.ORDERS or shown):
                 try:
-                    listed = review_labels.filter_order(info["folder"], conn, cl, has, sort)
+                    listed = review_labels.filter_order(info["folder"], conn, cl, has, sort, shown)
                     frames = listed
                 except review_state.ReviewError as e:
                     filter_error = str(e)
@@ -1653,6 +1655,10 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "classes_broken": cl is None, "error": error or sort_error or filter_error,
                 "sort": sort if by_sam or listed is not None else "", "by_sam": by_sam,
                 "listed": listed is not None, "has": has if listed is not None else [],
+                "show": shown if listed is not None else "",
+                # Nick 2026-12-03: Accept all tags each frame's untagged urchins purple (the first type if none is)
+                "tag_rest": next((t["id"] for t in review_tagging.urchin_types(cl or []) if t["name"].lower().startswith("purple")),
+                                 next((t["id"] for t in review_tagging.urchin_types(cl or [])), None)),
                 "missing_types": classes.missing_types(info["folder"], cl) if cl else [],
                 "todo": todo, "any_frames": any_frames,
                 # D125r: the score slider starts at the run's cut-off, so it hides nothing until moved

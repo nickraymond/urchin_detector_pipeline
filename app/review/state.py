@@ -236,15 +236,18 @@ def without(fin: dict, mask_ids) -> dict:
             "untagged": [i for i in fin["untagged"] if i not in drop], "raw": raw}
 
 
-def accept(conn, folder: Path, frame: str, class_list: list[dict], below: float | None = None) -> None:
+def accept(conn, folder: Path, frame: str, class_list: list[dict], below: float | None = None,
+           tag_rest: int | None = None) -> None:
     """`Enter`: accept the frame for export (D41); refused while an urchin is untagged (D18).
     Every mask shown on it becomes reviewed, so a re-run keeps it. The urchin types and sea
     star become fully checked unless the reviewer unticked one (D64a); undo takes it all back.
-    `below` (the score slider, D125r, as on Review boxes): objects scored under it are deleted in the same step."""
+    `below` (the score slider, D125r, as on Review boxes): objects scored under it are deleted in the same step.
+    `tag_rest` (the grid's Accept all, Nick 2026-12-03: "tag them purple"): an urchin type id; the untagged urchins
+    get it in the same step instead of refusing the frame, and one Undo takes back both."""
     fin = final(folder, conn, frame, class_list)
     low = set(below_score(fin, below))
     untagged = [i for i in fin["untagged"] if i not in low]
-    if untagged:
+    if untagged and tag_rest is None:
         n = len(untagged)
         raise ReviewError(f"{n} urchin{'s' if n > 1 else ''} on this frame "
                           f"{'have' if n > 1 else 'has'} no type yet: tag "
@@ -252,7 +255,10 @@ def accept(conn, folder: Path, frame: str, class_list: list[dict], below: float 
     ids = [o["mask_id"] for o in fin["objects"]] + [a["mask_id"] for a in fin["areas"]]
     _log(conn, frame, "accept", ids, with_frame=True)
     for mid in ids:
-        _put_mask(conn, frame, mid, **({"deleted": 1} if mid in low else {}))
+        change = {"deleted": 1} if mid in low else {}
+        if tag_rest is not None and mid in untagged:
+            change["class_id"] = tag_rest
+        _put_mask(conn, frame, mid, **change)
     checked = set(frame_state(conn, frame)["checked"]) | set(auto_checked(conn, frame, class_list))
     _put_frame(conn, frame, accepted=1, checked=json.dumps(sorted(checked)))
     conn.commit()
