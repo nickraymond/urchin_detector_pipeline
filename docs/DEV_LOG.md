@@ -1697,7 +1697,7 @@ Nick's feedback on the Labeling page (viewer, mask legend, class editor) is capt
 time; D10 holds. D24: the smallest of 580 urchin masks is 948 px and the small ones are real, so
 `min_mask_area_px` 500 (a floor for specks). Numbers in DESIGN §Bench results.
 **Broke/surprised us:** whole-frame SAM on 5312 px frames peaked at 26.7 GB Apple GPU memory (tiles 16.3 GB).
-Three Wreck videos are 1280×960, so they are never tiled.
+Three test site A videos are 1280×960, so they are never tiled.
 **Next:** draft PR for bite 3 to QE; then bite 4 (Run, re-run, overlap rules).
 
 ## 2026-11-25 — Sprint S3 — Bites 1–2 built, bite 3 preview in progress; builder rotates
