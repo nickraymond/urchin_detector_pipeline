@@ -187,6 +187,13 @@ def picture(folder: Path, conn, frame: str, class_list: list[dict], mode: str = 
                 layer.paste(Image.new("RGBA", wh, (*rgb, 150)), pos, mk)
                 draw.rectangle([pos[0], pos[1], pos[0] + wh[0], pos[1] + wh[1]],
                                outline=(*rgb, 255), width=line)
+    if mode != "none":   # D125t: where SAM and OWL disagree, a dashed amber box (no class box is dashed)
+        for o in fin["objects"]:
+            if o["to_check"]:
+                pos, wh, _ = scaled(o)
+                w = max(4, 4 * line)   # thick enough to read when the picture is shown at a third of its size
+                pad = 2 * w
+                _dashed(draw, [pos[0] - pad, pos[1] - pad, pos[0] + wh[0] + pad, pos[1] + wh[1] + pad], w)
     sel = next((m for m in fin["objects"] + fin["areas"] if m["mask_id"] == selected), None)
     if sel is not None and mode != "none":   # none: the raw frame, no outline either
         pos, wh, mk = scaled(sel)
@@ -197,6 +204,23 @@ def picture(folder: Path, conn, frame: str, class_list: list[dict], mode: str = 
     out = io.BytesIO()
     Image.alpha_composite(im.convert("RGBA"), layer).convert("RGB").save(out, "JPEG", quality=85)
     return out.getvalue()
+
+
+DISAGREE_COLOUR = "#ffb000"   # D125t: the dashed box around a mask found by SAM's text or an OWL box, not both
+
+
+def _dashed(draw, box: list[int], width: int) -> None:
+    """A dashed rectangle: amber dashes edged in black, so it reads on sand and on kelp alike."""
+    x0, y0, x1, y1 = box
+    dash = 3 * width
+    amber = (*ImageColor.getrgb(DISAGREE_COLOUR), 255)
+    for a, b in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))):
+        length = max(abs(b[0] - a[0]), abs(b[1] - a[1]))
+        for t in range(0, length, 2 * dash):
+            t1 = min(length, t + dash)
+            seg = [(a[0] + (b[0] - a[0]) * u / length, a[1] + (b[1] - a[1]) * u / length) for u in (t, t1)]
+            draw.line(seg, fill=(0, 0, 0, 255), width=width + 2)
+            draw.line(seg, fill=amber, width=width)
 
 
 _TOTALS: dict[tuple, tuple] = {}  # (folder, frame) -> (version, ({class id: objects}, {SAM prompt: untagged})); bite 3b
@@ -243,7 +267,8 @@ def totals(folder: Path, conn, class_list: list[dict]) -> list[dict]:
             for c in class_list if c["kind"] == "object"]
 
 
-ORDERS = ("most", "fewest", "check")   # check: frames with masks to check first (D125)
+ORDERS = ("most", "fewest", "check", "name")   # check: frames where SAM and OWL disagree first (D125, D125t)
+SHOWS = ("disagree", "agree")   # D125t: only the frames where SAM and OWL disagree / agree
 
 
 def to_check_count(folder: Path, conn, frame: str, class_list: list[dict]) -> int:
@@ -251,32 +276,38 @@ def to_check_count(folder: Path, conn, frame: str, class_list: list[dict]) -> in
     return sum(1 for o in state.final(folder, conn, frame, class_list)["objects"] if o["to_check"])
 
 
+def disagree_count(folder: Path, conn, frame: str, class_list: list[dict]) -> int:
+    """to_check_count, quick: a frame whose sam_raw holds no unreviewed text- or box-only mask (where SAM and OWL
+    cannot disagree) is 0 without the overlap rules (most frames); a frame that cannot be read counts 0."""
+    try:
+        raw = results.read(folder, frame)
+    except ValueError:
+        return 0
+    if not raw or not any(m.get("source") in ("text", "box") and not m.get("reviewed")
+                          for u in raw.get("units", {}).values() for m in u.get("masks", [])):
+        return 0
+    try:
+        return to_check_count(folder, conn, frame, class_list)
+    except state.ReviewError:
+        return 0
+
+
 def to_check_total(folder: Path, conn, frames: list[str], class_list: list[dict]) -> int:
     """Handoff item (flow mock v5: Review with what is left beside it): masks to check on these frames, as
-    to_check_count counts them. A frame whose sam_raw holds no unreviewed text- or box-only mask is skipped without
-    the overlap rules (most frames), so the SAM page stays quick."""
-    total = 0
-    for f in frames:
-        try:
-            raw = results.read(folder, f)
-        except ValueError:
-            continue
-        if not raw or not any(m.get("source") in ("text", "box") and not m.get("reviewed")
-                              for u in raw.get("units", {}).values() for m in u.get("masks", [])):
-            continue
-        try:
-            total += to_check_count(folder, conn, f, class_list)
-        except state.ReviewError:
-            continue
-    return total
+    to_check_count counts them (disagree_count, so the SAM page stays quick)."""
+    return sum(disagree_count(folder, conn, f, class_list) for f in frames)
 
 
-def filter_order(folder: Path, conn, class_list: list[dict], has: list[int], order: str = "") -> list[dict]:
+def filter_order(folder: Path, conn, class_list: list[dict], has: list[int], order: str = "",
+                 show: str = "") -> list[dict]:
     """Nick, 2026-11-30: the frames that hold every class in `has` (none: all frames), each with `count` = its
     objects of those classes (none: of every object class) after review, as the viewer shows them; an urchin
     type also counts its SAM prompt's untagged urchins (tagging may make them that type), once per prompt.
-    `order` most / fewest sorts by count (ties by name); otherwise name order. Read only; follows every edit
-    (the per-frame tally is cached until the frame's results or review change)."""
+    `order` most / fewest sorts by count (ties by name), name by name; otherwise (D125t, Nick 2026-12-03: "screen
+    the things they disagree on first") the frames where SAM and OWL disagree first, most first, then by name.
+    Every row has `to_check`: its masks found by one source only (disagree_count). `show` disagree / agree keeps
+    only the frames with / without them. Read only; follows every edit (the per-frame tally is cached until the
+    frame's results or review change)."""
     obj = {c["id"]: c for c in class_list if c["kind"] == "object"}
     bad = [i for i in has if i not in obj]
     if bad:
@@ -292,13 +323,16 @@ def filter_order(folder: Path, conn, class_list: list[dict], has: list[int], ord
         if not all(n(i) for i in has):
             continue
         groups = {obj[i]["sam_group"] for i in want if obj[i].get("sam_group")}
-        rows.append({**f, "count": sum(counts.get(i, 0) for i in want) + sum(units.get(g, 0) for g in groups)})
-    if order == "check":
-        for r in rows:
-            r["to_check"] = to_check_count(folder, conn, r["file"], class_list)
-        rows.sort(key=lambda r: (-r["to_check"], r["file"]))
-    elif order in ORDERS:
+        rows.append({**f, "count": sum(counts.get(i, 0) for i in want) + sum(units.get(g, 0) for g in groups),
+                     "to_check": disagree_count(folder, conn, f["file"], class_list)})
+    if show == "disagree":
+        rows = [r for r in rows if r["to_check"]]
+    elif show == "agree":
+        rows = [r for r in rows if not r["to_check"]]
+    if order in ("most", "fewest"):
         rows.sort(key=lambda r: (r["count"] if order == "fewest" else -r["count"], r["file"]))
+    elif order != "name":
+        rows.sort(key=lambda r: (-r["to_check"], r["file"]))
     return rows
 
 
@@ -359,9 +393,19 @@ def act(folder: Path, conn, frame: str, class_list: list[dict], body: dict) -> s
         below = body.get("below")
         if below is not None and (isinstance(below, bool) or not isinstance(below, (int, float)) or not 0 <= below <= 1):
             raise state.ReviewError("Bad request: below must be a score from 0 to 1.")
-        n = len(state.below_score(state.final(folder, conn, frame, class_list), below))
-        state.accept(conn, folder, frame, class_list, below)
-        return "frame accepted" + (f" · {n} mask{'s' if n != 1 else ''} under the score deleted" if n else "")
+        rest = body.get("tag_rest")   # Accept all (Nick 2026-12-03): untagged urchins get this type
+        if rest is not None and (isinstance(rest, bool) or not isinstance(rest, int)):
+            raise state.ReviewError("Bad request: tag_rest must be an urchin type id.")
+        if rest is not None:
+            tagging._type(rest, class_list)
+        fin = state.final(folder, conn, frame, class_list)
+        low = state.below_score(fin, below)
+        n = len(low)
+        t = len([i for i in fin["untagged"] if i not in set(low)]) if rest is not None else 0
+        state.accept(conn, folder, frame, class_list, below, rest)
+        name = next((c["name"] for c in class_list if c["id"] == rest), "")
+        return ("frame accepted" + (f" · {n} mask{'s' if n != 1 else ''} under the score deleted" if n else "")
+                + (f" · {t} untagged urchin{'s' if t != 1 else ''} tagged {name}" if t else ""))
     if a == "reopen":
         state.reopen(conn, frame)
         return "frame back to do"

@@ -23,16 +23,21 @@
 {% else %}
 {% call rg.band(frames | rejectattr("accepted") | list | length, frames | length) %}
   <span class="lbl">Class</span><select name="has" onchange="this.form.submit()"><option value="">all</option>{% for c in class_list if c.kind == "object" %}<option value="{{ c.id }}"{% if c.id in has %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select>
+  <span class="lbl">Show</span><select name="show" onchange="this.form.submit()">
+    <option value=""{% if not show %} selected{% endif %}>all</option>
+    <option value="disagree"{% if show == "disagree" %} selected{% endif %}>SAM ≠ OWL</option>
+    <option value="agree"{% if show == "agree" %} selected{% endif %}>SAM = OWL</option>
+  </select>
   <span class="lbl">Order</span><select name="sort" onchange="this.form.submit()">
-    <option value=""{% if not sort %} selected{% endif %}>by name</option>
+    <option value=""{% if not sort or sort == "check" %} selected{% endif %}>SAM ≠ OWL first</option>
+    <option value="name"{% if sort == "name" %} selected{% endif %}>by name</option>
     <option value="most"{% if sort == "most" %} selected{% endif %}>most objects first</option>
     <option value="fewest"{% if sort == "fewest" %} selected{% endif %}>fewest objects first</option>
-    <option value="check"{% if sort == "check" %} selected{% endif %}>to check first</option>
     {% for c in class_list if c.kind == "object" %}<option value="sam-{{ c.id }}"{% if sort == "sam-" ~ c.id %} selected{% endif %}>most SAM objects first: {{ c.name }}</option>{% endfor %}
   </select>
 {% endcall %}
-{% call rg.grid("masks", "/p/" ~ info.name ~ "/", "accepted", "to do", "label-grid") %}
-  {% for f in frames %}{% set cap = ([[f.count ~ (" object" if f.count == 1 else " objects"), ""]] if f.count is defined else []) + ([[f.to_check ~ " to check", "masks found by one source only"]] if f.to_check else []) %}
+{% call rg.grid("masks", "/p/" ~ info.name ~ "/", "accepted", "to do", "label-grid", tag_rest) %}
+  {% for f in frames %}{% set cap = ([[f.count ~ (" object" if f.count == 1 else " objects"), ""]] if f.count is defined else []) + ([[f.to_check ~ " SAM ≠ OWL", "masks found by SAM's text or an OWL box, not both (dashed amber in the viewer)", "rg-disagree"]] if f.to_check else []) %}
   {{ rg.tile(loop.index0, f.file, "/p/" ~ info.name ~ "/labeling/overlay/" ~ (f.file | urlencode), cap,
              "accepted" if f.accepted else "to do", f.accepted) }}{% endfor %}
 {% endcall %}
@@ -50,12 +55,12 @@
   changes a frame; "fully checked" is set in the viewer as before.</p>{% endif %}
 <h2>List</h2>
 <table class="stages" id="label-frames">
-  <thead><tr><th>#</th><th>Frame</th><th>Status</th>{% if listed %}<th>Objects</th>{% endif %}{% if sort == "check" %}<th>To check</th>{% endif %}{% if by_sam %}<th>{{ by_sam.class.name }} objects</th><th>Counts now</th><th>Running</th>{% endif %}<th></th></tr></thead>
+  <thead><tr><th>#</th><th>Frame</th><th>Status</th>{% if listed %}<th>Objects</th>{% endif %}{% if listed %}<th>SAM ≠ OWL</th>{% endif %}{% if by_sam %}<th>{{ by_sam.class.name }} objects</th><th>Counts now</th><th>Running</th>{% endif %}<th></th></tr></thead>
   <tbody>
   {% for f in frames %}
   <tr data-file="{{ f.file }}"{% if by_sam and by_sam.reach.get(by_sam.target[0]) == loop.index0 %} class="sam-reach"{% endif %}><td>{{ loop.index }}</td><td>{{ f.file }}</td>
     <td class="st">{% if f.accepted %}accepted{% else %}to do{% endif %}</td>
-    {% if listed %}<td class="n-count">{{ f.count }}</td>{% endif %}{% if sort == "check" %}<td class="n-check">{{ f.to_check }}</td>{% endif %}
+    {% if listed %}<td class="n-count">{{ f.count }}</td>{% endif %}{% if listed %}<td class="n-check">{{ f.to_check }}</td>{% endif %}
     {% if by_sam %}<td>{{ f.objects }}{% if f.untagged %} <span class="hint">({{ f.tagged }} tagged, {{ f.untagged }} untagged)</span>{% endif %}</td>
     <td>{% if f.counted %}yes{% else %}<span class="hint">no</span>{% endif %}</td>
     <td>{{ f.running }}{% if f.up_to %} <span class="hint">(up to +{{ f.up_to }})</span>{% endif %}{% if by_sam.reach.get(by_sam.target[0]) == loop.index0 %} <b>· {{ by_sam.target[0] }} reached</b>{% endif %}{% if by_sam.reach.get(by_sam.target[1]) == loop.index0 %} <b>· {{ by_sam.target[1] }} reached</b>{% endif %}</td>{% endif %}

@@ -359,6 +359,7 @@ a.button { border: 1px solid #bdbdc3; padding: 8px 16px; background: #fff; color
 .tile .pic rect { fill: none; stroke-width: 2; }
 .tile .sel { position: absolute; left: 4px; top: 4px; background: rgba(255,255,255,.85); padding: 0 3px; }
 .tile .x { position: absolute; right: 4px; top: 4px; background: rgba(20,20,20,.7); color: #fff; border: 0; padding: 0 7px; font-size: 16px; line-height: 22px; }
+.tile .cap .rg-disagree { background: #ffb000; color: #000; border-radius: 3px; padding: 0 5px; font-weight: 600; }
 .tile .cap { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; margin-top: 5px; color: var(--mut, #777); }
 .tile.done { opacity: .75; }
 .tile.dropped .pic { opacity: .3; }

@@ -46,7 +46,7 @@
     return data.colours[id] || "#888";
   }
   // Tab (bite 4b): the next untagged urchin after the selected mask in reading order, wrapping
-  // Tab: untagged urchins and, on frames made from OWL stills, masks to check (one source only; D125)
+  // Tab: untagged urchins and, on frames made from OWL stills, masks SAM and OWL disagree on (one source only; D125)
   function pending() { return view ? untagged().concat((view.to_check || []).filter(id => !hidden(id))) : []; }
   function nextUntagged() {
     if (!view || !pending().length) return null;
@@ -80,7 +80,7 @@
     const n = m ? order().indexOf(m.id) : -1;
     $("rv-selected").textContent = m
       ? (n >= 0 ? (n + 1) + " of " + order().length + " · " : "") + m.name + (m.score != null ? " · " + m.score.toFixed(2) : "") + (m.flag ? " · overlaps" : "") +
-        (m.added ? " · added" : "") + (m.to_check ? " · to check: " + m.source + " only" : "")
+        (m.added ? " · added" : "") + (m.to_check ? " · " + (m.source === "box" ? "OWL" : "SAM") + " only" : "")
       : "";
     const box = $("rv-class");
     box.disabled = !m;
@@ -119,11 +119,13 @@
     ui.drops(st.accepted ? 0 : view.masks.filter(k => hidden(k.id)).length);
     const check = (view.to_check || []).filter(id => !hidden(id)).length;
     ui.status((st.accepted ? "Accepted" : "To do") + (untagged().length ? " · " + untagged().length + " untagged" : "") +
-              (check ? " · " + check + " to check" : ""), st.accepted);
+              (check ? " · " + check + " SAM ≠ OWL" : ""), st.accepted);
     // legend: this frame's masks shown, per class
     const counts = {};
     view.masks.filter(k => !hidden(k.id)).forEach(k => { counts[k.name] = counts[k.name] || {n: 0, colour: k.colour}; counts[k.name].n++; });
-    ui.legend(Object.entries(counts).sort().map(([name, c]) => ({name, colour: c.colour, n: c.n})));
+    // D125t: the masks SAM and OWL disagree on (dashed amber on the picture) get their own row
+    ui.legend(Object.entries(counts).sort().map(([name, c]) => ({name, colour: c.colour, n: c.n}))
+      .concat(check ? [{name: "SAM ≠ OWL (dashed)", colour: "#ffb000", n: check}] : []));
     viewer.querySelectorAll('input[name="rv-split"]').forEach(r => {
       r.checked = r.value === (st.split_ok == null ? "" : st.split_ok ? "yes" : "no");
     });

@@ -7,14 +7,16 @@
 // window.reviewGrid.mark(key, done) lets a viewer's Accept update its tile and the "N of M frames" line.
 // Accept all (Nick 2026-12-03: "accept all that are not marked for deletion … to fast approve everything else"): every
 // tile shown that is not dropped or done is accepted as its viewer's Accept would (boxes: the boxes OWL found at or above
-// the score, as the viewer starts; masks: the frame's accept, refused while it has an untagged urchin, D18); Undo takes
-// the whole batch back (boxes: back to check; masks: the frame's own last step undone).
+// the score, as the viewer starts; masks: the frame's accept, its untagged urchins tagged purple in the same step,
+// Nick 2026-12-03: "Yes, tag them purple"); Undo takes the whole batch back (boxes: back to check; masks: the frame's
+// own last step undone, tags included).
 (function () {
   "use strict";
   const grid = document.querySelector(".rgrid");
   if (!grid) return;
   const $ = id => document.getElementById(id);
   const kind = grid.dataset.kind, base = grid.dataset.base;
+  const tagRest = grid.dataset.tagRest != null ? Number(grid.dataset.tagRest) : null;
   const word = {done: grid.dataset.done, todo: grid.dataset.todo};
   const tiles = () => Array.from(grid.querySelectorAll(".tile"));
   const selected = () => tiles().filter(t => t.classList.contains("selected"));
@@ -50,10 +52,12 @@
       if (!v.ok || (await v.json()).last_step !== "accept") return "kept";
     }
     const r = await fetch(base + "labels/act/" + encodeURIComponent(key), {method: "POST",
-      headers: {"Content-Type": "application/json"}, body: JSON.stringify({action: on ? "accept" : "undo"})});
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(on ? (tagRest != null ? {action: "accept", tag_rest: tagRest} : {action: "accept"}) : {action: "undo"})});
     let d = {};
     try { d = await r.json(); } catch (e) { return false; }
-    if (on && !r.ok && /no type yet/.test(d.error || "")) untagged++;   // D18: an untagged urchin blocks the accept
+    const n = on && r.ok && /(\d+) untagged urchins? tagged/.exec(d.note || "");
+    if (n) tagged += Number(n[1]);
     return r.ok && !d.error;
   }
   function call(key, drop) {
@@ -94,12 +98,12 @@
     if (done.length) drops.push(done);
     keep(); show();
   }
-  let untagged = 0;
+  let tagged = 0;
   async function acceptAll() {
     const todo = tiles().filter(t => t.classList.contains("todo"));
     const done = [];
     let left = 0;
-    untagged = 0;
+    tagged = 0;
     $("rg-accept-all").disabled = true;
     const saved = {};
     for (const [k, t] of todo.entries()) {
@@ -109,8 +113,8 @@
       else left++;
     }
     if (done.length) drops.push({accept: done, saved});
-    keep(); show(done.length + " accepted" + (untagged ? " · " + untagged + " have untagged urchins" : "") +
-                 (left - untagged ? " · " + (left - untagged) + " not accepted" : ""));
+    keep(); show(done.length + " accepted" + (tagged ? " · " + tagged + " urchins tagged purple" : "") +
+                 (left ? " · " + left + " not accepted" : ""));
   }
   async function undo() {
     const last = drops.pop();

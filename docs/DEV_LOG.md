@@ -17,6 +17,18 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-03 — Sprint 7 — builder 15: review module follow-ups, D126, restyles; SAM ≠ OWL first (D125t)
+**Branch:** sprint/7-disagree-first (PRs 270–276 before it).
+**Done:** 270 D126 USB reset + one retry on a b'' wedge; 271 class-set Reset and re-look / straddle counts (D125s);
+272 and 274 Datasets / Train / Models / bench pages in D125p's look (274 also: the power-cycle message names LAN ssh);
+273 usb_reset in images.jsonl and run.json; 275 Accept all on both review grids; 276 the test card page's score table
+by the card's own class ids (card 64's HTTP 500). This PR (D125t): Accept all tags untagged urchins purple in the
+accept's step; SAM ≠ OWL masks dashed amber in the viewer, chips on tiles, a Show filter, SAM ≠ OWL first by default.
+**Broke/surprised us:** a scratch server started from a tools folder imported the installed `app`, not the worktree's
+(PYTHONPATH fixes it); the first dashed box (2 px) was invisible at the viewer's scale, now 4 px.
+**Next:** QE 14's 265 nit (Undo of a dropped still whose boxes were edited brings back OWL's boxes); the SAM viewer
+caption still shows the frame file name.
+
 ## 2026-12-03 — Build 2 milestone 1: hardware results (cards 51–64)
 **Branch:** docs/milestone-1 (docs only).
 **Done:** wrote docs/MILESTONE_1.md: what Build 1 and Build 2 built, one hardware table per board (Pi Zero 2W, Pi 5 as
