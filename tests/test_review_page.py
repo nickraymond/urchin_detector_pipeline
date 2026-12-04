@@ -316,8 +316,8 @@ def test_masks_found_by_one_source_only_are_to_check_until_reviewed(tmp_path):
     G = "v_aaaaaa_1.png"
     q = results.raw_path(folder, G)
     raw_g = json.loads(q.read_text())
-    for m in [m for u in raw_g["units"].values() for m in u["masks"]][:2]:
-        m["source"] = "text"
+    for g in [g for u in raw_g["units"].values() for g in u["masks"]][:2]:
+        g["source"] = "text"
     q.write_text(json.dumps(raw_g))
     page = client.get("/p/p/labels").text
     grid = page.split('id="label-grid"')[1].split('id="label-frames"')[0]
@@ -329,19 +329,25 @@ def test_masks_found_by_one_source_only_are_to_check_until_reviewed(tmp_path):
     assert 'id="rg-total">1<' in page and f'data-file="{F}"' in page and f'data-file="{G}"' not in page
     page = client.get("/p/p/labels?show=agree").text
     assert f'data-file="{F}"' not in page and f'data-file="{G}"' in page
-    # the viewer's picture: a dashed amber box around that mask, none once it is decided
+    # the viewer's picture (Nick on 279: "make the thin bounding box already around the object to be dotted"): only that
+    # object's own box changes, dotted, nothing drawn outside it; marks=0 (the Diff marks toggle) draws it solid
     import io
     import numpy as np
     from PIL import Image
 
-    def amber():
-        a = np.asarray(Image.open(io.BytesIO(client.get(f"/p/p/labels/picture/{F}?mode=all").content)).convert("RGB")).astype(int)
-        return int(((abs(a[..., 0] - 255) < 40) & (abs(a[..., 1] - 176) < 40) & (a[..., 2] < 60)).sum())
-    dashed = amber()
+    def pic(marks):
+        r = client.get(f"/p/p/labels/picture/{F}?mode=all&marks={marks}")
+        return np.asarray(Image.open(io.BytesIO(r.content)).convert("RGB")).astype(int)
+    on, off = pic(1), pic(0)
+    ys, xs = np.nonzero(abs(on - off).sum(axis=2) > 60)
+    assert len(xs)
+    k = on.shape[1] / v["width"]
+    x0, y0, x1, y1 = (round(c * k) for c in m["box"])
+    assert xs.min() >= x0 - 8 and xs.max() <= x1 + 8 and ys.min() >= y0 - 8 and ys.max() <= y1 + 8   # JPEG blocks
     # a decision on the mask (here: its class) clears it
     client.post(f"/p/p/labels/act/{F}", json={"action": "class", "mask_ids": [masks[0]["mask_id"]], "class_id": 3})
     assert client.get(f"/p/p/labels/frame/{F}").json()["to_check"] == []
-    assert dashed > amber() + 50   # the dashes are gone (a yellow class fill may still read near amber)
+    assert (pic(1) == pic(0)).all()
     assert "rg-disagree" not in client.get("/p/p/labels").text and ">0 SAM" not in client.get("/p/p/labels").text
 
 
@@ -500,7 +506,7 @@ def test_accept_all_on_both_review_grids(tmp_path):
     root = Path(__file__).parents[1] / "app" / "web"
     js = (root / "static" / "reviewgrid.js").read_text()
     assert 'filter(t => t.classList.contains("todo"))' in js and "post(still(key), {boxes: d.boxes})" in js
-    assert '{action: "accept", tag_rest: tagRest}' in js and "if (last.accept)" in js and "urchins tagged purple" in js
+    assert '{action: "accept", tag_rest: tagRest}' in js and "if (last.accept)" in js and '" untagged urchins tagged " + tagName' in js
     client, folder = labeled(tmp_path, 2)
     page = client.get("/p/p/labels").text
     assert 'id="rg-accept-all"' in page and ">Accept all</button>" in page
@@ -509,7 +515,7 @@ def test_accept_all_on_both_review_grids(tmp_path):
     # Nick 2026-12-03 ("Yes, tag them purple"): Accept all sends tag_rest, purple's id; one step, one Undo
     before = client.get(f"/p/p/labels/frame/{F}").json()
     purple = next(t["id"] for t in before["types"] if t["name"] == "purple urchin")
-    assert f'data-tag-rest="{purple}"' in page
+    assert f'data-tag-rest="{purple}" data-tag-rest-name="purple urchin"' in page
     assert before["untagged"]
     assert client.post(f"/p/p/labels/act/{F}", json={"action": "accept", "tag_rest": 3}).status_code == 400   # sea star
     assert client.post(f"/p/p/labels/act/{F}", json={"action": "accept", "tag_rest": True}).status_code == 400
@@ -528,4 +534,21 @@ def test_accept_all_on_both_review_grids(tmp_path):
     assert client.get(f"/p/p/labels/frame/{F}").json()["last_step"] == "accept"
     client.post(f"/p/p/labels/act/{F}", json={"action": "delete", "mask_ids": [v["order"][0]]})
     assert client.get(f"/p/p/labels/frame/{F}").json()["last_step"] == "delete"
+    # D125t, QE 14 on 279: Diff marks toggle (M, remembered per browser); M is no urchin type's key
+    assert 'id="rg-marks" checked' in page and 'localStorage.setItem(MARKS' in js
+    assert "M" in __import__("app.review.tagging", fromlist=["RESERVED"]).RESERVED
     assert "urchin types and sea star fully checked" in page
+
+
+def test_a_legend_chip_hides_its_class(tmp_path):
+    """Nick 2026-12-03: "toggle the bounding box and mask on and off by clicking on the color icon next to the class
+    name". hide= (class ids, u = untagged urchins) takes those masks off the picture and out of click-to-select."""
+    import numpy as np
+    client, folder = labeled(tmp_path)
+    pic = lambda q="": np.asarray(Image.open(io.BytesIO(client.get(f"/p/p/labels/picture/{F}?mode=all{q}").content)).convert("RGB")).astype(int)
+    shown, gone = pic(), pic("&hide=u")
+    assert abs(shown - gone).sum() > 0 and (pic("&hide=99") == shown).all()
+    assert client.get(f"/p/p/labels/at/{F}?x=1010&y=350").json()["mask_id"] is not None
+    assert client.get(f"/p/p/labels/at/{F}?x=1010&y=350&hide=u").json()["mask_id"] is None
+    js = (__import__("pathlib").Path(__file__).parents[1] / "app/web/static/labelreview.js").read_text()
+    assert 'q.set("hide"' in js and "off: off.has(key)" in js

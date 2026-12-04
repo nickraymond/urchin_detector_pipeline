@@ -85,11 +85,17 @@
       sizePanel,
       msg(text, ok) { $("rv-msg").textContent = text || ""; $("rv-msg").classList.toggle("ok", !!ok); $("rv-msg").classList.toggle("error", !ok && !!text); },
       status(text, done) { $("rv-status").textContent = text; $("rv-status").classList.toggle("done", !!done); },
-      legend(rows) {   // [{name, colour, n}]: the classes shown on this frame, as the mock's table
+      // [{name, colour, n, toggle?, off?, dots?}]: the classes shown on this frame, as the mock's table; with toggle the
+      // chip is a button (Nick 2026-12-03: it shows or hides that class; hollow when hidden)
+      legend(rows) {
         $("rv-legend").tBodies[0].replaceChildren(...rows.map(r => {
           const tr = document.createElement("tr"), a = document.createElement("td"), b = document.createElement("td");
-          const sw = document.createElement("i");
-          sw.className = "sw"; sw.style.background = r.colour;
+          const sw = document.createElement(r.toggle ? "button" : "i");
+          sw.className = "sw" + (r.off ? " off" : "") + (r.dots ? " dots" : "");
+          if (r.colour) sw.style.setProperty("--c", r.colour);
+          if (!r.toggle) sw.style.background = r.colour;
+          else { sw.type = "button"; sw.title = r.name; sw.addEventListener("click", e => { e.currentTarget.blur(); r.toggle(); }); }
+          tr.classList.toggle("off", !!r.off);
           a.append(sw, r.name); b.className = "n"; b.textContent = r.n;
           tr.append(a, b);
           return tr;

@@ -17,7 +17,7 @@ from pathlib import Path
 
 from app.review import state
 
-RESERVED = set("XZF")            # label review keys: X delete, Z undo, F full screen
+RESERVED = set("XZFM")           # label review keys: X delete, Z undo, F full screen, M SAM ≠ OWL marks (D125t)
 FOCUS_SCALE = 3.0                # the zoomed view is 3x the urchin's size ...
 FOCUS_MIN_PX = 400               # ... and at least this wide and high
 

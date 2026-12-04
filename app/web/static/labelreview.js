@@ -31,8 +31,11 @@
     const q = new URLSearchParams({mode: masksOff ? "none" : mode, v: String(++version)});
     if (sel != null) q.set("sel", String(sel));
     q.set("min", String(thr));   // the score slider hides masks under it (D125r)
+    if (!marksOn()) q.set("marks", "0");   // D125t: Diff marks off, every box solid
+    if (off.size) q.set("hide", [...off].join(","));
     return base + encodeURIComponent(frames[at].file) + "?" + q;
   }
+  const marksOn = () => !window.reviewMarks || window.reviewMarks.on();
   function selected() { return view && view.masks.find(m => m.id === sel); }
   // the score slider (D125r): objects SAM scored under it are hidden, and deleted on Accept (Undo brings them back);
   // areas and masks added by hand always show
@@ -40,14 +43,19 @@
     const m = view && view.masks.find(k => k.id === id);
     return !!m && m.kind === "object" && !m.added && m.score != null && m.score < thr;
   }
-  const order = () => (view ? view.order.filter(id => !hidden(id)) : []);
+  // Nick 2026-12-03: a class's legend chip shows or hides its masks and boxes on the picture (u: untagged urchins);
+  // a hidden class is not picked by a click nor visited by Tab. Kept while the page is open
+  const off = new Set();
+  const keyOf = m => (m.class_id == null ? "u" : String(m.class_id));
+  const offId = id => { const m = view && view.masks.find(k => k.id === id); return !!m && off.has(keyOf(m)); };
+  const order = () => (view ? view.order.filter(id => !hidden(id) && !offId(id)) : []);
   const untagged = () => (view ? view.untagged.filter(id => !hidden(id)) : []);
   function colourOf(id) {
     return data.colours[id] || "#888";
   }
   // Tab (bite 4b): the next untagged urchin after the selected mask in reading order, wrapping
   // Tab: untagged urchins and, on frames made from OWL stills, masks SAM and OWL disagree on (one source only; D125)
-  function pending() { return view ? untagged().concat((view.to_check || []).filter(id => !hidden(id))) : []; }
+  function pending() { return view ? untagged().concat((view.to_check || []).filter(id => !hidden(id))).filter(id => !offId(id)) : []; }
   function nextUntagged() {
     if (!view || !pending().length) return null;
     const ord = order();
@@ -120,12 +128,22 @@
     const check = (view.to_check || []).filter(id => !hidden(id)).length;
     ui.status((st.accepted ? "Accepted" : "To do") + (untagged().length ? " · " + untagged().length + " untagged" : "") +
               (check ? " · " + check + " SAM ≠ OWL" : ""), st.accepted);
-    // legend: this frame's masks shown, per class
+    // legend: this frame's masks shown, per class; each chip shows or hides its class (the counts stay)
     const counts = {};
-    view.masks.filter(k => !hidden(k.id)).forEach(k => { counts[k.name] = counts[k.name] || {n: 0, colour: k.colour}; counts[k.name].n++; });
-    // D125t: the masks SAM and OWL disagree on (dashed amber on the picture) get their own row
-    ui.legend(Object.entries(counts).sort().map(([name, c]) => ({name, colour: c.colour, n: c.n}))
-      .concat(check ? [{name: "SAM ≠ OWL (dashed)", colour: "#ffb000", n: check}] : []));
+    view.masks.filter(k => !hidden(k.id)).forEach(k => {
+      const key = keyOf(k);
+      counts[key] = counts[key] || {name: k.name, colour: k.colour, n: 0};
+      counts[key].n++;
+    });
+    ui.legend(Object.entries(counts).sort((a, b) => a[1].name.localeCompare(b[1].name))
+      .map(([key, c]) => ({name: c.name, colour: c.colour, n: c.n, off: off.has(key), toggle: () => {
+        off.has(key) ? off.delete(key) : off.add(key);
+        if (sel != null && offId(sel)) sel = null;
+        render(); redraw();
+      }}))
+      // D125u: the SAM ≠ OWL row's chip is the Diff marks toggle (M)
+      .concat(check ? [{name: "SAM ≠ OWL", dots: true, n: check, off: !marksOn(),
+                        toggle: () => window.reviewMarks && window.reviewMarks.toggle()}] : []));
     viewer.querySelectorAll('input[name="rv-split"]').forEach(r => {
       r.checked = r.value === (st.split_ok == null ? "" : st.split_ok ? "yes" : "no");
     });
@@ -268,7 +286,8 @@
     if (!view || i !== at || !img.naturalWidth) return false;
     if (adding) { addAt({point: [x, y]}); return true; }
     const fx = Math.floor(x * view.width / img.naturalWidth), fy = Math.floor(y * view.height / img.naturalHeight);
-    fetch(data.project + "/at/" + encodeURIComponent(frames[at].file) + "?x=" + fx + "&y=" + fy + "&min=" + thr, {cache: "no-store"})
+    fetch(data.project + "/at/" + encodeURIComponent(frames[at].file) + "?x=" + fx + "&y=" + fy + "&min=" + thr +
+          "&hide=" + [...off].join(","), {cache: "no-store"})
       .then(r => r.json()).then(d => {
         sel = d.mask_id == null ? null : d.mask_id;
         place = null;
@@ -323,8 +342,9 @@
       scoreWait = setTimeout(redraw, 150);
     },
     zoom(i) { cz = i; if (view) render(); },
-    key(e) {   // P / R / B tag the selected urchin (bite 4b)
+    key(e) {   // P / R / B tag the selected urchin (bite 4b); M: Diff marks on / off (D125t)
       const k = e.key.toLowerCase();
+      if (k === "m" && window.reviewMarks) { window.reviewMarks.toggle(); return true; }
       const type = view && (view.types || []).find(t => t.key && t.key.toLowerCase() === k);
       if (!type) return false;
       const m = selected();
@@ -333,6 +353,7 @@
       return true;
     },
   });
+  document.addEventListener("reviewmarks", () => { if (view) { render(); redraw(); } });
   viewer.querySelectorAll('input[name="rv-mode"]').forEach(r => r.addEventListener("change", () => {
     mode = r.value; r.blur(); redraw();
   }));

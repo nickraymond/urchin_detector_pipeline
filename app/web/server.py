@@ -1657,8 +1657,8 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "listed": listed is not None, "has": has if listed is not None else [],
                 "show": shown if listed is not None else "",
                 # Nick 2026-12-03: Accept all tags each frame's untagged urchins purple (the first type if none is)
-                "tag_rest": next((t["id"] for t in review_tagging.urchin_types(cl or []) if t["name"].lower().startswith("purple")),
-                                 next((t["id"] for t in review_tagging.urchin_types(cl or [])), None)),
+                "tag_rest": next((t for t in review_tagging.urchin_types(cl or []) if t["name"].lower().startswith("purple")),
+                                 next(iter(review_tagging.urchin_types(cl or [])), None)),
                 "missing_types": classes.missing_types(info["folder"], cl) if cl else [],
                 "todo": todo, "any_frames": any_frames,
                 # D125r: the score slider starts at the run's cut-off, so it hides nothing until moved
@@ -1696,11 +1696,12 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
 
     @app.get("/p/{name}/labels/picture/{file}")
     def labels_picture(request: Request, name: str, file: str, mode: str = "all",
-                       sel: int | None = None, min: float | None = None):
+                       sel: int | None = None, min: float | None = None, marks: int = 1, hide: str = ""):
         def work(cfg, info, conn):
             cl = review_classes(info)
             data = (review_labels.picture(info["folder"], conn, file, cl,
-                                          mode if mode in review_labels.MODES else "all", sel, min_score=min)
+                                          mode if mode in review_labels.MODES else "all", sel, min_score=min,
+                                          marks=bool(marks), hide=[h for h in hide.split(",") if h])
                     if cl and review_frame_ok(conn, file) else None)
             if data is None:
                 return PlainTextResponse("not found", status_code=404)
@@ -1766,13 +1767,14 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         return with_project(request, name, work)
 
     @app.get("/p/{name}/labels/at/{file}")
-    def labels_at(request: Request, name: str, file: str, x: int, y: int, min: float | None = None):
+    def labels_at(request: Request, name: str, file: str, x: int, y: int, min: float | None = None, hide: str = ""):
         def work(cfg, info, conn):
             cl = review_classes(info)
             if not cl or not review_frame_ok(conn, file):
                 return JSONResponse({"error": "not found"}, 404)
             return JSONResponse({"mask_id": review_labels.mask_at(info["folder"], conn, file,
-                                                                  cl, x, y, min_score=min)})
+                                                                  cl, x, y, min_score=min,
+                                                                  hide=[h for h in hide.split(",") if h])})
         return with_project(request, name, work)
 
     @app.post("/p/{name}/labels/act/{file}")
