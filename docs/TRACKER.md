@@ -1,7 +1,7 @@
 # TRACKER.md — Sprint Ladder & Rules
 
 *The agent entry point. Newest state lives here.*
-*Last updated: 2026-11-27 · Owner/gate: **Nick***
+*Last updated: 2026-12-03 · Owner/gate: **Nick***
 
 ---
 
@@ -601,10 +601,13 @@ and the wording, memory and licence-ranking calls of PR 80):
 7. Under each N6 candidate, the "↳ ST Edge AI Core 4.1.0" row: placement only, never the cell's result, not
    queued by "Run all"; its own Run button starts the guarded 4.1.0 step (D71).
 
-### S7 — What runs where, on the boards  `[ ]`
-*State 2026-11-27 (Build 2 lead 2): the rig test session owns the rig; its backup passed QE with three declared
-gaps (below). Evidence: `~/NereusData/urchin_detector_pipeline/rig_backup/2026-11-27/` (never in git). No S7 code
-is started.*
+### S7 — What runs where, on the boards  `[~]`
+*State 2026-12-03 (milestone 1, docs/MILESTONE_1.md): the bench code of bites 1-6 and 8 is built (some rig cards under them stay open); trained models m1, m4, m2 and the
+instance segmenters m1 scratch and m3 are timed and scored on the Pi Zero 2W, the N6 and the AE3 (cards 46-64, QE 13).
+The Pi 5 of unit 2 is the AE3 host (D127); rig ssh goes over the LAN (D128); the AE3 USB wedge is recovered by D126.
+Open below: the several-models rig cards, the tile-size sweep cards, power (bite 7), on-device capture and
+post-processing times. Known rig bugs: §Bugs. (Earlier state, 2026-11-27: rig backup passed QE with three declared
+gaps; evidence `~/NereusData/urchin_detector_pipeline/rig_backup/2026-11-27/`, never in git.)*
 **Goal:** the table complete with measured numbers: each candidate that compiled is loaded on its board and
 timed. The team's test session runs it on Nick's Pi Zero 2W bench rig (IMX708, N6, AE3), which it owns from
 Nick's hand-over; builders and QE use a fake board. Nick is asked only for physical actions.
@@ -765,8 +768,9 @@ against the fake board only; the rig test session runs each board's first card a
       Q0-Q2 code: `probe_sessions` k before/after the windows, `free_first`, `sessions.jsonl`; then the cards (the
       lead writes them, QE pre-reviews, Q3 first, cap 2 stalls)
 - [ ] first real card: YOLOX Nano against the earlier 26.4 ms (the lead writes it, QE pre-reviews it)
-- [~] D126: a wedged USB CDC path (b'') gets one USB reset of that board's device and one retry, else a loud stop
+- [x] D126: a wedged USB CDC path (b'') gets one USB reset of that board's device and one retry, else a loud stop
       (agent code + fake-USB tests, builder 15; the rig card is rig test 6's, QE 13)
+      *(PRs 270, 273; cards 62 and 63 on the Pi 5: 2 real wedges recovered in 4 runs, outputs unchanged, card 64)*
 - [x] the AE3's undo texts (`/flash` and ROMFS0) set from what the routes really do (QE PR 98 nit 4)
       *(/flash: 5a; ROMFS0: 5b-ii-a, `ae3_board.WRITE_UNDO` and `RESTORE_UNDO`)*
 
@@ -966,6 +970,18 @@ YOLOX detector on it as a job. Reuse first: the trainer and recipe from `ADIN_SP
       (`runner._on_event`), failing `test_cancel_while_pausing_ends_the_worker_at_once` under load; it now keeps the
       finishing message while the job pauses, and the test waits for the runner to have read item 1
 
+**Accuracy after milestone 1** (lead 8, 2026-12-03; docs/MILESTONE_1.md §4-5; these apply to S10's instance
+segmenter m3 as well as the detector m2; re-time on the boards after any change to input or tiles)
+- [ ] more small-urchin labels from the OWL → SAM frames: 66 of the 238 test urchins are under 32 px at model scale
+      and they are 39 of m2's 74 misses (recall 0.41 vs 0.80); freeze a new version and retrain m2 and m3
+- [ ] a larger input or smaller tiles for small urchins (e.g. 320 px tiles, or 256 px at a larger scale); then
+      re-check board speed on the Pi, N6 and AE3 (24 tiles today; tiles × ms is the model-only cost)
+- [ ] hard negatives in training: frames with fish, crevices and kelp and no urchins
+- [ ] Nick checks frame 11's false positives on the cut sheet (`bench_overlays/2026-12-03_cutsheet/`, outside git):
+      m2's 7 false positives on every board, possibly unlabeled urchins; his answer sets whether they are labels or negatives
+- [ ] a larger test set: 13 frames give about ±0.06-0.07 on AP50 (m2 0.807 [0.729-0.872]); aim near ±0.03 before
+      comparing models
+
 **Demo (Nick):** on a project with an export, open Datasets and press "Freeze a version": the page shows counts
 per class and split. Open Train, pick YOLOX-Nano, press Estimate, then Run: the loss curve moves and validation
 frames show boxes. Pause, quit the app, start it, Resume: training continues from the last checkpoint. The
@@ -1081,6 +1097,8 @@ the same test frames, and which frames each one gets wrong.
 - [ ] overlay pictures of an instance model's test frames from a page (a button on the model list or the eval view)
       instead of only `python -m app.evaluate.overlays` (QE 14, PR 221 nit)
 - [ ] an instance model gets "Fit to cameras" on the model list (models.html offers it to YOLOX detectors only)
+- [ ] the accuracy bites under S8 "Accuracy after milestone 1" for m3 too (small urchins, input / tiles, hard
+      negatives, frame 11, a larger test set); m3 today: mask AP50 0.825-0.830 on all three boards (card 64)
 **Demo (Nick):** train a segmenter and an instance segmenter; the compare page shows % cover error per class
 and the same frames with each model's masks.
 **Needs:** S9; S6–S7's table.
@@ -1115,6 +1133,23 @@ card on the rig: on-camera scores next to the laptop's. When the card's repeats 
 page refuses a pick from a single run).
 **Needs:** S10 (S9 for the detector alone); S7; the rig with the test session. At the end of S11's bench work
 the rig is restored to the backup unless Nick says to keep it.
+
+---
+
+## Bugs (open and known)
+
+One line each; details in the linked row or results. Fixed bugs leave this list.
+- AE3 USB CDC wedge: after a session ends the AE3's USB data path stops answering (b''), the MCU keeps running; both
+  AE3s, both hosts. **Mitigated** by D126 (one USB reset + retry, [PR 270](https://github.com/nickraymond/urchin_detector_pipeline/pull/270)):
+  2 resets in 4 runs, outputs unchanged (docs/MILESTONE_1.md §4.1). Trigger inside the board unknown.
+- Unit 1's N6 re-enumerates (reboots to the app) under heavy Pi Zero load: every float32 4-thread card, card 47c and once
+  in 53a1 (int8 timing only); never card 51's int8 timing-only or 1-2 thread cards (cards 51, 53 results). Cause unknown (power suspected). Not used since D127.
+- Pi Zero 2W USB CDC corruption: 2.7-3.6 % of AE3 output lines corrupted (cards 46e, 53c, 58b), 0 % on the Pi 5;
+  re-asked by [PR 211](https://github.com/nickraymond/urchin_detector_pipeline/pull/211)'s numbered lines. Avoided by D127.
+- N6 hang at a new session after long model work (5 hangs to 2026-11-30, e.g. 53b's end restore); recovered by card
+  44's steps; the probe code bite is deferred (lead log 2026-11-29 10:49 PM; S7 bite 4).
+- The bench scorer and the laptop eval job give different m3 figures (0.825 / 0.541 vs 0.84 / 0.67 mask AP50 / IoU):
+  different scale and pipeline, not reconciled (card 56 results).
 
 ---
 

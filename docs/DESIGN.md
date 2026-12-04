@@ -1828,6 +1828,9 @@ clock: the fake meter runs on the laptop, and the INA3221's rows are put on it b
 | D123a | 2026-11-30 | **Lead call, lead 8** (cards 53, 54; PR 224): an image card's model whose recipe has no `class_ids` (build_recipe leaves them empty for some runs, and an outside-data model has none) is labelled by its `arch.classes` names, matched exactly to the version's frozen manifest; every name must be there, else the card is refused with the missing names and the version's classes. So a model trained on outside data (one class, "urchin") can be scored on Nick's own frames by that name: those scores are the card's, kept with its run, never mixed into the version's own evaluation figures. | Saving card 53 failed on 8b45c88 ("its recipe names no classes"). The manifest, not the live classes.yaml: ids never change (D6), and it is the version the test frames come from. Nick can reverse it. |
 | D124 | 2026-12-01 | **Lead call (Build 2 lead 8, 2026-12-01); Nick can reverse it** (Nick, in lead 8's chat: "Yes make it, then run it and see how things improve."; built by builder 10): the instance segmenter (`yoloxproto`) may start from a model pre-trained here: a YOLOX detector (or a yoloxproto) of the same size and first layer (`variant`), from this project or another of the data folder (D122). Its backbone, neck and box head go into the same-named tensors of the same shape (the class scores only for the same class list, as YOLOX's own rule); the mask branch (`proto.*`, `coef.*`) starts fresh. A ReLU6, P2 or other-size model is refused on the Train page and by the trainer, loudly. The run records the start (D62's chain and licences) and, in `recorded[].start_loaded`, every tensor loaded, left fresh and not used. | The box part of yoloxproto is YOLOX's own layers under YOLOX's own names, so a detector's training carries over; the first reefcheck_r1 run from scratch reached mask AP50 0.25. |
 | D126 | 2026-12-03 | **Lead call, Build 2 lead 8; Nick can reverse it**: when an mpremote call of the bench agent reads b'' ("could not enter raw repl") from an AE3 or N6 whose port is still there (enumerated, USB CDC), the agent resets that board's USB device only (USBDEVFS_RESET on /dev/bus/usb/BBB/DDD, found from the board's own by-id port through sysfs; no sudo: the plugdev udev rule), logs board, port (masked), device and time in agent.log, waits for the port to come back (up to 15 s), and runs the step once more. A second b'', a refused reset or a port that does not come back stops the run (no_answer) with the recovery: power-cycle (a reviewed card) or the udev rule. A board whose port is gone is not reset; no other device, no hub, no power cycle, no loop. Built by builder 15 (`UsbLayer`, `N6.usb_reset`; the ioctl and the waits reused from nereus-camera-test-rig's scripts/board_probe.py). Records (QE 14 on 270; lead 8 after card 62): the step's agent answer carries `usb_reset` / `usb_resets` (a time answer lands whole in timing.jsonl); the laptop's transport keeps them until the image step takes them for its images.jsonl line; run.json gathers every reset from timing.jsonl, images.jsonl and a step that stopped after its reset. | Rig test 6, cards 57-60 (QE 13): the MCU keeps running (ticks_ms through the stall) while its USB CDC data path wedges after a session ends, 7 of 7 stalls, both hosts and both boards; `usbreset` cleared it with no power loss on both AE3s and both Pis. The rig card that checks this on the rig is rig test 6's (QE 13). |
+| D127 | 2026-12-03 | **Nick, 2026-12-03** (typed in Build 2 lead 8's chat, relayed verbatim to rig test 6: "use the pi 5 for the ae3"): the Pi 5 of unit 2 is the AE3's hardware-in-the-loop host; AE3 image cards run on it, not on unit 1's Pi Zero 2W. | Card 58 (rig test 6, QE 13): same m2 card, AE3 #2 on the Pi 5 vs AE3 #1 on the Pi Zero: 0 / 52,416 vs 1,476 / 53,892 (2.74 %) output lines corrupted over USB CDC, 20.3–23.4 vs 105–115 s per frame (5.2×), same board time (11.42 vs 11.50 ms). Earlier Pi Zero AE3 runs 3.56 % and 2.79 %. Cards 59, 62–64 then ran on the Pi 5 (docs/MILESTONE_1.md §4). |
+| D128 | 2026-12-03 | **Nick, 2026-12-03** (same message: "do not use tailscale for ssh since we are all on the local network together just use ssh so no one is blocked from sign in"): the laptop reaches the bench units by plain ssh over the local network (the units' `.local` names in the laptop's ssh config), not through Tailscale. Messages and recovery hints name LAN ssh (PR 274's power-cycle message). | Tailscale's extra sign-in check stopped rig ssh until Nick signed in from his browser (Build 2 lead's log, 2026-11-27). Rig test 6 confirmed both units answer over the LAN with the ssh config already on `.local` names (lead log, 2026-12-03 2:45 PM). |
+| D129 | 2026-12-03 | **Nick, 2026-12-03** (his OK in rig test 6's chat, reply button "Yes, update and reboot" to the question to update unit 2's Pi 5 bootloader to 2026-05-26 and reboot it under card 63): unit 2's Pi 5 bootloader EEPROM was updated from 2025-06-13 to 2026-05-26 (card 63, QE 13 PASS) and is kept on purpose for the HIL host; the undo is Nick's recovery SD card (unit 2's RESTORE.md). | The update was pending and the update service enabled, so any reboot could apply it unplanned; card 61 stopped before a reboot for that reason. After the update: bootloader 2026/05/26, config unchanged, the usb-storage quirks in /proc/cmdline at boot, both boards answer, smoke run 13/13 at 11.419 ms with one D126-recovered wedge (rig_test_6_card63_results.md). |
 
 ## Bench / test results
 
@@ -2009,7 +2012,7 @@ Proposed default threshold: **2 GB** (no pause in either run; a 4 GB guard would
 run). n = one run of 3 frames per mode: re-check on a long run.
 
 **S1, 2026-11-24 — SAM 3.1 (`sam3.1_multiplex.pt`) on the M1 Max, Apple GPU + CPU fallback,
-torch 2.10.0, 3 frames (4K HEVC) from one Mendocino Headlands ReefCheck video, cut-off 0.5.**
+torch 2.10.0, 3 frames (4K HEVC) from one ReefCheck video from test site B, cut-off 0.5.**
 Source: `<data_dir>/sam_test/sam3.1_tile504_cutoff0.5/result_mps-fallback.json`.
 
 | Mode | s / frame | Peak memory | Objects kept (frame 2, ~hundreds of urchins visible) |
@@ -2045,12 +2048,12 @@ result_mps-fallback.json`, run before per-video folders). n = 3 frames from one 
 
 | Frames | Size | Urchins kept, tiles vs whole | s / frame, tiles vs whole |
 |---|---|---|---|
-| Mendocino Headlands 2025, 2 frames, dense urchin barren | 3840×2160 | 160 vs 43; 210 vs 47 | 28–29 vs 3.6–6.8 |
-| South Wreck 2024, 4 frames from 2 videos, close urchins | 5312×2988 | 23 vs 21; 52 vs 44; 17 vs 19; 42 vs 42 | 49–51 vs 6.7–17 |
-| South Wreck 2021, 3 frames from 3 videos | 1280×960 | 7; 28; 41 (not tiled) | 1.8–4.0 |
+| Test site B, 2025, 2 frames, dense urchin barren | 3840×2160 | 160 vs 43; 210 vs 47 | 28–29 vs 3.6–6.8 |
+| Test site A, 2024, 4 frames from 2 videos, close urchins | 5312×2988 | 23 vs 21; 52 vs 44; 17 vs 19; 42 vs 42 | 49–51 vs 6.7–17 |
+| Test site A, 2021, 3 frames from 3 videos | 1280×960 | 7; 28; 41 (not tiled) | 1.8–4.0 |
 
 Model load 13–15 s. Peak Apple GPU memory: 16.3 GB tiled, **26.7 GB whole-frame** (on the 5312 px frames;
-S4's memory guard should know). Visual check, densest Mendocino frame with tiles: every mask sits on an urchin;
+S4's memory guard should know). Visual check, densest test site B frame with tiles: every mask sits on an urchin;
 no masks on water, tape or bare rock; urchins on the far, hazy rock are missed. **D10 holds:** tiles keep 3–4×
 more urchins where they are small and many, and the same number where they are close; the cost is 4–8× the time.
 
@@ -2059,7 +2062,7 @@ masks under 2500 px, cropped one by one: all but at most 2 unclear ones are real
 false masks appeared, so the minimum is only a floor for specks: **500 px** (below the smallest real mask).
 A larger minimum would drop real far urchins.
 
-*Kelp, D11: 6 restoration-site frames from 2 videos (Caspar South 2025, Fullers 2022), masks per frame.*
+*Kelp, D11: 6 restoration-site frames from 2 videos (test site C 2025, test site D 2022), masks per frame.*
 
 | Prompt (kind) | Masks per frame | Seen on the overlays |
 |---|---|---|
@@ -2155,20 +2158,20 @@ fault. A tile whose sha256 differs on the board prints `NX:` and stops the exec 
 `tobytes` + base64.
 ### S5 bite 7 (D45): areas on the whole frame vs tiles; anemone prompts (2026-11-25)
 
-Real SAM 3 on the Apple GPU, 10 frames from 4 videos (Caspar South 2025, Fullers 2022, Mendocino 2025 at
-3840×2160; South Wreck 2024 at 5312×2988). Areas (kelp "kelp", rock/substrate "rock") three ways: tiles (as S3,
+Real SAM 3 on the Apple GPU, 10 frames from 4 videos (test site C 2025, test site D 2022, test site B 2025 at
+3840×2160; test site A (2024) at 5312×2988). Areas (kelp "kelp", rock/substrate "rock") three ways: tiles (as S3,
 1008 px, 20 % overlap), the whole frame at full size, and the whole frame scaled to 2016 px wide (masks scaled back
 up). *Seam px* = mask edge pixels lying exactly on an inner tile edge (a straight cut).
 
 | Frame | Class | Cover % tiles / whole / whole 2016 | Seam px tiles / whole / 2016 | Seen on the overlays |
 |---|---|---|---|---|
-| Fullers 1 | rock | 4.6 / 19.1 / 19.3 | 59 / 29 / 16 | tiles: pieces; whole: the rocks |
-| Fullers 2 | rock | 16.9 / 37.1 / 36.1 | **1078** / 51 / 29 | tiles cut the big rock into rectangles; whole covers it |
-| Fullers 2 | kelp | 6.0 / 7.4 / 7.3 | 186 / 41 / 60 | same plants, whole is smoother |
-| South Wreck 2 | rock | 19.5 / 68.7 / 63.3 | **2110** / 168 / 91 | tiles: square patches; whole: the boulder and rocks |
-| Caspar 2 | kelp | 13.5 / 46.2 / 47.7 | 0 / 95 / 124 | whole also covers part of the reef top: mixed |
-| Caspar 1 | kelp | 12.5 / 0 / 0 | 521 / 0 / 0 | tiles find a hazy algae patch; whole finds nothing |
-| South Wreck 1 | rock | 6.1 / 0 / 0 | 580 / 0 / 0 | rock-face close-up: tiles find 2 square pieces, whole nothing |
+| Test site D, frame 1 | rock | 4.6 / 19.1 / 19.3 | 59 / 29 / 16 | tiles: pieces; whole: the rocks |
+| Test site D, frame 2 | rock | 16.9 / 37.1 / 36.1 | **1078** / 51 / 29 | tiles cut the big rock into rectangles; whole covers it |
+| Test site D, frame 2 | kelp | 6.0 / 7.4 / 7.3 | 186 / 41 / 60 | same plants, whole is smoother |
+| Test site A, frame 2 | rock | 19.5 / 68.7 / 63.3 | **2110** / 168 / 91 | tiles: square patches; whole: the boulder and rocks |
+| Test site C, frame 2 | kelp | 13.5 / 46.2 / 47.7 | 0 / 95 / 124 | whole also covers part of the reef top: mixed |
+| Test site C, frame 1 | kelp | 12.5 / 0 / 0 | 521 / 0 / 0 | tiles find a hazy algae patch; whole finds nothing |
+| Test site A, frame 1 | rock | 6.1 / 0 / 0 | 580 / 0 / 0 | rock-face close-up: tiles find 2 square pieces, whole nothing |
 
 The other 3 frames have no areas in any mode. Time for both area prompts: whole 2.0–4.8 s, whole 2016 2.1–3.1 s
 (one image encoding); tiles share the 52–98 s per frame tile pass. Apple GPU memory after the whole-frame pass up
