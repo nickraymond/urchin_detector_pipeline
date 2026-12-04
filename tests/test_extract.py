@@ -13,7 +13,7 @@ from tests.test_clips import wait_for
 from tests.test_ingest import digest, make_video
 
 A = {"path": "/v/a.MP4", "path_code": "aaaaaa", "duration_s": 10.0, "width": 64, "height": 48}
-B = {"path": "/v/South Wreck b.MP4", "path_code": "bbbbbb", "duration_s": 7.0, "width": 64,
+B = {"path": "/v/North Cove b.MP4", "path_code": "bbbbbb", "duration_s": 7.0, "width": 64,
      "height": 48}
 
 
@@ -39,9 +39,9 @@ def test_cap_spreads_evenly_across_videos():
 
 
 def test_frame_name():
-    assert extract.frame_name("/v/South Wreck-25 f1.MP4", "abc123", 12.3456) == \
-        "South_Wreck-25_f1_abc123_12346.jpg"
-    assert extract.FRAME_NAME.match("South_Wreck-25_f1_abc123_12346.jpg")
+    assert extract.frame_name("/v/North Cove-25 f1.MP4", "abc123", 12.3456) == \
+        "North_Cove-25_f1_abc123_12346.jpg"
+    assert extract.FRAME_NAME.match("North_Cove-25_f1_abc123_12346.jpg")
 
 
 def test_run_extracts_full_size_and_resumes(tmp_path):
