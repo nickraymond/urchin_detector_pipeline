@@ -124,7 +124,8 @@
     const st = view.state;
     $("rv-accept").hidden = st.accepted;
     $("rv-reopen").hidden = !st.accepted;
-    ui.drops(st.accepted ? 0 : view.masks.filter(k => hidden(k.id)).length);
+    ui.drops(st.accepted ? 0 : view.masks.filter(k => hidden(k.id)).length,
+             st.accepted ? 0 : view.masks.filter(k => !hidden(k.id) && offId(k.id)).length);
     const check = (view.to_check || []).filter(id => !hidden(id)).length;
     ui.status((st.accepted ? "Accepted" : "To do") + (untagged().length ? " · " + untagged().length + " untagged" : "") +
               (check ? " · " + check + " SAM ≠ OWL" : ""), st.accepted);

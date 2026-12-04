@@ -492,9 +492,9 @@ def test_accept_says_how_many_it_deletes():
     from pathlib import Path
     static = Path(__file__).parents[1] / "app" / "web" / "static"
     panel = (static / "reviewpanel.js").read_text()
-    assert 'drops(n) {' in panel and '" (deletes " + n + ")"' in panel
+    assert 'drops(n, hid) {' in panel and 'n ? "deletes " + n : ""' in panel
     assert "ui.drops(items.filter(b => b.owl && b.s < thr).length);" in (static / "reviewboxes.js").read_text()
-    assert "ui.drops(st.accepted ? 0 : view.masks.filter(k => hidden(k.id)).length);" in (static / "labelreview.js").read_text()
+    assert "ui.drops(st.accepted ? 0 : view.masks.filter(k => hidden(k.id)).length," in (static / "labelreview.js").read_text()
 
 
 def test_accept_all_on_both_review_grids(tmp_path):
@@ -552,3 +552,7 @@ def test_a_legend_chip_hides_its_class(tmp_path):
     assert client.get(f"/p/p/labels/at/{F}?x=1010&y=350&hide=u").json()["mask_id"] is None
     js = (__import__("pathlib").Path(__file__).parents[1] / "app/web/static/labelreview.js").read_text()
     assert 'q.set("hide"' in js and "off: off.has(key)" in js
+    # QE 14 on 280: Accept still accepts a hidden class, so its label counts them
+    assert "!hidden(k.id) && offId(k.id)).length" in js
+    panel = (__import__("pathlib").Path(__file__).parents[1] / "app/web/static/reviewpanel.js").read_text()
+    assert 'hid ? hid + " hidden" : ""' in panel
