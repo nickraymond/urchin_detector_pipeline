@@ -17,6 +17,18 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-03 — Build 2 milestone 1: hardware results (cards 51–64)
+**Branch:** docs/milestone-1 (docs only).
+**Done:** wrote docs/MILESTONE_1.md: what Build 1 and Build 2 built, one hardware table per board (Pi Zero 2W, Pi 5 as
+host, N6, AE3) for m1 SiLU, m4 ReLU6, m2, m1 scratch and m3, model-only fps at 24 and 12 tiles, what we learned and the
+ranked next steps. Headline: m2 box AP50 0.807 / 0.800 / 0.800 and m3 mask AP50 0.825 / 0.827 / 0.830 on the Pi / N6 /
+AE3 (card 64); ms per tile m2 19.62 / 10.67 / 11.42, m3 38.04 / 25.39 / 48.37. DESIGN D127 (Pi 5 is the AE3 host),
+D128 (rig ssh over the LAN), D129 (unit 2 bootloader 2026-05-26, card 63). TRACKER: S7 status, a Bugs section,
+accuracy bites under S8 (and S10).
+**Broke/surprised us:** per frame the boards differ by up to 0.054 (m2) and 0.090 (m3) box AP50, not within ±0.05 on
+every frame; whole-set figures agree within their intervals. Small urchins (< 32 px at model scale) are 39 of m2's 74
+misses. Bench wall time (15–112 s per frame) is the harness's USB output transfer, not the boards.
+**Next:** the first S8 "Accuracy after milestone 1" bite: more small-urchin labels from the OWL → SAM frames.
 ## 2026-12-03 — Sprint SO — SAM masks still cut at tile seams (builder 16)
 **Branch:** sprint/so-seam-point (D23d).
 **Done:** found Nick's clipped urchins (test_04, 4K frame run at 09:23 on main) are live: they scored 0.41-0.59 in the tile
