@@ -13,6 +13,7 @@
     <div class="run"><button type="button" class="primary" id="rg-next"{% if not todo %} disabled{% endif %}>Review next</button>
       <span class="est" id="rg-line"><b id="todo-count">{{ todo }}</b> of <span id="rg-total">{{ total }}</span> frames</span></div>
     <div class="run row rb-tools"><span class="est" id="rg-sel">0 selected</span>
+      <button type="button" id="rg-accept-all"{% if not todo %} disabled{% endif %} title="Accept every frame shown that is not dropped or done yet, as each viewer's Accept would (masks: also ticks the urchin types and sea star fully checked, D64a). Undo takes them back, except a frame changed since">Accept all</button>
       <button type="button" id="rg-drop-sel" disabled>Drop selected <kbd>X</kbd></button>
       <button type="button" id="rg-undo" disabled>Undo <kbd>Z</kbd></button></div>
   </div>

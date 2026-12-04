@@ -294,6 +294,13 @@ def set_all_checked(conn, frame: str, class_list: list[dict]) -> None:
     conn.commit()
 
 
+def last_action(conn, frame: str) -> str | None:
+    """The newest review step on this frame (what Z would undo), or None (QE 14 on PR 275: the grid's batch Undo of an
+    Accept all leaves a frame alone whose newest step is no longer that accept)."""
+    r = conn.execute("SELECT action FROM label_review_log WHERE frame = ? ORDER BY id DESC LIMIT 1", (frame,)).fetchone()
+    return r[0] if r else None
+
+
 def undo(conn, frame: str | None = None) -> str | None:
     """`Z`: undo the newest action (on this frame, or anywhere if frame is None). Returns what
     was undone, or None when there is nothing left to undo."""

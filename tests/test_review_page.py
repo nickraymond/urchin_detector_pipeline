@@ -455,3 +455,30 @@ def test_accept_says_how_many_it_deletes():
     assert 'drops(n) {' in panel and '" (deletes " + n + ")"' in panel
     assert "ui.drops(items.filter(b => b.owl && b.s < thr).length);" in (static / "reviewboxes.js").read_text()
     assert "ui.drops(st.accepted ? 0 : view.masks.filter(k => hidden(k.id)).length);" in (static / "labelreview.js").read_text()
+
+
+def test_accept_all_on_both_review_grids(tmp_path):
+    """Nick 2026-12-03: "accept all that are not marked for deletion … to fast approve everything else". The shared grid
+    has Accept all: every tile shown that is not dropped or done, through each viewer's own accept (boxes: the boxes
+    the viewer starts with; masks: the frame accept, so D18 still refuses a frame with an untagged urchin); Undo takes
+    the batch back."""
+    from pathlib import Path
+    root = Path(__file__).parents[1] / "app" / "web"
+    js = (root / "static" / "reviewgrid.js").read_text()
+    assert 'filter(t => t.classList.contains("todo"))' in js and "post(still(key), {boxes: d.boxes})" in js
+    assert '{action: on ? "accept" : "undo"}' in js and "if (last.accept)" in js and "have untagged urchins" in js
+    client, folder = labeled(tmp_path, 2)
+    page = client.get("/p/p/labels").text
+    assert 'id="rg-accept-all"' in page and ">Accept all</button>" in page
+    r = client.post(f"/p/p/labels/act/{F}", json={"action": "accept"})          # what Accept all sends per frame
+    assert r.status_code == 400 and "no type yet" in r.json()["error"]           # the line counts these
+    # QE 14 on 275: the batch Undo leaves a frame alone whose newest step is no longer that accept
+    assert '"kept"' in js and 'last_step !== "accept"' in js and "JSON.stringify(saved)" in js
+    v = client.get(f"/p/p/labels/frame/{F}").json()
+    assert v["last_step"] is None
+    client.post(f"/p/p/labels/act/{F}", json={"action": "tag_all", "class_id": v["types"][0]["id"]})
+    client.post(f"/p/p/labels/act/{F}", json={"action": "accept"})
+    assert client.get(f"/p/p/labels/frame/{F}").json()["last_step"] == "accept"
+    client.post(f"/p/p/labels/act/{F}", json={"action": "delete", "mask_ids": [v["order"][0]]})
+    assert client.get(f"/p/p/labels/frame/{F}").json()["last_step"] == "delete"
+    assert "urchin types and sea star fully checked" in page

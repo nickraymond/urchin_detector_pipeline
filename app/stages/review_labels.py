@@ -62,7 +62,7 @@ def view(folder: Path, conn, frame: str, class_list: list[dict]) -> dict:
             "state": state.frame_state(conn, frame), "untagged": fin["untagged"],
             "to_check": [o["mask_id"] for o in sorted(fin["objects"], key=lambda o: (o["box"][1], o["box"][0]))
                          if o["to_check"]],
-            "masks": masks, "types": types, "order": order}
+            "masks": masks, "types": types, "order": order, "last_step": state.last_action(conn, frame)}
 
 
 def _rles(fin: dict) -> dict[int, dict]:
