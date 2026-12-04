@@ -978,8 +978,8 @@ segmenter m3 as well as the detector m2; re-time on the boards after any change 
       re-check board speed on the Pi, N6 and AE3 (24 tiles today; tiles × ms is the model-only cost)
 - [ ] hard negatives in training: frames with fish, crevices and kelp and no urchins
 - [ ] Nick checks frame 11's false positives on the cut sheet (`bench_overlays/2026-12-03_cutsheet/`, outside git):
-      7 false positives on every board, possibly unlabeled urchins; his answer sets whether they are labels or negatives
-- [ ] a larger test set: 13 frames give about ±0.06 on AP50 (m2 0.807 [0.729-0.872]); aim near ±0.03 before
+      m2's 7 false positives on every board, possibly unlabeled urchins; his answer sets whether they are labels or negatives
+- [ ] a larger test set: 13 frames give about ±0.06-0.07 on AP50 (m2 0.807 [0.729-0.872]); aim near ±0.03 before
       comparing models
 
 **Demo (Nick):** on a project with an export, open Datasets and press "Freeze a version": the page shows counts
@@ -1142,8 +1142,8 @@ One line each; details in the linked row or results. Fixed bugs leave this list.
 - AE3 USB CDC wedge: after a session ends the AE3's USB data path stops answering (b''), the MCU keeps running; both
   AE3s, both hosts. **Mitigated** by D126 (one USB reset + retry, [PR 270](https://github.com/nickraymond/urchin_detector_pipeline/pull/270)):
   2 resets in 4 runs, outputs unchanged (docs/MILESTONE_1.md §4.1). Trigger inside the board unknown.
-- Unit 1's N6 re-enumerates (reboots to the app) under heavy Pi Zero load: every float32 4-thread card and card 47c,
-  never int8 timing-only or 1-2 threads (card 51 results). Cause unknown (power suspected). Not used since D127.
+- Unit 1's N6 re-enumerates (reboots to the app) under heavy Pi Zero load: every float32 4-thread card, card 47c and once
+  in 53a1 (int8 timing only); never card 51's int8 timing-only or 1-2 thread cards (cards 51, 53 results). Cause unknown (power suspected). Not used since D127.
 - Pi Zero 2W USB CDC corruption: 2.7-3.6 % of AE3 output lines corrupted (cards 46e, 53c, 58b), 0 % on the Pi 5;
   re-asked by [PR 211](https://github.com/nickraymond/urchin_detector_pipeline/pull/211)'s numbered lines. Avoided by D127.
 - N6 hang at a new session after long model work (5 hangs to 2026-11-30, e.g. 53b's end restore); recovered by card

@@ -73,7 +73,7 @@ text prompt misses (D23d, [PR 269](https://github.com/nickraymond/urchin_detecto
 
 **Common facts.** Every model is 256 px input, int8 on the boards (one float32 row on the Pi, card 51). Every
 Nick's test frame is resized by 0.603 to 772 × 579 and cut into **24 tiles** of 256 px (`images.jsonl` of every
-card 49–54 / card 46–50 run: `scale` 0.60274, `resized` [772, 579], 24 tiles). Urchinbot test images are cut into
+image run on Nick's frames, cards 53, 54, 56, 58, 59, 62–64: `scale` 0.60274, `resized` [772, 579], 24 tiles). Urchinbot test images are cut into
 35 or 48 tiles (`images.jsonl` of runs 20261129-234142-card18, 20261130-004014-card38). "ms per tile" is the
 median of 3 windows × 300 inferences on the board (`timing.jsonl`). "Model-only s per frame" = tiles × ms, the
 board's compute alone. "Bench wall s per frame" = the median `seconds` per frame in `images.jsonl`: the whole test
@@ -123,7 +123,7 @@ time: the same AE3 board work takes about 5× less wall time on the Pi 5 than on
 
 | Model | Type | Input px | int8 / float | ms per tile | Tiles per frame | Model-only s per frame | Bench wall s per frame | Box AP50 [95 %] | Mask AP50 | Recall | Precision | Source |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| m1 SiLU | YOLOX-Nano det | 256 | int8 | 24.18 (/flash), 25.74 (/rom) | 35–48 | 0.85–1.16 | 209.3 (Pi Zero, 7 of 20 images, then a stall) | 0.495 [0.163–0.705] (7 images only) | n/a | 0.571 | 0.293 | cards 46b2, 46e, 48c; run 20261130-003636-card24 |
+| m1 SiLU | YOLOX-Nano det | 256 | int8 | 24.18 (/flash), 25.74 (/rom) | 35–48 | 0.85–1.16 (/flash), 0.90–1.24 (/rom) | 209.3 (Pi Zero, 7 of 20 images, then a stall) | 0.495 [0.163–0.705] (7 images only) | n/a | 0.571 | 0.293 | cards 46b2, 46e, 48c; run 20261130-003636-card24 |
 | m4 ReLU6 | YOLOX-Nano det | 256 | int8 | 11.65 | 35–48 | 0.41–0.56 | n/a (timing only) | n/a | n/a | n/a | n/a | card 52b, run 20261130-132714-card45 |
 | m2 | YOLOX-Nano det (ReLU6) | 256 | int8 | 11.50 (Pi Zero) / 11.42 (Pi 5) | 24 | 0.28 / 0.27 | 106.9 (Pi Zero) / 17.2–20.5 (Pi 5) | 0.800 [0.724–0.864] (Pi 5) | n/a | 0.689 | 0.796 | cards 58a/58b, 62, 63, 64; runs 20261203-115109-card54, 20261203-*-card49 |
 | m1 scratch | yoloxproto-nano seg | 256 | int8 | 45.91 (Pi Zero) | 24 | 1.10 | n/a (stalled at frame 1) | n/a | n/a | n/a | n/a | card 53c, run 20261201-005416-card51 |
@@ -148,14 +148,15 @@ a video stream).
 
 Lighter options:
 - **Fewer tiles.** 24 tiles is a 128-px stride (tile origins x 0, 128, 256, 384, 512, 516; y 0, 128, 256, 323:
-  `miss.py` output). 12 tiles with no overlap (4 × 3) halves the work; whether accuracy holds at tile edges is
+  `miss.py` output). 12 tiles with less overlap (4 × 3; 256 px tiles still overlap to cover 772 × 579) halves the work; whether accuracy holds at tile edges is
   not measured. Shrinking the whole frame into one tile is against Nick's call (TRACKER S7 bite 9: "the urchin are
   too small to shrink the scene").
 - **The OWL flow's survey rate, 1 still per 2.5 s (D100).** At that rate every board runs both models on all 24
   tiles inside the 2.5 s with room left: the slowest case is m3 on the AE3 at 1.16 s. The 2.5 s budget holds 127
   m2 tiles on the Pi Zero, 234 on the N6 and 218 on the AE3; 65, 98 and 51 m3 tiles.
 
-**What these numbers are not.** Bench wall time (15–112 s per frame) is mostly the test harness: every raw output
+**What these numbers are not.** Bench wall time (15–112 s per frame for the N6 and AE3 on the Pi 5; 107–209 s for the AE3 on the Pi Zero;
+2.9–5.2 s for the Pi Zero's own CPU) is mostly the test harness: every raw output
 tensor of every tile goes back to the laptop as text over USB CDC (e.g. m3 on the AE3: 619,008 output lines for 13
 frames, card 64 Part 2). A camera that decodes on the board sends a few boxes. On-device capture, resize, decode
 and post-processing (NMS, mask decode) are **not measured** on any board; they are the next timing gap.
@@ -180,7 +181,7 @@ and post-processing (NMS, mask decode) are **not measured** on any board; they a
    keeps int8 close to float (m4 float 0.473, int8 0.456) where SiLU lost more (m1 float 0.604, int8 0.465), but it
    lost 0.13 float AP50 on Urchinbot (lead log, 2026-11-30 1:21 PM). m2 (ReLU6, from m4) reached 0.807 int8 on
    Nick's frames, so ReLU6 is the detector to keep.
-4. **Float vs int8 on the Pi (card 51).** Nano at 4 threads: int8 21.55 ms, float32 57.93 ms (2.7×); 20-image
+4. **Float vs int8 on the Pi (card 51).** Nano (m1) at 4 threads: int8 21.55 ms (card 51f; 21.42 in card 46c, section 2), float32 57.93 ms (2.7×); 20-image
    AP50 int8 0.332 vs float32 0.558. Tiny: int8 105.65 ms, float32 about 203 ms cool, sliding to about 253 ms as
    the Pi throttles (68.8 °C); AP50 int8 0.688 vs float32 0.697 (rig_test_5_card51_results.md). Float32 is a fix
    for SiLU's int8 loss on the Pi only; the NPUs need int8. The Pi's float32 output equals the laptop's float32
@@ -192,21 +193,23 @@ and post-processing (NMS, mask decode) are **not measured** on any board; they a
 6. **The three boards agree, so hardware is not the accuracy limit.** Whole test set: m2 box AP50 0.807 / 0.800 /
    0.800 (Pi / N6 / AE3); m3 box 0.821 / 0.838 / 0.823, mask 0.825 / 0.827 / 0.830; all inside each other's
    intervals (card 64). Per frame, the boards' box AP50 differ by at most 0.054 for m2 and 0.090 for m3 (frame 7:
-   0.64 / 0.64 / 0.73), and within 0.05 on 11 of 13 frames for m2 and 10 of 13 for m3 (cut sheet `pf.json`). The
+   0.64 / 0.73 / 0.65 on the Pi / N6 / AE3), and within 0.05 on 11 of 13 frames for m2 and 10 of 13 for m3 (cut sheet `pf.json`). The
    Pi equals the laptop's int8 exactly; the NPUs differ in many raw values but not in score (cards 46d, 52a, 56b).
-7. **Small urchins are the main source of misses.** 66 of the 238 test urchins are under 32 px (longest side at
-   model scale, factor 0.603). On the AE3's m2 run they are 39 of the 74 misses: recall 0.41 for small urchins vs
+7. **Small urchins are the main source of misses.** 66 of the 238 test urchins are under 32 px (definition here:
+   longest box side × the model-scale factor 0.603 < 32 px; card 64's "120 small" uses another definition). On the AE3's m2 run they are 39 of the 74 misses: recall 0.41 for small urchins vs
    0.80 for the rest; m3: 43 of 79, recall 0.35 vs 0.79 (computed 2026-12-03 from runs 20261203-144933-card49 and
    20261203-150201-card50 with `app.evaluate.metrics.match`, the method of the cut sheet's `miss.py`). On the three
    worst m2 frames (6, 7, 13), 13 of 25 misses are under 32 px and 5 are at the frame edge (`miss.py` output).
-8. **False positives: fish and dark crevices (one frame, by eye).** Frame 11 has 3 urchins, all found, and 7
-   false positives on every board, so its AP50 is 0.68 (0.63 on the N6) (`pf.json`). Rig test 6 read the cut sheet
+8. **False positives: fish and dark crevices (one frame, by eye).** Frame 11 has 3 urchins, all found, and for m2
+   7 false positives on every board, so its AP50 is 0.68 (0.63 on the N6) (`pf.json`; m3 has 4 / 5 / 3 on the
+   Pi / N6 / AE3 there, AP50 1.0). Rig test 6 read the cut sheet
    as boxes "on a fish and dark crevices" and said some may be real unlabeled urchins that need Nick's eye
    (rig test 6's chat, 2026-12-03). Not counted over the test set.
 9. **The test set is small.** 13 frames give a 95 % interval of about ±0.06–0.07 on AP50 (m2 0.807
    [0.729–0.872]; m3 mask 0.825 [0.757–0.880]). A 0.03 change between two models is not a result.
-10. **Unit 1's N6 re-enumerates under heavy Pi load.** It rebooted during every float32 4-thread card and card 47c,
-   never on int8 timing-only or 1–2 thread cards (rig_test_5_card51_results.md). Cause unknown (power suspected).
+10. **Unit 1's N6 re-enumerates under heavy Pi load.** It rebooted during every float32 4-thread card and card 47c
+   (int8, 4 threads, images), and once in 53a1 (int8, 4 threads, timing only); never on card 51's int8 timing-only
+   cards (51f, 51l) or its 1–2 thread cards (rig_test_5_card51_results.md, rig_test_5_card53_54_results.md). Cause unknown (power suspected).
 
 ---
 
@@ -214,7 +217,7 @@ and post-processing (NMS, mask decode) are **not measured** on any board; they a
 
 1. **More small-urchin labels** from the OWL → SAM frames, then retrain m2 and m3 on the larger version. Small
    urchins are half the misses (finding 7), and the flow that makes new labels is built (D125).
-2. **A larger test set.** 13 frames is about ±0.06; aim for an interval near ±0.03 before comparing models
+2. **A larger test set.** 13 frames is about ±0.06–0.07; aim for an interval near ±0.03 before comparing models
    (finding 9).
 3. **Larger input or smaller tiles for small urchins** (e.g. 320 px tiles, or the same 256 px at a larger scale),
    then re-time on all three boards: more tiles per frame cost linear time (section 3).

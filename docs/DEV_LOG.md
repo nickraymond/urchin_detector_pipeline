@@ -27,7 +27,7 @@ D128 (rig ssh over the LAN), D129 (unit 2 bootloader 2026-05-26, card 63). TRACK
 accuracy bites under S8 (and S10).
 **Broke/surprised us:** per frame the boards differ by up to 0.054 (m2) and 0.090 (m3) box AP50, not within ±0.05 on
 every frame; whole-set figures agree within their intervals. Small urchins (< 32 px at model scale) are 39 of m2's 74
-misses. Bench wall time (15–112 s per frame) is the harness's USB output transfer, not the boards.
+misses. Bench wall time (15–112 s per frame for the boards on the Pi 5) is mostly the harness's USB output transfer, not the boards.
 **Next:** the first S8 "Accuracy after milestone 1" bite: more small-urchin labels from the OWL → SAM frames.
 ## 2026-12-03 — Sprint SO — SAM masks still cut at tile seams (builder 16)
 **Branch:** sprint/so-seam-point (D23d).
