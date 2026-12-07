@@ -2,7 +2,7 @@
 
 *What Nick wants. Stable reference — agents skim this. Changes to the goal, scope or hard constraints
 need Nick's approval and his own merge; recording his answers and verified facts does not (CLAUDE.md, rule 3).*
-*Last updated: 2026-11-26*
+*Last updated: 2026-12-07*
 
 ## Goal
 
@@ -23,6 +23,23 @@ both for the OpenMV N6 and the Raspberry Pi Zero 2W (and the AE3, inside the MVP
 bench units, and read one comparison page that says which model to put on which camera and why.
 An instance segmenter can be trained and compared on the laptop; it is trained for a camera only if
 the table shows that camera can run one.
+
+**Build 3: Train and Deploy MVP (Nick, 2026-12-07; project thread "Plan training, real-time inference and edge
+deployment").** The tool becomes something Nick's customers use: non-technical scientists with archival video. First
+a basic MVP, widened later. Two flows in the same app, from mockups Nick approved on 2026-12-07
+(claude.ai artifact "Train and deploy: screen mockups"):
+- **Train:** pick a training set (a dataset version) and one or both model types, Boxes (the YOLOX-Nano ReLU6 detector,
+  m2's recipe) and Outlines (the yoloxproto instance segmenter, m3's recipe). The tool makes every other choice. A
+  Models page lists every saved model, newest first.
+- **Deploy:** pick a saved model and one or more of Raspberry Pi Zero 2W, OpenMV N6 and OpenMV AE3 (all three from the
+  start). The tool quantizes, compiles and checks the model on the test frames, shows laptop versus each device in a
+  table and side by side on the same frames, then installs through a **deploy station**: Nick's Raspberry Pi 5 (unit 2).
+  The board is plugged into the station; the station finds it, installs, runs the checks and ends on a green check.
+  No over-the-air updates yet. Speed is shown as ms per tile, from measured data.
+Done when Nick can, in the browser, train both model types on one dataset version, deploy one of them to all three
+boards through the station, and see the green check for each.
+Later, not in this MVP: large models (RF-DETR-Seg), a live video viewer, the large model as a label source,
+over-the-air updates, on-device field logging, settings screens.
 
 ## Background
 
@@ -258,6 +275,19 @@ Answered (Nick, spec lead's chat 2026-11-26; Build 2, `docs/source/build2_spec.m
   good place to begin a benchmark" (D82f).
 - Q24. Outside data and starting weights: the urchin datasets from his earlier detector work, already
   on the laptop with their licences recorded. Only sources whose recorded verdict allows commercial use.
+
+Answered (Nick, project thread, 2026-12-07; Build 3):
+- Q36. Scope: basic MVPs first, then widen. Edge deploy before large models; large models are saved for later.
+- Q37. The UI offers exactly two model types, the proven detector and the proven instance segmenter; both run on all
+  three boards. Train can start both at once. Train and Deploy are separate, so a saved model can be deployed to new
+  hardware later.
+- Q38. Models reach the boards through the Pi 5 as a deploy station: plug in, detect, confirm, install, test, green
+  check. No OTA for now.
+- Q39. Device names are plain: "Raspberry Pi Zero 2W", "OpenMV N6", "OpenMV AE3". Speed is ms per tile from measured
+  data, never a per-frame guess.
+- Q40. Users must see how the quantized model differs from the laptop model: a table and the same frames side by side.
+- Q41. Every screen is mocked up and approved before the build (approved 2026-12-07: "ok lets build it"). Pages follow
+  `docs/STYLE_GUIDE.md`.
 
 Answered (Nick, lead's chat 2026-11-28):
 - Urchin vs anemone (D49), "Go with suggestion": keep the spec's rule, the higher score wins where masks
