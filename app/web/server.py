@@ -33,7 +33,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import config, db, project, sidecars
 from app.train import job as train_job
-from app.web import datasets_pages, models_pages, train_pages
+from app.web import datasets_pages, models_pages, studio_pages, train_pages
 from app.jobctl import JobControl, JobError
 from app.jobctl import limits as job_limits
 from app.jobctl import awake, schedule
@@ -2046,6 +2046,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
     datasets_pages.register(app, templates, with_project, jobctl, job_view)
     train_pages.register(app, templates, with_project, jobctl, job_view, read_schedule)
     models_pages.register(app, templates, with_project, jobctl, job_view)
+    studio_pages.register(app, templates, with_project)
     return app
 
 
