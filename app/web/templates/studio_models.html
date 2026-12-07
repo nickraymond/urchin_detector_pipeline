@@ -5,8 +5,8 @@
    the engineering pages until bites 2 and 4 add their own. #}
 <h1>Models</h1>
 <div class="band"><div class="hint">{{ rows | length }} model{{ "s" if rows | length != 1 }} · newest first</div>
-  <div class="run"><a class="button primary" href="/p/{{ info.name }}/train">Train new</a><span class="est">on this computer</span></div></div>
-{% if not rows %}<p>No model yet. <a href="/p/{{ info.name }}/train">Train new</a></p>{% else %}
+  <div class="run"><a class="button primary" href="/p/{{ info.name }}/studio/new">Train new</a><span class="est">on this computer</span></div></div>
+{% if not rows %}<p>No model yet. <a href="/p/{{ info.name }}/studio/new">Train new</a></p>{% else %}
 <table class="data" id="studio-models"><thead><tr><th>Model</th><th>Type</th><th>Training set</th><th>Status</th><th>Built for</th><th></th></tr></thead><tbody>
 {% for m in rows %}<tr id="{{ m.id }}">
   <td><strong>{{ m.name }}</strong><br><span class="est">{{ m.date }}</span></td>
