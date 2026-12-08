@@ -2046,7 +2046,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
     datasets_pages.register(app, templates, with_project, jobctl, job_view)
     train_pages.register(app, templates, with_project, jobctl, job_view, read_schedule)
     models_pages.register(app, templates, with_project, jobctl, job_view)
-    studio_pages.register(app, templates, with_project)
+    studio_pages.register(app, templates, with_project, jobctl, job_view)
     return app
 
 

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Training · {{ info.name }}{% endblock %}
+{% block content %}
+{# S12 bite 2: mockup "Train · 3 Training" (2026-12-07). Reloads itself while a model is queued or training. #}
+<h1>Training</h1>
+<div class="band"><div class="hint">{{ rows | length }} model{{ "s" if rows | length != 1 }}</div>
+  <div class="run"><a class="button" href="/p/{{ info.name }}/studio/models">All models</a>
+  {% if active %}<form method="post" action="/p/{{ info.name }}/studio/training/stop" style="display:inline">
+    <input type="hidden" name="ids" value="{{ ids }}"><button type="submit">Stop</button></form>{% endif %}</div></div>
+{% if not rows %}<p>Nothing is training. <a href="/p/{{ info.name }}/studio/new">Train new</a></p>{% else %}
+<table class="data" id="studio-training"><thead><tr><th>Model</th><th>Step</th><th>Progress</th></tr></thead><tbody>
+{% for r in rows %}<tr id="{{ r.id }}">
+  <td><strong>{{ r.name }}</strong></td>
+  <td><span class="st {{ r.css }}">{{ r.step }}</span></td>
+  <td><progress max="{{ r.epochs }}" value="{{ r.done }}"></progress> <span class="est">epoch {{ r.done }} of {{ r.epochs }}</span></td>
+</tr>{% endfor %}</tbody></table>{% endif %}
+{% if active %}<script>setTimeout(() => location.reload(), 5000);</script>{% endif %}
+{% endblock %}
