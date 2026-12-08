@@ -9,6 +9,7 @@ from pathlib import Path
 
 from app.datasets import loaders, versions
 from app.train import job as train_job
+from app.train import models
 from app.web import train_pages
 
 # what the user picks -> (model type key, plain name)
@@ -78,4 +79,52 @@ def plans(folder: Path, version: int, picked: list[str], cfg_outside=lambda: Non
         start = _start(folder, recipe, mtype)
         out.append(train_pages.plan(folder, version, form, mtype, "pretrained", start, cfg_outside) if start
                    else train_pages.plan(folder, version, form, mtype, "scratch", "", cfg_outside))
+    return out
+
+
+def _seconds(mdir: Path) -> float:
+    return sum(float(r.get("seconds") or 0) for r in models.read_metrics(mdir))
+
+
+def estimate_one(folder: Path, key: str) -> float:
+    """Seconds a run of this choice takes here: the newest finished run of the same model type in this project
+    (its epochs' own times, scaled to EPOCHS), else 0 (unknown). UI review 2: the button shows its cost."""
+    mtype = CHOICES[key][0]
+    for mid in models.list_ids(folder)[::-1]:
+        mdir = models.root(folder) / mid
+        try:
+            t = models.read_recipe(mdir).get("train") or {}
+        except models.ModelError:
+            continue
+        rows = models.read_metrics(mdir)
+        if t.get("model_type") == mtype and rows and len(rows) >= int(t.get("epochs") or 1e9):
+            return _seconds(mdir) * EPOCHS / len(rows)
+    return 0.0
+
+
+def estimate(folder: Path, picked: list[str]) -> float:
+    """Seconds for the picked choices one after the other; 0 if any is unknown."""
+    each = [estimate_one(folder, k) for k in CHOICES if k in picked]
+    return sum(each) if each and all(each) else 0.0
+
+
+def preview(folder: Path, version: int | None) -> dict[str, dict]:
+    """UI review 2 (lineage): per choice, where a run would start ("Urchinbot" or "" for scratch) and its time."""
+    out = {}
+    manifest = next((m for m in versions.list_versions(folder) if m["number"] == version), None) if version else None
+    for key, (mtype, _) in CHOICES.items():
+        start = ""
+        if manifest is not None and mtype in train_job.MODEL_TYPES:
+            try:
+                form = _Form(data="project", epochs=str(EPOCHS),
+                             classes=[str(i) for i in loaders.default_class_ids(manifest)])
+                _, recipe = train_pages.plan(folder, version, form, mtype, "scratch", "", lambda: None)
+                start = _start(folder, recipe, mtype)
+            except Exception:            # noqa: BLE001 - the page then says scratch; plans() gives the real error on Train
+                start = ""
+        src = ""
+        if start:
+            rec = train_pages.start_records(folder).get(start) or {}
+            src = ((rec.get("outside") or [{}])[0].get("key") or start.split("/")[0]).replace("_", " ").capitalize()
+        out[key] = {"start": src, "secs": estimate_one(folder, key)}
     return out

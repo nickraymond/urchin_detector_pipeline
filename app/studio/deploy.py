@@ -22,14 +22,31 @@ def arch(folder: Path, model_id: str) -> dict:
     return trained.arch_at(models.read_recipe(models.root(folder) / model_id), PX)
 
 
+def _key_of(name: str) -> str:
+    """A bench model name as a speed key: a station install names its file by path (".../fit/<arch key>/targets/..."),
+    the timing cards by arch key; both become the same key (UI review 2: the install's timing reached no page)."""
+    parts = Path(name).parts
+    if "fit" in parts and parts.index("fit") + 1 < len(parts):
+        name = parts[parts.index("fit") + 1]
+    return combined.speed_key(name)
+
+
 def speeds(folder: Path, model_id: str, bench_dirs) -> dict[str, float | None]:
-    """device -> ms per tile measured on the bench for this model type at 256 px (any class count), else None."""
+    """device -> ms per tile measured on the bench: this model's own install run on the device if there is one, else
+    the median of comparable runs of the same model type and size at 256 px (any class count), else None."""
     try:
         key = combined.speed_key(modeldefs.arch_key(arch(folder, model_id)))
     except (JobError, models.ModelError, modeldefs.ModelDefError):
         return dict.fromkeys(DEVICES)
-    got = combined.ms_per_tile(combined.bench_runs_in(list(bench_dirs or [])), key)
-    return {d: (got.get(d) or {}).get("ms") for d in DEVICES}
+    runs = combined.bench_runs_in(list(bench_dirs or []))
+    own = {}
+    for r in runs:                       # oldest first: the newest own run wins
+        for name, ms in r["medians"].items():
+            if f"/models/{model_id}/" in f"/{name}" and not r["diagnostic"]:
+                own[r["board"]] = ms
+    norm = [{**r, "medians": {_key_of(n): ms for n, ms in r["medians"].items()}} for r in runs]
+    got = combined.ms_per_tile(norm, key)
+    return {d: own.get(d) or (got.get(d) or {}).get("ms") for d in DEVICES}
 
 
 def submit(jc, cfg, folder: Path, model_id: str, devices: list[str]) -> list[str]:
@@ -86,3 +103,76 @@ def building(jc, folder: Path, model_id: str, devices: list[str]) -> list[dict]:
         out.append({"device": d, "name": DEVICES[d], "step": step, "done": done, "of": len(STEPS), "css": css,
                     "why": why, "job": job.get("id"), "active": job.get("state") in BUSY and step not in ("Built", "Failed")})
     return out
+
+
+# UI review 2 (Nick, 2026-12-08): Deploy is one page per device type. Each model row shows its score, its speed and
+# its file size on that device, and its build (with Pause, Cancel and time left) and install, in place.
+NO_LIMIT = {"pi": "no model-area limit: the file sits on the SD card"}
+
+
+def fit_on(folder: Path, model_id: str, device: str) -> dict | None:
+    try:
+        return convert.read_fit(trained.fit_folder(models.root(folder) / model_id, arch(folder, model_id)), device)
+    except (JobError, models.ModelError, OSError, ValueError):
+        return None
+
+
+def sizes(folder: Path, model_ids: list[str], device: str) -> dict[str, dict]:
+    """model id -> {"bytes", "estimated"}: the device file's size from its build, or, before a build, the size of a
+    built model of the same architecture on this device (the file's size depends on the architecture, not the
+    weights), marked estimated; None when neither exists. Also "_limit": the device's model area and its source."""
+    built, by_arch, limit = {}, {}, {"bytes": None, "source": NO_LIMIT.get(device, "")}
+    for mid in models.list_ids(folder):
+        fit = fit_on(folder, mid, device)
+        if fit and fit.get("converts") and fit.get("file_bytes"):
+            built[mid] = fit["file_bytes"]
+            by_arch.setdefault(fit.get("arch_key"), fit["file_bytes"])
+            if fit.get("limit_bytes"):
+                limit = {"bytes": fit["limit_bytes"], "source": fit.get("limit_source", "")}
+    out: dict[str, dict] = {"_limit": limit}
+    for mid in model_ids:
+        if mid in built:
+            out[mid] = {"bytes": built[mid], "estimated": False}
+            continue
+        try:
+            key = modeldefs.arch_key(arch(folder, mid))
+        except (JobError, models.ModelError, modeldefs.ModelDefError):
+            key = None
+        out[mid] = {"bytes": by_arch.get(key), "estimated": True} if by_arch.get(key) else {"bytes": None}
+    return out
+
+
+def typical_seconds(jc, device: str) -> float | None:
+    """The median time of this app's finished builds for the device (started to ended), else None."""
+    from datetime import datetime
+    secs = []
+    for j in jc.list():
+        if j["kind"] == "convert" and j["state"] == "done" and (j.get("params") or {}).get("camera") == device:
+            try:
+                secs.append((datetime.fromisoformat(j["ended"]) - datetime.fromisoformat(j["started"])).total_seconds())
+            except (TypeError, ValueError, KeyError):
+                continue
+    secs.sort()
+    return secs[len(secs) // 2] if secs else None
+
+
+def time_left(job: dict, typical: float | None) -> float | None:
+    """Seconds left for a running build: the job's own estimate, else the typical build less the time it has run."""
+    from datetime import datetime
+    if job.get("eta_s"):
+        return float(job["eta_s"])
+    if typical is None or not job.get("started"):
+        return None
+    try:
+        ran = (datetime.now() - datetime.fromisoformat(job["started"])).total_seconds()
+    except ValueError:
+        return None
+    return max(typical - ran, 0.0)
+
+
+def default_device(jc, folder: Path) -> str:
+    """The device of this project's newest build, else the N6."""
+    for j in jc.list():
+        if j["kind"] == "convert" and j.get("project") == str(folder) and (j.get("params") or {}).get("camera") in DEVICES:
+            return j["params"]["camera"]
+    return "n6"

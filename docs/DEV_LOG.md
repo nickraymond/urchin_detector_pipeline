@@ -17,6 +17,17 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-08 — Build 3 S12 — UI review 2: model types apart, Deploy on one page (UI review 2 builder, project thread)
+**Branch:** sprint/12-ui-review-2 (on sprint/13-station, PR 286).
+**Done:** D145. Models in one block per type with scores (auto-scored), start, devices and sort; Train new shows start,
+best so far and time per type; Deploy is one page per device with a space bar, build progress, Pause / Cancel / time
+left and Install in the row; Building and station pages redirect to Deploy; Jobs names models and shows its table
+first. Rehearsal on a copy (port 8771): scored Detection 5, built it for the AE3 from its row. Tests: full suite green.
+**Broke/surprised us:** Detection 2–5 and Segmentation 2–4 in reefcheck_r1 all trained from scratch (the review copy
+lacked urchinbot_pretrain); Detection 5 scores 0.17 against Detection 1's 0.83. Install runs name models by path,
+which the speed lookup did not parse (fixed).
+**Next:** QE on the draft PR; Nick's check on the pages; then S12 bite 3 (Model page).
+
 ## 2026-12-07 — Build 3 plan — Train and Deploy MVP (Build 3 lead, project thread)
 **Branch:** docs/s12-train-deploy-plan (docs only).
 **Done:** SPEC Build 3 goal and Q36–Q41 from Nick's answers; TRACKER S12 (pages on the laptop) and S13 (deploy

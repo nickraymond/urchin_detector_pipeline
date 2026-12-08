@@ -1,0 +1,129 @@
+"""UI review 2 (Nick, 2026-12-08): the two model types in their own blocks, scores filled in without a button, one
+Deploy page per device with the space bar, and model names in the Jobs table. Fake files and a fake job queue only."""
+
+import hashlib
+import json
+
+from app.studio import deploy, score
+from app.studio import models as studio_models
+from app.web import job_columns
+from tests.test_preview import make_project
+from tests.test_studio_deploy import FakeJobs
+from tests.test_studio_models import model
+
+
+def scored(folder, mdir, map50, mask=None, key="e1"):
+    """An own eval of today's weights: listing marks it own and not stale."""
+    e = mdir / "eval" / key
+    e.mkdir(parents=True)
+    m = {"classes": {"1": {"ap50": {"value": map50, "interval": [map50 - 0.05, map50 + 0.05]},
+                           "precision": {"value": 0.7}, "recall": {"value": 0.6}}}}
+    if mask is not None:
+        m["masks"] = {"classes": {"1": {"mask_ap50": {"value": mask}}}}
+    (e / "metrics.json").write_text(json.dumps(m))
+    sha = hashlib.sha256((mdir / "checkpoints" / "best.pt").read_bytes()).hexdigest()
+    (e / "eval.json").write_text(json.dumps({"version": 2, "weights_sha256": sha, "ended": "2026-12-08T10:00",
+                                             "frames": 13}))
+
+
+def row(name, kind, h, status="Trained", mid=None):
+    s = {"mask_map50": h} if kind == "instance" else {"map50": h}
+    return {"id": mid or name, "name": name, "kind": kind, "status": status, "scores": s if h is not None else {}}
+
+
+def test_sections_split_the_types_and_rank_against_older_models():
+    rows = [row("D3", "detector", 0.17), row("S1", "instance", 0.84), row("D2", "detector", None),
+            row("D1", "detector", 0.83), row("D0", "detector", 0.5, status="Stopped")]          # newest first
+    det, ins = studio_models.sections(rows)
+    assert (det["kind"], ins["kind"]) == ("detector", "instance") and det["title"] == "Object detection"
+    assert [r["name"] for r in det["rows"]] == ["D3", "D2", "D1"] and det["hidden"] == 1 and det["count"] == 4
+    assert det["best"]["name"] == "D1" and [r["name"] for r in ins["rows"]] == ["S1"]
+    by = {r["name"]: r for r in rows}
+    assert round(by["D3"]["delta"], 2) == -0.66 and by["D1"]["delta"] is not None and by["D0"]["delta"] is None
+    det, _ = studio_models.sections(rows, sort="score", stopped=True)
+    assert [r["name"] for r in det["rows"]] == ["D1", "D0", "D3", "D2"] and det["hidden"] == 0     # unscored last
+
+
+def test_an_empty_type_still_gets_its_block():
+    blocks = studio_models.sections([row("D1", "detector", 0.8)])
+    assert [(b["kind"], b["count"]) for b in blocks] == [("detector", 1), ("instance", 0)]
+
+
+def test_names_stay_put_and_reach_the_jobs_table(tmp_path):
+    _, folder = make_project(tmp_path, 1)
+    a = model(folder, "a")
+    b = model(folder, "b", kind="instance", family="yoloxproto")
+    c = model(folder, "c")
+    assert studio_models.names(folder) == {a.name: "Detection 1", b.name: "Segmentation 1", c.name: "Detection 2"}
+    item = job_columns.columns({"params": {"model_dir": str(c)}, "message": ""})["item"]
+    assert item == "Detection 2"
+    path = str(a / "fit" / "yolox-256" / "targets" / "n6" / "model_int8.tflite")
+    assert job_columns.short_item(path) == "Detection 1 · n6"
+
+
+def test_scores_and_the_page_show_each_type_in_its_block(tmp_path):
+    client, folder = make_project(tmp_path, 1)
+    d = model(folder, "a")
+    s = model(folder, "b", kind="instance", family="yoloxproto")
+    scored(folder, d, 0.83)
+    scored(folder, s, 0.80, mask=0.84)
+    rows = {r["name"]: r for r in studio_models.rows(folder)}
+    assert round(rows["Detection 1"]["scores"]["map50"], 2) == 0.83 and rows["Detection 1"]["scores"]["map50_ci"]
+    assert rows["Segmentation 1"]["scores"]["mask_map50"] == 0.84 and studio_models.headline(rows["Segmentation 1"]) == 0.84
+    html = client.get("/p/p/studio/models").text
+    assert 'id="type-detector"' in html and 'id="type-instance"' in html and "Mask mAP50" in html
+    assert "0.83" in html and "±0.05" in html and ">Best<" in html
+    html = client.get("/p/p/studio/models?sort=score").text
+    assert 'class="on">Best score' in html
+
+
+def test_queue_scores_the_newest_unscored_model_once(monkeypatch):
+    jc = FakeJobs()
+    rows = [{"id": "m3", "status": "Trained", "deployable": True, "scores": {}},
+            {"id": "m2", "status": "Trained", "deployable": True, "scores": {}}]
+    jc.jobs = [{"id": 9, "kind": "evaluate", "params": {"model_id": "m3"}, "state": "failed", "project": "/f"}]
+    calls = []
+
+    class Cfg:
+        outside_data_dir = None
+        tools_dir = "/t"
+
+    monkeypatch.setattr(score.eval_runs, "params", lambda folder, mid, outside_dir=None: {"model_id": mid})
+    monkeypatch.setattr(score.eval_runs, "prepare", lambda p: calls.append(p["model_id"]))
+    from pathlib import Path
+    assert score.queue(Cfg, jc, Path("/f"), rows) == "m2"           # m3's last evaluation failed: not retried
+    jc.jobs[0]["project"] = "/f"
+    assert score.scoring(jc, Path("/f")) == {"m2"}
+    assert score.queue(Cfg, jc, Path("/f"), rows) == ""             # one at a time
+    assert calls == ["m2"]
+
+
+def test_sizes_estimate_from_a_built_model_of_the_same_architecture(tmp_path):
+    _, folder = make_project(tmp_path, 1)
+    from tests.test_studio_deploy import trained_model
+    from app.fit import convert, trained
+    a, b = trained_model(folder), trained_model(folder)
+    fdir = trained.fit_folder(a, deploy.arch(folder, a.name))
+    t = convert.fit_path(fdir, "n6")
+    t.parent.mkdir(parents=True)
+    key = __import__("app.modeldefs", fromlist=["arch_key"]).arch_key(deploy.arch(folder, a.name))
+    t.write_text(json.dumps({"converts": True, "file_bytes": 900_000, "arch_key": key,
+                             "limit_bytes": 25165824, "limit_source": "model area"}))
+    got = deploy.sizes(folder, [a.name, b.name], "n6")
+    assert got[a.name] == {"bytes": 900_000, "estimated": False}
+    assert got[b.name] == {"bytes": 900_000, "estimated": True} and got["_limit"]["bytes"] == 25165824
+    assert deploy.sizes(folder, [b.name], "pi")[b.name] == {"bytes": None}
+
+
+def test_one_deploy_page_and_the_old_pages_redirect(tmp_path):
+    client, folder = make_project(tmp_path, 1)
+    from tests.test_studio_deploy import trained_model
+    mdir = trained_model(folder)
+    html = client.get("/p/p/studio/deploy?device=ae3").text
+    assert 'id="deploy-detector"' in html and 'id="space"' in html and "Build for OpenMV AE3" in html
+    assert 'aria-current="page"' in html and "OpenMV AE3" in html and mdir.name in html
+    for old in ("building", "station"):
+        r = client.get(f"/p/p/studio/{old}?model={mdir.name}", follow_redirects=False)
+        assert r.status_code in (302, 303, 307) and "/studio/deploy" in r.headers["location"]
+    r = client.post("/p/p/studio/deploy", data={"device": "ae3"}, follow_redirects=False)
+    assert "device=ae3" in r.headers["location"]

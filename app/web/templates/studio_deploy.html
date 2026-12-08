@@ -1,26 +1,84 @@
 {% extends "base.html" %}
 {% block title %}Deploy · {{ info.name }}{% endblock %}
 {% block content %}
-{# S12 bite 4 (D136): mockup "Deploy · 1 Choose" (2026-12-07). Two questions; builds on this computer. #}
+{# S12 bite 4 (D136); UI review 2 (Nick, 2026-12-08): one page per device type. Tick models in their type's block
+   (sorted by score or date); the space bar fills as models are ticked; Build and Install run in the row, with
+   Pause, Cancel and time left, and the page stays put. The old Building and station pages redirect here. #}
+{% from "_job.html" import job_buttons %}
+{% from "_studio.html" import type_icon, score %}
+{% set dev_name = devices[device] %}
 <h1>Deploy</h1>
 {% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
-{% if not choices %}<p>No trained model to deploy yet. <a href="/p/{{ info.name }}/studio/new">Train new</a></p>{% else %}
-<form method="get" action="/p/{{ info.name }}/studio/deploy" id="pick-model">
-  <section><h2>1 · Model</h2>
-    <select name="model" onchange="this.form.submit()">{% for m in choices %}<option value="{{ m.id }}"{% if m.id == picked.id %} selected{% endif %}>{{ m.name }} · {{ m.type }} · {{ m.date }}</option>{% endfor %}</select>
-  </section>
-</form>
-<form method="post" action="/p/{{ info.name }}/studio/deploy" id="studio-deploy">
-  <input type="hidden" name="model" value="{{ picked.id }}">
-  <section><h2>2 · Devices</h2>
-    <table class="data" id="deploy-devices"><tbody>
-    {% for d in devices %}<tr><td><label class="choice"><input type="checkbox" name="devices" value="{{ d.key }}" checked> {{ d.name }}</label></td>
-      <td class="est">{% if d.ms %}{{ "%.1f" | format(d.ms) }} ms per tile{% else %}not timed yet{% endif %}</td></tr>
-    {% endfor %}</tbody></table>
-    <p class="est">{{ px }} px tiles · measured on the bench</p>
-  </section>
-  <div class="band"><div class="hint"></div>
-    <div class="run"><button class="primary" type="submit" id="deploy-go">Build</button><span class="est">on this computer</span></div></div>
-</form>
+<nav class="device-tabs" aria-label="Device">{% for key, label in devices.items() %}<a href="?device={{ key }}"{% if key == device %} class="on" aria-current="page"{% endif %}>{{ label }}{% if built_on[key] %}<span class="est">{{ built_on[key] }} built</span>{% endif %}</a>{% endfor %}</nav>
+{% if not rows %}<p>No trained model to deploy yet. <a href="/p/{{ info.name }}/studio/new">Train new</a></p>{% else %}
+<form method="post" action="/p/{{ info.name }}/studio/deploy" id="deploy-build"><input type="hidden" name="device" value="{{ device }}"></form>
+<div class="sortby">Sort <a href="?device={{ device }}"{% if sort != "date" %} class="on"{% endif %}>Best score</a> · <a href="?device={{ device }}&sort=date"{% if sort == "date" %} class="on"{% endif %}>Newest</a></div>
+{% for s in sections if s.rows %}
+<section class="type-block" id="deploy-{{ s.kind }}">
+  <h2 class="type-head">{{ type_icon(s.kind) }} {{ s.title }}</h2>
+  <table class="data deploy-models"><colgroup><col style="width:3%"><col style="width:24%"><col style="width:13%"><col style="width:10%"><col style="width:10%"><col style="width:22%"><col></colgroup><thead><tr><th></th><th>Model</th>
+    <th class="num">{{ "Mask mAP50" if s.kind == "instance" else "mAP50" }}</th><th class="num">ms per tile</th><th class="num">Size</th>
+    <th>On {{ dev_name }}</th><th></th></tr></thead><tbody>
+  {% for m in s.rows %}{% set b = m.build %}{% set j = m.build_job %}{% set inst = m.install %}
+  <tr id="dep-{{ m.id }}">
+    <td><input type="checkbox" form="deploy-build" name="models" value="{{ m.id }}" aria-label="{{ m.name }}"
+      data-bytes="{{ m.size.bytes or 0 }}" data-kind="{{ s.kind }}" data-built="{{ 1 if b.step == 'Built' else 0 }}"{% if m.ticked %} checked{% endif %}{% if b.step == "Built" %} title="Built: on the device's list"{% endif %}></td>
+    <td><strong>{{ m.name }}</strong>{% if m.best %} <span class="st best">Best</span>{% endif %}<br><span class="est">{{ m.date }}{% if m.start != "—" %} · {{ "from scratch" if m.start == "scratch" else m.start ~ " start" }}{% endif %}</span></td>
+    <td class="num">{% if m.scoring %}<span class="st runn">Scoring</span>{% else %}{% set sc = m.scores %}{{ score(sc.mask_map50 if s.kind == "instance" else sc.map50, sc.mask_map50_ci if s.kind == "instance" else sc.map50_ci) }}{% endif %}</td>
+    <td class="num">{% if m.ms %}<span class="score">{{ "%.1f" | format(m.ms) }}</span>{% else %}<span class="est" title="No bench run of this model type on the {{ dev_name }} yet">not timed</span>{% endif %}</td>
+    <td class="num">{% if m.size.bytes %}{{ "%.1f" | format(m.size.bytes / 1048576) }} MB{% if m.size.estimated %} <span class="est" title="Before a build: the size of a built model of the same architecture">est.</span>{% endif %}{% else %}<span class="est">—</span>{% endif %}</td>
+    <td>{% if j %}
+        <span class="st runn">{% if j.state in ("paused", "interrupted") %}Paused{% elif b.step == "Queued" %}Queued{% else %}{{ b.step }} {{ b.done + 1 }} of {{ b.of }}{% endif %}</span>
+        <progress max="{{ b.of }}" value="{{ b.done }}"></progress> <span class="est">{{ m.build_left }}</span>
+      {% elif b.step == "Built" %}
+        {% if inst and inst.step == "Done" %}<span class="st done">Installed ✓</span>
+        {% elif inst and inst.step in ("Queued", "Testing", "Comparing") %}<span class="st runn">Installing · {{ inst.step | lower }}</span>
+        {% elif inst and inst.step == "Failed" %}<span class="st">Install failed</span><br><span class="est">{{ inst.error }}</span>
+        {% else %}<span class="st done">Built</span>{% endif %}
+      {% elif b.step == "Failed" %}<span class="st">Build failed</span><br><span class="est">{{ b.why }}</span>
+      {% elif b.step == "Stopped" %}<span class="st">Stopped</span>
+      {% else %}<span class="est">Not built</span>{% endif %}</td>
+    <td class="actions">{% if j %}{{ job_buttons(j, back) }}
+      {% elif b.step == "Built" and station %}
+        {% if inst %}<a class="button small" href="/p/{{ info.name }}/studio/install?model={{ m.id }}&device={{ device }}">Checks</a>{% endif %}
+        {% if not inst or inst.step in ("Done", "Failed") %}<form method="post" action="/p/{{ info.name }}/studio/station/install" class="inline">
+          <input type="hidden" name="model" value="{{ m.id }}"><input type="hidden" name="device" value="{{ device }}">
+          <button class="small" type="submit" title="Plug the {{ dev_name }} into the deploy station by USB first. About 5 min.">{{ "Install again" if inst else "Install" }}</button></form>{% endif %}
+      {% endif %}</td>
+  </tr>{% endfor %}</tbody></table>
+</section>
+{% endfor %}
+<div class="space" id="space" data-limit="{{ limit.bytes or 0 }}">
+  <div class="lbl">{{ dev_name }} space</div>
+  <div class="space-bar" id="space-bar"></div>
+  <div class="est" id="space-text"></div>
+</div>
+<div class="band"><div class="hint">{% if station %}Install: plug the {{ dev_name }} into the deploy station by USB.{% elif device == "pi" %}The Pi Zero installs through the station in a later step; its built file is in the model's folder.{% endif %}</div>
+  <div class="run"><button class="primary" type="submit" form="deploy-build" id="deploy-go">Build for {{ dev_name }}</button><span class="est" id="build-est">{{ build_est or "on this computer" }}</span></div></div>
+<script>
+(function () {   // the space bar and the Build button follow the ticks
+  const boxes = [...document.querySelectorAll('input[form="deploy-build"][name="models"]')];
+  const limit = +document.getElementById("space").dataset.limit, bar = document.getElementById("space-bar");
+  const text = document.getElementById("space-text"), go = document.getElementById("deploy-go");
+  const mb = b => (b / 1048576).toFixed(1) + " MB";
+  function update() {
+    const on = boxes.filter(b => b.checked), used = on.reduce((s, b) => s + +b.dataset.bytes, 0);
+    const scale = limit || Math.max(used, 1);
+    bar.innerHTML = on.filter(b => +b.dataset.bytes).map(b => '<i class="' + (b.dataset.kind === "instance" ? "ins" : "det") +
+      '" style="width:' + (100 * b.dataset.bytes / scale).toFixed(2) + '%" title="' + b.getAttribute("aria-label") + ' · ' + mb(+b.dataset.bytes) + '"></i>').join("");
+    const unknown = on.filter(b => !+b.dataset.bytes).length;
+    text.textContent = on.length + " model" + (on.length === 1 ? "" : "s") + " · " + mb(used) +
+      (limit ? " of " + mb(limit) + " · " + Math.round(100 * used / limit) + " % used" + (used > limit ? " · does not fit" : "")
+             : " · no model-area limit: the file sits on the SD card") + (unknown ? " · " + unknown + " size unknown until built" : "");
+    document.getElementById("space").classList.toggle("over", limit && used > limit);
+    const todo = on.filter(b => b.dataset.built !== "1").length;
+    go.textContent = todo ? "Build " + todo + " for {{ dev_name }}" : "Build for {{ dev_name }}";
+    go.disabled = !todo;
+  }
+  boxes.forEach(b => b.addEventListener("change", () => { window.deployTouched = true; update(); })); update();
+})();
+</script>
 {% endif %}
+{% if active %}<script>setTimeout(function again() { if (window.deployTouched) return;   // keep the ticks being made
+  location.reload(); }, 5000);</script>{% endif %}
 {% endblock %}

@@ -1,7 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Train new · {{ info.name }}{% endblock %}
 {% block content %}
-{# S12 bite 2 (D134); UI review 1 (Nick, 2026-12-08): the model type is a picture tile, not a check box. #}
+{# S12 bite 2 (D134); UI review 1 (Nick, 2026-12-08): the model type is a picture tile, not a check box.
+   UI review 2: each tile says where its run starts (a run from scratch is flagged), the best of its type so far and
+   its time; the button adds up the time of the picked types. #}
+{% from "_studio.html" import score %}
 <h1>Train new</h1>
 {% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
 {% if not sets %}<p>No training set yet. <a href="/p/{{ info.name }}/datasets">Dataset</a></p>{% else %}
@@ -11,7 +14,7 @@
   </section>
   <section><h2>2 · Model type</h2>
     <div class="type-tiles">
-    {% for key, c in choices.items() %}<label class="type-tile">
+    {% for key, c in choices.items() %}{% set p = pre[key] %}<label class="type-tile" data-secs="{{ p.secs | round | int }}">
       <input type="checkbox" name="types" value="{{ key }}" checked>
       {% if example %}<img src="/p/{{ info.name }}/studio/example/{{ key }}.jpg" alt="" width="480" height="288">
       {% else %}<svg viewBox="0 0 160 96" aria-hidden="true">
@@ -26,12 +29,17 @@
       </svg>{% endif %}
       <span class="type-name">{{ c[1] }}</span>
       <span class="est">{{ "boxes · fastest" if key == "boxes" else "outlines · sizes" }}</span>
+      <span class="tile-facts">
+        {% if p.start %}<span>Starts from {{ p.start }}</span>{% else %}<span class="warn-text" title="No finished pre-training run fits this type, so it trains from random weights: expect lower scores than a pre-trained start.">From scratch: no pre-trained start found</span>{% endif %}
+        <span>{% if p.best %}Best so far {{ p.best.name }} · {{ score(p.best.scores.mask_map50 if key == "outlines" and p.best.scores.mask_map50 is defined and p.best.scores.mask_map50 is not none else p.best.scores.map50, whisker=false) }}{% else %}First of its type{% endif %}</span>
+        {% if p.time %}<span>{{ p.time }}</span>{% endif %}
+      </span>
     </label>{% endfor %}
     </div>
     {% if legend %}<p class="cls">{% for c in legend %}<span><i style="background:{{ c.colour }}"></i>{{ c.name }}</span>{% endfor %}</p>{% endif %}
   </section>
-  <div class="band"><div class="hint">one after the other</div>
-    <div class="run"><button class="primary" type="submit" id="train-go">Train {{ choices | length }} models</button><span class="est">on this computer</span></div></div>
+  <div class="band"><div class="hint"></div>
+    <div class="run"><button class="primary" type="submit" id="train-go">Train {{ choices | length }} models</button><span class="est" id="train-est">on this computer</span></div></div>
 </form>
 <script>
 (function () {  // the button counts the picked types
@@ -39,7 +47,16 @@
   f.addEventListener("change", () => {
     const n = f.querySelectorAll('input[name="types"]:checked').length;
     b.textContent = n === 1 ? "Train 1 model" : "Train " + n + " models"; b.disabled = n === 0;
+    est();
   });
+  function est() {    // UI review 2: the picked types' time, one after the other, in the page's "~N min" form
+    let s = 0, known = true;
+    f.querySelectorAll('input[name="types"]:checked').forEach(i => {
+      const v = +i.closest(".type-tile").dataset.secs; if (!v) known = false; s += v; });
+    document.getElementById("train-est").textContent = !s || !known ? "on this computer" :   // server.py's minutes()
+      (s < 5400 ? "~" + Math.max(1, Math.ceil(s / 60)) + " min" : "~" + (s / 3600).toFixed(1) + " h") + " · one after the other";
+  }
+  est();
 })();
 </script>
 {% endif %}

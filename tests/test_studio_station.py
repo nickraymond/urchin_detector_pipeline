@@ -67,16 +67,16 @@ def test_look_says_found_or_why_not(site):
 
 def test_install_runs_the_fixed_card_then_reads_the_checks(site):
     client, folder, cfg, mdir = site
-    html = client.get(f"/p/p/studio/station?model={mdir.name}").text
-    assert "not built for a camera yet" in html
+    html = client.get("/p/p/studio/deploy?device=n6").text          # UI review 2: Install is in the Deploy row
+    assert "Not built" in html and ">Install</button>" not in html
     board_file = built(folder, mdir)
-    html = client.get(f"/p/p/studio/station?model={mdir.name}").text
-    assert "OpenMV N6" in html and ">Look</button>" in html and "OpenMV AE3" not in html
-    html = client.get(f"/p/p/studio/station?model={mdir.name}&device=n6&looked=1").text
-    assert ">Found<" in html and "Install and test" in html
-    where = client.post("/p/p/studio/station/install", data={"model": mdir.name, "device": "n6"},
-                        follow_redirects=False).headers["location"]
-    assert where == f"/p/p/studio/install?model={mdir.name}&device=n6"
+    html = client.get("/p/p/studio/deploy?device=n6").text
+    assert ">Built<" in html and ">Install</button>" in html
+    back = client.post("/p/p/studio/station/install", data={"model": mdir.name, "device": "n6"},
+                       follow_redirects=False).headers["location"]
+    assert back.startswith("/p/p/studio/deploy?") and "device=n6" in back and "error" not in back
+    assert "Installing" in client.get(back).text and ">Checks</a>" in client.get(back).text
+    where = f"/p/p/studio/install?model={mdir.name}&device=n6"
     line = station.latest(folder, mdir.name, "n6")
     from app.bench import card as cards
     c = cards.load(cfg.data_dir, line["card"])
@@ -112,7 +112,7 @@ def test_install_is_refused_with_a_reason(site):
     client, folder, _, mdir = site
     where = client.post("/p/p/studio/station/install", data={"model": mdir.name, "device": "n6"},
                         follow_redirects=False).headers["location"]
-    assert "not+built+for+the+OpenMV+N6" in where and not station.installs(folder)
+    assert "not+built+for+the+OpenMV+N6" in where and "/studio/deploy?" in where and not station.installs(folder)
 
 
 def test_firmware_label_per_model_type_and_this_laptops_marks(tmp_path):
@@ -136,13 +136,6 @@ def test_firmware_label_per_model_type_and_this_laptops_marks(tmp_path):
     with pytest.raises(ValueError, match="did not report its firmware"):
         firmware.mark(data, "n6", {"firmware": "fake 1.0"}, "x", "e")
     assert firmware.entries("n6") and firmware.entries("ae3")        # the repo's own file parses
-
-
-def test_found_page_warns_on_firmware_not_marked_compatible(site):
-    client, folder, _, mdir = site
-    built(folder, mdir)
-    html = client.get(f"/p/p/studio/station?model={mdir.name}&device=n6&looked=1").text
-    assert "Loading onto untested firmware" in html and "fake 1.0" in html and "Install and test" in html
 
 
 def test_same_results_forgives_only_boxes_at_the_threshold():

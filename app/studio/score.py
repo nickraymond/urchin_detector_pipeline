@@ -1,0 +1,46 @@
+"""UI review 2 (Nick, 2026-12-08): every trained model gets its scores without anyone pressing Evaluate. The Models
+and Deploy pages call `queue` as they load: it submits one `evaluate` job (D90, the model's own test split) for the
+newest trained model with no score yet, when no evaluation of the project is waiting or running and that model's last
+evaluation did not fail. `scoring` says which models have one waiting or running, for the page's "Scoring" label."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from app.evaluate import run as eval_runs
+from app.jobctl import JobError
+
+BUSY = ("scheduled", "queued", "running", "pausing", "paused", "interrupted")
+GAVE_UP = ("failed", "error", "cancelled")
+
+
+def _evals(jc, folder: Path) -> list[dict]:
+    return [j for j in jc.list() if j["kind"] == "evaluate" and j.get("project") == str(folder)]
+
+
+def scoring(jc, folder: Path) -> set[str]:
+    return {j["params"].get("model_id") for j in _evals(jc, folder) if j["state"] in BUSY}
+
+
+def queue(cfg, jc, folder: Path, rows: list[dict]) -> str:
+    """Submit one evaluation if one is due; returns the model id queued, or ""."""
+    jobs = _evals(jc, folder)
+    if any(j["state"] in BUSY for j in jobs):
+        return ""
+    last = {}
+    for j in reversed(jobs):                       # jc.list() is newest first: the newest per model wins
+        last[j["params"].get("model_id")] = j["state"]
+    for r in rows:                                 # newest first
+        if r["status"] != "Trained" or not r.get("deployable") or r.get("scores"):
+            continue
+        if last.get(r["id"]) in GAVE_UP or last.get(r["id"]) == "done":
+            continue                               # failed: the Advanced page says why; done: scores of old weights
+        try:
+            p = eval_runs.params(folder, r["id"], outside_dir=cfg.outside_data_dir)
+            p["tools_dir"] = str(cfg.tools_dir)
+            eval_runs.prepare(p)
+            jc.submit("evaluate", p, project=str(folder))
+        except (JobError, ValueError):
+            continue
+        return r["id"]
+    return ""

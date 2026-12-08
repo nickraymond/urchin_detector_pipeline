@@ -11,10 +11,31 @@ RESULTS_IN = re.compile(r";?\s*(?:results|model) in (\S+)\s*$")
 KEYED = re.compile(r"^(\S*/\S+): (.+)$")
 
 
+_NAMES: dict[str, tuple[float, dict]] = {}
+
+
+def model_name(path: str) -> str:
+    """UI review 2: the model's page name ("Detection 1") for a path inside projects/<p>/models/<id>/, else its short
+    id ("m2"). Names are read once per project until its models folder changes."""
+    parts = Path(str(path)).parts
+    for i, p in enumerate(parts[:-1]):
+        if p == "models" and i > 0:
+            mid, folder = parts[i + 1], Path(*parts[:i])
+            try:
+                stamp = (folder / "models").stat().st_mtime
+                if _NAMES.get(str(folder), (None,))[0] != stamp:
+                    from app.studio import models as studio_models
+                    _NAMES[str(folder)] = (stamp, studio_models.names(folder))
+                return _NAMES[str(folder)][1].get(mid) or mid.split("-")[0]
+            except Exception:              # a moved or unreadable folder: the short id still says which model
+                return mid.split("-")[0]
+    return ""
+
+
 def short_item(path: str) -> str:
-    """A model file's path in a few words: "m2 · n6" for projects/p/models/m2-…/fit/…/targets/n6/model_int8."""
+    """A model file's path in a few words: "Detection 1 · n6" for projects/p/models/m2-…/fit/…/targets/n6/model_int8."""
     parts = Path(path).parts
-    model = next((parts[i + 1].split("-")[0] for i, p in enumerate(parts[:-1]) if p == "models"), "")
+    model = model_name(path)
     target = next((parts[i + 1] for i, p in enumerate(parts[:-1]) if p == "targets"), "")
     return " · ".join(x for x in (model, target) if x) or Path(path).name
 
@@ -47,9 +68,11 @@ def columns(job: dict) -> dict:
         msg = "; ".join(m.group(2) for m in keyed)
     out["result"], out["images"] = _images(msg)
     if not out["item"] and params.get("model_dir"):
-        out["item"] = Path(params["model_dir"]).name.split("-")[0]
+        out["item"] = model_name(params["model_dir"]) or Path(params["model_dir"]).name.split("-")[0]
     if not out["files"] and params.get("model_dir"):
         out["files_full"], out["files"] = params["model_dir"], short_path(params["model_dir"])
+    if not out["item"] and params.get("model_id") and job.get("project"):        # an evaluate job: the model's name
+        out["item"] = model_name(str(Path(job["project"]) / "models" / params["model_id"]))
     if not out["item"] and params.get("camera") and params.get("folder"):           # a convert job: model · device
         item = short_item(params["folder"])
         out["item"] = item if item.endswith(params["camera"]) else f"{item} · {params['camera']}"

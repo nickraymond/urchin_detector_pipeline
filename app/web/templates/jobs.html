@@ -11,8 +11,10 @@
 {% if awake.error %}<p class="error">{{ awake.error }}</p>{% endif %}
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
 
+{# UI review 2: the table first; the limits, which change rarely, folded under it with their values in the line #}
+<div data-live="/live/jobs">{% include "_jobs_table.html" %}</div>
 {# D125p: the limits are entries like any other: the same table as SAM settings #}
-<h2>Limits</h2>
+<details class="limits-fold"><summary>Limits <span class="est">{{ {"auto": "auto device", "mps": "Apple GPU", "cuda": "NVIDIA GPU", "cpu": "CPU"}.get(limits.device, limits.device) }} · {{ limits.threads }} threads{% if limits.memory_guard %} · guard {{ limits.memory_guard_gb }} GB{% endif %}</span></summary>
 <form method="post" action="/jobs/settings" class="limits" title="Apply to every job that starts from now on; each job keeps the limits it started with">
 <table class="classes cf-table cf-settings">
   <thead><tr><th>Limit</th><th>Value</th><th></th></tr></thead>
@@ -28,8 +30,7 @@
 </table>
 <p><button class="primary">Save limits</button></p>
 </form>
+</details>
 
-<h2>Jobs</h2>
-<div data-live="/live/jobs">{% include "_jobs_table.html" %}</div>
 <script src="{{ static('live.js') }}"></script>
 {% endblock %}

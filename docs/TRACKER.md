@@ -1154,6 +1154,9 @@ Reuse first: the train jobs (S8, S10), Fit to cameras (S11 1a), the evaluate job
       progress per device and step; blocked states say what is missing (e.g. Docker not running for the N6, D136)
 - [ ] bite 5: **Laptop vs device**: one table (Hardware, Model, Found, False boxes, Frames matching laptop, ms per tile)
       and the same test frame side by side, device misses dashed, differences first (D133)
+- [~] UI review 2 (Nick, 2026-12-08; D145): model types in their own blocks on Models and Deploy, scores filled
+      without a button, sort by date or score; Deploy on one page per device with a space bar, build progress, Pause,
+      Cancel and time left in the row; Building and station pages folded into Deploy; Jobs names models, table first
 **Demo (Nick):** train Boxes and Outlines on one version; open a model; deploy it to all three devices; read the
 Laptop vs device page and step through frames.
 

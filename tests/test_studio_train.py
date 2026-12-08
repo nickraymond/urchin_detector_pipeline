@@ -32,7 +32,7 @@ def test_train_new_asks_two_questions_and_trains_both_one_after_the_other(page):
     assert "No training set yet." in client.get("/p/p/studio/new").text
     frozen(folder)
     html = client.get("/p/p/studio/new").text
-    assert "Version 1 · " in html and " frames · " in html and "urchins" in html
+    assert "Version 1 · " in html and " frames · " in html and "urchins" in html and "From scratch" in html
     assert 'value="boxes" checked' in html and 'value="outlines" checked' in html and "Train 2 models" in html
     r = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes", "outlines"]}, follow_redirects=False)
     where = r.headers["location"]
@@ -44,7 +44,7 @@ def test_train_new_asks_two_questions_and_trains_both_one_after_the_other(page):
     assert all(r["train"]["epochs"] == 2 and r["train"]["class_ids"] == [1, 3] for r in recs)
     assert all(r["train"]["start"]["kind"] == "scratch" for r in recs)     # no outside-data model to start from
     html = client.get(where).text
-    assert "Detection 1" in html and "Segmentation 1" in html and "Time left" in html and ">Cancel<" in html
+    assert "Detection 1" in html and "Segmentation 1" in html and "<progress" in html and ">Cancel<" in html
     assert wait_for(lambda: all(len(models.read_metrics(models.root(folder) / m)) == 2 for m in ids), 60)
     assert wait_for(lambda: ">Cancel<" not in client.get(where).text, 30)
     assert client.get("/p/p/studio/training", follow_redirects=False).headers["location"] == "/p/p/studio/models"

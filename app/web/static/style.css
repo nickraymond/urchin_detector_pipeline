@@ -487,3 +487,44 @@ table.jobs progress, #studio-models progress { accent-color: var(--pri, #c026d3)
 .type-tile .est { font: 12px var(--mono, monospace); color: var(--mut, #6b6b70); }
 #studio-models td.actions { white-space: nowrap; text-align: right; }
 table.jobs { width: 100%; } table.jobs td.files { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+/* UI review 2 (Nick, 2026-12-08): model types in their own blocks; scores with a 95 % whisker; device tabs; space bar */
+.type-block { margin: 8px 0 28px; }
+.type-head { display: flex; align-items: center; gap: 12px; font-size: 18px; margin: 18px 0 6px; padding-bottom: 6px;
+  border-bottom: 2px solid var(--ink, #141414); }
+.type-head .est { font: 12px var(--mono, monospace); color: var(--mut, #6b6b70); font-weight: 400; }
+.type-icon { display: block; flex: none; }
+.studio-models td.num, .studio-models th.num, .deploy-models td.num, .deploy-models th.num { text-align: right; white-space: nowrap; }
+.studio-models td.actions, .deploy-models td.actions { white-space: nowrap; text-align: right; }
+.studio-models progress, .deploy-models progress { accent-color: var(--pri, #c026d3); width: 110px; height: 6px; vertical-align: middle; }
+.score { font: 600 14px var(--mono, monospace); }
+.whisker { display: inline-block; position: relative; width: 56px; height: 10px; vertical-align: middle; margin-left: 6px; }
+.whisker s { position: absolute; top: 4px; height: 2px; background: #bdbdc3; }
+.whisker u { position: absolute; top: 1px; width: 3px; height: 8px; margin-left: -1px; background: var(--ink, #141414); }
+.delta { font: 11px var(--mono, monospace); margin-left: 4px; }
+.delta.up { color: var(--ok, #0f9f8c); } .delta.down { color: #b45309; }
+.st.best { background: var(--ink, #141414); color: #fff; }
+tr.best td { background: #fafafb; }
+.dev { font-size: 13px; margin-right: 8px; white-space: nowrap; color: var(--mut, #6b6b70); }
+.dev.on { color: var(--ok, #0f9f8c); font-weight: 600; }
+.sortby { margin-top: 6px; font: 12px var(--mono, monospace); color: var(--mut, #6b6b70); }
+.sortby a { color: var(--mut, #6b6b70); } .sortby a.on { color: var(--ink, #141414); font-weight: 600; text-decoration: none; }
+.warn-text { color: #b45309; }
+.tile-facts { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--rule, #dcdce1);
+  font-size: 13px; }
+.device-tabs { display: flex; flex-wrap: wrap; border: 1px solid #bdbdc3; width: max-content; max-width: 100%; margin: 4px 0 14px; }
+.device-tabs a { padding: 8px 16px; color: var(--ink, #141414); text-decoration: none; border-right: 1px solid #bdbdc3; font-size: 14px; }
+.device-tabs a:last-child { border-right: 0; }
+.device-tabs a.on { background: var(--ink, #141414); color: #fff; }
+.device-tabs a .est { margin-left: 6px; }
+.device-tabs a.on .est { color: #ccc; }
+.space { margin: 16px 0 4px; max-width: 640px; }
+.space-bar { display: flex; height: 16px; background: #f3f3f5; border: 1px solid var(--rule, #dcdce1); margin: 6px 0 4px; }
+.space-bar i { display: block; height: 100%; border-right: 1px solid #fff; }
+.space-bar i.det { background: #3b1f6b; } .space-bar i.ins { background: #e0218a; }
+.space.over .space-bar { border-color: #b45309; }
+.deploy-models td { vertical-align: middle; }
+.pm { font: 11px var(--mono, monospace); color: var(--mut, #6b6b70); margin-left: 3px; }
+table.studio-models, table.deploy-models { table-layout: fixed; }
+table.studio-models td, table.deploy-models td { overflow-wrap: anywhere; }
+details.limits-fold { margin-top: 24px; }
+details.limits-fold > summary { cursor: pointer; font-family: var(--mono, monospace); text-transform: uppercase; letter-spacing: .08em; font-size: 12px; }

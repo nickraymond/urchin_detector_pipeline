@@ -15,6 +15,7 @@ from app.studio import deploy as studio_deploy
 from app.studio import example as studio_example
 from app.studio import firmware as studio_firmware
 from app.studio import models as studio_models
+from app.studio import score as studio_score
 from app.studio import station as studio_station
 from app.studio import train as studio_train
 from app.train import job as train_job
@@ -25,14 +26,46 @@ BUSY = ("scheduled", "queued", "running", "pausing", "paused", "interrupted")
 
 def register(app, templates, with_project, jobctl, job_view) -> None:
     @app.get("/p/{name}/studio/models", response_class=HTMLResponse)
-    def studio_models_page(request: Request, name: str):
+    def studio_models_page(request: Request, name: str, sort: str = "date", stopped: str = ""):
         def work(cfg, info, conn):
-            rows = model_rows(cfg, info["folder"])
-            busy = training(cfg, info["folder"])
+            folder, jc = info["folder"], jobctl(cfg)
+            rows = model_rows(cfg, folder)
+            scored_now(cfg, jc, folder, rows)
+            busy = training(cfg, folder)
+            installed = installed_on(cfg, jc, folder)
+            for r in rows:
+                r["devices"] = [{"name": d, "installed": d in installed.get(r["id"], ())} for d in r["built"]]
+            secs = studio_train.estimate(folder, list(studio_train.CHOICES))
             return templates.TemplateResponse(request, "studio_models.html", {
-                "cfg": cfg, "info": info, "rows": rows, "active": any(j["state"] in BUSY for j in busy.values()),
+                "cfg": cfg, "info": info, "total": len(rows), "sort": sort, "stopped": bool(stopped),
+                "sections": studio_models.sections(rows, sort, bool(stopped)),
+                "test_frames": next((r["scores"].get("frames") for r in rows if r["scores"].get("frames")), None),
+                "train_est": f"both types · ~{templates.env.globals['minutes'](secs)}" if secs else "",
+                "active": any(j["state"] in BUSY for j in busy.values()) or any(r.get("scoring") for r in rows),
                 "back": f"/p/{name}/studio/models"}, headers={"Cache-Control": "no-store"})
         return with_project(request, name, work)
+
+    def scored_now(cfg, jc, folder: Path, rows: list[dict]) -> None:
+        """UI review 2: queue a missing score (app/studio/score.py) and mark the rows being scored."""
+        queued = studio_score.queue(cfg, jc, folder, rows)
+        busy = studio_score.scoring(jc, folder) | ({queued} if queued else set())
+        for r in rows:
+            r["scoring"] = r["id"] in busy and not r["scores"]
+
+    def installed_on(cfg, jc, folder: Path) -> dict[str, set[str]]:
+        """model id -> short names of the devices whose latest install of it passed every check (D132)."""
+        latest: dict = {}
+        for line in studio_station.installs(folder):
+            latest[(line["model"], line["device"])] = line
+        out: dict[str, set[str]] = {}
+        for (mid, dev), line in latest.items():
+            try:
+                done = studio_station.checks(cfg, jc, line)["step"] == "Done"
+            except (OSError, ValueError, KeyError):
+                done = False
+            if done:
+                out.setdefault(mid, set()).add(studio_models.SHORT.get(dev, dev))
+        return out
 
     examples: dict = {}
 
@@ -50,10 +83,17 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
     @app.get("/p/{name}/studio/new", response_class=HTMLResponse)
     def studio_new_page(request: Request, name: str, error: str = ""):
         def work(cfg, info, conn):
-            ex = example(info["folder"])
+            folder = info["folder"]
+            ex = example(folder)
+            sets = studio_train.sets(folder)
+            pre = studio_train.preview(folder, sets[0]["number"] if sets else None)
+            best = {s["kind"]: s["best"] for s in studio_models.sections(model_rows(cfg, folder))}
+            mins = templates.env.globals["minutes"]
+            info_by = {key: {**pre[key], "best": best.get("detector" if key == "boxes" else "instance"),
+                             "time": f"~{mins(pre[key]['secs'])}" if pre[key]["secs"] else ""} for key in pre}
             return templates.TemplateResponse(request, "studio_new.html", {
-                "cfg": cfg, "info": info, "error": error, "sets": studio_train.sets(info["folder"]),
-                "choices": studio_train.CHOICES, "example": bool(ex),
+                "cfg": cfg, "info": info, "error": error, "sets": sets,
+                "choices": studio_train.CHOICES, "example": bool(ex), "pre": info_by,
                 "legend": studio_example.legend(ex) if ex else []})
         return with_project(request, name, work)
 
@@ -111,90 +151,87 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
     def studio_training_page(request: Request, name: str):
         return RedirectResponse(f"/p/{name}/studio/models", status_code=303)     # the old page's links still land
 
+    # UI review 2 (Nick, 2026-12-08): Deploy is one page per device type: pick the device, tick models (sorted by
+    # score or date, in their type's block), watch the space they take, build and install in place. The old Building
+    # and Install-station pages redirect here.
+    def deploy_url(name: str, device: str = "", **q) -> str:
+        q = {k: v for k, v in {"device": device, **q}.items() if v}
+        return f"/p/{name}/studio/deploy" + ("?" + urlencode(q) if q else "")
+
+    def install_state(cfg, jc, folder: Path, model_id: str, device: str) -> dict | None:
+        line = studio_station.latest(folder, model_id, device) if device in studio_station.CAMERAS else None
+        if line is None:
+            return None
+        try:
+            return studio_station.checks(cfg, jc, line)
+        except (OSError, ValueError, KeyError) as e:
+            return {"step": "Failed", "rows": [], "error": str(e)}
+
     @app.get("/p/{name}/studio/deploy", response_class=HTMLResponse)
-    def studio_deploy_page(request: Request, name: str, model: str = "", error: str = ""):
+    def studio_deploy_page(request: Request, name: str, device: str = "", model: str = "", sort: str = "score",
+                           error: str = ""):
         def work(cfg, info, conn):
-            folder = info["folder"]
-            choices = [r for r in model_rows(cfg, folder) if r["deployable"]]
-            picked = next((r for r in choices if r["id"] == model), choices[0] if choices else None)
-            ms = studio_deploy.speeds(folder, picked["id"], cfg.bench_dirs) if picked else {}
+            folder, jc = info["folder"], jobctl(cfg)
+            device_ = device if device in studio_models.DEVICES else studio_deploy.default_device(jc, folder)
+            rows = [r for r in model_rows(cfg, folder) if r["deployable"]]
+            scored_now(cfg, jc, folder, rows)
+            size = studio_deploy.sizes(folder, [r["id"] for r in rows], device_)
+            typical = studio_deploy.typical_seconds(jc, device_)
+            mins = templates.env.globals["minutes"]
+            jobs = {j["id"]: job_view(j) for j in jc.list() if j["kind"] == "convert"}
+            busy = False
+            for r in rows:
+                r["ms"] = studio_deploy.speeds(folder, r["id"], cfg.bench_dirs).get(device_)
+                r["size"] = size.get(r["id"]) or {}
+                b = studio_deploy.building(jc, folder, r["id"], [device_])[0]
+                r["build"] = b
+                r["build_job"] = jobs.get(b["job"]) if b["active"] else None
+                left = studio_deploy.time_left(r["build_job"], typical) if r["build_job"] else None
+                r["build_left"] = f"~{mins(left)}" if left else ("estimating" if r["build_job"] else "")
+                r["install"] = install_state(cfg, jc, folder, r["id"], device_) if b["step"] == "Built" else None
+                busy = busy or b["active"] or (r["install"] or {}).get("step") in ("Queued", "Testing", "Comparing")
+                r["ticked"] = r["id"] == model or b["step"] == "Built" or bool(r["build_job"])   # building counts in the space bar
             return templates.TemplateResponse(request, "studio_deploy.html", {
-                "cfg": cfg, "info": info, "error": error, "choices": choices, "picked": picked,
-                "devices": [{"key": d, "name": n, "ms": ms.get(d)} for d, n in studio_models.DEVICES.items()],
-                "px": studio_deploy.PX})
+                "cfg": cfg, "info": info, "error": error, "device": device_, "devices": studio_models.DEVICES,
+                "sections": studio_models.sections(rows, sort), "sort": sort, "rows": rows,
+                "limit": size["_limit"], "station": device_ in studio_station.CAMERAS,
+                "build_est": f"~{mins(typical)} each" if typical else "",
+                "built_on": {d: sum(1 for r in rows if studio_models.SHORT[d] in r["built"])      # the rows the tab shows
+                             for d in studio_models.DEVICES},
+                "active": busy or any(r.get("scoring") for r in rows),
+                "back": deploy_url(name, device_, sort=sort if sort != "score" else "")},
+                headers={"Cache-Control": "no-store"})
         return with_project(request, name, work)
 
     @app.post("/p/{name}/studio/deploy")
-    async def studio_deploy_run(request: Request, name: str, model: str = Form("")):
-        devices = (await request.form()).getlist("devices")
+    async def studio_deploy_run(request: Request, name: str, device: str = Form("")):
+        picked = (await request.form()).getlist("models")
 
         def work(cfg, info, conn):
             folder = info["folder"]
-            if model not in {r["id"] for r in model_rows(cfg, folder) if r["deployable"]}:
-                return RedirectResponse(f"/p/{name}/studio/deploy?" + urlencode(
-                    {"error": "Pick a trained model."}), status_code=303)
+            ok = {r["id"] for r in model_rows(cfg, folder) if r["deployable"]}
+            todo = [m for m in picked if m in ok]
+            if device not in studio_models.DEVICES or not todo:
+                return RedirectResponse(deploy_url(name, device, error="Tick at least one trained model."),
+                                        status_code=303)
             try:
-                studio_deploy.submit(jobctl(cfg), cfg, folder, model, devices)
+                for m in todo:
+                    studio_deploy.submit(jobctl(cfg), cfg, folder, m, [device])
             except (JobError, models.ModelError) as e:
-                return RedirectResponse(f"/p/{name}/studio/deploy?" + urlencode(
-                    {"model": model, "error": str(e)}), status_code=303)
-            return RedirectResponse(f"/p/{name}/studio/building?" + urlencode(
-                {"model": model, "devices": ",".join(d for d in studio_models.DEVICES if d in devices)}),
-                status_code=303)
+                return RedirectResponse(deploy_url(name, device, error=str(e)), status_code=303)
+            return RedirectResponse(deploy_url(name, device), status_code=303)
         return with_project(request, name, work)
 
-    @app.get("/p/{name}/studio/building", response_class=HTMLResponse)
+    @app.get("/p/{name}/studio/building")
     def studio_building_page(request: Request, name: str, model: str = "", devices: str = ""):
-        def work(cfg, info, conn):
-            folder = info["folder"]
-            row = next((r for r in model_rows(cfg, folder) if r["id"] == model), None)
-            if row is None:
-                return RedirectResponse(f"/p/{name}/studio/models", status_code=303)
-            rows = studio_deploy.building(jobctl(cfg), folder, model, [d for d in devices.split(",") if d])
-            return templates.TemplateResponse(request, "studio_building.html", {
-                "cfg": cfg, "info": info, "model": row, "rows": rows, "devices": devices,
-                "active": any(r["active"] for r in rows), "built": [r for r in rows if r["step"] == "Built"]},
-                headers={"Cache-Control": "no-store"})
-        return with_project(request, name, work)
+        first = next((d for d in devices.split(",") if d in studio_models.DEVICES), "")
+        return RedirectResponse(f"/p/{name}/studio/deploy?" + urlencode({"device": first} if first else {}),
+                                status_code=303)                       # the old page's links still land
 
-    @app.post("/p/{name}/studio/building/stop")
-    def studio_building_stop(request: Request, name: str, model: str = Form(""), devices: str = Form("")):
-        def work(cfg, info, conn):
-            jc = jobctl(cfg)
-            for r in studio_deploy.building(jc, info["folder"], model, [d for d in devices.split(",") if d]):
-                if r["active"] and r["job"]:
-                    jc.cancel(r["job"])
-            return RedirectResponse(f"/p/{name}/studio/building?" + urlencode({"model": model, "devices": devices}),
-                                    status_code=303)
-        return with_project(request, name, work)
-
-    # S13 bites 6-7 (D130, D132): the deploy station
-    def built_devices(folder: Path, model_id: str) -> list[dict]:
-        out = []
-        for d in studio_station.CAMERAS:
-            try:
-                studio_station.board_file(folder, model_id, d)
-                out.append({"key": d, "name": studio_models.DEVICES[d]})
-            except (studio_station.StationError, JobError, models.ModelError):
-                continue
-        return out
-
-    @app.get("/p/{name}/studio/station", response_class=HTMLResponse)
-    def studio_station_page(request: Request, name: str, model: str = "", device: str = "", looked: str = "",
-                            error: str = ""):
-        def work(cfg, info, conn):
-            folder = info["folder"]
-            row = next((r for r in model_rows(cfg, folder) if r["id"] == model), None)
-            if row is None:
-                return RedirectResponse(f"/p/{name}/studio/deploy", status_code=303)
-            devices = built_devices(folder, model)
-            mtype = (models.read_recipe(models.root(folder) / model).get("train") or {}).get("model_type", "")
-            found = studio_station.look(cfg, device, model_type=mtype) if looked and device else None
-            return templates.TemplateResponse(request, "studio_station.html", {
-                "cfg": cfg, "info": info, "model": row, "devices": devices, "device": device,
-                "device_name": studio_models.DEVICES.get(device, ""), "found": found, "error": error},
-                headers={"Cache-Control": "no-store"})
-        return with_project(request, name, work)
+    @app.get("/p/{name}/studio/station")
+    def studio_station_page(request: Request, name: str, model: str = "", device: str = ""):
+        return RedirectResponse(f"/p/{name}/studio/deploy?" + urlencode({"device": device} if device else {}),
+                                status_code=303)
 
     @app.post("/p/{name}/studio/station/install")
     def studio_station_install(request: Request, name: str, model: str = Form(""), device: str = Form("")):
@@ -202,10 +239,8 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             try:
                 studio_station.start(cfg, jobctl(cfg), info["folder"], model, device)
             except (studio_station.StationError, JobError, models.ModelError) as e:
-                return RedirectResponse(f"/p/{name}/studio/station?" + urlencode(
-                    {"model": model, "device": device, "error": str(e)}), status_code=303)
-            return RedirectResponse(f"/p/{name}/studio/install?" + urlencode({"model": model, "device": device}),
-                                    status_code=303)
+                return RedirectResponse(deploy_url(name, device, error=str(e)), status_code=303)
+            return RedirectResponse(deploy_url(name, device), status_code=303)     # the checks show in the row
         return with_project(request, name, work)
 
     @app.get("/p/{name}/studio/install", response_class=HTMLResponse)
@@ -215,7 +250,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             row = next((r for r in model_rows(cfg, folder) if r["id"] == model), None)
             line = studio_station.latest(folder, model, device) if row else None
             if line is None:
-                return RedirectResponse(f"/p/{name}/studio/station?" + urlencode({"model": model}), status_code=303)
+                return RedirectResponse(deploy_url(name, device), status_code=303)
             state = studio_station.checks(cfg, jobctl(cfg), line)
             return templates.TemplateResponse(request, "studio_install.html", {
                 "cfg": cfg, "info": info, "model": row, "device": device,

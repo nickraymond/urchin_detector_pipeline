@@ -4,7 +4,11 @@ Only object detection (YOLOX) and instance segmentation (YOLOX + prototype masks
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from app.evaluate import listing
+from app.train import models
 
 # Nick, 2026-12-08 (UI review 1): the industry's names for the types; a model's own name is short ("Detection 2")
 TYPES = {"detector": "Object detection", "instance": "Instance segmentation", "segmenter": "Semantic segmentation"}
@@ -29,15 +33,82 @@ def status(r: dict) -> tuple[str, str]:
     return "Trained", "done"
 
 
-def rows(folder, data_dir=None) -> list[dict]:
-    """Newest first (listing.rows' order); names count each type from the oldest model up, so they never change."""
-    raw = listing.rows(folder, data_dir)
+KIND_ORDER = ("detector", "instance")         # UI review 2: the two types each get their own block, in this order
+SECTION = {"detector": "Object detection", "instance": "Instance segmentation"}
+
+
+def _value(fig: dict | None) -> tuple[float | None, list | None]:
+    return ((fig or {}).get("value"), (fig or {}).get("interval"))
+
+
+def scores(folder, r: dict) -> dict:
+    """UI review 2 (Nick, 2026-12-08: "show metrics so users trust the models are improving"): the headline scores of
+    the model's newest eval on its own test set whose weights are today's best.pt (listing's "own", not stale).
+    mAP50, precision and recall are the mean over the run's classes (one class: its own interval too); an instance
+    model adds its mask mAP50. {} when the model has no such eval yet."""
+    own = [e for e in r.get("evals") or [] if e.get("own") and not e.get("stale")]
+    if not own:
+        return {}
+    mdir = models.root(folder) / r["id"]
+    try:
+        m = json.loads((mdir / "eval" / own[0]["key"] / "metrics.json").read_text())
+    except (OSError, ValueError):
+        return {}
+    classes = m.get("classes") or {}
+    masks = ((m.get("masks") or {}).get("classes")) or {}
+    out: dict = {"key": own[0]["key"], "frames": m.get("frames")}
+    for name, fig, src in (("map50", "ap50", classes), ("precision", "precision", classes),
+                           ("recall", "recall", classes), ("mask_map50", "mask_ap50", masks)):
+        vals = [_value(c.get(fig)) for c in src.values() if (c.get(fig) or {}).get("value") is not None]
+        if not vals:
+            continue
+        out[name] = sum(v for v, _ in vals) / len(vals)
+        if len(vals) == 1 and vals[0][1]:
+            out[name + "_ci"] = vals[0][1]
+    return out
+
+
+def start(folder, mid: str) -> str:
+    """Where the run started (UI review 2: lineage): the pre-training source's name ("Urchinbot"), "scratch", or "—"."""
+    try:
+        t = models.read_recipe(models.root(folder) / mid).get("train") or {}
+    except models.ModelError:
+        return "—"
+    s = t.get("start") or {}
+    if s.get("kind") != "pretrained":
+        return "scratch" if s.get("kind") == "scratch" else "—"
+    src = (s.get("sources") or [{}])[0].get("key") or s.get("project") or "pre-trained"
+    return str(src).replace("_", " ").capitalize()
+
+
+def names(folder) -> dict[str, str]:
+    """model id -> its name ("Detection 5"), counted per type from the oldest model up, so a name never changes."""
     counts: dict[str, int] = {}
-    names: dict[str, str] = {}
-    for r in reversed(raw):
-        kind = NAMES.get(r.get("kind", ""), "Model")
-        counts[kind] = counts.get(kind, 0) + 1
-        names[r["id"]] = f"{kind} {counts[kind]}"
+    out: dict[str, str] = {}
+    for mid in models.list_ids(folder):
+        try:
+            kind = (models.read_recipe(models.root(folder) / mid).get("arch") or {}).get("kind", "")
+        except models.ModelError:
+            kind = ""
+        n = NAMES.get(kind, "Model")
+        counts[n] = counts.get(n, 0) + 1
+        out[mid] = f"{n} {counts[n]}"
+    return out
+
+
+def name_for_path(path: str) -> str:
+    """"Detection 5" for any path inside projects/<p>/models/<id>/..., else ""."""
+    parts = Path(str(path)).parts
+    for i, p in enumerate(parts[:-1]):
+        if p == "models" and i > 0:
+            return names(Path(*parts[:i])).get(parts[i + 1], "")
+    return ""
+
+
+def rows(folder, data_dir=None) -> list[dict]:
+    """Newest first (listing.rows' order); names from names(), so they never change."""
+    raw = listing.rows(folder, data_dir)
+    names_ = names(folder)            # over every model, archived too: archiving one never renames another
     out = []
     for r in raw:
         label, css = status(r)
@@ -46,11 +117,13 @@ def rows(folder, data_dir=None) -> list[dict]:
             if f["converts"] and SHORT.get(f["camera"]) and SHORT[f["camera"]] not in built:
                 built.append(SHORT[f["camera"]])
         out.append({
-            "id": r["id"], "name": names[r["id"]], "type": TYPES.get(r.get("kind", ""), r.get("kind") or "—"),
+            "id": r["id"], "name": names_.get(r["id"], r["id"]), "type": TYPES.get(r.get("kind", ""), r.get("kind") or "—"),
             "set": ("Outside data" if r.get("data") == "outside" else
                     f"Version {r['version']}" if r.get("version") is not None else "—"),
             "date": (r.get("date") or "")[:10], "status": label, "css": css, "built": built,
-            "deployable": label == "Trained" and (r.get("kind"), family(r)) in DEPLOYABLE})
+            "deployable": label == "Trained" and (r.get("kind"), family(r)) in DEPLOYABLE,
+            "kind": r.get("kind", ""), "scores": scores(folder, r) if label == "Trained" else {},
+            "start": start(folder, r["id"]), "has_best": r.get("status") != "training" and not r.get("error")})
     return out
 
 
@@ -72,3 +145,39 @@ def progress(row: dict, job: dict | None, minutes) -> dict:
     else:
         label, css, left = "Queued", "", "waiting"
     return {"job": job, "status": label, "css": css, "left": left, "deployable": False}
+
+
+def headline(r: dict) -> float | None:
+    """The one score a type is ranked by: mask mAP50 for instance segmentation, else mAP50 (boxes)."""
+    s = r.get("scores") or {}
+    return s.get("mask_map50", s.get("map50")) if r.get("kind") == "instance" else s.get("map50")
+
+
+def sections(rows: list[dict], sort: str = "date", stopped: bool = False) -> list[dict]:
+    """UI review 2 (Nick, 2026-12-08: "model types should be visually separated for easier screening and sorting"):
+    one block per type, Object detection then Instance segmentation (then any other kind). Each row gets `delta`, its
+    headline score against the best of the same type's older models, and the block its best model. Stopped and
+    failed rows are counted and hidden unless `stopped`. sort="score" puts the best first, unscored last."""
+    kinds = list(KIND_ORDER) + [k for k in dict.fromkeys(r.get("kind", "") for r in rows) if k not in KIND_ORDER]
+    out = []
+    for kind in kinds:
+        rs = [r for r in rows if r.get("kind", "") == kind]
+        if not rs and kind not in KIND_ORDER:
+            continue
+        best_before = None
+        for r in reversed(rs):                       # oldest first
+            h = headline(r)
+            r["delta"] = None if h is None or best_before is None else h - best_before
+            if h is not None:
+                best_before = h if best_before is None else max(best_before, h)
+        scored = [r for r in rs if headline(r) is not None]
+        best = max(scored, key=headline) if scored else None
+        for r in rs:
+            r["best"] = best is not None and r["id"] == best["id"]
+        gone = [r for r in rs if r["status"] in ("Stopped", "Failed")]
+        shown = rs if stopped else [r for r in rs if r not in gone]
+        if sort == "score":
+            shown = sorted(shown, key=lambda r: (headline(r) is None, -(headline(r) or 0)))
+        out.append({"kind": kind, "title": SECTION.get(kind, TYPES.get(kind, kind or "Other")), "rows": shown,
+                    "hidden": 0 if stopped else len(gone), "best": best, "count": len(rs)})
+    return out
