@@ -295,8 +295,9 @@ print('NB:' + json.dumps(r))
 INFO_SCRIPT = """
 import os, sys, gc, json, omv
 gc.collect()
+vs = getattr(omv, 'version_string', None)
 print('NB:' + json.dumps({'board_type': omv.board_type(), 'firmware': sys.version, 'machine': os.uname().machine,
-                          'mem_free': gc.mem_free()}))
+                          'openmv': vs() if vs else None, 'mem_free': gc.mem_free()}))
 """
 # D83 on a camera: free memory before and after the load, 2 warm-ups, ticks_us around each of N predicts, free memory
 # after. D83a (Lead call, lead 2): the input is made on the board from seed 0 (nothing is written to the camera's

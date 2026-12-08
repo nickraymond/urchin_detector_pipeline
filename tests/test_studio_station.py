@@ -106,3 +106,24 @@ def test_install_is_refused_with_a_reason(site):
     where = client.post("/p/p/studio/station/install", data={"model": mdir.name, "device": "n6"},
                         follow_redirects=False).headers["location"]
     assert "not+built+for+the+OpenMV+N6" in where and not station.installs(folder)
+
+
+def test_firmware_label_from_the_compat_file(tmp_path):
+    from app.studio import firmware
+    f = tmp_path / "compat.toml"
+    f.write_text('[[n6]]\nopenmv = "v5.0.0"\nmicropython = "v1.28.0-49"\nstatus = "compatible"\n'
+                 '[[n6]]\nopenmv = "v5.0.1"\nstatus = "untested"\n')
+    assert firmware.check("n6", {"openmv": "5.0.0"}, f)["status"] == "compatible"
+    assert firmware.check("n6", {"firmware": "3.4.0; MicroPython v1.28.0-49 on 2026-07-02"}, f)["status"] == "compatible"
+    assert firmware.check("n6", {"openmv": "v5.0.1"}, f)["status"] == "untested"
+    got = firmware.check("n6", {"openmv": "5.1.0", "firmware": "x"}, f)
+    assert got["status"] == "unknown" and got["label"] == "OpenMV v5.1.0 (x)"
+    assert firmware.check("ae3", {}, f)["label"] == "not reported"
+    assert firmware.entries("n6") and firmware.entries("ae3")        # the repo's own file parses
+
+
+def test_found_page_warns_on_firmware_not_marked_compatible(site):
+    client, folder, _, mdir = site
+    built(folder, mdir)
+    html = client.get(f"/p/p/studio/station?model={mdir.name}&device=n6&looked=1").text
+    assert "Firmware not marked compatible" in html and "BOARD_FIRMWARE.md" in html and "Install and test" in html

@@ -24,7 +24,7 @@ from app.bench import run as runs
 from app.bench import units
 from app.fit import convert, trained
 from app.jobctl import JobError
-from app.studio import deploy
+from app.studio import deploy, firmware
 from app.studio.models import DEVICES
 from app.train import models
 
@@ -62,7 +62,8 @@ def look(cfg, device: str, open_board=None) -> dict:
     except (StationError, units.Refused) as e:
         return {"found": False, "error": str(e)}
     try:
-        return {"found": True, "unit": u.name, "info": board.info()}
+        info = board.info()
+        return {"found": True, "unit": u.name, "info": info, "firmware": firmware.check(device, info)}
     except (BoardError, OSError, RuntimeError) as e:
         return {"found": False, "unit": u.name, "error": f"{DEVICES[device]} did not answer: {e}"}
     finally:

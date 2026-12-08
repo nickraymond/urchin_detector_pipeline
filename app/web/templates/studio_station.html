@@ -18,7 +18,10 @@
 {% if found and found.found %}
 <form method="post" action="/p/{{ info.name }}/studio/station/install" id="station-install">
   <input type="hidden" name="model" value="{{ model.id }}"><input type="hidden" name="device" value="{{ device }}">
-  <div class="band"><div class="hint">{{ device_name }}{% if found.info.firmware %} · firmware {{ found.info.firmware }}{% endif %}</div>
+  {% set fw = found.firmware %}
+  <p id="firmware">{% if fw.status == "compatible" %}<span class="st done">Firmware compatible</span>{% else %}<span class="st">Firmware not marked compatible</span>{% endif %}
+    <span class="est">{{ fw.label }}{% if fw.status != "compatible" %} · see docs/BOARD_FIRMWARE.md{% endif %}</span></p>
+  <div class="band"><div class="hint">{{ device_name }}</div>
     <div class="run"><button class="primary" type="submit">Install and test</button><span class="est">~5 min</span></div></div>
 </form>
 {% elif found %}<p class="est">{{ found.error }}</p>{% endif %}

@@ -1,0 +1,25 @@
+# Which OpenMV firmware our model files are known to run on (Nick, 2026-12-07: "a key or label we can set").
+# One [[<board>]] entry per firmware. status: "compatible" (measured, with its evidence) or "untested".
+# The station's Found page warns when a board's firmware has no "compatible" entry here.
+# Match: `openmv` equals the board's omv.version_string() (with or without a leading "v"), or `micropython` is in
+# its sys.version. Update docs/BOARD_FIRMWARE.md in the same change.
+
+[[n6]]
+openmv = "v5.0.0"
+micropython = "v1.28.0-49"
+compiler = "ST Edge AI Core 4.0.0"
+status = "compatible"
+evidence = "m2 and m3 on the Pi 5 station's N6, cards 47 and 48, 2026-12-01"
+
+[[n6]]
+openmv = "v5.0.1"
+compiler = "ST Edge AI Core 4.0.0"
+status = "untested"
+evidence = "the 2026-12-08 station run will set this"
+
+[[ae3]]
+openmv = "v5.0.1"
+micropython = "v1.28.0-64"
+compiler = "Arm Vela 5.0.0"
+status = "compatible"
+evidence = "m2 and m3 on the Pi 5 station's AE3, cards 58, 59, 62-64 (D127)"
