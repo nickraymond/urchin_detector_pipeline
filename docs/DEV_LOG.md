@@ -17,6 +17,14 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-07 — Build 3 plan — Train and Deploy MVP (Build 3 lead, project thread)
+**Branch:** docs/s12-train-deploy-plan (docs only).
+**Done:** SPEC Build 3 goal and Q36–Q41 from Nick's answers; TRACKER S12 (pages on the laptop) and S13 (deploy
+station); DESIGN D130–D136. Mockups approved by Nick 2026-12-07 ("ok lets build it").
+**Broke/surprised us:** the boards have no program that captures and runs a model by itself; install checks reuse
+the bench route (D132).
+**Next:** S12 bite 1 (rail and Models page) once Nick merges this PR (goal change: his merge, CLAUDE.md rule 3).
+
 ## 2026-12-03 — Sprint 7 — builder 15: review module follow-ups, D126, restyles; SAM ≠ OWL first (D125t)
 **Branch:** sprint/7-disagree-first (PRs 270–276 before it).
 **Done:** 270 D126 USB reset + one retry on a b'' wedge; 271 class-set Reset and re-look / straddle counts (D125s);
