@@ -368,11 +368,17 @@ def build(data_dir, bench: units.Bench, form: dict, outside_dir=None) -> dict:
     if each_inference and (several or restore_only or power_cycle or meter_check):
         problems.append("each inference kept is for a card that times one model at a time (not several models, "
                         "restore only, a power cycle or a known-load check)")
-    if not end_raw:                                     # the default: in the last exec wherever it can be
-        end_in_exec = flash_card and not free_first and not (probe and probe_when == "after") and not several
     # D116 (Lead call, lead 6): after the seeded windows (unchanged, D83i), the card's models also run on real public
     # images, prepared as the evaluate job does, and their raw outputs come back to the laptop
     input_kind = str(form.get("input", "") or "seeded").strip()
+    # D141: the images stage runs after the windows and needs the model still on /flash, so an images card never ends
+    # inside its last timing exec (card 12, 2026-12-07: the end removed nb_* and the images stage found /flash empty)
+    if end_in_exec and input_kind == "images":
+        problems.append("an images card cannot end inside its last timing exec: its images stage runs after the "
+                        "windows and needs the model still on the AE3")
+    if not end_raw:                                     # the default: in the last exec wherever it can be
+        end_in_exec = (flash_card and not free_first and not (probe and probe_when == "after") and not several
+                       and input_kind != "images")
     if input_kind not in ("seeded", "images"):
         problems.append(f"the input is seeded or images, not {input_kind!r}")
     images = None
