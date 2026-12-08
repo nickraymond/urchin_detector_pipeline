@@ -13,6 +13,6 @@
   <td>{{ m.type }}</td><td>{{ m.set }}</td>
   <td><span class="st {{ m.css }}">{{ m.status }}</span></td>
   <td>{{ m.built | join(" · ") if m.built else "—" }}</td>
-  <td>{% if m.deployable %}<a class="button" href="/p/{{ info.name }}/models#{{ m.id }}">Deploy</a>{% endif %}</td>
+  <td>{% if m.deployable %}<a class="button" href="/p/{{ info.name }}/studio/deploy?model={{ m.id }}">Deploy</a>{% endif %}</td>
 </tr>{% endfor %}</tbody></table>{% endif %}
 {% endblock %}

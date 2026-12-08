@@ -51,7 +51,7 @@ def test_train_new_asks_two_questions_and_trains_both_one_after_the_other(page):
     for m in ids:                       # the fake trainer writes no weights; a real one writes best.pt
         (models.root(folder) / m / "checkpoints" / "best.pt").write_bytes(b"w")
     models_html = client.get("/p/p/studio/models").text
-    assert 'href="/p/p/studio/new"' in models_html and models_html.count(">Deploy</a>") == 2
+    assert 'href="/p/p/studio/new"' in models_html and models_html.count(">Deploy</a>") == 2 + 1   # + the rail
 
 
 def test_train_new_refuses_with_a_reason_and_makes_no_model(page):
