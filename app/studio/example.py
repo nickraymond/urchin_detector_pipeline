@@ -31,16 +31,20 @@ def _crop(sample: dict) -> tuple[float, float, float, float] | None:
     reach = 2.0 * max(w, h)
     cx, cy = x + w / 2, y + h / 2
     near = [b for b in boxes if abs(b[1] + b[3] / 2 - cx) < reach and abs(b[2] + b[4] / 2 - cy) < reach][:6]
-    x0, y0 = min(b[1] for b in near), min(b[2] for b in near)
-    x1, y1 = max(b[1] + b[3] for b in near), max(b[2] + b[4] for b in near)
+    x0 = min(b[1] for b in near)
+    x1 = max(b[1] + b[3] for b in near)
     big = max(w, h)
     cw = min(max((x1 - x0) * 1.15, 1.8 * big), 2.2 * big)       # close up: the biggest fills about half the width
     ch = max(cw * OUT_H / OUT_W, h * 1.3)
     cw = ch * OUT_W / OUT_H
-    mx0, my0 = x + w / 2, y + h / 2                                            # centred on the biggest one if cut
     W, H = sample["width"], sample["height"]
     cw, ch = min(cw, W), min(ch, H)
-    mx, my = ((x0 + x1) / 2, (y0 + y1) / 2) if (x1 - x0) * 1.15 <= cw and (y1 - y0) * 1.15 <= ch else (mx0, my0)
+    # the middle of the close animals (review: centring on the biggest cut its neighbours in half), kept so that the
+    # biggest one stays whole in the picture
+    mx = sum(b[1] + b[3] / 2 for b in near) / len(near)
+    my = sum(b[2] + b[4] / 2 for b in near) / len(near)
+    mx = min(max(mx, x + w - cw / 2), x + cw / 2)
+    my = min(max(my, y + h - ch / 2), y + ch / 2)
     left, top = min(max(0, mx - cw / 2), W - cw), min(max(0, my - ch / 2), H - ch)
     return left, top, left + cw, top + ch
 
