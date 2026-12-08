@@ -17,6 +17,21 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-08 — Sprint S13 — first real deploy station run on the Pi 5 (Build 3 lead, rig session on Nick's Mac)
+**Branch:** sprint/13-station (code), docs/board-firmware-rig-results (this note), docs/known-issues.
+**Done:** the Pi 5 station's N6 and AE3 run stock OpenMV v5.0.1 (backed up before and after). m2 and m3 were
+installed and tested through the app on both boards, and all 4 passed with 10 of 10 frames the same as the laptop
+(cards 13 to 16). Firmware compatibility file and warning added. Fixes: D139 (station = first unit in config order),
+D140 (session-end stall: keep the answer, reset USB), D141 (an images card keeps the model until its end step),
+D142 (Same results ignores boxes within 0.05 of the threshold), D143 (training sets with a plain "urchin" class).
+**Broke/surprised us:** the wrong unit was used first (alphabetical order). A 135-character AE3 file name. The Pi 5
+was listed as a field unit. About every second mpremote session stalled after its answer, and a reboot did not cure
+it. The rig run sat idle for an hour because the session's wait loop missed the end of a job.
+**Next:** Nick's UI review batch 1 (Train). Then batch 2 (Deploy: one hardware type, capacity, several models,
+mAP50). Then the Pi Zero over USB gadget mode.
+
+---
+
 ## 2026-12-07 — Build 3 plan — Train and Deploy MVP (Build 3 lead, project thread)
 **Branch:** docs/s12-train-deploy-plan (docs only).
 **Done:** SPEC Build 3 goal and Q36–Q41 from Nick's answers; TRACKER S12 (pages on the laptop) and S13 (deploy

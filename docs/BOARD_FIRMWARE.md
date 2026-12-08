@@ -47,7 +47,8 @@ firmware where it was run (see "Known to work").
 |---|---|---|---|
 | OpenMV N6 on the Pi 5 station | factory v5.0.0 (MicroPython v1.28.0-49, built 2026-07-02) | m2 (YOLOX-Nano ReLU6, 10.67 ms per tile), m3 (yoloxproto-nano, 25.39 ms per tile) | cards 47 and 48, 2026-12-01; docs/MILESTONE_1.md |
 | OpenMV AE3 on the Pi 5 station | v5.0.1 (MicroPython v1.28.0-64, built 2026-09-05) | m2 (11.42 ms per tile), m3 (48.37) | D127; cards 58, 59, 62–64 (docs/MILESTONE_1.md) |
-| OpenMV N6 and AE3 on the Pi 5 station | stock v5.0.1 | (to fill in by the 2026-12-08 run) | |
+| OpenMV N6 on the Pi 5 station | stock v5.0.1 | m2 (10.6 ms per tile), m3 (23.6) | station installs 2026-12-08, cards 15 and 16; every check passed, 10 of 10 frames the same as the laptop |
+| OpenMV AE3 on the Pi 5 station | stock v5.0.1 | m2 (11.9 ms per tile), m3 (48.4) | station installs 2026-12-08, cards 13 and 14; every check passed, 10 of 10 frames the same |
 
 ## Now
 
@@ -73,11 +74,13 @@ The version string is a label, not a fingerprint: a custom build made from the v
 
 ## Known issues
 
-- **2026-12-08, open: Look hangs on the Pi 5 station.** On stock v5.0.1, the agent's info script prints its line and
+- **2026-12-08, worked around (D140): Look hangs on the Pi 5 station.** On stock v5.0.1, the agent's info script prints its line and
   then `mpremote exec` does not end (60 s); the board then refuses raw REPL until a USB reset of its device (D126).
   Both the N6 and the AE3 do it. It is intermittent in plain mpremote 1.29.0 on the Pi too, outside the agent (the
   same command ends in 0 s one time and hangs the next); not stdin, not the working folder. It blocks Install and test.
   The 2026-11-29 note in that unit's RESTORE.md describes the same symptom on v5.0.0 (then put down to usb-storage).
+  The agent now keeps an answer that was printed before the hang and resets that board's USB (D140). The 4 installs
+  on 2026-12-08 had 0 to 2 resets each, all of which recovered. The root cause is still open. See docs/KNOWN_ISSUES.md.
 
 ## Log (newest first)
 
@@ -94,7 +97,11 @@ The version string is a label, not a fingerprint: a custom build made from the v
   - AE3: its HP and HE were already byte-equal to the release, so nothing was written. Its TOC, ROMFS0 and ROMFS1
     differ from the release's (for example, ROMFS0 has 17 vendor entries, without person_detect and movenet). They are
     not used by our /flash installs and were left as found; read twice and kept.
-  - m2 and m3 on v5.0.1: not run yet; blocked by the Look hang (Known issues).
+  - m2 and m3 on v5.0.1, through the app's Install and test (sprint/13-station with D140 to D142): all 4 pass.
+    AE3: m2, card 13, 11.9 ms per tile; m3, card 14, 48.4 ms. N6: m2, card 15, 10.6 ms; m3, card 16, 23.6 ms.
+    Every frame matches the laptop. Card 12 first failed because the AE3 removed the model before the images stage
+    (fixed in D141). Card 13 first failed on 5 boxes right at the 0.3 threshold, which is int8 rounding (D142).
+    `app/bench/firmware_compat.toml` marks N6 v5.0.1 compatible.
 - **2026-12-07**: the first deploy station run went to the Pi Zero unit instead of the Pi 5. The station picked units in
   alphabetical order; this is fixed in PR 286 (config order, D139). A session then took the Pi Zero's N6 (v5.0.1) for the
   Pi 5's (v5.0.0). Lesson: check this file, and the unit a page names, before reading firmware differences.
