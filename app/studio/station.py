@@ -41,7 +41,7 @@ def unit(cfg, device: str) -> units.Unit:
     """The station for a device: the first bench unit in config.local.toml with it on its USB (D130)."""
     if device not in CAMERAS:
         raise StationError(f"{DEVICES.get(device, device)} installs through the station in a later step.")
-    for name in cfg.bench.names():
+    for name in cfg.bench.units:          # file order (D139), not names()'s sorted order: "first in the file" wins
         u = cfg.bench.unit(name)
         if not u.fake and device in u.cameras:
             return u

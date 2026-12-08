@@ -52,6 +52,16 @@ def test_the_station_unit_is_the_first_real_unit_with_the_device(tmp_path):
         station.unit(cfg, "pi")
 
 
+def test_the_station_unit_follows_the_file_order_not_the_alphabet(tmp_path):
+    """Rig run 2026-12-07: bench-pi5 listed first went to bench-pi, which sorts first (D139 says first in the file)."""
+    p = tmp_path / "config.local.toml"
+    p.write_text(f'data_dir = "{tmp_path}"\nvideo_roots = []\n[bench]\nfield_units = ["field-pi"]\n'
+                 '[bench.units.bench-z]\nssh_host = "z"\ncameras = ["n6", "ae3"]\n'
+                 '[bench.units.bench-a]\nssh_host = "a"\ncameras = ["n6", "ae3"]\n')
+    cfg = config.load(p)
+    assert station.unit(cfg, "n6").name == "bench-z" and station.unit(cfg, "ae3").name == "bench-z"
+
+
 def test_look_says_found_or_why_not(site):
     _, _, cfg, _ = site
     got = station.look(cfg, "n6")
