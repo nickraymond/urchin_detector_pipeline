@@ -259,7 +259,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
 
     @app.get("/p/{name}/studio/deploy", response_class=HTMLResponse)
     def studio_deploy_page(request: Request, name: str, device: str = "", model: str = "", sort: str = "date",
-                           error: str = "", find: int = 0):
+                           error: str = "", find: int = 0, host: str = ""):
         def work(cfg, info, conn):
             folder, jc = info["folder"], jobctl(cfg)
             device_ = device if device in studio_models.DEVICES else studio_deploy.default_device(jc, folder)
@@ -272,7 +272,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                     unit_ = ""
                 if find:
                     try:
-                        found = studio_setup.find(cfg)
+                        found = studio_setup.find(cfg, host)
                     except studio_setup.SetupError as e:
                         setup_error = str(e)
             rows = [r for r in model_rows(cfg, folder) if r["deployable"]]
@@ -297,7 +297,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                 "cfg": cfg, "info": info, "error": error, "device": device_, "devices": studio_models.DEVICES,
                 "sections": studio_models.sections(rows, sort), "sort": sort, "rows": rows,
                 "limit": size["_limit"], "station": device_ in studio_station.CAMERAS,
-                "unit": unit_, "found": found, "setup_error": setup_error,
+                "unit": unit_, "found": found, "setup_error": setup_error, "typed": host,
                 "vendor": fit_table.VENDOR_BYTES.get(device_, 0), "notes": studio_score.notes(jc, folder, rows),
                 "build_est": f"~{mins(typical)} each" if typical else "",
                 "built_on": {d: sum(1 for r in rows if studio_models.SHORT[d] in r["built"])      # the rows the tab shows

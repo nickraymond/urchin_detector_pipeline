@@ -1,8 +1,9 @@
 """Station setup on the Deploy page (Nick, 2026-12-08: "yes please" to finding the Pi 5 station and its boards so he
 never edits config.local.toml).
 
-Find: the hosts to look at are the bench units already listed and this computer's online Linux Tailscale peers, each
-as "pi@<name>" (the user the rig uses). A field unit is never looked at: a name or ssh target in [bench] field_units
+Find: the hosts to look at are the bench units already listed plus one host the person types (e.g. pi@<name>.local);
+the tailnet is never swept (QE on b466215: SPEC constraint 9 allows only the bench rig Nick named, and D128 reaches the
+Pi 5 over the LAN, not Tailscale ssh). A field unit is never looked at: a name or ssh target in [bench] field_units
 is left out before any connection, and without a field_units list nothing is looked at (SPEC constraint 9). A look is
 read only: one ssh command that prints the Pi's model and the names in /dev/serial/by-id, counted as boards (an N6's
 name holds "Pyboard", an AE3's "OpenMV_Camera", bench_agent.py); the names hold serials and are never shown or kept.
@@ -28,7 +29,7 @@ from pathlib import Path
 
 from app.bench import units
 
-TAILSCALE = ("/Applications/Tailscale.app/Contents/MacOS/Tailscale", "tailscale")
+HOST = re.compile(r"^[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+$|^[A-Za-z0-9_.-]+$")
 N6_NAME, AE3_NAME = "Pyboard", "OpenMV_Camera"
 FAKE_ROW = {"host": "pi@station-demo", "board": "Raspberry Pi 5", "n6": 1, "ae3": 1, "error": ""}
 LOOK = "tr -d '\\0' < /proc/device-tree/model; echo; ls /dev/serial/by-id 2>/dev/null"
@@ -59,35 +60,14 @@ def _first(host: str) -> str:
     return units._key(host).split(".", 1)[0]
 
 
-def peers(run=subprocess.run) -> list[str]:
-    """Online Linux peers of this computer's tailnet, by host name; [] when Tailscale is not there."""
-    for exe in TAILSCALE:
-        try:
-            done = run([exe, "status", "--json"], capture_output=True, text=True, timeout=10)
-        except (OSError, subprocess.SubprocessError):
-            continue
-        if done.returncode == 0:
-            try:
-                data = json.loads(done.stdout)
-            except ValueError:
-                return []
-            return sorted({p.get("HostName", "") for p in (data.get("Peer") or {}).values()
-                           if p.get("Online") and str(p.get("OS", "")).lower() == "linux" and p.get("HostName")})
-    return []
-
-
-def candidates(cfg, run=subprocess.run) -> list[str]:
-    """ssh targets to look at: the listed units' first, then tailnet peers as pi@<name>; never a field unit."""
+def candidates(cfg, typed: str = "") -> list[str]:
+    """ssh targets to look at: the listed units', then the one typed; never a field unit, never a tailnet sweep."""
     seen, out = set(), []
-    for u in cfg.bench.units.values():
-        seen.add(_first(u.ssh_host))
-        out.append(u.ssh_host)
-    for name in peers(run):
-        host = f"pi@{name}"
-        if _first(host) not in seen and not units._is_field(host, cfg.bench.field_units):
-            seen.add(_first(host))
-            out.append(host)
-    return [h for h in out if not units._is_field(h, cfg.bench.field_units)]
+    for h in [*(u.ssh_host for u in cfg.bench.units.values()), (typed or "").strip()]:
+        if h and HOST.match(h) and _first(h) not in seen and not units._is_field(h, cfg.bench.field_units):
+            seen.add(_first(h))
+            out.append(h)
+    return out
 
 
 def parse_look(text: str) -> dict:
@@ -120,13 +100,19 @@ def look(cfg, host: str, run=subprocess.run) -> dict:
     return row
 
 
-def find(cfg, run=subprocess.run) -> list[dict]:
-    """Every candidate's look, the ones with a board first. Raises SetupError when it must not look."""
+def find(cfg, typed: str = "", run=subprocess.run) -> list[dict]:
+    """Every candidate's look (listed units and the typed host), the ones with a board first. Raises SetupError when
+    it must not look."""
     if fake():
         return [dict(FAKE_ROW)]
     if not has_field_list(cfg):
         raise SetupError("Add the field-unit list to the settings first: no station is looked for without it.")
-    hosts = candidates(cfg, run)
+    typed = (typed or "").strip()
+    if typed and not HOST.match(typed):
+        raise SetupError("Type the station as pi@<name>.local.")
+    if typed and units._is_field(typed, cfg.bench.field_units):
+        raise SetupError(f"{typed} is a field unit.")
+    hosts = candidates(cfg, typed)
     with ThreadPoolExecutor(max_workers=8) as pool:
         rows = list(pool.map(lambda h: look(cfg, h, run), hosts))
     return sorted(rows, key=lambda r: (bool(r["error"]), -(r["n6"] + r["ae3"])))
@@ -161,7 +147,7 @@ def save(cfg, host: str, cameras: list[str]) -> str:
     """Write host as the station with these cameras; returns the unit's name."""
     host = (host or "").strip()
     cams = [c for c in units.CAMERA_KINDS if c in cameras]
-    if not host or not re.match(r"^[A-Za-z0-9_.@:-]+$", host):
+    if not host or not HOST.match(host):
         raise SetupError("Pick a station.")
     if not cams:
         raise SetupError("No OpenMV board answers on that station.")

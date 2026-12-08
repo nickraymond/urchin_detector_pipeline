@@ -27,7 +27,7 @@ evidence line.
 Then D145 (q), Nick's decision: Urchinbot in step 2's list; the start is automatic (best own model of the type,
 else Urchinbot, else scratch) with one grey line under Train. A review-copy 500 on Train new came from a template saved
 while the server ran the old code; restarted.
-Then D145 (r)-(t): Find station / Use on Deploy (no config editing), Models cells on one line, validation frames in
+Then D145 (r)-(t): Find station / Use on Deploy (no config editing; after QE's FAIL on b466215 it looks only at the listed units and one typed host, never the tailnet), Models cells on one line, validation frames in
 the full-screen viewer. Rehearsed on the copy with URCHIN_FAKE_STATIONS=1; no real Pi or board was contacted.
 **Broke/surprised us:** restarting the review server interrupted a training run on the copy (s-005, paused 58 %);
 Resume continues it.

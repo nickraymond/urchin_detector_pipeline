@@ -584,3 +584,5 @@ table.studio-models td.num + td, table.studio-models th.num + th { padding-left:
 table.studio-models td.actions { width: auto; min-width: 0; }
 table.studio-models th, table.studio-models td { padding-left: 8px; padding-right: 8px; }
 table.studio-models td.num + td, table.studio-models th.num + th { padding-left: 8px; }
+form.find-station { display: flex; gap: 12px; align-items: center; }
+form.find-station input[name="host"] { width: 14em; }

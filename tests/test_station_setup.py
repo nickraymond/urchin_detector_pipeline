@@ -63,15 +63,20 @@ def test_a_look_counts_boards_not_interfaces():
     assert setup.parse_look(text) == {"board": "Raspberry Pi 5", "n6": 1, "ae3": 1}
 
 
-def test_find_never_looks_at_a_field_unit(tmp_path):
+def test_find_looks_at_the_listed_units_and_the_typed_host_only(tmp_path):
+    """QE on b466215: never a tailnet sweep (SPEC constraint 9, D128); never a field unit."""
     cfg = cfg_at(tmp_path, BENCH)
     run = Run({"pi@nereus001.local": "Raspberry Pi 5 Model B Rev 1.0\nusb-x_Pyboard_1-if00\nusb-x_OpenMV_Camera_2-if00\n"},
-              peers=["nereus001", "bmcam001", "nereus000", "labpi"])
-    rows = setup.find(cfg, run)
+              peers=["labpi", "otherpi"])
+    rows = setup.find(cfg, "pi@labpi.local", run)
     assert rows[0] == {"host": "pi@nereus001.local", "board": "Raspberry Pi 5", "n6": 1, "ae3": 1, "error": ""}
     looked = {c[-2] for c in run.calls if c[0] == "ssh" and c[1] != "-G"}
-    assert looked == {"pi@nereus001.local", "pi@nereus002", "pi@labpi"}       # no field unit, no duplicate nereus001
-    assert {r["host"]: r["error"] for r in rows}["pi@labpi"] == "no answer"
+    assert looked == {"pi@nereus001.local", "pi@nereus002", "pi@labpi.local"}
+    assert not any("ailscale" in c[0] for c in run.calls)               # the tailnet is never asked
+    assert {r["host"] for r in setup.find(cfg, "pi@nereus001", run)} == {"pi@nereus001.local", "pi@nereus002"}
+    for bad, msg in (("pi@bmcam001.local", "field unit"), ("pi@x; rm -rf /", "pi@<name>.local")):
+        with pytest.raises(setup.SetupError, match=msg):
+            setup.find(cfg, bad, run)
 
 
 def test_find_and_save_refuse_without_a_field_list(tmp_path):
@@ -108,7 +113,7 @@ def test_the_deploy_page_finds_and_uses_a_station(tmp_path, monkeypatch):
     trained_model(folder)
     html = client.get("/p/p/studio/deploy?device=n6").text
     assert "No station has the OpenMV N6" in html and 'id="install-go"' not in html
-    html = client.get("/p/p/studio/deploy?device=n6&find=1").text
+    html = client.get("/p/p/studio/deploy?device=n6&find=1&host=pi@station-demo.local").text
     assert "pi@station-demo" in html and ">Use</button>" in html
     r = client.post("/p/p/studio/station/use", data={"device": "n6", "host": "pi@station-demo", "cameras": ["n6", "ae3"]},
                     follow_redirects=False)
