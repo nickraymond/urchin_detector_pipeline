@@ -60,6 +60,7 @@ Fixes are not imported back in Build 1 (D42).
 - `docs/SPEC.md` — condensed contract: goal, facts, hard constraints, open questions
 - `docs/TRACKER.md` — rules + sprint ladder (start here)
 - `docs/DESIGN.md`, `docs/DEV_LOG.md`, `docs/PROMPTS.md` — decisions, session log, kickoff prompts
+- `docs/BOARD_FIRMWARE.md` — OpenMV board firmware: what each board runs, what our models need, the log of changes
 
 Videos, frames, datasets and model weights never go in git (`.gitignore`).
 Process: created from `template_LLM_project` (agent discipline in `docs/TRACKER.md`; skills in `.claude/skills/`).
