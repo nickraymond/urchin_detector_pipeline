@@ -21,7 +21,8 @@ what broke, what's next.*
 
 - Done (DESIGN D145 z–bb): Media Ingest one table and a picker of new videos only; file names parsed (29 of 29 on the copy); Run OWL adds frames beside existing ones (`extract.run(add_only=True)`); Dataset page leads with a table of frozen datasets in class colours; outside data shows only usable sources, with an Open folder button.
 - Checked: tests/test_owl_makes_frames.py adds a batch beside a kept and a dropped_blur clip frame and leaves both as they were.
-- Open: choosing which videos or frames go into a dataset (today an export holds every accepted frame).
+- Then (D145 cc): Export takes only the videos checked on Media Ingest; the dataset records its videos.
+- Open: a one-video dataset is one split group (D43), so it has no valid or test frames; Nick to decide.
 
 ## 2026-12-08 — Build 3 S12 — UI review 2, sixth round: Models (all scores) record, Export into Dataset, the new rail (UI review 2 builder)
 

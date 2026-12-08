@@ -11,14 +11,15 @@
 <h2>Datasets</h2>
 {% if not versions %}<p>No dataset yet: Export, then Freeze, below.</p>{% else %}
 <table class="data datasets" id="datasets">
-  <thead><tr><th>ID</th><th>Name</th><th>Date</th><th>Holds</th><th>Classes</th>{% for sp in splits %}<th class="num">{{ sp | capitalize }}</th>{% endfor %}</tr></thead>
+  <thead><tr><th>ID</th><th>Name</th><th>Date</th><th>Holds</th><th class="num">Videos</th><th>Classes</th>{% for sp in splits %}<th class="num">{{ sp | capitalize }}</th>{% endfor %}</tr></thead>
   {% for v in versions %}<tbody class="ds" id="v{{ v.number }}">
   <tr><td class="mono"><strong>{{ v.code }}</strong></td><td>{{ v.label }}</td><td class="mono">{{ v.created[:10] }}</td>
     <td>{{ v.holds }}{% if v.outside %} + outside{% endif %}</td>
+    <td class="num" title="{{ v.video_names | join(', ') }}">{{ v.video_names | length }}</td>
     <td>{% for c in v.usable %}<span class="cls-chip"><i style="background:{{ c.colour }}"></i>{{ c.name }}</span>{% else %}—{% endfor %}</td>
     {% for sp in splits %}<td class="num">{{ v.counts.frames[sp] }}</td>{% endfor %}</tr>
 
-  <tr class="ds-more"><td colspan="{{ 5 + splits | length }}"><details id="v{{ v.number }}-more"><summary>Per class, frames and objects</summary>
+  <tr class="ds-more"><td colspan="{{ 6 + splits | length }}"><details id="v{{ v.number }}-more"><summary>Per class, frames and objects</summary>
 <table class="data counts per-class">
   <thead><tr><th></th><th>Class</th>{% for sp in splits %}<th>{{ sp }}: objects (frames)</th>{% endfor %}<th>Total objects</th></tr></thead>
   <tbody>
@@ -26,6 +27,7 @@
   <tr><td></td><td><b>Frames</b></td>{% for sp in splits %}<td><b>{{ v.counts.frames[sp] }}</b>{% if v.counts.detector_frames[sp] != v.counts.frames[sp] %} ({{ v.counts.detector_frames[sp] }} for the detector){% endif %}</td>{% endfor %}<td><b>{{ v.frames | length }}</b></td></tr>
   </tbody>
 </table>
+<p class="hint">From {{ v.video_names | length }} video{{ "s" if v.video_names | length != 1 }}: {{ v.video_names | join(", ") }}.</p>
 <p class="hint">Splits {% if v.previous %}carried from Dataset {{ "%03d" | format(v.previous) }}{% else %}from the export{% endif %}, grouped by {{ v.grouped_by }}.</p>
 
 {% if v.split_warning and not v.previous %}<section class="warning"><p>{{ v.split_warning }}</p></section>{% endif %}
@@ -88,7 +90,7 @@
 <h3 class="step" id="export"><b>1</b> Export</h3>
 <div class="band rg-band" id="export-top"><div class="rg-row1">
   <form method="post" action="/p/{{ info.name }}/export/start" class="run"><button class="primary" data-job-lock="queued running pausing"{% if not accepted %} disabled data-off-anyway{% endif %}{% if export_job.active %} disabled{% endif %}>Export</button>
-    <span class="est"><b>{{ accepted }}</b> accepted frames · ~seconds</span></form>
+    <span class="est"><b>{{ accepted }}</b> accepted frames · from the videos checked on <a href="/p/{{ info.name }}/owl">Media Ingest</a></span></form>
 </div>
 <p class="rg-filters">{% if report %}<span class="lbl">Last export</span> {{ report.at | replace('T', ' ') }} ·
   {% if report.ok %}<span class="pass">PASS</span>{% else %}<span class="fail">FAIL</span>{% endif %} · {{ report.frames }} frames · {{ report.objects }} objects

@@ -1570,7 +1570,13 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
 
     def export_context(cfg, info, conn) -> dict:
         """What the Dataset page's Export step shows (Nick, 2026-12-08: Export and Dataset are one page)."""
-        acc = conn.execute("SELECT COUNT(*) FROM frame_review WHERE accepted = 1").fetchone()[0]
+        from app.export import writers as export_writers
+        try:   # Nick, 2026-12-08: the export takes the accepted frames of the videos checked on Media Ingest
+            use = export_writers.used_videos(info["folder"], conn)
+        except screen_files.Unreadable:
+            use = None
+        acc = sum(1 for f in export_writers.accepted_frames(conn)
+                  if use is None or f["timestamp_ms"] is None or f["source"] in use)
         return {"accepted": acc, "export_job": job_view(jobctl(cfg).latest("export", str(info["folder"]))),
                 "report": export_report(info["folder"])}
 

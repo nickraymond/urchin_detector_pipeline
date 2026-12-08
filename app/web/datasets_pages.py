@@ -5,6 +5,7 @@ helpers of create_app it needs."""
 from __future__ import annotations
 
 import subprocess
+from pathlib import Path
 from urllib.parse import urlencode
 
 from fastapi import Form, Query, Request
@@ -45,6 +46,8 @@ def register(app, templates, with_project, jobctl, job_view, export_context) -> 
                 v["usable"] = [{**c, "colour": sam_classes.colour(c["id"], cls_list)} for c in use]
                 v["holds"] = ("—" if not use else "boxes + masks" if all(c["outlines"] for c in use)
                               else "boxes, some masks" if any(c["outlines"] for c in use) else "boxes")
+                v["video_names"] = [Path(p).name for p in (v.get("videos") or sorted(
+                    {f["source"] for f in v["frames"] if f.get("source")}))]
                 v["colours"] = {c["id"]: sam_classes.colour(c["id"], cls_list) for c in v["counts"]["classes"]}
             for v in found:     # bite 2b: what a detector run would get from this version
                 try:

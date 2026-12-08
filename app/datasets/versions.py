@@ -180,6 +180,8 @@ def plan(folder: Path, name: str = "", outside_keys=(), outside_dir: Path | None
         "previous": prev["number"] if prev else None,
         "export": {"at": summary.get("at"), "frames": summary.get("frames"),
                    "objects": summary.get("objects"), "split_no": summary.get("split_no")},
+        # Nick, 2026-12-08: the videos it came from (those checked on Media Ingest when it was exported)
+        "videos": sorted({f["source"] for f in frames if f.get("source")}),
         "grouped_by": split_info["grouped_by"], "split_warning": split_info.get("warning"),
         "classes": classes,
         "files": {"detector_coco.json": _sha(coco_bytes), "frame_metrics.csv": _sha(metrics_bytes),
