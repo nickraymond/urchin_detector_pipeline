@@ -4,6 +4,7 @@ helpers of create_app it needs."""
 
 from __future__ import annotations
 
+import subprocess
 from urllib.parse import urlencode
 
 from fastapi import Form, Query, Request
@@ -11,6 +12,13 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.datasets import loaders, outside, versions, view
 from app.export.splits import SPLITS
+
+
+def _open_in_finder(path) -> None:
+    subprocess.run(["open", str(path)], check=False, timeout=10)
+
+
+OPENER = _open_in_finder     # tests put a stand-in here
 
 
 def register(app, templates, with_project, jobctl, job_view, export_context) -> None:
@@ -26,10 +34,18 @@ def register(app, templates, with_project, jobctl, job_view, export_context) -> 
             except versions.FreezeError as e:
                 export, why_not = None, str(e)
             found = versions.list_versions(info["folder"])
+            from app.sam import classes as sam_classes
             from app.studio import ids as studio_ids
-            for v in found:     # Nick, 2026-12-08: each dataset by its ID (Dataset NNN) and name, as Models picks it
-                v["code"] = studio_ids.dataset_code(v["number"])
+            from app.studio import train as studio_train
+            cls_list = (sam_classes.read(info["folder"])["data"] or {}).get("classes") or []
+            for v in found:     # Nick, 2026-12-08: each dataset by its ID (Dataset NNN) and name, as Models picks it,
+                v["code"] = studio_ids.dataset_code(v["number"])          # what it holds and the classes it can train
                 v["label"] = studio_ids.dataset_name(info["folder"], v["number"]) or v.get("name") or ""
+                use = studio_train.trainable(info["folder"], v)
+                v["usable"] = [{**c, "colour": sam_classes.colour(c["id"], cls_list)} for c in use]
+                v["holds"] = ("—" if not use else "boxes + masks" if all(c["outlines"] for c in use)
+                              else "boxes, some masks" if any(c["outlines"] for c in use) else "boxes")
+                v["colours"] = {c["id"]: sam_classes.colour(c["id"], cls_list) for c in v["counts"]["classes"]}
             for v in found:     # bite 2b: what a detector run would get from this version
                 try:
                     v["view"] = view.cached_view(info["folder"], v, classes or None)     # QE PR 65: once per version
@@ -37,11 +53,27 @@ def register(app, templates, with_project, jobctl, job_view, export_context) -> 
                     v["view"], v["view_error"] = None, str(e)
             return templates.TemplateResponse(request, "datasets.html", {
                 "cfg": cfg, "info": info, "error": error, "export": export, "why_not": why_not,
-                "outside": outside.catalogue(cfg.outside_data_dir),
-                "outside_dir": cfg.outside_data_dir,
+                # Nick, 2026-12-08: only the sources that are found and allowed
+                "outside": [o for o in outside.catalogue(outside.folder(cfg)) if o["can_add"]],
+                "outside_dir": outside.folder(cfg),
                 "versions": found[::-1], "splits": SPLITS, "name_max": versions.NAME_MAX,
                 "job": job_view(jobctl(cfg).latest("freeze", str(info["folder"]))),
                 **export_context(cfg, info, conn)})
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/datasets/outside-folder")
+    def outside_folder(request: Request, name: str):
+        """Nick, 2026-12-08: "Give me a way to open finder to the locaton where I should add resources": the outside
+        data folder (outside_data_dir, else <data_dir>/outside_data) is made if missing and opened in Finder."""
+        def work(cfg, info, conn):
+            root = outside.folder(cfg)
+            try:
+                root.mkdir(parents=True, exist_ok=True)
+                OPENER(root)
+            except OSError as e:
+                return RedirectResponse(page_url(name, error=f"Could not open {root} ({e}).") + "#outside",
+                                        status_code=303)
+            return RedirectResponse(page_url(name) + "#outside", status_code=303)
         return with_project(request, name, work)
 
     @app.post("/p/{name}/datasets/freeze")

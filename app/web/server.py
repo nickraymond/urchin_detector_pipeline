@@ -499,10 +499,14 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         for v in videos:
             ingest.thumbnail(v, cfg.data_dir / "thumbs")
         keys = ingest.added_keys(conn)
+        added_paths = set(keys.values())
+        elsewhere = {str(v.path): keys[(v.path.name, v.size)] for v in videos
+                     if (v.path.name, v.size) in keys and keys[(v.path.name, v.size)] != str(v.path)}
         return {"here": here, "error": error, "subfolders": subfolders, "videos": videos,
-                "added_paths": set(keys.values()),
-                "added_elsewhere": {str(v.path): keys[(v.path.name, v.size)] for v in videos
-                                    if (v.path.name, v.size) in keys and keys[(v.path.name, v.size)] != str(v.path)}}
+                "added_paths": added_paths, "added_elsewhere": elsewhere,
+                # Nick, 2026-12-08: Media Ingest's picker lists only the videos not in the project yet
+                "fresh": [v for v in videos if str(v.path) not in added_paths and str(v.path) not in elsewhere],
+                "meta": {str(v.path): screen_videos.meta(str(v.path)) for v in videos}}
 
     @app.get("/p/{name}/ingest", response_class=HTMLResponse)
     def ingest_page(request: Request, name: str, folder: str = "", note: str = ""):
@@ -909,9 +913,8 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             except screen_files.Unreadable as e:
                 return back(str(e))
             vids = [v for v in ingest.added(conn) if v["path_code"] not in off]
-            if screen_videos.foreign_frames(info["folder"], conn):   # D125a (lead 8 on PR 242): new projects only
-                return back("This project has frames from clips or Extract. Run OWL makes frames only in a new "
-                            "project: add the same videos there.")
+            # Nick, 2026-12-08: Run OWL adds a new batch of frames in a project that has frames already (no longer
+            # refused, D125a): the worker adds only frames the project does not have and leaves every other as it is
             st = {**project.DEFAULT_SETTINGS, **info["settings"]}
             try:
                 p = screen_job.params(info["folder"], vids, owl_prompts(info),

@@ -43,7 +43,7 @@ def test_read_uses_train_and_valid_only_and_one_class(tmp_path):
     assert got["unused"] == {"test": 1, "no_split": 0} and got["on_disk"] == {"images": 4, "boxes": 6}
     assert {r["split"] for r in got["rows"]} == {"train", "valid"}
     assert got["rows"][0]["boxes"] == [[1, 2, 5, 6], [2, 2, 5, 6]]       # x, y, w, h; no class
-    with pytest.raises(outside.OutsideError, match="Waits for Nick: same image lineage as DUO"):
+    with pytest.raises(outside.OutsideError, match="Not an option"):
         outside.read(root, "rf100_underwater")           # D63: listed, cannot be switched on
 
 
@@ -141,9 +141,9 @@ def test_page_lists_sources_with_licences_and_adds_one(tmp_path):
     page = client.get("/p/p/datasets").text
     assert 'name="outside_keys" value="urchinbot" aria-label="Add Urchinbot (U. Auckland)" checked' in page
     assert "CC-BY-4.0" in page and 'value="rf100_underwater"' not in page
-    assert "Waits for Nick: same image lineage as DUO" in page
-    assert 'value="duo"' not in page and "the DUO set stays out" in page
-    assert "No licence record for this folder" in page
+    # Nick, 2026-12-08: only the sources found and allowed are listed; RF100 is not an option
+    assert "RF100" not in page and "DUO" not in page and "No licence record for this folder" not in page
+    assert page.index('id="datasets"') < page.index('id="outside"') if 'id="datasets"' in page else True
     for key in ("duo", "rf100_underwater"):
         r = client.post("/p/p/datasets/freeze", data={"outside_keys": key}, follow_redirects=False)
         assert "cannot+be+added" in r.headers["location"]
@@ -159,7 +159,19 @@ def test_page_without_the_setting_says_how_to_set_it(tmp_path):
     from tests.test_preview import make_project
     client, folder = make_project(tmp_path, 1)
     page = client.get("/p/p/datasets").text
-    assert "No folder is set" in page and 'name="outside_keys"' not in page
+    assert 'id="no-outside"' in page and 'name="outside_keys"' not in page
+    # Nick, 2026-12-08: a button makes <data_dir>/outside_data and opens it in Finder
+    from app.web import datasets_pages
+    opened = []
+    datasets_pages.OPENER, real = opened.append, datasets_pages.OPENER
+    try:
+        r = client.post("/p/p/datasets/outside-folder", follow_redirects=False)
+    finally:
+        datasets_pages.OPENER = real
+    root = tmp_path / "data" / "outside_data" if (tmp_path / "data").is_dir() else None
+    assert r.status_code == 303 and len(opened) == 1 and opened[0].is_dir() and opened[0].name == "outside_data"
+    from app import config
+    assert config.load(next(tmp_path.glob("**/config.local.toml"))).outside_data_dir == opened[0]
 
 
 def test_starting_weights_are_a_checked_recorded_choice():

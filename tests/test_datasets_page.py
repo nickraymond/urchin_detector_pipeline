@@ -11,7 +11,7 @@ from tests.test_review_page import labeled
 def test_freeze_from_the_page_on_a_real_export(tmp_path):
     client, folder = labeled(tmp_path)
     page = client.get("/p/p/datasets").text
-    assert "No export yet" in page and "No version yet." in page
+    assert "No export yet" in page and "No dataset yet" in page
     assert 'href="/p/p/datasets"' in client.get("/p/p").text
     r = client.post("/p/p/datasets/freeze", data={}, follow_redirects=False)
     assert r.status_code == 303 and "No+export+yet" in r.headers["location"]
@@ -25,10 +25,10 @@ def test_freeze_from_the_page_on_a_real_export(tmp_path):
     seen = []
     assert wait_for(lambda: seen.append(freeze()) or seen[-1] == "/p/p/datasets", 60)
     assert all("export+is+queued+or+running" in s for s in seen[:-1])
-    assert wait_for(lambda: "Dataset 001 · first try" in client.get("/p/p/datasets").text, 60)
+    assert wait_for(lambda: "<strong>Dataset 001</strong></td><td>first try</td>" in client.get("/p/p/datasets").text, 60)
     page = client.get("/p/p/datasets").text
     m = json.loads((folder / "datasets" / "v1" / "manifest.json").read_text())
-    assert m["hash"][:12] in page and "purple urchin" in page and "splits from the export" in page
+    assert "purple urchin" in page and "Splits from the export" in page   # Nick: no hash line
     assert len(m["frames"]) == 2 and sum(m["counts"]["frames"].values()) == 2
     assert {c["name"] for c in m["classes"]} >= {"unknown", "purple urchin", "kelp"}
     for f in m["frames"]:

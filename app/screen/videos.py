@@ -12,18 +12,21 @@ from pathlib import Path
 
 from app.screen import box_review, index, jsonfile
 
-NAME = re.compile(r"^(?P<site>.+?)-(?P<date>\d{2}-\d{2}-\d{2})-(?P<hh>\d{2})(?P<mm>\d{2})-(?P<diver>[^-]+?)"
-                  r"(?:-c\d+)?(?:_[0-9a-f]{6})?\.[A-Za-z0-9]+$")
+NAME = re.compile(r"^(?P<site>.+?)-(?P<y>\d{4}|\d{2})-(?P<m>\d{1,2})-(?P<d>\d{1,2})-(?:(?P<hh>\d{2})(?P<mm>\d{2})|x+)"
+                  r"-(?P<diver>[^-]+?)(?:-[^-]+)?(?:_[0-9a-f]{6})?\.[A-Za-z0-9]+$")
 BOX_THRESHOLD = box_review.BOX_THRESHOLD   # a still "has boxes" from this score (D125; research 2026-12-01)
 SPEED = 0.2            # screen time / footage time with boxes on MPS (research: 827 s for 1873 stills, ~80 min)
 
 
 def meta(path: str) -> dict:
+    """Nick, 2026-12-08 (FullersResto-2022-10-15-xxx-JanFreiwald-leadline.MP4, South Wreck-21-7-30-0946-DanAbbott-f4.MP4
+    were shown unparsed): the date may be YY-M-D or YYYY-MM-DD (shown as YY-MM-DD so dates sort), the time "xxx"
+    (unknown: blank), and any last part (c1, f4, fx, leadline2) after the diver."""
     m = NAME.match(Path(path).name)
     if not m:
         return {"site": "", "date": "", "time": "", "diver": ""}
-    return {"site": m["site"].replace("-", " "), "date": m["date"], "time": f"{m['hh']}:{m['mm']}",
-            "diver": m["diver"]}
+    return {"site": m["site"].replace("-", " "), "date": f"{m['y'][-2:]}-{int(m['m']):02d}-{int(m['d']):02d}",
+            "time": f"{m['hh']}:{m['mm']}" if m["hh"] else "", "diver": m["diver"]}
 
 
 def excluded_path(folder: Path) -> Path:

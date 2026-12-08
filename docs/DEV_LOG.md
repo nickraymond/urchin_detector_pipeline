@@ -17,6 +17,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-08 — Build 3 S12 — UI review 2, seventh round: simple Media Ingest, OWL in a project with frames, Dataset table (UI review 2 builder)
+
+- Done (DESIGN D145 z–bb): Media Ingest one table and a picker of new videos only; file names parsed (29 of 29 on the copy); Run OWL adds frames beside existing ones (`extract.run(add_only=True)`); Dataset page leads with a table of frozen datasets in class colours; outside data shows only usable sources, with an Open folder button.
+- Checked: tests/test_owl_makes_frames.py adds a batch beside a kept and a dropped_blur clip frame and leaves both as they were.
+- Open: choosing which videos or frames go into a dataset (today an export holds every accepted frame).
+
 ## 2026-12-08 — Build 3 S12 — UI review 2, sixth round: Models (all scores) record, Export into Dataset, the new rail (UI review 2 builder)
 
 - Done: Advanced › Models rebuilt as a record grouped by type, a row opens its test frames in the viewer; Train's validation key; Export merged into the Dataset page; rail highlights, numbering, titles, Jobs keeps the project rail, the idle job bar carries the last job (DESIGN D145 u–x).

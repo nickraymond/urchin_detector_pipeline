@@ -603,3 +603,12 @@ table.record td.actions { text-align: right; }
 .val-note .swatch { display: inline-block; width: 14px; height: 10px; border: 2px solid; vertical-align: middle; margin: 0 4px 0 12px; }
 .val-note .swatch:first-child { margin-left: 0; }
 .val-note .swatch.white { border-color: #fff; background: #555; } .val-note .swatch.yellow { border-color: #ffd400; background: #555; }
+
+/* Nick, 2026-12-08: the Dataset page's table of frozen datasets; class chips and swatches in the Classes page colours */
+table.datasets td { vertical-align: middle; }
+table.datasets tr.ds-more > td { border-top: 0; padding-top: 0; }
+table.datasets tr.ds-more details > summary { color: var(--mut, #6b6b70); font-size: 13px; }
+table.datasets tr.ds-more details[open] { padding: 8px 0 16px; }
+.cls-chip { display: inline-flex; align-items: center; gap: 5px; margin-right: 10px; white-space: nowrap; }
+.cls-chip i, i.swatch { display: inline-block; width: 10px; height: 10px; }
+td.sw { width: 14px; }

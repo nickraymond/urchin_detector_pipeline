@@ -18,9 +18,7 @@ def test_make_frames_keeps_every_owl_still_even_with_a_blur_filter(tmp_path, mon
     rows = dict(conn.execute("SELECT status, COUNT(*) FROM frames GROUP BY status").fetchall())
     conn.close()
     assert sum(rows.values()) >= 4 and not any("dropped" in k for k in rows), rows
-    # the Media Ingest page's counts and the job's name (Nick, 2026-12-08: no overview page)
-    page = client.get("/p/p/owl").text
-    assert "Stills" in page and "With boxes" in page
+    # the job's name (Nick, 2026-12-08: no overview page, and Media Ingest is one plain table without counts)
     assert "OWL screen" in client.get("/jobs").text
     # Review boxes: the class filter shows class names
     rb = client.get("/p/p/owl/boxes").text

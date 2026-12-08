@@ -3,7 +3,7 @@
 {% block content %}
 {% from "_job.html" import job_panel %}
 <h1>Media Ingest</h1>
-<p class="hint">{{ n_on }} of {{ rows | length }} videos included</p>
+<p class="hint">{{ n_on }} of {{ rows | length }} videos used</p>
 {% if error %}<section class="problem" id="owl-error"><p>{{ error }}</p></section>{% endif %}
 {# Nick 2026-12-03 (point 5): the main action on top, filters on a sub-line under it #}
 <div class="band rg-band" id="owl-top"><div class="rg-row1">
@@ -23,16 +23,17 @@
   {# Nick, 2026-12-08: Check all / Uncheck all for the videos OWL runs on #}
   <p class="rg-filters" id="owl-all"><button type="button" class="small" onclick="this.form.querySelectorAll('input[name=on]').forEach(b => b.checked = true); this.form.submit()">Check all</button>
     <button type="button" class="small" onclick="this.form.querySelectorAll('input[name=on]').forEach(b => b.checked = false); this.form.submit()">Uncheck all</button></p>
-  <table id="owl-videos">
-    <thead><tr><th></th><th></th><th>Site</th><th>Date</th><th>Time</th><th>Diver</th><th>Length</th><th>Stills</th><th>With boxes</th><th>Status</th></tr></thead>
+  {# Nick, 2026-12-08: one simple table: each video once, its thumbnail, what the file name says, length and size;
+     ticked = used for stills, unticked = not #}
+  <table id="owl-videos" class="data">
+    <thead><tr><th>Use</th><th></th><th>Site</th><th>Date</th><th>Time</th><th>Diver</th><th class="num">Length</th><th class="num">Size</th></tr></thead>
     <tbody>{% for r in rows %}
-    <tr data-code="{{ r.path_code }}"{% if not r.included %} class="off"{% endif %}>
-      <td><input type="checkbox" name="on" value="{{ r.path_code }}"{% if r.included %} checked{% endif %} onchange="this.form.submit()"></td>
-      <td class="thumb"><img src="/thumbs/{{ r.path_code }}.jpg" alt="" loading="lazy" title="{{ r.name }}"></td>
-      <td>{{ r.site or r.name }}</td><td>{{ r.date }}</td><td>{{ r.time }}</td><td>{{ r.diver }}</td>
-      <td>{{ "%d:%02d" | format((r.duration_s or 0) // 60, (r.duration_s or 0) % 60) }}</td>
-      <td>{{ r.stills if r.stills is not none else "—" }}</td><td>{{ r.with_boxes if r.with_boxes is not none else "—" }}</td>
-      <td>{% if not r.included %}<span class="st">left out</span>{% elif r.stills is not none %}<span class="st done">done</span>{% elif job.active %}<span class="st runn">{{ job.state }}</span>{% else %}<span class="st">to screen</span>{% endif %}</td></tr>{% endfor %}
+    <tr data-code="{{ r.path_code }}"{% if not r.included %} class="off"{% endif %} title="{{ r.name }}">
+      <td><input type="checkbox" name="on" value="{{ r.path_code }}" aria-label="Use {{ r.name }}"{% if r.included %} checked{% endif %} onchange="this.form.submit()"></td>
+      <td class="thumb"><img src="/thumbs/{{ r.path_code }}.jpg" alt="" loading="lazy"></td>
+      <td>{{ r.site or r.name }}</td><td class="mono">{{ r.date }}</td><td class="mono">{{ r.time }}</td><td>{{ r.diver }}</td>
+      <td class="num">{{ "%d:%02d" | format((r.duration_s or 0) // 60, (r.duration_s or 0) % 60) }}</td>
+      <td class="num">{% if r.size_bytes %}{{ "%.1f" | format(r.size_bytes / 1e9) }} GB{% endif %}</td></tr>{% endfor %}
     </tbody>
   </table>
   <noscript><button>Save</button></noscript>
