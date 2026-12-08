@@ -78,7 +78,7 @@ def sets(folder: Path) -> list[dict]:
         name = studio_ids.dataset_name(folder, m["number"]) or studio_ids.dataset_code(m["number"])
         out.append({"value": str(m["number"]), "number": m["number"], "label": f"{name} · {frames:,} frames",
                     "classes": classes, "outside": False,
-                    "default": [i for i in loaders.default_class_ids(m) if any(c["id"] == i for c in classes)]})
+                    "default": [c["id"] for c in classes]})   # every class with labels to learn from, ticked
     u = urchinbot(folder)
     return out + ([u] if u else [])
 

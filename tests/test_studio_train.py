@@ -196,3 +196,21 @@ def test_the_page_syncs_step_3_on_load_and_says_from_scratch(page):
     html = client.get("/p/p/studio/new").text
     assert "sync(); est(); start(); counts();" in html and '"from scratch"' in html
     assert 'data-boxes="22" data-outlines="22"' in html
+
+
+def test_train_new_ticks_every_class_with_labels_whatever_its_name(tmp_path):
+    """D145 ee (walk-through 2026-12-08): step 3 ticks every class that has labels to learn from, not a list of
+    Reef Check names: a class of Nick's own ("boat") is ticked too."""
+    from app.datasets import versions
+    from tests.dataset_fixtures import dive, fake_export
+    fake_export(tmp_path, dive("reef", 1, 8, stars=2) + dive("cove", 2, 3) + dive("wall", 3, 2))
+    versions.freeze(tmp_path)
+    mf = versions.root(tmp_path) / "v1" / "manifest.json"
+    m = json.loads(mf.read_text())
+    for c in m["classes"]:
+        if c["id"] == 3:
+            c["name"] = "boat"
+    mf.write_text(json.dumps(m))
+    (s,) = [x for x in studio_train.sets(tmp_path) if not x["outside"]]
+    assert {c["name"] for c in s["classes"]} >= {"boat"}
+    assert s["default"] == [c["id"] for c in s["classes"]] and 3 in s["default"]
