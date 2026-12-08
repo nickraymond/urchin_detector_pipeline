@@ -472,10 +472,10 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
 
     @app.get("/p/{name}")
     def project_page(request: Request, name: str):
-        """Nick, 2026-12-08: "I do not want an overview page": a project opens on its first step, Classes until its
-        classes are saved, then Media Ingest."""
-        return with_project(request, name, lambda cfg, info, conn: RedirectResponse(
-            f"/p/{name}/owl" if classes.file_path(info["folder"]).is_file() else f"/p/{name}/classes", status_code=303))
+        """Nick, 2026-12-08: "I do not want an overview page"; 2:37 PM: "the first page should go to Classes": a
+        project always opens on Classes."""
+        return with_project(request, name, lambda cfg, info, conn: RedirectResponse(f"/p/{name}/classes",
+                                                                                    status_code=303))
 
     def ingest_url(name: str, folder: str) -> str:
         return f"/p/{name}/ingest?" + urlencode({"folder": folder})

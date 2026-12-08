@@ -42,7 +42,7 @@ def test_owl_page_include_exclude_and_run_with_boxes(tmp_path, monkeypatch):
     assert any(r.get("boxes") is not None for r in recs if r["status"] == "screened")
     head = client.get("/p/p/owl").text.split('id="owl-videos"')[1].split("</thead>")[0]   # Nick, 2026-12-08: one plain table
     assert [h.split(">")[-1] for h in head.split("</th>")[:-1]] == ["Use", "", "Site", "Date", "Time", "Diver", "Length", "Size"]
-    assert client.get("/p/p", follow_redirects=False).headers["location"] == "/p/p/owl"   # classes saved: Media Ingest
+    assert client.get("/p/p", follow_redirects=False).headers["location"] == "/p/p/classes"   # Nick 2:37 PM: always Classes
 
 
 def test_make_frames_extracts_the_stills_with_boxes(tmp_path, monkeypatch):

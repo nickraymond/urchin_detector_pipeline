@@ -16,7 +16,7 @@ def test_classes_page_project_row_and_saved_sets(tmp_path):
     names = [c["name"] for c in classes.read(folder)["data"]["classes"]]
     assert names[:2] == ["urchin", "sea star"] and "purple urchin" not in names and "fish" in names
     assert 'value="Reef Check simplified" selected' in client.get("/p/p/classes").text   # the set loaded is the one shown
-    assert client.get("/p/p", follow_redirects=False).headers["location"] == "/p/p/owl"     # saved: Media Ingest next
+    assert client.get("/p/p", follow_redirects=False).headers["location"] == "/p/p/classes"  # Nick 2:37 PM: always Classes
     # save it under a new name; it is listed, stored under the data dir, not in the project
     r = client.post("/p/p/classes/sets/save", data={"set_name": "my set"}, follow_redirects=False)
     assert "Saved+as+set" in r.headers["location"]
