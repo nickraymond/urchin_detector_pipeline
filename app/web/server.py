@@ -33,6 +33,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import config, db, project, sidecars
 from app.train import job as train_job
+from app.studio import score as studio_score
 from app.web import job_columns, datasets_pages, models_pages, studio_pages, train_pages
 from app.jobctl import JobControl, JobError
 from app.jobctl import limits as job_limits
@@ -149,6 +150,8 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             jc.register(bench_run.score_kind())       # D116 part 2: the laptop scores an images run
             jc.register(evaluate_run.evaluate_kind())  # Build 2 (S9): one model x one test set
             jc.register(fit_setup.setup_kind())       # Build 2 (S6): the tool environments
+            # QE on PR 290: a finished training run is scored at once, so it counts as a start right away
+            jc.runner.on_done.append(lambda job, cfg=cfg, jc=jc: studio_score.after_train(cfg, jc, job))
             jc.start()
             controls[key] = jc
         return controls[key]

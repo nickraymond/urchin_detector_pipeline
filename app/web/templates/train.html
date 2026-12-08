@@ -74,6 +74,17 @@
 
 <h2>Models</h2>
 <div data-live="/p/{{ info.name }}/train/live/models">{% include "_model_list.html" %}</div>
+{# Nick, 2026-12-08: a validation frame opens full screen in the review pages' viewer (viewer.js): previous / next,
+   zoom in and out, Esc closes #}
+<div class="viewer" id="viewer" hidden>
+  <button class="v-close" data-v="close" title="Close (Esc)">&times; Close</button>
+  <button class="v-prev" data-v="prev" title="Previous frame (&larr;)">&lsaquo;</button>
+  <img alt="">
+  <button class="v-next" data-v="next" title="Next frame (&rarr;)">&rsaquo;</button>
+  <p class="v-caption"></p>
+</div>
+<script type="application/json" id="frame-list">{"base": "", "frames": []}</script>
 <script src="{{ static('live.js') }}"></script>
+<script src="{{ static('viewer.js') }}"></script>
 <script src="{{ static('train.js') }}"></script>
 {% endblock %}

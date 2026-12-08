@@ -52,7 +52,17 @@
 </div>
 <div class="band"><div class="hint"></div>
   <div class="run"><button class="primary" type="submit" form="deploy-build" id="deploy-go">Build</button><span class="est" id="build-est">{{ build_est or "on this computer" }}</span></div>
-  {% if station %}<div class="run"><button type="submit" form="deploy-build" formaction="/p/{{ info.name }}/studio/station/install" id="install-go">Install</button><span class="est">~5 min a model</span></div>{% endif %}</div>
+  {% if station and unit %}<div class="run"><button type="submit" form="deploy-build" formaction="/p/{{ info.name }}/studio/station/install" id="install-go">Install</button><span class="est">~5 min a model</span></div>{% endif %}</div>
+{% if station %}{# Nick, 2026-12-08: set up the station here, not in config.local.toml (app/studio/setup.py) #}
+<section class="station" id="station">
+  <p class="est">{% if unit %}Station {{ unit }}{% else %}No station has the {{ dev_name }}{% endif %} · <a href="{{ back }}{{ '&' if '?' in back else '?' }}find=1#station">Find station</a></p>
+  {% if setup_error %}<p class="problem">{{ setup_error }}</p>{% endif %}
+  {% if found is not none %}<table class="data facts station-found"><thead><tr><th>Station</th><th>Board</th><th class="num">N6</th><th class="num">AE3</th><th></th></tr></thead><tbody>
+    {% for r in found %}<tr><td class="mono">{{ r.host }}</td><td>{% if r.error %}<span class="st off">{{ r.error }}</span>{% else %}{{ r.board }}{% endif %}</td>
+      <td class="num">{{ r.n6 }}</td><td class="num">{{ r.ae3 }}</td>
+      <td>{% if not r.error and (r.n6 or r.ae3) %}<form method="post" action="/p/{{ info.name }}/studio/station/use"><input type="hidden" name="device" value="{{ device }}"><input type="hidden" name="host" value="{{ r.host }}">{% if r.n6 %}<input type="hidden" name="cameras" value="n6">{% endif %}{% if r.ae3 %}<input type="hidden" name="cameras" value="ae3">{% endif %}<button class="small">Use</button></form>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="5" class="est">No station answered.</td></tr>{% endfor %}</tbody></table>{% endif %}
+</section>{% endif %}
 <script>
 (function () {   // the space bar and the Build button follow the ticks
   const boxes = [...document.querySelectorAll('input[form="deploy-build"][name="models"]')];

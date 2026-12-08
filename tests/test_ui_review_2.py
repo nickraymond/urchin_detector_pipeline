@@ -180,3 +180,57 @@ def test_a_table_action_keeps_the_view(tmp_path):
     r = client.post("/p/p/studio/delete", data={"model": b.name, "back": "https://elsewhere.example/"},
                     follow_redirects=False)
     assert r.headers["location"].startswith("/p/p/studio/models?error=")         # never off this project
+
+
+def test_validation_frames_open_in_the_viewer(tmp_path):
+    """Nick, 2026-12-08: a validation frame opens full screen with previous / next and zoom (viewer.js)."""
+    client, folder = make_project(tmp_path, 1)
+    html = client.get("/p/p/train").text
+    assert 'id="viewer"' in html and 'id="frame-list"' in html and html.index("viewer.js") < html.index("train.js")
+    js = client.get("/static/train.js").text
+    assert "window.openViewer(list, n)" in js
+    css = client.get("/static/style.css").text
+    assert "table.studio-models td, table.studio-models th { white-space: nowrap; }" in css
+
+
+def test_a_finished_training_run_is_scored_at_once(tmp_path, monkeypatch):
+    """QE on PR 290 (03b4520): the end of a training run queues its score, not only a page load."""
+    from app import config
+    from tests.test_studio_deploy import trained_model
+    client, folder = make_project(tmp_path, 1)
+    cfg = config.load(folder.parents[2] / "config.local.toml")
+    mdir = trained_model(folder)
+    jc = FakeJobs()
+    seen = []
+    monkeypatch.setattr(score, "queue", lambda cfg_, jc_, f, rows: seen.append((f, [r["id"] for r in rows])) or "x")
+    assert score.after_train(cfg, jc, {"kind": "convert", "project": str(folder)}) == ""
+    assert score.after_train(cfg, jc, {"kind": "train", "project": str(folder)}) == "x"
+    assert seen == [(folder, [mdir.name])]
+
+
+def test_the_runner_calls_its_done_hooks_and_survives_a_bad_one(tmp_path):
+    from app.jobctl.runner import Runner
+    from app.jobctl.store import Store
+    store = Store(tmp_path / "jobs.sqlite")
+    jid = store.add("train", {}, project="p")
+    r = Runner(store, tmp_path, {})
+    got = []
+    r.on_done += [lambda job: 1 / 0, lambda job: got.append(job["id"])]
+    r._finish(jid, "done", 0, None, "ok", 1)
+    assert got == [jid] and store.get(jid)["state"] == "done"
+
+
+def test_an_urchinbot_run_shows_on_this_projects_models_list(tmp_path, monkeypatch):
+    """QE on PR 290 (03b4520): Train new lands on this Models list; a run made in the Urchinbot project shows there."""
+    from app.studio import train as studio_train
+    from tests.test_studio_models import model as make_model
+    client, folder = make_project(tmp_path, 1)
+    other = folder.parent / "urchinbot_pretrain"
+    other.mkdir()
+    (other / "project.json").write_text("{}")
+    make_model(other, "m1-yolox")
+    monkeypatch.setattr(studio_train, "urchinbot", lambda f: {"folder": other, "value": "outside:urchinbot_pretrain:2"})
+    html = client.get("/p/p/studio/models").text
+    assert "Urchinbot pre-training" in html and 'id="studio-models-pretrain"' in html
+    block = html.split('id="studio-models-pretrain"')[1]
+    assert "d-001" in block and 'action="/p/p/studio/name"' not in block

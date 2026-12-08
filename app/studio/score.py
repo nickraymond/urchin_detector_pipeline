@@ -68,3 +68,14 @@ def notes(jc, folder: Path, rows: list[dict]) -> dict[str, str]:
         else:
             out[r["id"]] = "Waiting its turn: models are scored one at a time, newest first."
     return out
+
+
+def after_train(cfg, jc, job: dict | None) -> str:
+    """QE on PR 290 (03b4520): when a training run ends done, queue its project's due score at once instead of
+    waiting for the Models or Deploy page to open (a scored model is a start for the next run). Returns the model id
+    queued, or ""."""
+    if not job or job.get("kind") != "train" or not job.get("project"):
+        return ""
+    from app.studio import models as studio_models
+    folder = Path(job["project"])
+    return queue(cfg, jc, folder, studio_models.rows(folder, cfg.data_dir))

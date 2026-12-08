@@ -67,10 +67,14 @@
   const valBox = box.querySelector(".val-frames"), valNote = box.querySelector(".val-note");
   function frames(data) {            // a new address per epoch, or the browser keeps the old picture
     if (!valBox || !data.val_frames || !data.val_frames.length) return;
-    valBox.replaceChildren(...data.val_frames.map(i => {
+    const list = data.val_frames.map((i, n) => ({src: box.dataset.val + i + "?e=" + data.val_epoch,
+      caption: "validation frame " + (n + 1) + " · epoch " + data.val_epoch}));
+    valBox.replaceChildren(...list.map((f, n) => {
       const img = document.createElement("img");
-      img.src = box.dataset.val + i + "?e=" + data.val_epoch; img.alt = "validation frame " + (i + 1);
+      img.src = f.src; img.alt = "validation frame " + (n + 1);
       img.width = 256; img.className = "val-frame";
+      // Nick, 2026-12-08: full screen in the review pages' viewer, with previous / next and zoom
+      img.addEventListener("click", () => window.openViewer && window.openViewer(list, n));
       return img;
     }));
     valNote.hidden = false; valNote.querySelector(".val-epoch").textContent = data.val_epoch;

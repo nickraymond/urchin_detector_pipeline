@@ -48,8 +48,7 @@ def unit(cfg, device: str) -> units.Unit:
             continue
         if not u.fake and device in u.cameras:
             return u
-    raise StationError(f"No deploy station has an {DEVICES[device]}: add it to a unit's cameras under [bench] "
-                       "in config.local.toml.")
+    raise StationError(f"No station has the {DEVICES[device]}. Find station, below Install, adds one.")
 
 
 def look(cfg, device: str, open_board=None, model_type: str = "") -> dict:

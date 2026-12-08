@@ -19,6 +19,7 @@ from app.studio import ids as studio_ids
 from app.studio import firmware as studio_firmware
 from app.studio import models as studio_models
 from app.studio import score as studio_score
+from app.studio import setup as studio_setup
 from app.studio import station as studio_station
 from app.studio import train as studio_train
 from app.train import job as train_job
@@ -39,9 +40,19 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             for r in rows:
                 r["devices"] = [{"name": d, "installed": d in installed.get(r["id"], ())} for d in r["built"]]
             secs = studio_train.estimate(folder, list(studio_train.CHOICES))
+            sections = studio_models.sections(rows, sort, bool(stopped))
+            # QE on PR 290 (03b4520): an Urchinbot run lives in the project that holds Urchinbot (lead 8); it is listed
+            # here too, in its own block, so a run started from Train new never seems to vanish
+            u = studio_train.urchinbot(folder)
+            if u and Path(u["folder"]) != Path(folder):
+                urows = model_rows(cfg, u["folder"])
+                busy = {**busy, **{f"u/{k}": v for k, v in training(cfg, u["folder"]).items()}}
+                if urows:
+                    sections.append({"kind": "pretrain", "title": "Urchinbot pre-training", "rows": urows,
+                                     "count": len(urows), "hidden": 0, "foreign": True})
             return templates.TemplateResponse(request, "studio_models.html", {
                 "cfg": cfg, "info": info, "error": error, "total": len(rows), "sort": sort, "stopped": bool(stopped),
-                "sections": studio_models.sections(rows, sort, bool(stopped)), "notes": studio_score.notes(jc, folder, rows),
+                "sections": sections, "notes": studio_score.notes(jc, folder, rows),
                 "test_frames": next((r["scores"].get("frames") for r in rows if r["scores"].get("frames")), None),
                 "train_est": f"both types · ~{templates.env.globals['minutes'](secs)}" if secs else "",
                 "active": any(j["state"] in BUSY for j in busy.values()) or any(r.get("scoring") for r in rows),
@@ -248,10 +259,22 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
 
     @app.get("/p/{name}/studio/deploy", response_class=HTMLResponse)
     def studio_deploy_page(request: Request, name: str, device: str = "", model: str = "", sort: str = "date",
-                           error: str = ""):
+                           error: str = "", find: int = 0):
         def work(cfg, info, conn):
             folder, jc = info["folder"], jobctl(cfg)
             device_ = device if device in studio_models.DEVICES else studio_deploy.default_device(jc, folder)
+            # Nick, 2026-12-08: the station is set up here, never by editing config.local.toml (app/studio/setup.py)
+            unit_, found, setup_error = "", None, ""
+            if device_ in studio_station.CAMERAS:
+                try:
+                    unit_ = studio_station.unit(cfg, device_).name
+                except studio_station.StationError:
+                    unit_ = ""
+                if find:
+                    try:
+                        found = studio_setup.find(cfg)
+                    except studio_setup.SetupError as e:
+                        setup_error = str(e)
             rows = [r for r in model_rows(cfg, folder) if r["deployable"]]
             scored_now(cfg, jc, folder, rows)
             size = studio_deploy.sizes(folder, [r["id"] for r in rows], device_)
@@ -274,6 +297,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                 "cfg": cfg, "info": info, "error": error, "device": device_, "devices": studio_models.DEVICES,
                 "sections": studio_models.sections(rows, sort), "sort": sort, "rows": rows,
                 "limit": size["_limit"], "station": device_ in studio_station.CAMERAS,
+                "unit": unit_, "found": found, "setup_error": setup_error,
                 "vendor": fit_table.VENDOR_BYTES.get(device_, 0), "notes": studio_score.notes(jc, folder, rows),
                 "build_est": f"~{mins(typical)} each" if typical else "",
                 "built_on": {d: sum(1 for r in rows if studio_models.SHORT[d] in r["built"])      # the rows the tab shows
@@ -281,6 +305,18 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                 "active": busy or any(r.get("scoring") for r in rows),
                 "back": deploy_url(name, device_, sort=sort if sort != "date" else "")},
                 headers={"Cache-Control": "no-store"})
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/studio/station/use")
+    async def studio_station_use(request: Request, name: str, device: str = Form(""), host: str = Form("")):
+        cams = (await request.form()).getlist("cameras")
+
+        def work(cfg, info, conn):
+            try:
+                studio_setup.save(cfg, host, cams)
+            except (studio_setup.SetupError, OSError) as e:
+                return RedirectResponse(deploy_url(name, device, error=str(e)) + "#station", status_code=303)
+            return RedirectResponse(deploy_url(name, device) + "#station", status_code=303)
         return with_project(request, name, work)
 
     @app.post("/p/{name}/studio/deploy")

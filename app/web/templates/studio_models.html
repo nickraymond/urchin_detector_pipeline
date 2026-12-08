@@ -17,22 +17,21 @@
 <section class="type-block" id="type-{{ s.kind }}">
   <h2 class="type-head">{{ type_icon(s.kind) }} {{ s.title }}</h2>
   <table class="data studio-models" id="studio-models-{{ s.kind }}">
-    <colgroup><col style="width:7%"><col style="width:11%"><col style="width:10%"><col style="width:9%"><col style="width:8%"><col style="width:8%"><col style="width:12%"><col style="width:12%"><col style="width:11%"><col style="width:12%"></colgroup>
     <thead><tr><th>ID</th><th>Name</th><th>Date</th>
     <th class="num" title="{{ 'Masks: the outline matches at IoU 0.5' if s.kind == 'instance' else 'Boxes at IoU 0.5' }}">{{ "Mask mAP50" if s.kind == "instance" else "mAP50" }}</th><th class="num">Precision</th><th class="num">Recall</th>
     <th>Dataset</th><th>Devices</th><th>Status</th><th></th></tr></thead><tbody>
   {% for m in s.rows %}<tr id="{{ m.id }}">
     <td class="mono"><strong>{{ m.code }}</strong></td>
-    <td><form method="post" action="/p/{{ info.name }}/studio/name" class="name-edit"><input type="hidden" name="model" value="{{ m.id }}"><input type="hidden" name="back" value="{{ back }}"><input name="name" value="{{ m.label }}" maxlength="40" aria-label="Name of {{ m.code }}" placeholder="add a name"></form></td>
+    <td>{% if s.foreign %}{{ m.label }}{% else %}<form method="post" action="/p/{{ info.name }}/studio/name" class="name-edit"><input type="hidden" name="model" value="{{ m.id }}"><input type="hidden" name="back" value="{{ back }}"><input name="name" value="{{ m.label }}" maxlength="40" aria-label="Name of {{ m.code }}" placeholder="add a name"></form>{% endif %}</td>
     <td class="mono">{{ m.date }}</td>
     {% set sc = m.scores %}
     <td class="num">{% if s.kind == "instance" %}{{ score(sc.mask_map50, sc.mask_map50_ci, why=notes.get(m.id, "")) }}{% else %}{{ score(sc.map50, sc.map50_ci, why=notes.get(m.id, "")) }}{% endif %}</td>
     <td class="num">{{ score(sc.precision, whisker=false) }}</td><td class="num">{{ score(sc.recall, whisker=false) }}</td>
     <td>{{ m.dataset_name or m.dataset }}</td>
-    <td>{% for d in m.devices %}<span class="dev on">{{ d.name }}</span>{% endfor %}</td>
+    <td class="devices">{% for d in m.devices %}<span class="dev on">{{ d.name }}</span>{% endfor %}</td>
     <td class="status">{% if m.scoring %}<span class="st runn">Scoring</span>{% else %}<span class="st {{ m.css }}">{{ m.status }}</span>{% endif %}</td>
     <td class="actions">{% if m.job %}{{ job_buttons(m.job, back) }}
-      {% elif m.status in ("Stopped", "Failed") %}<details class="more"><summary aria-label="More for {{ m.code }}">⋯</summary><div class="menu">
+      {% elif m.status in ("Stopped", "Failed") and not s.foreign %}<details class="more"><summary aria-label="More for {{ m.code }}">⋯</summary><div class="menu">
           <form method="post" action="/p/{{ info.name }}/studio/restart"><input type="hidden" name="model" value="{{ m.id }}"><input type="hidden" name="back" value="{{ back }}"><button class="small" title="Train it again as a new model, same training set and type">Restart</button></form>
           <form method="post" action="/p/{{ info.name }}/studio/delete"><input type="hidden" name="model" value="{{ m.id }}"><input type="hidden" name="back" value="{{ back }}"><button class="small" title="Hides it from this list; Advanced › Models can bring it back">Delete</button></form>
         </div></details>{% endif %}</td>
