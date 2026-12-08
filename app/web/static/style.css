@@ -468,3 +468,22 @@ p.rg-filters, form.rg-filters { margin-bottom: 0; }
 /* D125p restyle of the test card form: the field name in the first column, the entry and its note in the second */
 .card-table td { max-width: 760px; } .card-table textarea, .card-table input[size="80"] { width: 100%; box-sizing: border-box; }
 .card-table th { white-space: nowrap; vertical-align: top; padding-top: 14px; }
+/* UI review 1 (Nick, 2026-12-08): Train new's model types as picture tiles; picked = Fuchsia edge on the tint, square */
+.type-tiles { display: flex; gap: 16px; flex-wrap: wrap; }
+.type-tile { display: flex; flex-direction: column; gap: 4px; width: 320px; padding: 12px; cursor: pointer;
+  border: 1px solid var(--rule, #dcdce1); border-left: 3px solid var(--rule, #dcdce1); background: var(--work, #fff); }
+.type-tile input { position: absolute; opacity: 0; pointer-events: none; }
+.type-tile svg, .type-tile img { width: 100%; height: auto; display: block; filter: grayscale(1); opacity: .55; }
+.type-tile .type-name { font-weight: 600; font-size: 15px; }
+.type-tile:has(input:checked) { border-left-color: var(--pri, #c026d3); background: var(--tint, #fae5fc); }
+.type-tile:has(input:checked) svg, .type-tile:has(input:checked) img { filter: none; opacity: 1; }
+.type-tile:has(input:focus-visible) { outline: 2px solid var(--pri, #c026d3); outline-offset: 2px; }
+/* the Pause / Cancel / Resume buttons of a job sit on one line, wherever they are */
+.job-actions { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; vertical-align: middle; }
+.job-actions .job-cancel { margin-left: 10px; }
+.nowrap { white-space: nowrap; }
+table.jobs td { vertical-align: middle; } table.jobs td.mono { font: 12px var(--mono, monospace); }
+table.jobs progress, #studio-models progress { accent-color: var(--pri, #c026d3); width: 110px; height: 6px; vertical-align: middle; }
+.type-tile .est { font: 12px var(--mono, monospace); color: var(--mut, #6b6b70); }
+#studio-models td.actions { white-space: nowrap; text-align: right; }
+table.jobs { width: 100%; } table.jobs td.files { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }

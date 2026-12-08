@@ -1142,14 +1142,14 @@ Reuse first: the train jobs (S8, S10), Fit to cameras (S11 1a), the evaluate job
 
 ### S12 — Train and Deploy pages on the laptop  `[~]`
 **Goal:** the Train and Deploy flows work end to end on the laptop, up to "Laptop vs device"; the station is faked.
-- [ ] bite 1: rail gains **Train** and **Deploy**; today's engineering pages move under **Advanced** (D135). A Models page
+- [~] bite 1: rail gains **Train** and **Deploy**; today's engineering pages move under **Advanced** (D135). A Models page
       (`/p/<name>/models` in the new look, or a new route if the old one stays for Advanced): every model, newest first,
       plain columns (Model, Type, Training set, Status, Built for) and a Deploy button per trained model
-- [ ] bite 2: **Train new**: training set (dataset version) and Boxes / Outlines, one or both; queues one train job per
+- [~] bite 2: **Train new**: training set (dataset version) and Boxes / Outlines, one or both; queues one train job per
       type with the fixed recipes of D134; a **Training** page with progress per model (epoch n of N)
 - [ ] bite 3: **Model** page: found / false boxes on the version's test frames (laptop, full model), the test frames with
       boxes, Deploy button
-- [ ] bite 4: **Deploy** page: model and devices (plain names, ms per tile from bench data with its date); "Build and
+- [~] bite 4: **Deploy** page: model and devices (plain names, ms per tile from bench data with its date); "Build and
       check" queues per device: quantize, compile, check on the test frames (laptop int8); a **Building** page with
       progress per device and step; blocked states say what is missing (e.g. Docker not running for the N6, D136)
 - [ ] bite 5: **Laptop vs device**: one table (Hardware, Model, Found, False boxes, Frames matching laptop, ms per tile)
@@ -1159,12 +1159,14 @@ Laptop vs device page and step through frames.
 
 ### S13 — Deploy station (Pi 5)  `[ ]`
 **Goal:** install a built model on a board plugged into the Pi 5, with checks and a green check (D130–D132).
-- [ ] bite 6: station status in the header of the install pages (online / offline, from the bench agent over LAN ssh,
+- [~] bite 6: station status in the header of the install pages (online / offline, from the bench agent over LAN ssh,
       D128); **Plug in** page; detection of an OpenMV N6 or AE3 on the station's USB; **Found** page with Has now / Will have
-- [ ] bite 7: install and checks for N6 and AE3 (copy, checksum, same outputs as the laptop's int8 on 10 test frames,
+- [~] bite 7: install and checks for N6 and AE3 (copy, checksum, same outputs as the laptop's int8 on 10 test frames,
       one camera picture, inference ms per tile); **Testing** and **Green check** pages
 - [ ] bite 8: Raspberry Pi Zero 2W over USB gadget mode with one-time pairing (D131); same checks
 - [ ] rig test card for each board before Nick's demo (constraint 9; the test session owns the rig)
+- [ ] later (Nick, 2026-12-08, after the end-to-end path works on all boards): a small self-installer, so any Pi 5
+      pulls the repo and runs one installer to become the test and deploy station, repeatably
 **Demo (Nick):** plug each board into the Pi 5 in turn and install the model from S12's demo: three green checks.
 
 ---

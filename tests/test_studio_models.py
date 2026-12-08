@@ -32,12 +32,12 @@ def test_rows_name_type_status_and_devices_in_plain_words(tmp_path):
     model(folder, "c", best=False, epochs=300, done=120)
     model(folder, "d", kind="detector", family="rfdetr")
     rows = studio_models.rows(folder)
-    assert [r["name"] for r in rows] == ["Boxes 3", "Boxes 2", "Outlines 1", "Boxes 1"]     # newest first, stable names
+    assert [r["name"] for r in rows] == ["Detection 3", "Detection 2", "Segmentation 1", "Detection 1"]     # newest first, stable names
     by = {r["name"]: r for r in rows}
-    assert by["Boxes 1"]["built"] == ["Pi Zero 2W", "N6"] and by["Boxes 1"]["set"] == "Version 2"
-    assert by["Boxes 1"]["deployable"] and by["Outlines 1"]["deployable"] and by["Outlines 1"]["type"] == "Outlines"
-    assert by["Boxes 2"]["status"] == "Training 40 %" and not by["Boxes 2"]["deployable"]
-    assert by["Boxes 3"]["status"] == "Trained" and not by["Boxes 3"]["deployable"]          # RF-DETR: laptop only
+    assert by["Detection 1"]["built"] == ["Pi Zero 2W", "N6"] and by["Detection 1"]["set"] == "Version 2"
+    assert by["Detection 1"]["deployable"] and by["Segmentation 1"]["deployable"] and by["Segmentation 1"]["type"] == "Instance segmentation"
+    assert by["Detection 2"]["status"] == "Training 40 %" and not by["Detection 2"]["deployable"]
+    assert by["Detection 3"]["status"] == "Trained" and not by["Detection 3"]["deployable"]          # RF-DETR: laptop only
 
 
 def test_the_page_and_the_rail(tmp_path):
@@ -46,6 +46,6 @@ def test_the_page_and_the_rail(tmp_path):
     assert "No model yet." in html and "Train new" in html
     model(folder, "a")
     html = client.get("/p/p/studio/models").text
-    assert "Boxes 1" in html and "Trained" in html and ">Deploy</a>" in html
+    assert "Detection 1" in html and "Trained" in html and ">Deploy</a>" in html
     assert 'href="/p/p/studio/models" class="on"' in html and "Advanced" in html
     assert 'href="/p/p/models"' in client.get("/p/p").text        # the engineering pages stay reachable

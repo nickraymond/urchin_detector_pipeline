@@ -33,7 +33,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import config, db, project, sidecars
 from app.train import job as train_job
-from app.web import datasets_pages, models_pages, studio_pages, train_pages
+from app.web import job_columns, datasets_pages, models_pages, studio_pages, train_pages
 from app.jobctl import JobControl, JobError
 from app.jobctl import limits as job_limits
 from app.jobctl import awake, schedule
@@ -93,6 +93,8 @@ JOB_NAMES = {"sam": "SAM labeling", "extract": "Extraction", "playback": "Playba
              "screen": "OWL screen", "rescreen": "Re-screen (Suggest clips)"}
 AWAKE_CMD: list[str] | None = None   # tests: a fake keep-awake command (D38); None = the real one
 # A duration as the pages show it: "7 min", or "2.5 h" from 90 min on.
+templates.env.globals["cos"] = lambda deg: round(math.cos(math.radians(deg)), 4)   # Train new's picture tiles
+templates.env.globals["sin"] = lambda deg: round(math.sin(math.radians(deg)), 4)
 templates.env.globals["minutes"] = lambda s: (
     f"{max(1, math.ceil(s / 60))} min" if s < 5400 else f"{s / 3600:.1f} h")
 
@@ -199,7 +201,10 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "found": sorted(((job.get("summary") or {}).get("counts") or {}).items(),
                                 key=lambda kv: ("urchin" not in kv[0], -kv[1], kv[0])),
                 "stop_show": schedule.show(job.get("stop_by")),
-                "stop_passed": bool(job.get("stop_by")) and schedule.parse(job["stop_by"]) <= datetime.now()}
+                "stop_passed": bool(job.get("stop_by")) and schedule.parse(job["stop_by"]) <= datetime.now(),
+                # UI review 1: the Jobs table's columns
+                "cols": job_columns.columns({**job, "line": line}),
+                "created_show": job_columns.when(job.get("created")), "ended_show": job_columns.when(job.get("ended"))}
 
     def read_schedule(start: str, stop: str):
         """(start_at, stop_by, problem) from the two optional clock-time fields (D37)."""

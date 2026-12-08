@@ -6,7 +6,7 @@
   {%- if j.state in ("queued", "running") %}<form method="post" action="/jobs/{{ j.id }}/pause" class="inline"><input type="hidden" name="back" value="{{ back }}"><button class="small">Pause</button></form>{% endif %}
   {%- if j.state in ("paused", "interrupted") %}<form method="post" action="/jobs/{{ j.id }}/resume" class="inline"><input type="hidden" name="back" value="{{ back }}"><button class="small primary">Resume</button></form>{% endif %}
   {%- if j.state == "scheduled" %}<form method="post" action="/jobs/{{ j.id }}/start-now" class="inline"><input type="hidden" name="back" value="{{ back }}"><button class="small">Start now</button></form>{% endif %}
-  {%- if j.state not in ("done", "cancelled", "error", "missed") %}<form method="post" action="/jobs/{{ j.id }}/cancel" class="inline job-cancel" data-confirm="Cancel job {{ j.id }} ({{ j.what }})? It stops at once and cannot be resumed; finished items are kept."><input type="hidden" name="back" value="{{ back }}"><button class="small" title="Stops at once; the item in progress is dropped, finished items are kept">Cancel</button></form>{% endif %}
+  {%- if j.state not in ("done", "cancelled", "error", "missed") %}<form method="post" action="/jobs/{{ j.id }}/cancel" class="inline job-cancel" data-confirm="Cancel job {{ j.id }} ({{ j.what }})? It stops at once and cannot be resumed; finished items are kept."><input type="hidden" name="back" value="{{ back }}"><button class="small" aria-label="Cancel" title="Stops at once; the item in progress is dropped, finished items are kept">Cancel</button></form>{% endif %}
 </span>
 {%- endmacro %}
 

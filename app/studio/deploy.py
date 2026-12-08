@@ -46,7 +46,7 @@ def submit(jc, cfg, folder: Path, model_id: str, devices: list[str]) -> list[str
     for d, p in zip(devices, plans):
         if (p["folder"], d) in waiting or convert.read_fit(p["folder"], d):
             continue
-        jc.submit("convert", p)
+        jc.submit("convert", p, project=str(folder))     # UI review 1: the Jobs table names its project
         queued.append(d)
     return queued
 

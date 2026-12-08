@@ -302,3 +302,13 @@ def test_several_models_together_then_one_after_the_other_in_one_exec(rig):
         assert e.value.stop == RESTORE_FAILED and "stage 3 (time each, all loaded) did not answer" in str(e.value)
     finally:
         b.close()
+
+
+def test_a_long_model_name_gets_a_short_flash_name_the_agent_accepts():
+    from app.bench.agent.bench_agent import FLASH_NAME
+    long = "projects/p/models/m12-yoloxproto-nano-conv-256-c1/fit/yoloxproto-nano-conv-256-c1/targets/ae3/" \
+           "model_int8_vela_with_a_long_tail"
+    a, b = flash_name(long), flash_name(long.replace("m12", "m13"))
+    assert FLASH_NAME.match(a) and FLASH_NAME.match(b) and a != b
+    assert a.endswith(".tflite") and "long_tail_" in a
+    assert flash_name("a/b.tflite") == "nb_a_b.tflite"                 # short names unchanged

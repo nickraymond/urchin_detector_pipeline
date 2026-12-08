@@ -69,10 +69,19 @@ def rom_file_checked(path: Path) -> str:
     return have
 
 
+FLASH_STEM_MAX = 120          # the agent's FLASH_NAME: nb_ + 1 to 120 characters + .tflite
+
+
 def flash_name(name: str) -> str:
     """Our file's name on the AE3's /flash: nb_ and the card's model name made safe, ending in .tflite. The prefix keeps
-    it apart from every file the board already has (the backup's /flash holds 26)."""
-    return "nb_" + rom_name(name)
+    it apart from every file the board already has (the backup's /flash holds 26). A name longer than the agent's
+    120 characters (a model under a project's fit folder) keeps its last characters and a short hash of the whole name,
+    so it stays unique and readable (S13: the deploy station's card names its file by its whole path)."""
+    stem = rom_name(name)[:-len(".tflite")]
+    if len(stem) > FLASH_STEM_MAX:
+        tag = hashlib.sha256(name.encode()).hexdigest()[:8]
+        stem = stem[-(FLASH_STEM_MAX - len(tag) - 1):].lstrip("._-") + "_" + tag
+    return "nb_" + stem + ".tflite"
 
 
 class AE3Board(PiBoard):

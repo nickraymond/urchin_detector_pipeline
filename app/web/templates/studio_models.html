@@ -1,18 +1,20 @@
 {% extends "base.html" %}
 {% block title %}Models · {{ info.name }}{% endblock %}
 {% block content %}
-{# S12 bite 1 (D135): the start of Train; mockup "Train · 1 Models" (2026-12-07). Train new and Deploy lead to
-   the engineering pages until bites 2 and 4 add their own. #}
+{# S12 bite 1 (D135); UI review 1 (Nick, 2026-12-08): training shows here, with its time left and Pause / Cancel. #}
+{% from "_job.html" import job_buttons %}
 <h1>Models</h1>
 <div class="band"><div class="hint">{{ rows | length }} model{{ "s" if rows | length != 1 }} · newest first</div>
   <div class="run"><a class="button primary" href="/p/{{ info.name }}/studio/new">Train new</a><span class="est">on this computer</span></div></div>
 {% if not rows %}<p>No model yet. <a href="/p/{{ info.name }}/studio/new">Train new</a></p>{% else %}
-<table class="data" id="studio-models"><thead><tr><th>Model</th><th>Type</th><th>Training set</th><th>Status</th><th>Built for</th><th></th></tr></thead><tbody>
+<table class="data" id="studio-models"><thead><tr><th>Model</th><th>Type</th><th>Training set</th><th>Status</th><th>Time left</th><th>Built for</th><th></th></tr></thead><tbody>
 {% for m in rows %}<tr id="{{ m.id }}">
   <td><strong>{{ m.name }}</strong><br><span class="est">{{ m.date }}</span></td>
   <td>{{ m.type }}</td><td>{{ m.set }}</td>
-  <td><span class="st {{ m.css }}">{{ m.status }}</span></td>
+  <td><span class="st {{ m.css }}">{{ m.status }}</span>{% if m.job and m.job.total %}<br><progress max="{{ m.job.total }}" value="{{ m.job.done }}"></progress>{% endif %}</td>
+  <td class="est">{{ m.left or "—" }}</td>
   <td>{{ m.built | join(" · ") if m.built else "—" }}</td>
-  <td>{% if m.deployable %}<a class="button" href="/p/{{ info.name }}/studio/deploy?model={{ m.id }}">Deploy</a>{% endif %}</td>
+  <td class="actions">{% if m.job %}{{ job_buttons(m.job, back) }}{% elif m.deployable %}<a class="button" href="/p/{{ info.name }}/studio/deploy?model={{ m.id }}">Deploy</a>{% endif %}</td>
 </tr>{% endfor %}</tbody></table>{% endif %}
+{% if active %}<script>setTimeout(() => location.reload(), 5000);</script>{% endif %}
 {% endblock %}

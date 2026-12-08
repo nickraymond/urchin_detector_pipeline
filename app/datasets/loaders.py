@@ -46,7 +46,10 @@ def object_classes(manifest: dict) -> list[dict]:
 
 
 def default_class_ids(manifest: dict) -> list[int]:
-    return [c["id"] for c in object_classes(manifest) if c["name"] in DEFAULT_CLASS_NAMES]
+    """The ReefCheck classes the version has; a version whose classes carry none of those names (one plain "urchin"
+    class, reefcheck_r1 v1) trains on all of its object classes rather than on none (D143)."""
+    objs = object_classes(manifest)
+    return [c["id"] for c in objs if c["name"] in DEFAULT_CLASS_NAMES] or [c["id"] for c in objs]
 
 
 def check_classes(manifest: dict, class_ids) -> list[int]:

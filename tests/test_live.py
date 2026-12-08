@@ -34,7 +34,7 @@ def test_a_running_job_shows_bar_sign_and_time_left_everywhere(tmp_path, monkeyp
     jobs = client.get("/jobs").text
     assert 'data-live="/live/jobs"' in jobs and "location.reload" not in jobs
     table = client.get("/live/jobs").text
-    state_cell = table.split('<b class="job-state">running</b>')[1].split("</td>")[0]
+    state_cell = table.split('runn">running</span>')[1].split("</td>")[0]   # UI review 1: a status label
     assert "/pause" in state_cell and "/cancel" in state_cell
     for page in ("/p/p/labeling", "/p/p/extract", "/", "/jobs", "/p/p"):
         assert "live.js" in client.get(page).text, page
