@@ -173,6 +173,29 @@ def test_a_one_video_dataset_is_split_by_time_and_later_versions_keep_the_frames
     assert frame(src, 0)["file"].endswith("_0.png")
 
 
+def test_a_video_added_in_a_later_version_keeps_its_time_slices(tmp_path):
+    """QE on a06fa2f: v1 = one 10-frame video, v2 adds a 3-frame video: its slices stay train / valid / test, for
+    every pair of sizes, and no old frame moves."""
+    for n1 in (1, 2, 3, 5, 10):
+        for n2 in (1, 2, 3, 4, 7, 10):
+            folder = tmp_path / f"{n1}-{n2}"
+            a = [frame("/videos/reef-25-10-01-0900-xx-A.MP4", i) for i in range(n1)]
+            b = [frame("/videos/reef-25-10-01-1000-xx-B.MP4", i) for i in range(n2)]
+            fake_export(folder, a)
+            versions.freeze(folder)
+            m1 = versions.list_versions(folder)[-1]
+            fake_export(folder, a + b)
+            versions.freeze(folder)
+            m2 = versions.list_versions(folder)[-1]
+            got = {f["file"]: f["split"] for f in m2["frames"]}
+            assert all(got[f["file"]] == f["split"] for f in m1["frames"])
+            from app.export import splits as export_splits
+            want = export_splits.by_time([{**f, "timestamp_ms": None} for f in b])
+            assert {f["file"]: got[f["file"]] for f in b} == want, (n1, n2)
+            assert all(not g["straddles"] and g["group"].endswith(f"[{g['split']}]") for g in m2["groups"])
+    assert [got[f["file"]] for f in b][-1] == "test"          # the last case: 10 + 10, the new video's end is test
+
+
 def test_a_frame_left_out_of_one_version_and_back_in_the_next_keeps_its_split(tmp_path):
     """QE PR 61 nit 3: the carry looks at every earlier version, newest first, not only the
     one before: a test group that is un-accepted for one version and comes back stays test."""

@@ -162,15 +162,11 @@ def plan(folder: Path, name: str = "", outside_keys=(), outside_dir: Path | None
     versions = list_versions(folder)
     prev = versions[-1] if versions else None
     if split_info["grouped_by"] == BY_TIME:
-        # each video split by time: a frame of an earlier version keeps its split and its group is named by that
-        # split, so a slice of the new export never drags the frames around it into test (no straddling groups)
-        old = {}
-        for v in versions:
-            old.update({f["file"]: f["split"] for f in v["frames"]})
-        for f in frames:
-            f["split"] = old.get(f["file"], f["split"])
-            f["group"] = ds_splits.group_of(f["source"], f["file"], BY_TIME, f["split"])
-    by_frame, groups = ds_splits.assign(frames, versions)
+        # each video split by time: an old frame keeps its split, a new one its video's 70 / 20 / 10 slice;
+        # nothing is dealt again (QE on a06fa2f: dealing a new video's slices as new groups moved them)
+        by_frame, groups = ds_splits.by_time(frames, versions)
+    else:
+        by_frame, groups = ds_splits.assign(frames, versions)
     for f in frames:
         f["split"] = by_frame[f["file"]]
     for i in coco["images"]:

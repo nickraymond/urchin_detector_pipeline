@@ -15,7 +15,9 @@
 </div>
 {% if rows %}<p class="rg-filters" id="owl-sort"><span class="lbl">Sort</span> {% for s in sorts %}{% if s == sort %}<b>{{ s }}</b>{% else %}<a href="?sort={{ s }}">{{ s }}</a>{% endif %}{{ " · " if not loop.last }}{% endfor %}</p>{% endif %}
 </div>
-<div data-live="/p/{{ info.name }}/live/screen?back={{ ('/p/' ~ info.name ~ '/owl') | urlencode }}">{{ job_panel(job, "/p/" ~ info.name ~ "/owl") }}</div>
+{# Nick, 2026-12-08 2:52 PM: "the review button is not working": the page reloads when OWL ends, so Review (off
+   while there was nothing to review) and the counts are those of the finished run #}
+<div data-live="/p/{{ info.name }}/live/screen?back={{ ('/p/' ~ info.name ~ '/owl') | urlencode }}" data-reload-on="done error cancelled">{{ job_panel(job, "/p/" ~ info.name ~ "/owl") }}</div>
 {% if picker %}{% include "_video_picker.html" %}{% endif %}
 {% if rows %}
 <form method="post" action="/p/{{ info.name }}/owl/include" id="owl-include">
@@ -40,7 +42,7 @@
 </form>
 <div class="band end" id="owl-review">
   <div class="run row"><a class="button primary{% if not n_review %} off{% endif %}" href="/p/{{ info.name }}/owl/boxes">Review</a>
-  <span class="est">{% if n_review %}{{ to_check }} of {{ n_review }} frames{% else %}run OWL first{% endif %}</span></div>
+  <span class="est">{% if n_review %}{{ to_check }} of {{ n_review }} frames{% elif job.active %}OWL is running: Review opens when it ends{% else %}run OWL first{% endif %}</span></div>
 </div>
 {% endif %}
 <script src="{{ static('live.js') }}"></script>

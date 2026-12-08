@@ -43,6 +43,11 @@ def test_owl_page_include_exclude_and_run_with_boxes(tmp_path, monkeypatch):
     head = client.get("/p/p/owl").text.split('id="owl-videos"')[1].split("</thead>")[0]   # Nick, 2026-12-08: one plain table
     assert [h.split(">")[-1] for h in head.split("</th>")[:-1]] == ["Use", "", "Site", "Date", "Time", "Diver", "Length", "Size"]
     assert client.get("/p/p", follow_redirects=False).headers["location"] == "/p/p/classes"   # Nick 2:37 PM: always Classes
+    # Nick 2:52 PM, "the review button is not working": the page reloads when OWL ends, so Review is on after a run
+    page = client.get("/p/p/owl").text
+    assert 'data-reload-on="done error cancelled"' in page.split('/live/screen')[1].split(">")[0]
+    review = page.split('id="owl-review"')[1].split("</a>")[0]
+    assert 'href="/p/p/owl/boxes"' in review and " off" not in review
 
 
 def test_make_frames_extracts_the_stills_with_boxes(tmp_path, monkeypatch):

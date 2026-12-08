@@ -22,6 +22,7 @@ what broke, what's next.*
 **Done:** Nick's decision card (2:20 PM): with fewer than 3 site-and-dive-date groups the export splits each video by time, first 70 % train, next 20 % valid, last 10 % test (DESIGN D145 dd). Later versions keep each old frame's split and name its group by it (no straddling). The note "scores may read a little high" is on the Dataset row and by the model's scores on Models (all scores). Evaluation treats these as no dive groups.
 **Broke/surprised us:** the first build let the straddle rule send a whole train slice to test in version 2 (7/6/7); fixed by naming groups by the kept split.
 Nick (2:37 PM): a project always opens on Classes. Run OWL on the review copy failed ("No module named 'transformers'"): the copy ran on the main checkout's .venv, which predates `transformers==5.24.1` in pyproject; it now runs on this worktree's own `uv sync --frozen` .venv (OWLv2 loads and scores there).
+QE on a06fa2f: a video added in a later version had its time slices dealt again as new groups; now nothing is dealt again when split by time (`ds_splits.by_time`). Nick (2:52 PM) "the review button is not working": Media Ingest drew Review off while OWL ran and never reloaded when it ended; the job panel now reloads the page on done/error/cancelled.
 **Next:** QE on the head.
 
 ## 2026-12-08 — Build 3 S12 — UI review 2, seventh round: simple Media Ingest, OWL in a project with frames, Dataset table (UI review 2 builder)
