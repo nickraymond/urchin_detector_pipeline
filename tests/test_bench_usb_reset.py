@@ -152,3 +152,57 @@ def test_the_steps_answer_says_usb_reset(rig, tmp_path):
     got = ag.usb_resets(agent)
     assert got["usb_reset"] is True and got["usb_resets"][0]["board"] == "AE3" and got["usb_resets"][0]["device"] == "3-1"
     assert ag.usb_resets(agent) == {}
+
+
+def _stalling_mpremote(tmp_path, answer):
+    """A fake mpremote that stalls on every second session (the Pi 5 station, 2026-12-08): the first session after a
+    USB reset ends; the next one prints `answer` (or nothing) and never ends. A reset clears the count."""
+    state = tmp_path / "stall"
+    state.mkdir()
+    (state / "n").write_text("0")
+    mp = tmp_path / "mpremote-stall"
+    mp.write_text(f'''#!{sys.executable}
+import sys, pathlib, time
+s = pathlib.Path({str(state)!r})
+n = int((s / "n").read_text())
+(s / "n").write_text(str(n + 1))
+if (s / "reset").exists():
+    (s / "reset").unlink()
+    (s / "n").write_text("1")
+    print("NB:" + {answer or '{}'!r})
+    sys.exit(0)
+if n % 2 == 1:
+    print({answer!r} and "NB:" + {answer or '{}'!r}, flush=True)
+    time.sleep(30)
+print("NB:" + {answer or '{}'!r})
+''')
+    mp.chmod(mp.stat().st_mode | stat.S_IEXEC)
+    return mp, state
+
+
+class ResetUsb(FakeUsb):
+    def __init__(self, devices, state):
+        super().__init__(devices)
+        self.state = state
+
+    def reset(self, node):
+        super().reset(node)
+        (self.state / "reset").write_text("1")
+
+
+@pytest.mark.parametrize("answer", ['{"board_type": "AE3"}', ""])
+def test_a_session_that_stalls_is_ended_its_board_reset_and_the_answer_kept(rig, tmp_path, monkeypatch, answer):
+    """D140: an exec that printed its answer and then hangs ends ANSWERED_QUIET_S later, keeps its answer and resets
+    the board's USB; one that hangs before any answer is reset and run once more."""
+    mp, state = _stalling_mpremote(tmp_path, answer)
+    usb = ResetUsb(rig["usb"].devices, state)
+    monkeypatch.setattr(ag, "USB", usb)
+    monkeypatch.setattr(ag, "ANSWERED_QUIET_S", 0.5)
+    b = rig["board"]
+    b.mpremote = str(mp)
+    t0 = __import__("time").monotonic()
+    for _ in range(4):
+        rc, out = b.exec(rig["ae3"], "print(1)", limit_s=3)
+        assert rc == 0 and ag.board_json(out) is not None, out
+    assert __import__("time").monotonic() - t0 < 12                    # stalls cost seconds, not the 60 s limit
+    assert usb.resets and set(usb.resets) == {"/dev/bus/usb/003/010"}   # only the AE3's own device

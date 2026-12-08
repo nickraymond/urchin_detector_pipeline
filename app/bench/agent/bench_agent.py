@@ -247,18 +247,29 @@ def head_tail(text, keep):
     return f"{text[:keep]}\n… [{len(text) - 2 * keep} characters cut] …\n{text[-keep:]}"
 
 
-def run_steps(argv, env, alive, cwd, limit_s=None, tail=1500):
+def run_steps(argv, env, alive, cwd, limit_s=None, tail=1500, answered_quiet_s=None):
     """Run one command, writing an alive line every ALIVE_S seconds even while it prints nothing (pip is silent
     while it downloads; dfu-util while it writes); returns (exit code, the output's tail). After `limit_s` seconds
-    the command is killed and the exit code is None."""
+    the command is killed and the exit code is None. D140: with `answered_quiet_s`, a command whose output already
+    holds a board answer (a MARK line that parses) and then prints nothing for that long is killed the same way (exit
+    code None), so a stall after the answer costs seconds, not the whole limit."""
     with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, cwd=cwd,
                           errors="replace") as p:
         out = []
         reader = threading.Thread(target=lambda: out.extend(p.stdout), daemon=True)
         reader.start()
         start = last = time.monotonic()
+        seen, quiet_since = 0, time.monotonic()
         while p.poll() is None:
             time.sleep(0.05)
+            if len(out) != seen:
+                seen, quiet_since = len(out), time.monotonic()
+            elif (answered_quiet_s is not None and time.monotonic() - quiet_since > answered_quiet_s
+                  and board_json("".join(out)) is not None):
+                p.kill()
+                p.wait()
+                reader.join(5)
+                return None, head_tail("".join(out), tail)
             if limit_s is not None and time.monotonic() - start > limit_s:
                 p.kill()
                 p.wait()
@@ -278,6 +289,7 @@ BOOT_ALT = 2                   # a read of FILESYSTEM with -R boots the firmware
 PARTITION = 0x01800000         # OMV_ROMFS_PART0_LENGTH, 24 MiB (boards/OPENMV_N6/board_config.h)
 RESTORE_FAILED = "restore_failed"
 TOOL_S = 60.0                  # one mpremote call or dfu-util listing; longer is a fault
+ANSWERED_QUIET_S = 5.0         # D140: a short question whose answer came and then 5 s of nothing has stalled
 FLASH_S = 900.0                # one 24 MiB write or read over DFU
 BACK_S = 60.0                  # the N6 answering again after a boot, or its bootloader after machine.bootloader()
 SETTLE_S = 10.0                # QE 11, card 8: an N6 that reset itself shows its bootloader ~0.5 s later and may come back
@@ -714,13 +726,28 @@ class N6:
             text = text.replace(self.serial, f"<{self.PREFIX}_dfu_serial>")
         return mask_ports(re.sub(r'serial="([^"<]*)"', lambda m: f'serial="…{m.group(1)[-4:]}"', text))
 
-    def run(self, argv, limit_s, tail=1500):
+    def run(self, argv, limit_s, tail=1500, answered_quiet_s=None):
         """One tool call; its command line, exit code and output go to stderr, which is the run's agent.log (QE 10:
         dfu-util's own words must be kept). D126: an mpremote call that finds the board's CDC path wedged (b'', "could
         not enter raw repl") while its port is still there resets that board's USB device once and runs the call once
         more; a second wedge stops."""
-        rc, out = self.call(argv, limit_s, tail)
-        if argv and argv[0] == self.mpremote and "connect" in argv and wedged(out):
+        rc, out = self.call(argv, limit_s, tail, answered_quiet_s)
+        mp = bool(argv) and argv[0] == self.mpremote and "connect" in argv
+        if mp and rc is None and "exec" in argv and board_json(out) is not None:
+            # D140 (the Pi 5 station, 2026-12-08: about every second mpremote session to the N6 and the AE3 printed its
+            # answer and then never ended; the first session after a USB reset always ended): the answer is kept, and
+            # the board's USB device is reset so the next session starts clean
+            port = argv[argv.index("connect") + 1]
+            if self.usb_reset(port, why="its exec printed its answer, then did not end (D140)"):
+                return 0, out
+            return rc, out
+        if mp and rc is None and board_json(out) is None and os.path.exists(argv[argv.index("connect") + 1]):
+            # D140: a session that stalled before any answer, with the port still there: one USB reset, one more try
+            port = argv[argv.index("connect") + 1]
+            if self.usb_reset(port, why="its session stalled with no answer (D140)"):
+                return self.call(argv, limit_s, tail, answered_quiet_s)
+            return rc, out
+        if mp and wedged(out):
             port = argv[argv.index("connect") + 1]
             if self.usb_reset(port):
                 rc, out = self.call(argv, limit_s, tail)
@@ -731,14 +758,14 @@ class N6:
                                           "reviewed card), then run the card again as a new card", usb_reset=True)
         return rc, out
 
-    def usb_reset(self, port):
+    def usb_reset(self, port, why="read b'' (USB data path wedged)"):
         """D126: reset the USB device behind `port` (this board only), log board, port, device and time, and wait for
         the port to come back. False when the port is gone (not enumerated: nothing is reset; the caller judges)."""
         dev = USB.device(port)
         if dev is None:
             return False
-        sys.stderr.write(self.masked(f"[{time.strftime('%H:%M:%S')}] D126: the {self.NAME} on {port} read b'' (USB data "
-                                     f"path wedged): USB reset of its device {dev['sys']} ({dev['node']}) only\n"))
+        sys.stderr.write(self.masked(f"[{time.strftime('%H:%M:%S')}] D126: the {self.NAME} on {port} {why}: USB reset "
+                                     f"of its device {dev['sys']} ({dev['node']}) only\n"))
         sys.stderr.flush()
         try:
             USB.reset(dev["node"])
@@ -762,9 +789,9 @@ class N6:
         sys.stderr.flush()
         return True
 
-    def call(self, argv, limit_s, tail=1500):
+    def call(self, argv, limit_s, tail=1500, answered_quiet_s=None):
         started, t0 = time.strftime("%H:%M:%S"), time.monotonic()
-        rc, out = run_steps(argv, None, self.alive, self.folder, limit_s, tail)
+        rc, out = run_steps(argv, None, self.alive, self.folder, limit_s, tail, answered_quiet_s)
         shown = [a if len(a) < 200 else a[:60] + f"… ({len(a)} chars)" for a in argv]     # scripts are long
         took = time.monotonic() - t0               # the probe (builder 5): the end time alone misled a reading
         sys.stderr.write(self.masked(f"[{time.strftime('%H:%M:%S')}] $ {' '.join(shown)}\nexit {rc} ({took:.2f} s; "
@@ -773,7 +800,8 @@ class N6:
         return rc, out
 
     def exec(self, port, code, limit_s=TOOL_S):
-        return self.run([self.mpremote, "connect", port, "exec", code], limit_s)
+        """A short question (find, info, listings): D140 ends it ANSWERED_QUIET_S after its answer if it does not end."""
+        return self.run([self.mpremote, "connect", port, "exec", code], limit_s, answered_quiet_s=ANSWERED_QUIET_S)
 
     def asks_n6(self, port):
         code, out = self.exec(port, "import omv; print('NB:' + omv.board_type())", 15)
