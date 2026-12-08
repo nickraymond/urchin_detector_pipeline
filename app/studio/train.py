@@ -12,7 +12,7 @@ from app.train import job as train_job
 from app.web import train_pages
 
 # what the user picks -> (model type key, plain name)
-CHOICES = {"boxes": ("yolox-nano-relu6-conv", "Boxes"), "outlines": ("yoloxproto-nano-conv", "Outlines")}
+CHOICES = {"boxes": ("yolox-nano-relu6-conv", "Object detection"), "outlines": ("yoloxproto-nano-conv", "Instance segmentation")}
 EPOCHS = 300                   # m2's and m3's runs (D134)
 
 
@@ -64,7 +64,7 @@ def plans(folder: Path, version: int, picked: list[str], cfg_outside=lambda: Non
     loaders' and starting's errors) with a message for the page before any model is made."""
     picked = [p for p in CHOICES if p in picked]
     if not picked:
-        raise ValueError("Pick Boxes, Outlines or both.")
+        raise ValueError("Pick object detection, instance segmentation or both.")
     manifest = next((m for m in versions.list_versions(folder) if m["number"] == version), None)
     if manifest is None:
         raise ValueError(f"Training set {version} cannot be read.")

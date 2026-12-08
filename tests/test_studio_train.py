@@ -36,7 +36,7 @@ def test_train_new_asks_two_questions_and_trains_both_one_after_the_other(page):
     assert 'value="boxes" checked' in html and 'value="outlines" checked' in html and "Train 2 models" in html
     r = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes", "outlines"]}, follow_redirects=False)
     where = r.headers["location"]
-    assert where.startswith("/p/p/studio/training?ids=m1-") and "%2Cm2-" in where
+    assert where == "/p/p/studio/models"           # UI review 1: training shows on the Models list
     ids = models.list_ids(folder)
     assert len(ids) == 2
     recs = [json.loads((models.root(folder) / m / "recipe.json").read_text()) for m in ids]
@@ -44,10 +44,10 @@ def test_train_new_asks_two_questions_and_trains_both_one_after_the_other(page):
     assert all(r["train"]["epochs"] == 2 and r["train"]["class_ids"] == [1, 3] for r in recs)
     assert all(r["train"]["start"]["kind"] == "scratch" for r in recs)     # no outside-data model to start from
     html = client.get(where).text
-    assert "Boxes 1" in html and "Outlines 1" in html and "epoch " in html and " of 2" in html
+    assert "Detection 1" in html and "Segmentation 1" in html and "Time left" in html and ">Cancel<" in html
     assert wait_for(lambda: all(len(models.read_metrics(models.root(folder) / m)) == 2 for m in ids), 60)
-    assert wait_for(lambda: client.get(where).text.count(">Done<") == 2, 30)
-    assert "Stop" not in client.get(where).text
+    assert wait_for(lambda: ">Cancel<" not in client.get(where).text, 30)
+    assert client.get("/p/p/studio/training", follow_redirects=False).headers["location"] == "/p/p/studio/models"
     for m in ids:                       # the fake trainer writes no weights; a real one writes best.pt
         (models.root(folder) / m / "checkpoints" / "best.pt").write_bytes(b"w")
     models_html = client.get("/p/p/studio/models").text
@@ -57,25 +57,26 @@ def test_train_new_asks_two_questions_and_trains_both_one_after_the_other(page):
 def test_train_new_refuses_with_a_reason_and_makes_no_model(page):
     client, folder = page
     frozen(folder)
-    for data, msg in (({"version": 1}, "Pick+Boxes"), ({"version": 9, "types": ["boxes"]}, "cannot+be+read")):
+    for data, msg in (({"version": 1}, "Pick+object+detection"), ({"version": 9, "types": ["boxes"]}, "cannot+be+read")):
         where = client.post("/p/p/studio/new", data=data, follow_redirects=False).headers["location"]
         assert msg in where, (data, where)
     assert not models.list_ids(folder)
 
 
-def test_one_type_and_stop(page, monkeypatch):
+def test_one_type_and_cancel_on_the_models_list(page, monkeypatch):
     client, folder = page
     frozen(folder)
     monkeypatch.setattr(studio_train, "EPOCHS", 500)
     where = client.post("/p/p/studio/new", data={"version": 1, "types": ["outlines"]},
                         follow_redirects=False).headers["location"]
     assert models.list_ids(folder) == ["m1-" + models.list_ids(folder)[0].split("-", 1)[1]]
-    assert "busy" not in where and "Stop" in client.get(where).text
+    assert "busy" not in where and ">Cancel<" in client.get(where).text and ">Pause<" in client.get(where).text
     assert "still+training" in client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"]},
                                            follow_redirects=False).headers["location"]
-    assert "Outlines 1" in client.get("/p/p/studio/training").text      # no list: what is training now
-    client.post("/p/p/studio/training/stop", data={"ids": models.list_ids(folder)[0]})
-    assert wait_for(lambda: "Stopped" in client.get(where).text, 30)
+    html = client.get(where).text
+    jid = html.split('action="/jobs/')[1].split("/")[0]
+    client.post(f"/jobs/{jid}/cancel", data={"back": "/p/p/studio/models"})
+    assert wait_for(lambda: ">Cancel<" not in client.get(where).text, 30)
 
 
 def test_start_is_the_newest_fitting_outside_data_model(page, monkeypatch):

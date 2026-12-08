@@ -83,7 +83,7 @@ def test_building_steps_from_the_job_and_the_fit_files(setup):
 def test_deploy_and_building_pages(setup):
     client, folder, _, mdir = setup
     html = client.get("/p/p/studio/deploy").text
-    assert "Boxes 1" in html and "OpenMV N6" in html and "Raspberry Pi Zero 2W" in html and "not timed yet" in html
+    assert "Detection 1" in html and "OpenMV N6" in html and "Raspberry Pi Zero 2W" in html and "not timed yet" in html
     assert 'href="/p/p/studio/deploy" class="on"' in html and ">Build</button>" in html
     assert f'/studio/deploy?model={mdir.name}' in client.get("/p/p/studio/models").text
     assert "Pick+a+trained+model" in client.post("/p/p/studio/deploy", data={"model": "m9"},

@@ -1,4 +1,4 @@
-"""Build 3 pages (S12): /p/<name>/studio/models, the start of Train (D135); Train new and Training (bite 2, D134).
+"""Build 3 pages (S12): /p/<name>/studio/models, the start of Train (D135); Train new (bite 2, D134; its progress is on the Models list, UI review 1).
 Deploy and Building (bite 4, D136). Later bites add the Model page and the station. `register` gets the helpers of create_app it needs."""
 
 from __future__ import annotations
@@ -7,11 +7,12 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from fastapi import Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from app.datasets import loaders
 from app.jobctl import JobError
 from app.studio import deploy as studio_deploy
+from app.studio import example as studio_example
 from app.studio import firmware as studio_firmware
 from app.studio import models as studio_models
 from app.studio import station as studio_station
@@ -27,15 +28,45 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
     def studio_models_page(request: Request, name: str):
         def work(cfg, info, conn):
             rows = studio_models.rows(info["folder"], cfg.data_dir)
-            return templates.TemplateResponse(request, "studio_models.html", {"cfg": cfg, "info": info, "rows": rows})
+            busy = training(cfg, info["folder"])
+            for r in rows:
+                r.update(studio_models.progress(r, busy.get(r["id"]), templates.env.globals["minutes"]))
+            return templates.TemplateResponse(request, "studio_models.html", {
+                "cfg": cfg, "info": info, "rows": rows, "active": bool(busy),
+                "back": f"/p/{name}/studio/models"}, headers={"Cache-Control": "no-store"})
         return with_project(request, name, work)
+
+    examples: dict = {}
+
+    def example(folder: Path):
+        """The example frame of the project's newest version, picked once per version (UI review 1)."""
+        vs = studio_train.sets(folder)
+        key = (str(folder), vs[0]["number"] if vs else None)
+        if key not in examples:
+            try:
+                examples[key] = studio_example.pick(folder)
+            except (OSError, ValueError, KeyError, loaders.DatasetError):
+                examples[key] = None
+        return examples[key]
 
     @app.get("/p/{name}/studio/new", response_class=HTMLResponse)
     def studio_new_page(request: Request, name: str, error: str = ""):
         def work(cfg, info, conn):
+            ex = example(info["folder"])
             return templates.TemplateResponse(request, "studio_new.html", {
                 "cfg": cfg, "info": info, "error": error, "sets": studio_train.sets(info["folder"]),
-                "choices": studio_train.CHOICES})
+                "choices": studio_train.CHOICES, "example": bool(ex),
+                "legend": studio_example.legend(ex) if ex else []})
+        return with_project(request, name, work)
+
+    @app.get("/p/{name}/studio/example/{kind}.jpg")
+    def studio_example_image(request: Request, name: str, kind: str):
+        def work(cfg, info, conn):
+            ex = example(info["folder"])
+            if ex is None or kind not in ("boxes", "outlines"):
+                return Response(status_code=404)
+            return Response(studio_example.render(ex, kind), media_type="image/jpeg",
+                            headers={"Cache-Control": "private, max-age=3600"})
         return with_project(request, name, work)
 
     @app.post("/p/{name}/studio/new")
@@ -48,66 +79,32 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             def back(problem: str):
                 return RedirectResponse(f"/p/{name}/studio/new?" + urlencode({"error": problem}), status_code=303)
             if job_view(jc.latest("train", str(folder))).get("state") in BUSY:
-                return back("A model is still training. Wait for it, or stop it on the Training page.")
+                return back("A model is still training. Wait for it, or cancel it on the Models list.")
             try:
                 planned = studio_train.plans(folder, version, picked, lambda: cfg.outside_data_dir)
                 for _, recipe in planned:          # refused before any model exists
                     train_job.tool_python(recipe["train"]["trainer"], cfg.tools_dir)
             except (loaders.DatasetError, starting.StartError, models.ModelError, ValueError) as e:
                 return back(str(e))
-            made = []
             for key, recipe in planned:
                 mdir = models.create(folder, key, recipe)
                 jc.submit("train", {"model_dir": str(mdir), "trainer": recipe["train"]["trainer"],
                                     "tools_dir": str(cfg.tools_dir)}, project=str(folder))
-                made.append(mdir.name)
-            return RedirectResponse(f"/p/{name}/studio/training?" + urlencode({"ids": ",".join(made)}),
-                                    status_code=303)
+            return RedirectResponse(f"/p/{name}/studio/models", status_code=303)    # the new rows show at the top
         return with_project(request, name, work)
 
-    def training_rows(cfg, folder: Path, ids: list[str]) -> list[dict]:
-        """One row per model: plain name, step (Queued / Train / Done / Stopped / Failed), epochs, job id."""
+    def training(cfg, folder: Path) -> dict:
+        """UI review 1 (Nick, 2026-12-08): training shows on the Models list, not a page of its own. For each model
+        whose newest train job is not finished: the job as pages show it (state, buttons, time left)."""
         jobs = {}
         for j in reversed(jobctl(cfg).list()):       # oldest first, so the newest job of a model wins
             if j["kind"] == "train" and j.get("project") == str(folder) and not j["params"].get("estimate"):
                 jobs[Path(j["params"].get("model_dir", "")).name] = j
-        if not ids:                                    # no list given: every model still training
-            ids = [m for m, j in jobs.items() if j["state"] in BUSY]
-        names = {r["id"]: r for r in studio_models.rows(folder)}
-        out = []
-        for mid in ids:
-            if mid not in names:
-                continue
-            job = jobs.get(mid) or {}
-            state = job.get("state", "")
-            epochs = int(models.read_recipe(models.root(folder) / mid)["train"]["epochs"])
-            done = len(models.read_metrics(models.root(folder) / mid))
-            step, css = {"running": ("Train", "runn"), "pausing": ("Train", "runn"),
-                         "done": ("Done", "done"), "failed": ("Failed", ""), "cancelled": ("Stopped", "")
-                         }.get(state, ("Queued", ""))
-            out.append({"id": mid, "name": names[mid]["name"], "step": step, "css": css, "done": done,
-                        "epochs": epochs, "percent": round(100 * done / epochs) if epochs else 0,
-                        "job": job.get("id"), "active": state in BUSY})
-        return out
+        return {mid: job_view(j) for mid, j in jobs.items() if j["state"] in BUSY}
 
-    @app.get("/p/{name}/studio/training", response_class=HTMLResponse)
-    def studio_training_page(request: Request, name: str, ids: str = ""):
-        def work(cfg, info, conn):
-            rows = training_rows(cfg, info["folder"], [i for i in ids.split(",") if i])
-            return templates.TemplateResponse(request, "studio_training.html", {
-                "cfg": cfg, "info": info, "rows": rows, "ids": ",".join(r["id"] for r in rows),
-                "active": any(r["active"] for r in rows)}, headers={"Cache-Control": "no-store"})
-        return with_project(request, name, work)
-
-    @app.post("/p/{name}/studio/training/stop")
-    def studio_training_stop(request: Request, name: str, ids: str = Form("")):
-        def work(cfg, info, conn):
-            jc = jobctl(cfg)
-            for r in training_rows(cfg, info["folder"], [i for i in ids.split(",") if i]):
-                if r["active"] and r["job"]:
-                    jc.cancel(r["job"])
-            return RedirectResponse(f"/p/{name}/studio/training?" + urlencode({"ids": ids}), status_code=303)
-        return with_project(request, name, work)
+    @app.get("/p/{name}/studio/training")
+    def studio_training_page(request: Request, name: str):
+        return RedirectResponse(f"/p/{name}/studio/models", status_code=303)     # the old page's links still land
 
     @app.get("/p/{name}/studio/deploy", response_class=HTMLResponse)
     def studio_deploy_page(request: Request, name: str, model: str = "", error: str = ""):

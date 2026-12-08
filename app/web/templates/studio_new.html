@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Train new · {{ info.name }}{% endblock %}
 {% block content %}
-{# S12 bite 2 (D134): mockup "Train · 2 Train new" (2026-12-07). Two questions; the recipe is fixed. #}
+{# S12 bite 2 (D134); UI review 1 (Nick, 2026-12-08): the model type is a picture tile, not a check box. #}
 <h1>Train new</h1>
 {% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
 {% if not sets %}<p>No training set yet. <a href="/p/{{ info.name }}/datasets">Dataset</a></p>{% else %}
@@ -9,15 +9,32 @@
   <section><h2>1 · Training set</h2>
     <select name="version">{% for s in sets %}<option value="{{ s.number }}">{{ s.label }}</option>{% endfor %}</select>
   </section>
-  <section><h2>2 · Model types</h2>
-    {% for key, c in choices.items() %}<label class="choice"><input type="checkbox" name="types" value="{{ key }}" checked> {{ c[1] }}</label>
-    {% endfor %}
+  <section><h2>2 · Model type</h2>
+    <div class="type-tiles">
+    {% for key, c in choices.items() %}<label class="type-tile">
+      <input type="checkbox" name="types" value="{{ key }}" checked>
+      {% if example %}<img src="/p/{{ info.name }}/studio/example/{{ key }}.jpg" alt="" width="480" height="288">
+      {% else %}<svg viewBox="0 0 160 96" aria-hidden="true">
+        <rect width="160" height="96" fill="#eef4f6"/>
+        <path d="M0 78 Q40 66 80 74 T160 70 V96 H0Z" fill="#d9e3e6"/>
+        {% for cx, cy, r in ((48, 52, 15), (104, 44, 12)) %}
+        <circle cx="{{ cx }}" cy="{{ cy }}" r="{{ r }}" fill="#3b1f6b"/>
+        {% for a in range(0, 360, 30) %}<line x1="{{ cx }}" y1="{{ cy }}" x2="{{ cx + (r + 7) * cos(a) }}" y2="{{ cy + (r + 7) * sin(a) }}" stroke="#3b1f6b" stroke-width="1.5"/>{% endfor %}
+        {% if key == "boxes" %}<rect x="{{ cx - r - 9 }}" y="{{ cy - r - 9 }}" width="{{ 2 * r + 18 }}" height="{{ 2 * r + 18 }}" fill="none" stroke="#e0218a" stroke-width="2.5"/>
+        {% else %}<circle cx="{{ cx }}" cy="{{ cy }}" r="{{ r + 2 }}" fill="#e0218a" fill-opacity=".35" stroke="#e0218a" stroke-width="2.5"/>{% endif %}
+        {% endfor %}
+      </svg>{% endif %}
+      <span class="type-name">{{ c[1] }}</span>
+      <span class="est">{{ "boxes · fastest" if key == "boxes" else "outlines · sizes" }}</span>
+    </label>{% endfor %}
+    </div>
+    {% if legend %}<p class="cls">{% for c in legend %}<span><i style="background:{{ c.colour }}"></i>{{ c.name }}</span>{% endfor %}</p>{% endif %}
   </section>
   <div class="band"><div class="hint">one after the other</div>
     <div class="run"><button class="primary" type="submit" id="train-go">Train {{ choices | length }} models</button><span class="est">on this computer</span></div></div>
 </form>
 <script>
-(function () {  // the button counts the ticked types
+(function () {  // the button counts the picked types
   const f = document.getElementById("studio-new"), b = document.getElementById("train-go");
   f.addEventListener("change", () => {
     const n = f.querySelectorAll('input[name="types"]:checked').length;

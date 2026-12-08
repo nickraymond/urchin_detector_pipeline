@@ -95,7 +95,7 @@ def test_install_runs_the_fixed_card_then_reads_the_checks(site):
         "board": {"a.jpg": [box], "b.jpg": []}, "laptop_int8": {"a.jpg": [box], "b.jpg": []}}}}}))
     html = client.get(where).text
     assert "OpenMV N6 passed" in html and "2 of 2 test frames" in html and ">Done</a>" in html
-    assert "Loading onto untested firmware" in html and "Mark firmware as working for Boxes" in html
+    assert "Loading onto untested firmware" in html and "Mark firmware as working for Object detection" in html
     run = json.loads((folder_run / "run.json").read_text())        # a board that reports its firmware
     run["board_info"] = {"openmv": "5.0.1", "firmware": "3.4.0; MicroPython v1.28.0-64 on 2026-09-05"}
     (folder_run / "run.json").write_text(json.dumps(run))

@@ -1,12 +1,14 @@
 """S12 bite 1: the Models list in plain words (D135, D134). One row per model, newest first, from listing.rows:
-a name a person can say ("Boxes 2"), the type in words, the training set, a status and the devices it is built for.
-Only Boxes (YOLOX detector) and Outlines (YOLOX + prototype masks) can be deployed in this MVP (SPEC Q37)."""
+a name a person can say ("Detection 2"), the type in words, the training set, a status and the devices it is built for.
+Only object detection (YOLOX) and instance segmentation (YOLOX + prototype masks) can be deployed in this MVP (SPEC Q37)."""
 
 from __future__ import annotations
 
 from app.evaluate import listing
 
-TYPES = {"detector": "Boxes", "instance": "Outlines", "segmenter": "Areas"}
+# Nick, 2026-12-08 (UI review 1): the industry's names for the types; a model's own name is short ("Detection 2")
+TYPES = {"detector": "Object detection", "instance": "Instance segmentation", "segmenter": "Semantic segmentation"}
+NAMES = {"detector": "Detection", "instance": "Segmentation", "segmenter": "Areas"}
 DEPLOYABLE = {("detector", "yolox"), ("instance", "yoloxproto")}     # D134: the two families proven on all 3 boards
 DEVICES = {"pi": "Raspberry Pi Zero 2W", "n6": "OpenMV N6", "ae3": "OpenMV AE3"}   # SPEC Q39: plain names
 SHORT = {"pi": "Pi Zero 2W", "n6": "N6", "ae3": "AE3"}
@@ -33,7 +35,7 @@ def rows(folder, data_dir=None) -> list[dict]:
     counts: dict[str, int] = {}
     names: dict[str, str] = {}
     for r in reversed(raw):
-        kind = TYPES.get(r.get("kind", ""), "Model")
+        kind = NAMES.get(r.get("kind", ""), "Model")
         counts[kind] = counts.get(kind, 0) + 1
         names[r["id"]] = f"{kind} {counts[kind]}"
     out = []
@@ -50,3 +52,20 @@ def rows(folder, data_dir=None) -> list[dict]:
             "date": (r.get("date") or "")[:10], "status": label, "css": css, "built": built,
             "deployable": label == "Trained" and (r.get("kind"), family(r)) in DEPLOYABLE})
     return out
+
+
+def progress(row: dict, job: dict | None, minutes) -> dict:
+    """UI review 1 (Nick, 2026-12-08): a training model's row on the Models list: status (Queued, Training n %,
+    Paused n %), its time left in the page's form ("~12 min"), and its job for Pause / Resume / Cancel."""
+    if not job:
+        return {"job": None, "left": ""}
+    pct = round(job.get("percent") or 0)
+    state = job["state"]
+    if state in ("running", "pausing"):
+        label, css = f"Training {pct} %", "runn"
+        left = f"~{minutes(job['eta_s'])}" if job.get("eta_s") else "estimating"
+    elif state in ("paused", "interrupted"):
+        label, css, left = f"Paused {pct} %", "", "paused"
+    else:
+        label, css, left = "Queued", "", "waiting"
+    return {"job": job, "status": label, "css": css, "left": left, "deployable": False}
