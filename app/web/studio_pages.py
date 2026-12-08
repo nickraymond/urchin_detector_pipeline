@@ -1,5 +1,5 @@
 """Build 3 pages (S12): /p/<name>/studio/models, the start of Train (D135); Train new and Training (bite 2, D134).
-Later bites add the Model page and Deploy. `register` gets the helpers of create_app it needs."""
+Deploy and Building (bite 4, D136). Later bites add the Model page and the station. `register` gets the helpers of create_app it needs."""
 
 from __future__ import annotations
 
@@ -10,6 +10,8 @@ from fastapi import Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.datasets import loaders
+from app.jobctl import JobError
+from app.studio import deploy as studio_deploy
 from app.studio import models as studio_models
 from app.studio import train as studio_train
 from app.train import job as train_job
@@ -103,4 +105,61 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                 if r["active"] and r["job"]:
                     jc.cancel(r["job"])
             return RedirectResponse(f"/p/{name}/studio/training?" + urlencode({"ids": ids}), status_code=303)
+        return with_project(request, name, work)
+
+    @app.get("/p/{name}/studio/deploy", response_class=HTMLResponse)
+    def studio_deploy_page(request: Request, name: str, model: str = "", error: str = ""):
+        def work(cfg, info, conn):
+            folder = info["folder"]
+            choices = [r for r in studio_models.rows(folder) if r["deployable"]]
+            picked = next((r for r in choices if r["id"] == model), choices[0] if choices else None)
+            ms = studio_deploy.speeds(folder, picked["id"], cfg.bench_dirs) if picked else {}
+            return templates.TemplateResponse(request, "studio_deploy.html", {
+                "cfg": cfg, "info": info, "error": error, "choices": choices, "picked": picked,
+                "devices": [{"key": d, "name": n, "ms": ms.get(d)} for d, n in studio_models.DEVICES.items()],
+                "px": studio_deploy.PX})
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/studio/deploy")
+    async def studio_deploy_run(request: Request, name: str, model: str = Form("")):
+        devices = (await request.form()).getlist("devices")
+
+        def work(cfg, info, conn):
+            folder = info["folder"]
+            if model not in {r["id"] for r in studio_models.rows(folder) if r["deployable"]}:
+                return RedirectResponse(f"/p/{name}/studio/deploy?" + urlencode(
+                    {"error": "Pick a trained model."}), status_code=303)
+            try:
+                studio_deploy.submit(jobctl(cfg), cfg, folder, model, devices)
+            except (JobError, models.ModelError) as e:
+                return RedirectResponse(f"/p/{name}/studio/deploy?" + urlencode(
+                    {"model": model, "error": str(e)}), status_code=303)
+            return RedirectResponse(f"/p/{name}/studio/building?" + urlencode(
+                {"model": model, "devices": ",".join(d for d in studio_models.DEVICES if d in devices)}),
+                status_code=303)
+        return with_project(request, name, work)
+
+    @app.get("/p/{name}/studio/building", response_class=HTMLResponse)
+    def studio_building_page(request: Request, name: str, model: str = "", devices: str = ""):
+        def work(cfg, info, conn):
+            folder = info["folder"]
+            row = next((r for r in studio_models.rows(folder) if r["id"] == model), None)
+            if row is None:
+                return RedirectResponse(f"/p/{name}/studio/models", status_code=303)
+            rows = studio_deploy.building(jobctl(cfg), folder, model, [d for d in devices.split(",") if d])
+            return templates.TemplateResponse(request, "studio_building.html", {
+                "cfg": cfg, "info": info, "model": row, "rows": rows, "devices": devices,
+                "active": any(r["active"] for r in rows), "built": [r for r in rows if r["step"] == "Built"]},
+                headers={"Cache-Control": "no-store"})
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/studio/building/stop")
+    def studio_building_stop(request: Request, name: str, model: str = Form(""), devices: str = Form("")):
+        def work(cfg, info, conn):
+            jc = jobctl(cfg)
+            for r in studio_deploy.building(jc, info["folder"], model, [d for d in devices.split(",") if d]):
+                if r["active"] and r["job"]:
+                    jc.cancel(r["job"])
+            return RedirectResponse(f"/p/{name}/studio/building?" + urlencode({"model": model, "devices": devices}),
+                                    status_code=303)
         return with_project(request, name, work)

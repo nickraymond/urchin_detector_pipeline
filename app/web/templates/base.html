@@ -21,7 +21,9 @@
   {% endfor %}
   {# Build 3 (D135): Dataset, Train and Deploy follow the labeling steps; the engineering pages sit under Advanced #}
   <a href="/p/{{ _proj }}/datasets" {% if "/datasets" in _p %}class="on"{% endif %}><b>05</b>Dataset</a>
-  <a href="/p/{{ _proj }}/studio/models" {% if "/studio/" in _p %}class="on"{% endif %}><b>06</b>Train</a>
+  {% set _deploy = "/studio/deploy" in _p or "/studio/building" in _p or "/studio/station" in _p %}
+  <a href="/p/{{ _proj }}/studio/models" {% if "/studio/" in _p and not _deploy %}class="on"{% endif %}><b>06</b>Train</a>
+  <a href="/p/{{ _proj }}/studio/deploy" {% if _deploy %}class="on"{% endif %}><b>07</b>Deploy</a>
   <div class="grp">Advanced</div>
   <a href="/p/{{ _proj }}/train"><b>·</b>Train (all settings)</a><a href="/p/{{ _proj }}/models"><b>·</b>Models (all scores)</a>
   <div class="grp">Workspace</div>

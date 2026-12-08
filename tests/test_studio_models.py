@@ -26,7 +26,7 @@ def model(folder, hint, kind="detector", family="yolox", best=True, epochs=300, 
 
 
 def test_rows_name_type_status_and_devices_in_plain_words(tmp_path):
-    client, folder = make_project(tmp_path, 1)
+    _, folder = make_project(tmp_path, 1)
     model(folder, "a", fits=[("pi", True), ("n6", True), ("ae3", False)])
     model(folder, "b", kind="instance", family="yoloxproto")
     model(folder, "c", best=False, epochs=300, done=120)

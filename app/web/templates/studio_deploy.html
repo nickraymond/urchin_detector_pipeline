@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Deploy · {{ info.name }}{% endblock %}
+{% block content %}
+{# S12 bite 4 (D136): mockup "Deploy · 1 Choose" (2026-12-07). Two questions; builds on this computer. #}
+<h1>Deploy</h1>
+{% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
+{% if not choices %}<p>No trained model to deploy yet. <a href="/p/{{ info.name }}/studio/new">Train new</a></p>{% else %}
+<form method="get" action="/p/{{ info.name }}/studio/deploy" id="pick-model">
+  <section><h2>1 · Model</h2>
+    <select name="model" onchange="this.form.submit()">{% for m in choices %}<option value="{{ m.id }}"{% if m.id == picked.id %} selected{% endif %}>{{ m.name }} · {{ m.type }} · {{ m.date }}</option>{% endfor %}</select>
+  </section>
+</form>
+<form method="post" action="/p/{{ info.name }}/studio/deploy" id="studio-deploy">
+  <input type="hidden" name="model" value="{{ picked.id }}">
+  <section><h2>2 · Devices</h2>
+    <table class="data" id="deploy-devices"><tbody>
+    {% for d in devices %}<tr><td><label class="choice"><input type="checkbox" name="devices" value="{{ d.key }}" checked> {{ d.name }}</label></td>
+      <td class="est">{% if d.ms %}{{ "%.1f" | format(d.ms) }} ms per tile{% else %}not timed yet{% endif %}</td></tr>
+    {% endfor %}</tbody></table>
+    <p class="est">{{ px }} px tiles · measured on the bench</p>
+  </section>
+  <div class="band"><div class="hint"></div>
+    <div class="run"><button class="primary" type="submit" id="deploy-go">Build</button><span class="est">on this computer</span></div></div>
+</form>
+{% endif %}
+{% endblock %}
