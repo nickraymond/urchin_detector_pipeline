@@ -68,10 +68,10 @@ def test_look_says_found_or_why_not(site):
 def test_install_runs_the_fixed_card_then_reads_the_checks(site):
     client, folder, cfg, mdir = site
     html = client.get("/p/p/studio/deploy?device=n6").text          # UI review 2: Install is in the Deploy row
-    assert "Not built" in html and ">Install</button>" not in html
+    assert "Not built" in html and 'data-built="0"' in html          # Install counts only built ticks
     board_file = built(folder, mdir)
     html = client.get("/p/p/studio/deploy?device=n6").text
-    assert ">Built<" in html and ">Install</button>" in html
+    assert ">Built<" in html and 'id="install-go"' in html and 'data-built="1"' in html
     back = client.post("/p/p/studio/station/install", data={"model": mdir.name, "device": "n6"},
                        follow_redirects=False).headers["location"]
     assert back.startswith("/p/p/studio/deploy?") and "device=n6" in back and "error" not in back
@@ -154,3 +154,26 @@ def test_same_results_forgives_only_boxes_at_the_threshold():
     assert same([box + [0.9]], [box + [0.9], other + [t + 0.02]]) == (1, 1)                       # missed, near
     assert same([box + [0.9], other + [0.6]], [box + [0.9]]) == (0, 1)                            # extra, clear
     assert same([box + [0.9]], [box + [0.9], other + [0.6]]) == (0, 1)                            # missed, clear
+
+
+def test_install_puts_every_ticked_model_on_one_card_and_only_the_newest_counts(site):
+    """QE on PR 290: an install builds the board's image from OpenMV's files plus ours, so the ticked models go on
+    one card together, and only the device's newest install is what the board last ran."""
+    client, folder, cfg, mdir = site
+    other = trained_model(folder)
+    built(folder, mdir)
+    built(folder, other)
+    back = client.post("/p/p/studio/station/install", data={"models": [mdir.name, other.name], "device": "n6"},
+                       follow_redirects=False).headers["location"]
+    assert "error" not in back
+    line = station.newest(folder, "n6")
+    assert station.line_models(line) == [mdir.name, other.name]
+    from app.bench import card as cards
+    c = cards.load(cfg.data_dir, line["card"])
+    assert len(c["models"]) == 2 and {m["path"] for m in c["models"]} == {
+        str(built(folder, m).resolve()) for m in (mdir, other)}
+    assert station.latest(folder, other.name, "n6") is line or station.latest(folder, other.name, "n6") == line
+    station.start(cfg, client.app.state.jobctl(cfg), folder, [mdir.name], "n6")      # the next install: mdir alone
+    assert station.line_models(station.newest(folder, "n6")) == [mdir.name]
+    html = client.get("/p/p/studio/deploy?device=n6").text
+    assert html.count(">Checks</a>") == 1 and "Install on OpenMV N6" in html and 'data-vendor="' in html

@@ -23,7 +23,7 @@
   {% for m in s.rows %}<tr id="{{ m.id }}"{% if m.best %} class="best"{% endif %}>
     <td><strong>{{ m.name }}</strong>{% if m.best %} <span class="st best">Best</span>{% endif %}<br><span class="est">{{ m.date or "no date" }}</span></td>
     {% set sc = m.scores %}
-    <td class="num">{% if m.scoring %}<span class="st runn">Scoring</span>{% elif s.kind == "instance" %}{{ score(sc.mask_map50, sc.mask_map50_ci) }} {{ delta(m.delta) }}{% else %}{{ score(sc.map50, sc.map50_ci) }} {{ delta(m.delta) }}{% endif %}</td>
+    <td class="num">{% if m.scoring %}<span class="st runn">Scoring</span>{% elif s.kind == "instance" %}{{ score(sc.mask_map50, sc.mask_map50_ci, why=notes.get(m.id, "")) }} {{ delta(m.delta) }}{% else %}{{ score(sc.map50, sc.map50_ci, why=notes.get(m.id, "")) }} {{ delta(m.delta) }}{% endif %}</td>
     <td class="num">{{ score(sc.precision, whisker=false) }}</td><td class="num">{{ score(sc.recall, whisker=false) }}</td>
     <td>{{ m.set }}{% if m.start != "—" %}<br><span class="est{{ ' warn-text' if m.start == 'scratch' }}">{{ "from scratch" if m.start == "scratch" else m.start ~ " start" }}</span>{% endif %}</td>
     <td>{% for d in m.devices %}<span class="dev{{ ' on' if d.installed }}" title="{{ 'installed: every check passed' if d.installed else 'built, not installed' }}">{{ d.name }}{{ " ✓" if d.installed }}</span>{% else %}<span class="est">—</span>{% endfor %}</td>

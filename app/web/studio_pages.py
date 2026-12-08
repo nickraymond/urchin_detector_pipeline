@@ -10,6 +10,7 @@ from fastapi import Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from app.datasets import loaders
+from app.fit import table as fit_table
 from app.jobctl import JobError
 from app.studio import deploy as studio_deploy
 from app.studio import example as studio_example
@@ -38,7 +39,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             secs = studio_train.estimate(folder, list(studio_train.CHOICES))
             return templates.TemplateResponse(request, "studio_models.html", {
                 "cfg": cfg, "info": info, "total": len(rows), "sort": sort, "stopped": bool(stopped),
-                "sections": studio_models.sections(rows, sort, bool(stopped)),
+                "sections": studio_models.sections(rows, sort, bool(stopped)), "notes": studio_score.notes(jc, folder, rows),
                 "test_frames": next((r["scores"].get("frames") for r in rows if r["scores"].get("frames")), None),
                 "train_est": f"both types · ~{templates.env.globals['minutes'](secs)}" if secs else "",
                 "active": any(j["state"] in BUSY for j in busy.values()) or any(r.get("scoring") for r in rows),
@@ -53,18 +54,14 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             r["scoring"] = r["id"] in busy and not r["scores"]
 
     def installed_on(cfg, jc, folder: Path) -> dict[str, set[str]]:
-        """model id -> short names of the devices whose latest install of it passed every check (D132)."""
-        latest: dict = {}
-        for line in studio_station.installs(folder):
-            latest[(line["model"], line["device"])] = line
+        """model id -> short names of the devices whose newest install held it and passed every check for it (D132;
+        QE on PR 290: an install replaces the one before, so only the newest install of a device counts)."""
         out: dict[str, set[str]] = {}
-        for (mid, dev), line in latest.items():
-            try:
-                done = studio_station.checks(cfg, jc, line)["step"] == "Done"
-            except (OSError, ValueError, KeyError):
-                done = False
-            if done:
-                out.setdefault(mid, set()).add(studio_models.SHORT.get(dev, dev))
+        for dev in studio_station.CAMERAS:
+            line = studio_station.newest(folder, dev)
+            for mid in studio_station.line_models(line) if line else []:
+                if (install_state(cfg, jc, folder, mid, dev) or {}).get("step") == "Done":
+                    out.setdefault(mid, set()).add(studio_models.SHORT.get(dev, dev))
         return out
 
     examples: dict = {}
@@ -159,11 +156,12 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
         return f"/p/{name}/studio/deploy" + ("?" + urlencode(q) if q else "")
 
     def install_state(cfg, jc, folder: Path, model_id: str, device: str) -> dict | None:
-        line = studio_station.latest(folder, model_id, device) if device in studio_station.CAMERAS else None
-        if line is None:
+        """The model's checks in the device's newest install, or None when that install did not hold it."""
+        line = studio_station.newest(folder, device) if device in studio_station.CAMERAS else None
+        if line is None or model_id not in studio_station.line_models(line):
             return None
         try:
-            return studio_station.checks(cfg, jc, line)
+            return studio_station.checks(cfg, jc, line, model_id)
         except (OSError, ValueError, KeyError) as e:
             return {"step": "Failed", "rows": [], "error": str(e)}
 
@@ -195,6 +193,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                 "cfg": cfg, "info": info, "error": error, "device": device_, "devices": studio_models.DEVICES,
                 "sections": studio_models.sections(rows, sort), "sort": sort, "rows": rows,
                 "limit": size["_limit"], "station": device_ in studio_station.CAMERAS,
+                "vendor": fit_table.VENDOR_BYTES.get(device_, 0), "notes": studio_score.notes(jc, folder, rows),
                 "build_est": f"~{mins(typical)} each" if typical else "",
                 "built_on": {d: sum(1 for r in rows if studio_models.SHORT[d] in r["built"])      # the rows the tab shows
                              for d in studio_models.DEVICES},
@@ -234,10 +233,19 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                                 status_code=303)
 
     @app.post("/p/{name}/studio/station/install")
-    def studio_station_install(request: Request, name: str, model: str = Form(""), device: str = Form("")):
+    async def studio_station_install(request: Request, name: str, device: str = Form("")):
+        form = await request.form()
+        picked = [m for m in form.getlist("models") or [form.get("model", "")] if m]
+
         def work(cfg, info, conn):
+            folder = info["folder"]
+            built = {r["id"] for r in model_rows(cfg, folder) if r["deployable"]
+                     and studio_models.SHORT.get(device) in r["built"]}
+            todo = [m for m in picked if m in built]       # ticked but not built: the Build button's work, not this one's
+            if not todo and picked:
+                todo = picked[:1]                           # so the station names why (not built yet)
             try:
-                studio_station.start(cfg, jobctl(cfg), info["folder"], model, device)
+                studio_station.start(cfg, jobctl(cfg), folder, todo, device)
             except (studio_station.StationError, JobError, models.ModelError) as e:
                 return RedirectResponse(deploy_url(name, device, error=str(e)), status_code=303)
             return RedirectResponse(deploy_url(name, device), status_code=303)     # the checks show in the row
@@ -251,8 +259,10 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             line = studio_station.latest(folder, model, device) if row else None
             if line is None:
                 return RedirectResponse(deploy_url(name, device), status_code=303)
-            state = studio_station.checks(cfg, jobctl(cfg), line)
+            state = studio_station.checks(cfg, jobctl(cfg), line, model)
+            names = studio_models.names(folder)
             return templates.TemplateResponse(request, "studio_install.html", {
+                "with": [names.get(m, m) for m in studio_station.line_models(line) if m != model],
                 "cfg": cfg, "info": info, "model": row, "device": device,
                 "device_name": studio_models.DEVICES.get(device, device), "state": state, "line": line},
                 headers={"Cache-Control": "no-store"})
@@ -266,11 +276,12 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             line = studio_station.latest(info["folder"], model, device)
             if line is None:
                 return RedirectResponse(back, status_code=303)
-            state = studio_station.checks(cfg, jobctl(cfg), line)
+            state = studio_station.checks(cfg, jobctl(cfg), line, model)
             run = studio_station.run_info(cfg, line)
             if state["step"] == "Done" and run.get("board_info"):
                 try:
-                    studio_firmware.mark(cfg.data_dir, device, run["board_info"], line.get("model_type", ""),
+                    studio_firmware.mark(cfg.data_dir, device, run["board_info"],
+                                         (line.get("model_types") or {}).get(model) or line.get("model_type", ""),
                                          f"install {line['run_id']} ({model}): every check passed")
                 except ValueError as e:
                     return RedirectResponse(f"/p/{name}/studio/station?" + urlencode(

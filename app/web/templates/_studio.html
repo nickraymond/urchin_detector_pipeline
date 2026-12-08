@@ -12,8 +12,8 @@
 {%- endmacro %}
 
 {# A score: the value, and half its 95 % interval as "±0.07" (the title has the interval itself). #}
-{% macro score(v, ci=none, whisker=true) -%}
-{% if v is none or v is undefined %}<span class="est">—</span>{% else -%}
+{% macro score(v, ci=none, whisker=true, why="") -%}
+{% if v is none or v is undefined %}<span class="est"{% if why %} title="{{ why }}"{% endif %}>—</span>{% else -%}
 <span class="score"{% if ci %} title="95 % interval {{ '%.2f' | format(ci[0]) }}–{{ '%.2f' | format(ci[1]) }}"{% endif %}>{{ "%.2f" | format(v) }}</span>
 {%- if ci and whisker %}<span class="pm">±{{ "%.2f" | format((ci[1] - ci[0]) / 2) }}</span>{% endif %}
 {%- endif %}

@@ -4,7 +4,7 @@
 {# S13 bites 6-7 (D132): mockups "Deploy · 6 Testing" and "Deploy · 7 Green check" (2026-12-07). #}
 {% set done = state.step == "Done" %}
 <h1>{% if done %}<span class="st done">✓</span> {{ device_name }} passed{% else %}Install{% endif %}</h1>
-<div class="band"><div class="hint">{{ model.name }} · {{ device_name }} · {{ state.step }}</div>
+<div class="band"><div class="hint">{{ model.name }} · {{ device_name }} · {{ state.step }}{% if with %}<br><span class="est">installed together with {{ with | join(", ") }}</span>{% endif %}</div>
   <div class="run">{% if done %}<a class="button primary" href="/p/{{ info.name }}/studio/deploy?device={{ device }}">Done</a>{% endif %}</div></div>
 {% if state.firmware and state.firmware.status != "compatible" %}<p id="firmware"><span class="st">Loading onto untested firmware</span> <span class="est">{{ state.firmware.label }}</span></p>{% endif %}
 {% if state.error %}<section class="problem"><p>{{ state.error }}</p></section>{% endif %}

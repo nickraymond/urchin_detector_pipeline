@@ -44,3 +44,27 @@ def queue(cfg, jc, folder: Path, rows: list[dict]) -> str:
             continue
         return r["id"]
     return ""
+
+
+def notes(jc, folder: Path, rows: list[dict]) -> dict[str, str]:
+    """model id -> why it has no score yet (QE on PR 290: a bare "—" said nothing), for the "—" cell's tooltip."""
+    last = {}
+    for j in reversed(_evals(jc, folder)):
+        last[j["params"].get("model_id")] = j
+    out = {}
+    for r in rows:
+        if r.get("scores"):
+            continue
+        j = last.get(r["id"])
+        if r["status"] != "Trained":
+            out[r["id"]] = "Scored when training finishes."
+        elif not r.get("deployable"):
+            out[r["id"]] = "Not scored here: score it on Advanced › Models."
+        elif j and j["state"] in GAVE_UP:
+            out[r["id"]] = (f"Scoring {j['state']}" + (f": {j.get('error')}" if j.get("error") else "") +
+                            ". It is not tried again by itself: run Evaluate on Advanced › Models.")
+        elif j and j["state"] == "done":
+            out[r["id"]] = "Its last score was of older weights or another test set: run Evaluate on Advanced › Models."
+        else:
+            out[r["id"]] = "Waiting its turn: models are scored one at a time, newest first."
+    return out

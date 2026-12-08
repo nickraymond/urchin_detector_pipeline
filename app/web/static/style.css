@@ -528,3 +528,5 @@ table.studio-models, table.deploy-models { table-layout: fixed; }
 table.studio-models td, table.deploy-models td { overflow-wrap: anywhere; }
 details.limits-fold { margin-top: 24px; }
 details.limits-fold > summary { cursor: pointer; font-family: var(--mono, monospace); text-transform: uppercase; letter-spacing: .08em; font-size: 12px; }
+.space-bar i.vendor { background: #c9c9ce; }
+.band .run button { white-space: nowrap; }
