@@ -90,3 +90,12 @@ def test_start_is_the_newest_fitting_outside_data_model(page, monkeypatch):
     assert studio_train._start(folder, recipe, "yoloxproto-nano-conv") == "m12-c"
     assert studio_train._start(folder, {"arch": {"family": "fake", "size": "tiny", "variant": ""}},
                                "yolox-nano-relu6-conv") == ""            # BOXES has no pretrained start here
+
+
+def test_a_set_with_a_plain_urchin_class_counts_its_urchins(tmp_path, monkeypatch):
+    from app.studio import train
+    m = {"number": 1, "classes": [{"id": 0, "name": "unknown", "kind": "area"}, {"id": 1, "name": "urchin", "kind": "object"}],
+         "counts": {"frames": {"train": 95, "valid": 28, "test": 13},
+                    "classes": [{"id": 1, "name": "urchin", "objects": {"train": 2415, "valid": 357, "test": 238}}]}}
+    monkeypatch.setattr(train.versions, "list_versions", lambda folder: [m])
+    assert train.sets(tmp_path)[0]["label"] == "Version 1 · 136 frames · 3,010 urchins"
