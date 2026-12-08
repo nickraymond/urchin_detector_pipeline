@@ -102,7 +102,7 @@ def test_install_runs_the_fixed_card_then_reads_the_checks(site):
 
 
 def test_install_is_refused_with_a_reason(site):
-    client, folder, cfg, mdir = site
+    client, folder, _, mdir = site
     where = client.post("/p/p/studio/station/install", data={"model": mdir.name, "device": "n6"},
                         follow_redirects=False).headers["location"]
     assert "not+built+for+the+OpenMV+N6" in where and not station.installs(folder)
