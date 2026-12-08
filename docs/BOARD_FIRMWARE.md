@@ -18,6 +18,17 @@ hard constraint 9).
 - When OpenMV ships a newer release, the first step is not to flash it. First recompile one known-good model (m2) with
   the toolchain below, run it on one board, and record the result here. Only then move the boards.
 
+## How the app uses this (the firmware label)
+
+- `app/bench/firmware_compat.toml` (in git) lists, per board, the firmware our model types are measured to run on:
+  `openmv` (the board's `omv.version_string()`) or `micropython` (in its `sys.version`), `models` (model types; none =
+  all), `status` and `evidence`.
+- The station's Found and install pages say **"Loading onto untested firmware"** when no entry marks the board's
+  firmware as working for the model's type. It never blocks the install (Nick, 2026-12-07).
+- After an install whose checks all pass on untested firmware, **"Mark firmware as working for <type>"** adds this
+  laptop's mark to `<data_dir>/bench/firmware_marks.toml`, with the run id as evidence. Move a mark into the git file,
+  with a line in the log below, once it should hold for everyone.
+
 ## What our model files are built with
 
 | Board | Compiler | Where it runs | Decision |
