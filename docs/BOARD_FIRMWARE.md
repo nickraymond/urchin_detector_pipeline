@@ -35,8 +35,7 @@ firmware where it was run (see "Known to work").
 | Board | Firmware | Models run | Evidence |
 |---|---|---|---|
 | OpenMV N6 on the Pi 5 station | factory v5.0.0 (MicroPython v1.28.0-49, built 2026-07-02) | m2 (YOLOX-Nano ReLU6, 10.67 ms per tile), m3 (yoloxproto-nano, 25.39 ms per tile) | cards 47 and 48, 2026-12-01; docs/MILESTONE_1.md |
-| OpenMV N6 on the Pi Zero unit | stock v5.0.1 | m1, m4 timing | MILESTONE_1 cards 42, 52a |
-| OpenMV AE3 on the Pi 5 station | v5.0.1 (MicroPython v1.28.0-64, built 2026-09-05) | m2 (11.42 ms per tile), m3 (48.37) | D127; MILESTONE_1 cards 58–64 |
+| OpenMV AE3 on the Pi 5 station | v5.0.1 (MicroPython v1.28.0-64, built 2026-09-05) | m2 (11.42 ms per tile), m3 (48.37) | D127; cards 58, 59, 62–64 (docs/MILESTONE_1.md) |
 | OpenMV N6 and AE3 on the Pi 5 station | stock v5.0.1 | (to fill in by the 2026-12-08 run) | |
 
 ## Now
