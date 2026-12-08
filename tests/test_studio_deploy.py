@@ -84,7 +84,7 @@ def test_deploy_page_builds_in_the_row(setup):
     """UI review 2: one Deploy page per device; Build queues the ticked models and comes back to the same page."""
     client, folder, _, mdir = setup
     html = client.get("/p/p/studio/deploy").text
-    assert "Detection 1" in html and "OpenMV N6" in html and "Raspberry Pi Zero 2W" in html and "not timed" in html
+    assert "d-001" in html and "OpenMV N6" in html and "Raspberry Pi Zero 2W" in html and "not timed" in html
     assert 'href="/p/p/studio/deploy" class="on"' in html and "Build for OpenMV N6" in html
     assert f'/studio/deploy?model={mdir.name}' in client.get("/p/p/studio/models").text
     assert "Tick+at+least+one" in client.post("/p/p/studio/deploy", data={"device": "n6"},

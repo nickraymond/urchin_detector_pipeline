@@ -530,3 +530,14 @@ details.limits-fold { margin-top: 24px; }
 details.limits-fold > summary { cursor: pointer; font-family: var(--mono, monospace); text-transform: uppercase; letter-spacing: .08em; font-size: 12px; }
 .space-bar i.vendor { background: #c9c9ce; }
 .band .run button { white-space: nowrap; }
+/* Nick, 2026-12-08: IDs and optional names; style guide check box (14 px square, ink border, ink fill when ticked) */
+.name-edit input { border: 1px solid transparent; background: transparent; font: inherit; width: 100%; padding: 2px 4px; border-radius: 0; }
+.name-edit input:hover, .name-edit input:focus { border-color: var(--rule, #d4d4d8); background: #fff; outline: none; }
+.name-edit input::placeholder { color: transparent; }
+.name-edit input:hover::placeholder, .name-edit input:focus::placeholder { color: var(--mut, #8a8a90); }
+.deploy-models input[type=checkbox] { appearance: none; -webkit-appearance: none; width: 14px; height: 14px; margin: 0;
+  border: 1.5px solid var(--ink, #18181b); border-radius: 0; background: #fff; display: inline-grid; place-content: center; cursor: pointer; vertical-align: middle; }
+.deploy-models input[type=checkbox]:checked { background: var(--ink, #18181b); }
+.deploy-models input[type=checkbox]:checked::after { content: ""; width: 7px; height: 4px; border: solid #fff; border-width: 0 0 1.6px 1.6px; transform: translate(0, -1px) rotate(-45deg); }
+.st.off { background: #ececef; color: var(--mut, #6b6b70); }
+td.mono { font-family: var(--mono, ui-monospace, monospace); font-size: 13px; }

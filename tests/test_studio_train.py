@@ -44,7 +44,7 @@ def test_train_new_asks_two_questions_and_trains_both_one_after_the_other(page):
     assert all(r["train"]["epochs"] == 2 and r["train"]["class_ids"] == [1, 3] for r in recs)
     assert all(r["train"]["start"]["kind"] == "scratch" for r in recs)     # no outside-data model to start from
     html = client.get(where).text
-    assert "Detection 1" in html and "Segmentation 1" in html and "<progress" in html and ">Cancel<" in html
+    assert "d-001" in html and "s-001" in html and "<progress" in html and ">Cancel<" in html
     assert wait_for(lambda: all(len(models.read_metrics(models.root(folder) / m)) == 2 for m in ids), 60)
     assert wait_for(lambda: ">Cancel<" not in client.get(where).text, 30)
     assert client.get("/p/p/studio/training", follow_redirects=False).headers["location"] == "/p/p/studio/models"

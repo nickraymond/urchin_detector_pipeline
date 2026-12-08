@@ -14,6 +14,7 @@ from app.fit import table as fit_table
 from app.jobctl import JobError
 from app.studio import deploy as studio_deploy
 from app.studio import example as studio_example
+from app.studio import ids as studio_ids
 from app.studio import firmware as studio_firmware
 from app.studio import models as studio_models
 from app.studio import score as studio_score
@@ -27,7 +28,7 @@ BUSY = ("scheduled", "queued", "running", "pausing", "paused", "interrupted")
 
 def register(app, templates, with_project, jobctl, job_view) -> None:
     @app.get("/p/{name}/studio/models", response_class=HTMLResponse)
-    def studio_models_page(request: Request, name: str, sort: str = "date", stopped: str = ""):
+    def studio_models_page(request: Request, name: str, sort: str = "date", stopped: str = "", error: str = ""):
         def work(cfg, info, conn):
             folder, jc = info["folder"], jobctl(cfg)
             rows = model_rows(cfg, folder)
@@ -38,12 +39,25 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                 r["devices"] = [{"name": d, "installed": d in installed.get(r["id"], ())} for d in r["built"]]
             secs = studio_train.estimate(folder, list(studio_train.CHOICES))
             return templates.TemplateResponse(request, "studio_models.html", {
-                "cfg": cfg, "info": info, "total": len(rows), "sort": sort, "stopped": bool(stopped),
+                "cfg": cfg, "info": info, "error": error, "total": len(rows), "sort": sort, "stopped": bool(stopped),
                 "sections": studio_models.sections(rows, sort, bool(stopped)), "notes": studio_score.notes(jc, folder, rows),
                 "test_frames": next((r["scores"].get("frames") for r in rows if r["scores"].get("frames")), None),
                 "train_est": f"both types · ~{templates.env.globals['minutes'](secs)}" if secs else "",
                 "active": any(j["state"] in BUSY for j in busy.values()) or any(r.get("scoring") for r in rows),
                 "back": f"/p/{name}/studio/models"}, headers={"Cache-Control": "no-store"})
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/studio/name")
+    def studio_model_name(request: Request, name: str, model: str = Form(""), label: str = Form("", alias="name"),
+                          back: str = Form("")):
+        """Nick, 2026-12-08: a person may give a model a name of their own; the ID stays what tables track."""
+        def work(cfg, info, conn):
+            to = back if back.startswith(f"/p/{name}/") else f"/p/{name}/studio/models"
+            try:
+                studio_ids.set_model_name(info["folder"], model, label)
+            except ValueError as e:
+                return RedirectResponse(f"/p/{name}/studio/models?" + urlencode({"error": str(e)}), status_code=303)
+            return RedirectResponse(to, status_code=303)
         return with_project(request, name, work)
 
     def scored_now(cfg, jc, folder: Path, rows: list[dict]) -> None:
@@ -166,7 +180,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             return {"step": "Failed", "rows": [], "error": str(e)}
 
     @app.get("/p/{name}/studio/deploy", response_class=HTMLResponse)
-    def studio_deploy_page(request: Request, name: str, device: str = "", model: str = "", sort: str = "score",
+    def studio_deploy_page(request: Request, name: str, device: str = "", model: str = "", sort: str = "date",
                            error: str = ""):
         def work(cfg, info, conn):
             folder, jc = info["folder"], jobctl(cfg)
@@ -198,7 +212,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                 "built_on": {d: sum(1 for r in rows if studio_models.SHORT[d] in r["built"])      # the rows the tab shows
                              for d in studio_models.DEVICES},
                 "active": busy or any(r.get("scoring") for r in rows),
-                "back": deploy_url(name, device_, sort=sort if sort != "score" else "")},
+                "back": deploy_url(name, device_, sort=sort if sort != "date" else "")},
                 headers={"Cache-Control": "no-store"})
         return with_project(request, name, work)
 

@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 
 from app.evaluate import listing
+from app.studio import ids
 from app.train import models
 
 # Nick, 2026-12-08 (UI review 1): the industry's names for the types; a model's own name is short ("Detection 2")
@@ -82,33 +83,15 @@ def start(folder, mid: str) -> str:
 
 
 def names(folder) -> dict[str, str]:
-    """model id -> its name ("Detection 5"), counted per type from the oldest model up, so a name never changes."""
-    counts: dict[str, int] = {}
-    out: dict[str, str] = {}
-    for mid in models.list_ids(folder):
-        try:
-            kind = (models.read_recipe(models.root(folder) / mid).get("arch") or {}).get("kind", "")
-        except models.ModelError:
-            kind = ""
-        n = NAMES.get(kind, "Model")
-        counts[n] = counts.get(n, 0) + 1
-        out[mid] = f"{n} {counts[n]}"
-    return out
-
-
-def name_for_path(path: str) -> str:
-    """"Detection 5" for any path inside projects/<p>/models/<id>/..., else ""."""
-    parts = Path(str(path)).parts
-    for i, p in enumerate(parts[:-1]):
-        if p == "models" and i > 0:
-            return names(Path(*parts[:i])).get(parts[i + 1], "")
-    return ""
+    """model id -> its ID ("d-005"), from app/studio/ids.py: given once, oldest first, never changed (Nick,
+    2026-12-08: tables track by the ID; a person may add a name of their own)."""
+    return {mid: v["id"] for mid, v in ids.ensure(folder).items()}
 
 
 def rows(folder, data_dir=None) -> list[dict]:
     """Newest first (listing.rows' order); names from names(), so they never change."""
     raw = listing.rows(folder, data_dir)
-    names_ = names(folder)            # over every model, archived too: archiving one never renames another
+    reg = ids.ensure(folder)          # over every model, archived too: archiving one never renumbers another
     out = []
     for r in raw:
         label, css = status(r)
@@ -117,7 +100,12 @@ def rows(folder, data_dir=None) -> list[dict]:
             if f["converts"] and SHORT.get(f["camera"]) and SHORT[f["camera"]] not in built:
                 built.append(SHORT[f["camera"]])
         out.append({
-            "id": r["id"], "name": names_.get(r["id"], r["id"]), "type": TYPES.get(r.get("kind", ""), r.get("kind") or "—"),
+            "id": r["id"], "code": (reg.get(r["id"]) or {}).get("id", r["id"]),
+            "label": (reg.get(r["id"]) or {}).get("name", ""),
+            "name": (reg.get(r["id"]) or {}).get("name") or (reg.get(r["id"]) or {}).get("id", r["id"]),
+            "dataset": ("Outside data" if r.get("data") == "outside" else ids.dataset_code(r.get("version")) or "—"),
+            "dataset_name": ids.dataset_name(folder, r.get("version")) if r.get("data") != "outside" else "",
+            "type": TYPES.get(r.get("kind", ""), r.get("kind") or "—"),
             "set": ("Outside data" if r.get("data") == "outside" else
                     f"Version {r['version']}" if r.get("version") is not None else "—"),
             "date": (r.get("date") or "")[:10], "status": label, "css": css, "built": built,
@@ -157,7 +145,7 @@ def sections(rows: list[dict], sort: str = "date", stopped: bool = False) -> lis
     """UI review 2 (Nick, 2026-12-08: "model types should be visually separated for easier screening and sorting"):
     one block per type, Object detection then Instance segmentation (then any other kind). Each row gets `delta`, its
     headline score against the best of the same type's older models, and the block its best model. Stopped and
-    failed rows are counted and hidden unless `stopped`. sort="score" puts the best first, unscored last."""
+    failed rows are counted and hidden unless `stopped`. sort="score" puts the best first, unscored last; "speed" the fastest (row "ms") first; else newest first."""
     kinds = list(KIND_ORDER) + [k for k in dict.fromkeys(r.get("kind", "") for r in rows) if k not in KIND_ORDER]
     out = []
     for kind in kinds:
@@ -177,7 +165,9 @@ def sections(rows: list[dict], sort: str = "date", stopped: bool = False) -> lis
         gone = [r for r in rs if r["status"] in ("Stopped", "Failed")]
         shown = rs if stopped else [r for r in rs if r not in gone]
         if sort == "score":
-            shown = sorted(shown, key=lambda r: (headline(r) is None, -(headline(r) or 0)))
+            shown = sorted(shown, key=lambda r: (headline(r) is None, -(headline(r) or 0), ids.sort_key(r.get("code"))))
+        elif sort == "speed":                        # Deploy: fastest on the device first, untimed last
+            shown = sorted(shown, key=lambda r: (r.get("ms") is None, r.get("ms") or 0, ids.sort_key(r.get("code"))))
         out.append({"kind": kind, "title": SECTION.get(kind, TYPES.get(kind, kind or "Other")), "rows": shown,
                     "hidden": 0 if stopped else len(gone), "best": best, "count": len(rs)})
     return out

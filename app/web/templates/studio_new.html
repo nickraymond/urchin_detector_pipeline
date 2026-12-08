@@ -31,7 +31,7 @@
       <span class="est">{{ "boxes · fastest" if key == "boxes" else "outlines · sizes" }}</span>
       <span class="tile-facts">
         {% if p.start %}<span>Starts from {{ p.start }}</span>{% else %}<span class="warn-text" title="No finished pre-training run fits this type, so it trains from random weights: expect lower scores than a pre-trained start.">From scratch: no pre-trained start found</span>{% endif %}
-        <span>{% if p.best %}Best so far {{ p.best.name }} · {{ score(p.best.scores.mask_map50 if key == "outlines" and p.best.scores.mask_map50 is defined and p.best.scores.mask_map50 is not none else p.best.scores.map50, whisker=false) }}{% else %}First of its type{% endif %}</span>
+        <span>{% if p.best %}Best so far {{ p.best.code }} · {{ score(p.best.scores.mask_map50 if key == "outlines" and p.best.scores.mask_map50 is defined and p.best.scores.mask_map50 is not none else p.best.scores.map50, whisker=false) }}{% else %}First of its type{% endif %}</span>
         {% if p.time %}<span>{{ p.time }}</span>{% endif %}
       </span>
     </label>{% endfor %}

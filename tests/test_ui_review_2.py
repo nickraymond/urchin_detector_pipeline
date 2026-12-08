@@ -54,11 +54,11 @@ def test_names_stay_put_and_reach_the_jobs_table(tmp_path):
     a = model(folder, "a")
     b = model(folder, "b", kind="instance", family="yoloxproto")
     c = model(folder, "c")
-    assert studio_models.names(folder) == {a.name: "Detection 1", b.name: "Segmentation 1", c.name: "Detection 2"}
+    assert studio_models.names(folder) == {a.name: "d-001", b.name: "s-001", c.name: "d-002"}
     item = job_columns.columns({"params": {"model_dir": str(c)}, "message": ""})["item"]
-    assert item == "Detection 2"
+    assert item == "d-002"
     path = str(a / "fit" / "yolox-256" / "targets" / "n6" / "model_int8.tflite")
-    assert job_columns.short_item(path) == "Detection 1 · n6"
+    assert job_columns.short_item(path) == "d-001 · n6"
 
 
 def test_scores_and_the_page_show_each_type_in_its_block(tmp_path):
@@ -68,13 +68,13 @@ def test_scores_and_the_page_show_each_type_in_its_block(tmp_path):
     scored(folder, d, 0.83)
     scored(folder, s, 0.80, mask=0.84)
     rows = {r["name"]: r for r in studio_models.rows(folder)}
-    assert round(rows["Detection 1"]["scores"]["map50"], 2) == 0.83 and rows["Detection 1"]["scores"]["map50_ci"]
-    assert rows["Segmentation 1"]["scores"]["mask_map50"] == 0.84 and studio_models.headline(rows["Segmentation 1"]) == 0.84
+    assert round(rows["d-001"]["scores"]["map50"], 2) == 0.83 and rows["d-001"]["scores"]["map50_ci"]
+    assert rows["s-001"]["scores"]["mask_map50"] == 0.84 and studio_models.headline(rows["s-001"]) == 0.84
     html = client.get("/p/p/studio/models").text
     assert 'id="type-detector"' in html and 'id="type-instance"' in html and "Mask mAP50" in html
-    assert "0.83" in html and "±0.05" in html and ">Best<" in html
+    assert "0.83" in html and "±0.05" in html and ">Best<" not in html and "Dataset 002" in html
     html = client.get("/p/p/studio/models?sort=score").text
-    assert 'class="on">Best score' in html
+    assert 'class="on">mAP50' in html
 
 
 def test_queue_scores_the_newest_unscored_model_once(monkeypatch):
@@ -127,3 +127,25 @@ def test_one_deploy_page_and_the_old_pages_redirect(tmp_path):
         assert r.status_code in (302, 303, 307) and "/studio/deploy" in r.headers["location"]
     r = client.post("/p/p/studio/deploy", data={"device": "ae3"}, follow_redirects=False)
     assert "device=ae3" in r.headers["location"]
+
+
+def test_ids_are_given_once_and_names_are_optional(tmp_path):
+    """Nick, 2026-12-08: d-001 / s-001 IDs that never change; a person's own name shows beside the ID."""
+    from app.studio import ids
+    client, folder = make_project(tmp_path, 1)
+    a = model(folder, "a")
+    b = model(folder, "b", kind="instance", family="yoloxproto")
+    assert {k: v["id"] for k, v in ids.ensure(folder).items()} == {a.name: "d-001", b.name: "s-001"}
+    import shutil
+    shutil.rmtree(a)                                        # a model gone: the others keep their IDs, none reused
+    c = model(folder, "c")
+    got = {k: v["id"] for k, v in ids.ensure(folder).items()}
+    assert got[b.name] == "s-001" and got[c.name] == "d-002"
+    r = client.post("/p/p/studio/name", data={"model": c.name, "name": "  kelp  test ", "back": "/p/p/studio/models"},
+                    follow_redirects=False)
+    assert r.headers["location"] == "/p/p/studio/models" and ids.ensure(folder)[c.name]["name"] == "kelp test"
+    html = client.get("/p/p/studio/models").text
+    assert ">d-002<" in html and 'value="kelp test"' in html
+    assert "at+most+40" in client.post("/p/p/studio/name", data={"model": c.name, "name": "x" * 41},
+                                       follow_redirects=False).headers["location"]
+    assert ids.sort_key("d-010") > ids.sort_key("d-002") and ids.dataset_code(1) == "Dataset 001"
