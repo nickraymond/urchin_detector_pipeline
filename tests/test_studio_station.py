@@ -95,6 +95,13 @@ def test_install_runs_the_fixed_card_then_reads_the_checks(site):
         "board": {"a.jpg": [box], "b.jpg": []}, "laptop_int8": {"a.jpg": [box], "b.jpg": []}}}}}))
     html = client.get(where).text
     assert "OpenMV N6 passed" in html and "2 of 2 test frames" in html and ">Done</a>" in html
+    assert "Loading onto untested firmware" in html and "Mark firmware as working for Boxes" in html
+    run = json.loads((folder_run / "run.json").read_text())        # a board that reports its firmware
+    run["board_info"] = {"openmv": "5.0.1", "firmware": "3.4.0; MicroPython v1.28.0-64 on 2026-09-05"}
+    (folder_run / "run.json").write_text(json.dumps(run))
+    client.post("/p/p/studio/firmware/mark", data={"model": mdir.name, "device": "n6"})
+    html = client.get(where).text
+    assert "untested firmware" not in html and "Mark firmware" not in html
     (folder_run / "score.json").write_text(json.dumps({"models": {"m": {"predictions": {
         "board": {"a.jpg": [], "b.jpg": []}, "laptop_int8": {"a.jpg": [box], "b.jpg": []}}}}}))
     html = client.get(where).text
@@ -108,17 +115,26 @@ def test_install_is_refused_with_a_reason(site):
     assert "not+built+for+the+OpenMV+N6" in where and not station.installs(folder)
 
 
-def test_firmware_label_from_the_compat_file(tmp_path):
+def test_firmware_label_per_model_type_and_this_laptops_marks(tmp_path):
     from app.studio import firmware
     f = tmp_path / "compat.toml"
-    f.write_text('[[n6]]\nopenmv = "v5.0.0"\nmicropython = "v1.28.0-49"\nstatus = "compatible"\n'
-                 '[[n6]]\nopenmv = "v5.0.1"\nstatus = "untested"\n')
-    assert firmware.check("n6", {"openmv": "5.0.0"}, f)["status"] == "compatible"
-    assert firmware.check("n6", {"firmware": "3.4.0; MicroPython v1.28.0-49 on 2026-07-02"}, f)["status"] == "compatible"
-    assert firmware.check("n6", {"openmv": "v5.0.1"}, f)["status"] == "untested"
-    got = firmware.check("n6", {"openmv": "5.1.0", "firmware": "x"}, f)
-    assert got["status"] == "unknown" and got["label"] == "OpenMV v5.1.0 (x)"
-    assert firmware.check("ae3", {}, f)["label"] == "not reported"
+    f.write_text('[[n6]]\nopenmv = "v5.0.0"\nmicropython = "v1.28.0-49"\nmodels = ["boxes-type"]\n'
+                 'status = "compatible"\n[[n6]]\nopenmv = "v5.0.1"\nstatus = "untested"\n')
+    mp = "3.4.0; MicroPython v1.28.0-49 on 2026-07-02"
+    assert firmware.check("n6", {"openmv": "5.0.0"}, "boxes-type", path=f)["status"] == "compatible"
+    assert firmware.check("n6", {"firmware": mp}, "boxes-type", path=f)["status"] == "compatible"
+    assert firmware.check("n6", {"firmware": mp}, "outlines-type", path=f)["status"] == "untested"   # per model type
+    assert firmware.check("n6", {"openmv": "v5.0.1"}, "boxes-type", path=f)["status"] == "untested"
+    assert firmware.check("n6", {"openmv": "5.1.0", "firmware": "x"}, path=f)["label"] == "OpenMV v5.1.0 (x)"
+    assert firmware.check("ae3", {}, path=f)["label"] == "not reported"
+    data = tmp_path / "data"
+    v501 = {"openmv": "5.0.1", "firmware": "3.4.0; MicroPython v1.28.0-64 on 2026-09-05"}
+    firmware.mark(data, "n6", v501, "outlines-type", "install r1: every check passed")
+    assert firmware.check("n6", v501, "outlines-type", data, f)["status"] == "compatible"
+    assert firmware.check("n6", v501, "boxes-type", data, f)["status"] == "untested"
+    assert "v1.28.0-64" in (data / firmware.MARKS).read_text()
+    with pytest.raises(ValueError, match="did not report its firmware"):
+        firmware.mark(data, "n6", {"firmware": "fake 1.0"}, "x", "e")
     assert firmware.entries("n6") and firmware.entries("ae3")        # the repo's own file parses
 
 
@@ -126,4 +142,4 @@ def test_found_page_warns_on_firmware_not_marked_compatible(site):
     client, folder, _, mdir = site
     built(folder, mdir)
     html = client.get(f"/p/p/studio/station?model={mdir.name}&device=n6&looked=1").text
-    assert "Firmware not marked compatible" in html and "BOARD_FIRMWARE.md" in html and "Install and test" in html
+    assert "Loading onto untested firmware" in html and "fake 1.0" in html and "Install and test" in html

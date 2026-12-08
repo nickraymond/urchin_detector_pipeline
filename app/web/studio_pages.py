@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from app.datasets import loaders
 from app.jobctl import JobError
 from app.studio import deploy as studio_deploy
+from app.studio import firmware as studio_firmware
 from app.studio import models as studio_models
 from app.studio import station as studio_station
 from app.studio import train as studio_train
@@ -185,7 +186,8 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             if row is None:
                 return RedirectResponse(f"/p/{name}/studio/deploy", status_code=303)
             devices = built_devices(folder, model)
-            found = studio_station.look(cfg, device) if looked and device else None
+            mtype = (models.read_recipe(models.root(folder) / model).get("train") or {}).get("model_type", "")
+            found = studio_station.look(cfg, device, model_type=mtype) if looked and device else None
             return templates.TemplateResponse(request, "studio_station.html", {
                 "cfg": cfg, "info": info, "model": row, "devices": devices, "device": device,
                 "device_name": studio_models.DEVICES.get(device, ""), "found": found, "error": error},
@@ -217,4 +219,24 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                 "cfg": cfg, "info": info, "model": row, "device": device,
                 "device_name": studio_models.DEVICES.get(device, device), "state": state, "line": line},
                 headers={"Cache-Control": "no-store"})
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/studio/firmware/mark")
+    def studio_firmware_mark(request: Request, name: str, model: str = Form(""), device: str = Form("")):
+        """Nick, 2026-12-07: a simple way to say which firmware works with which model, after a passed install."""
+        def work(cfg, info, conn):
+            back = f"/p/{name}/studio/install?" + urlencode({"model": model, "device": device})
+            line = studio_station.latest(info["folder"], model, device)
+            if line is None:
+                return RedirectResponse(back, status_code=303)
+            state = studio_station.checks(cfg, jobctl(cfg), line)
+            run = studio_station.run_info(cfg, line)
+            if state["step"] == "Done" and run.get("board_info"):
+                try:
+                    studio_firmware.mark(cfg.data_dir, device, run["board_info"], line.get("model_type", ""),
+                                         f"install {line['run_id']} ({model}): every check passed")
+                except ValueError as e:
+                    return RedirectResponse(f"/p/{name}/studio/station?" + urlencode(
+                        {"model": model, "device": device, "error": str(e)}), status_code=303)
+            return RedirectResponse(back, status_code=303)
         return with_project(request, name, work)

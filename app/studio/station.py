@@ -52,7 +52,7 @@ def unit(cfg, device: str) -> units.Unit:
                        "in config.local.toml.")
 
 
-def look(cfg, device: str, open_board=None) -> dict:
+def look(cfg, device: str, open_board=None, model_type: str = "") -> dict:
     """Ask the station whether the device answers (read only): {"found", "info" | "error"}."""
     from app.bench.board import BoardError
     from app.bench.board import open_board as real_open
@@ -63,7 +63,7 @@ def look(cfg, device: str, open_board=None) -> dict:
         return {"found": False, "error": str(e)}
     try:
         info = board.info()
-        return {"found": True, "unit": u.name, "info": info, "firmware": firmware.check(device, info)}
+        return {"found": True, "unit": u.name, "info": info, "firmware": firmware.check(device, info, model_type, cfg.data_dir)}
     except (BoardError, OSError, RuntimeError) as e:
         return {"found": False, "unit": u.name, "error": f"{DEVICES[device]} did not answer: {e}"}
     finally:
@@ -121,7 +121,8 @@ def start(cfg, jc, folder: Path, model_id: str, device: str) -> dict:
     p = runs.params(cfg, number)
     job = jc.submit("bench", p, project=str(folder))
     line = {"at": datetime.now(UTC).isoformat(timespec="seconds"), "model": model_id, "device": device,
-            "unit": u.name, "card": number, "run_id": p["run_id"], "job": job}
+            "unit": u.name, "card": number, "run_id": p["run_id"], "job": job,
+            "model_type": (models.read_recipe(models.root(folder) / model_id).get("train") or {}).get("model_type", "")}
     _log(folder).parent.mkdir(parents=True, exist_ok=True)
     with open(_log(folder), "a", encoding="utf-8") as f:
         f.write(json.dumps(line) + "\n")
@@ -170,6 +171,14 @@ def checks(cfg, jc, install: dict) -> dict:
     rows.append({"check": "Inference time", "ok": True if ms else None,
                  "result": f"{ms:.1f} ms per tile" if ms else ""})
     state = bench.get("state", "")
+    fw = firmware.check(install["device"], run.get("board_info") or {}, install.get("model_type", ""), cfg.data_dir) \
+        if run.get("board_info") else None
+    out = _state(cfg, jc, install, jobs, bench, run, rows, score_p, state)
+    out["firmware"] = fw
+    return out
+
+
+def _state(cfg, jc, install, jobs, bench, run, rows, score_p, state) -> dict:
     if state == "done" and not score_p.is_file():
         sj = install.get("score_job") or _score_job(jc, cfg, install)
         sstate = (jobs.get(sj) or {}).get("state", "queued")
@@ -198,3 +207,8 @@ def _score_job(jc, cfg, install: dict) -> int:
         return jc.submit("bench_score", runs.score_params(cfg, install["card"], install["run_id"]))
     except JobError:
         return 0
+
+
+def run_info(cfg, install: dict) -> dict:
+    p = runs.run_dir(cfg.data_dir, install["run_id"]) / "run.json"
+    return json.loads(p.read_text()) if p.is_file() else {}
