@@ -64,7 +64,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             if ex is None or kind not in ("boxes", "outlines"):
                 return Response(status_code=404)
             return Response(studio_example.render(ex, kind), media_type="image/jpeg",
-                            headers={"Cache-Control": "private, max-age=3600"})
+                            headers={"Cache-Control": "no-store"})
         return with_project(request, name, work)
 
     @app.post("/p/{name}/studio/new")

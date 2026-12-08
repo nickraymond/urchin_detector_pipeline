@@ -34,13 +34,13 @@ def _crop(sample: dict) -> tuple[float, float, float, float] | None:
     x0, y0 = min(b[1] for b in near), min(b[2] for b in near)
     x1, y1 = max(b[1] + b[3] for b in near), max(b[2] + b[4] for b in near)
     big = max(w, h)
-    cw, ch = min((x1 - x0) * 1.25, 6 * big), min((y1 - y0) * 1.25, 6 * big)   # close up: at most 6 animals wide
-    cw, ch = max(cw, 3 * big), max(ch, 1.8 * big)
-    cw, ch = max(cw, ch * OUT_W / OUT_H), max(ch, cw * OUT_H / OUT_W)
+    cw = min(max((x1 - x0) * 1.15, 1.8 * big), 2.2 * big)       # close up: the biggest fills about half the width
+    ch = max(cw * OUT_H / OUT_W, h * 1.3)
+    cw = ch * OUT_W / OUT_H
     mx0, my0 = x + w / 2, y + h / 2                                            # centred on the biggest one if cut
     W, H = sample["width"], sample["height"]
     cw, ch = min(cw, W), min(ch, H)
-    mx, my = ((x0 + x1) / 2, (y0 + y1) / 2) if (x1 - x0) * 1.25 <= cw else (mx0, my0)
+    mx, my = ((x0 + x1) / 2, (y0 + y1) / 2) if (x1 - x0) * 1.15 <= cw and (y1 - y0) * 1.15 <= ch else (mx0, my0)
     left, top = min(max(0, mx - cw / 2), W - cw), min(max(0, my - ch / 2), H - ch)
     return left, top, left + cw, top + ch
 

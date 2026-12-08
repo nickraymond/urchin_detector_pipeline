@@ -35,7 +35,7 @@ def test_the_example_is_cropped_close_and_drawn_both_ways(tmp_path):
              "polygons": [[[900, 500, 1020, 500, 1020, 610, 900, 610]], [[1050, 520, 1140, 520, 1095, 600]], []]}
     frame["crop"] = example._crop(frame)
     left, top, right, bottom = frame["crop"]
-    assert right - left < 600 and left <= 900 and right >= 1140          # zoomed in on the two close animals
+    assert right - left < 450 and left <= 900          # zoomed in on the two close animals
     assert abs((right - left) / (bottom - top) - 5 / 3) < 0.01
     for kind in ("boxes", "outlines"):
         im = Image.open(io.BytesIO(example.render(frame, kind)))
