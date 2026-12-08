@@ -25,16 +25,33 @@ class _Form(dict):
         return list(v) if isinstance(v, (list, tuple)) else [v]
 
 
+def trainable(folder: Path, manifest: dict) -> list[dict]:
+    """The set's object classes that give training at least one object, each with that count: a box counts only on
+    a train frame where its class is fully checked (the same rule the trainer uses, D66)."""
+    objs = loaders.object_classes(manifest)
+    try:
+        samples = loaders.detector_samples(folder, manifest["number"], "train", [c["id"] for c in objs])["samples"]
+    except (loaders.DatasetError, OSError, KeyError, ValueError):
+        return []
+    n: dict[int, int] = {}
+    for smp in samples:
+        for b in smp["boxes"]:
+            n[b[0]] = n.get(b[0], 0) + 1
+    return [{"id": c["id"], "name": c["name"], "objects": n[c["id"]]} for c in objs if n.get(c["id"])]
+
+
 def sets(folder: Path) -> list[dict]:
-    """Training sets, newest first: {"number", "label"} with frames and urchins counted."""
+    """Training sets, newest first: {"number", "label", "classes", "default"}. Nick, 2026-12-08: the label is the
+    set's ID ("Dataset 001", or its name) and its frames; "classes" are the object classes with valid labels in the
+    set (see trainable), the only ones step 3 offers; "default" the ones ticked first."""
+    from app.studio import ids as studio_ids
     out = []
     for m in versions.list_versions(folder)[::-1]:
-        counts = m.get("counts") or {}
-        frames = sum((counts.get("frames") or {}).values())
-        ids = set(loaders.default_class_ids(m))
-        objects = sum(sum((c.get("objects") or {}).values()) for c in counts.get("classes", []) if c.get("id") in ids)
-        out.append({"number": m["number"],
-                    "label": f"Version {m['number']} · {frames:,} frames · {objects:,} urchins"})
+        frames = sum(((m.get("counts") or {}).get("frames") or {}).values())
+        classes = trainable(folder, m)
+        name = studio_ids.dataset_name(folder, m["number"]) or studio_ids.dataset_code(m["number"])
+        out.append({"number": m["number"], "label": f"{name} · {frames:,} frames", "classes": classes,
+                    "default": [i for i in loaders.default_class_ids(m) if any(c["id"] == i for c in classes)]})
     return out
 
 
@@ -60,7 +77,8 @@ def _newest(mid: str) -> tuple:
     return (int(head) if head.isdigit() else -1, "/" not in mid)
 
 
-def plans(folder: Path, version: int, picked: list[str], cfg_outside=lambda: None) -> list[tuple[str, dict]]:
+def plans(folder: Path, version: int, picked: list[str], cfg_outside=lambda: None,
+          class_ids=None) -> list[tuple[str, dict]]:
     """[(arch key, recipe)] for each picked choice, in the order Boxes, Outlines. Raises ValueError (or the
     loaders' and starting's errors) with a message for the page before any model is made."""
     picked = [p for p in CHOICES if p in picked]
@@ -69,12 +87,18 @@ def plans(folder: Path, version: int, picked: list[str], cfg_outside=lambda: Non
     manifest = next((m for m in versions.list_versions(folder) if m["number"] == version), None)
     if manifest is None:
         raise ValueError(f"Training set {version} cannot be read.")
+    if class_ids is not None:                 # Nick, 2026-12-08: step 3 picks the classes
+        if not class_ids:
+            raise ValueError("Pick at least one class to train on.")
+        ids = loaders.check_classes(manifest, class_ids)
+    else:
+        ids = loaders.default_class_ids(manifest)
     out = []
     for p in picked:
         mtype = CHOICES[p][0]
         if mtype not in train_job.MODEL_TYPES:
             raise ValueError(f"{CHOICES[p][1]} cannot be trained here: model type {mtype} is missing.")
-        form = _Form(data="project", epochs=str(EPOCHS), classes=[str(i) for i in loaders.default_class_ids(manifest)])
+        form = _Form(data="project", epochs=str(EPOCHS), classes=[str(i) for i in ids])
         _, recipe = train_pages.plan(folder, version, form, mtype, "scratch", "", cfg_outside)
         start = _start(folder, recipe, mtype)
         out.append(train_pages.plan(folder, version, form, mtype, "pretrained", start, cfg_outside) if start

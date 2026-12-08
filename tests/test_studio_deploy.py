@@ -86,7 +86,7 @@ def test_deploy_page_builds_in_the_row(setup):
     html = client.get("/p/p/studio/deploy").text
     assert "d-001" in html and "OpenMV N6" in html and "Raspberry Pi Zero 2W" in html and "not timed" in html
     assert 'href="/p/p/studio/deploy" class="on"' in html and 'id="deploy-go">Build<' in html
-    assert f'/studio/deploy?model={mdir.name}' in client.get("/p/p/studio/models").text
+    assert f'/studio/deploy?model={mdir.name}' not in client.get("/p/p/studio/models").text   # round 4: no Deploy button
     assert "Tick+at+least+one" in client.post("/p/p/studio/deploy", data={"device": "n6"},
                                               follow_redirects=False).headers["location"]
     fdir = trained.fit_folder(mdir, deploy.arch(folder, mdir.name))

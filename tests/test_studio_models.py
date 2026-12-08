@@ -46,6 +46,7 @@ def test_the_page_and_the_rail(tmp_path):
     assert "No model yet." in html and "Train new" in html
     model(folder, "a")
     html = client.get("/p/p/studio/models").text
-    assert "d-001" in html and ">Deploy</a>" in html and "TRAINED" not in html.upper().split("<TBODY>")[-1].split("</TBODY>")[0]
+    body = html.split("<tbody>")[-1].split("</tbody>")[0]
+    assert "d-001" in html and ">Deploy</a>" not in body and ">Trained<" in body     # round 4: a Status column
     assert 'href="/p/p/studio/models" class="on"' in html and "Advanced" in html
     assert 'href="/p/p/models"' in client.get("/p/p").text        # the engineering pages stay reachable

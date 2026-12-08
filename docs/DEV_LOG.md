@@ -17,6 +17,15 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-08 — Build 3 S12 — UI review 2, fourth round: Status column, fixed actions, step 3 classes (UI review 2 builder)
+**Branch:** sprint/12-ui-review-2 (PR 290).
+**Done:** D145 (o), (p). Models: no deltas, Status column back, actions in one fixed left-aligned column, no Deploy
+button; a table action keeps the view (sort, Show stopped). Train new: 1 Model type, 2 Training set, 3 Classes (only
+classes with fully-checked train boxes); facts block and legend gone. QE nits: Deploy's Dataset column wider; D145
+evidence line.
+**Broke/surprised us:** the test fixture's sea stars are on no fully-checked frame, so step 3 rightly leaves them out.
+**Next:** QE on the new head; Urchinbot as a training set waits on Nick's starting-weights answer.
+
 ## 2026-12-08 — Build 3 S12 — UI review 2: model types apart, Deploy on one page (UI review 2 builder, project thread)
 **Branch:** sprint/12-ui-review-2 (on sprint/13-station, PR 286).
 **Done:** D145. Models in one block per type with scores (auto-scored), start, devices and sort; Train new shows start,

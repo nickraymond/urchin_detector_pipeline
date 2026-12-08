@@ -16,7 +16,7 @@
 {% for s in sections if s.rows %}
 <section class="type-block" id="deploy-{{ s.kind }}">
   <h2 class="type-head">{{ type_icon(s.kind) }} {{ s.title }}</h2>
-  <table class="data deploy-models"><colgroup><col style="width:3%"><col style="width:7%"><col style="width:14%"><col style="width:10%"><col style="width:12%"><col style="width:9%"><col style="width:8%"><col style="width:17%"><col style="width:10%"><col></colgroup><thead><tr><th></th><th>ID</th><th>Name</th><th>Date</th>
+  <table class="data deploy-models"><colgroup><col style="width:3%"><col style="width:7%"><col style="width:12%"><col style="width:10%"><col style="width:12%"><col style="width:9%"><col style="width:8%"><col style="width:15%"><col style="width:14%"><col></colgroup><thead><tr><th></th><th>ID</th><th>Name</th><th>Date</th>
     <th class="num">{{ "Mask mAP50" if s.kind == "instance" else "mAP50" }}</th><th class="num">ms per tile</th><th class="num">Size</th>
     <th>Status</th><th>Dataset</th><th></th></tr></thead><tbody>
   {% for m in s.rows %}{% set b = m.build %}{% set j = m.build_job %}{% set inst = m.install %}

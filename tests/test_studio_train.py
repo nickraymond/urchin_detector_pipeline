@@ -32,7 +32,8 @@ def test_train_new_asks_two_questions_and_trains_both_one_after_the_other(page):
     assert "No training set yet." in client.get("/p/p/studio/new").text
     frozen(folder)
     html = client.get("/p/p/studio/new").text
-    assert "Version 1 · " in html and " frames · " in html and "urchins" in html and "From scratch" in html
+    assert "Dataset 001 · " in html and " frames" in html and "From scratch" not in html     # round 4: no facts block
+    assert html.index("1 · Model type") < html.index("2 · Training set") < html.index("3 · Classes")
     assert 'value="boxes" checked' in html and 'value="outlines" checked' in html and "Train 2 models" in html
     r = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes", "outlines"]}, follow_redirects=False)
     where = r.headers["location"]
@@ -51,7 +52,8 @@ def test_train_new_asks_two_questions_and_trains_both_one_after_the_other(page):
     for m in ids:                       # the fake trainer writes no weights; a real one writes best.pt
         (models.root(folder) / m / "checkpoints" / "best.pt").write_bytes(b"w")
     models_html = client.get("/p/p/studio/models").text
-    assert 'href="/p/p/studio/new"' in models_html and models_html.count(">Deploy</a>") == 2 + 1   # + the rail
+    assert 'href="/p/p/studio/new"' in models_html and models_html.count(">Deploy</a>") == 1   # the rail only (round 4)
+    assert models_html.count(">Trained<") == 2
 
 
 def test_train_new_refuses_with_a_reason_and_makes_no_model(page):
@@ -99,4 +101,27 @@ def test_a_set_with_a_plain_urchin_class_counts_its_urchins(tmp_path, monkeypatc
          "counts": {"frames": {"train": 95, "valid": 28, "test": 13},
                     "classes": [{"id": 1, "name": "urchin", "objects": {"train": 2415, "valid": 357, "test": 238}}]}}
     monkeypatch.setattr(train.versions, "list_versions", lambda folder: [m])
-    assert train.sets(tmp_path)[0]["label"] == "Version 1 · 136 frames · 3,010 urchins"
+    monkeypatch.setattr(train.loaders, "detector_samples",
+                        lambda *a, **k: {"samples": [{"boxes": [[1, 0, 0, 1, 1]] * 2415}]})
+    (s,) = train.sets(tmp_path)
+    assert s["label"] == "Dataset 001 · 136 frames"
+    assert s["classes"] == [{"id": 1, "name": "urchin", "objects": 2415}] and s["default"] == [1]
+
+
+def test_step_3_lists_labelled_classes_and_trains_on_the_picked_ones(page, monkeypatch):
+    """UI review 2, round 4 (Nick, 2026-12-08): step 3 lists only the classes with labels in the set's train split,
+    and the run trains on the ones ticked."""
+    client, folder = page
+    frozen(folder)
+    html = client.get("/p/p/studio/new").text
+    # the fixture's sea stars (2 boxes in train) are on no frame where sea star is fully checked (D66): not offered
+    assert 'name="classes" value="1" checked' in html and 'value="3"' not in html and "sea star" not in html
+    assert "kelp" not in html                                           # an area class, not trainable here
+    where = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"], "classes_shown": "1"},
+                        follow_redirects=False).headers["location"]
+    assert "Pick+at+least+one+class" in where and not models.list_ids(folder)
+    where = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"], "classes_shown": "1",
+                                                  "classes": ["1"]}, follow_redirects=False).headers["location"]
+    assert where == "/p/p/studio/models", where
+    (mid,) = models.list_ids(folder)
+    assert json.loads((models.root(folder) / mid / "recipe.json").read_text())["train"]["class_ids"] == [1]

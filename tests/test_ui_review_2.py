@@ -161,3 +161,22 @@ def test_delete_and_restart_take_only_a_stopped_run(tmp_path):
         r = client.post(f"/p/p/studio/{what}", data={"model": b.name}, follow_redirects=False)
         assert "Only+a+stopped" in r.headers["location"] and not listing.archived(b)
     assert len(__import__("app.train.models", fromlist=["list_ids"]).list_ids(folder)) == 1
+
+
+def test_a_table_action_keeps_the_view(tmp_path):
+    """Nick, 2026-12-08: deleting a stopped run with stopped runs shown must not fold them away; every action in the
+    table comes back to the page as it was (sort, stopped), errors included."""
+    client, folder = make_project(tmp_path, 1)
+    b = model(folder, "b")
+    html = client.get("/p/p/studio/models?sort=score&stopped=1").text
+    assert 'name="back" value="/p/p/studio/models?sort=score&amp;stopped=1"' in html
+    for what in ("delete", "restart"):
+        r = client.post(f"/p/p/studio/{what}", data={"model": b.name, "back": "/p/p/studio/models?sort=score&stopped=1"},
+                        follow_redirects=False)
+        assert r.headers["location"].startswith("/p/p/studio/models?sort=score&stopped=1&error=")
+    r = client.post("/p/p/studio/name", data={"model": b.name, "name": "x", "back": "/p/p/studio/models?stopped=1"},
+                    follow_redirects=False)
+    assert r.headers["location"] == "/p/p/studio/models?stopped=1"
+    r = client.post("/p/p/studio/delete", data={"model": b.name, "back": "https://elsewhere.example/"},
+                    follow_redirects=False)
+    assert r.headers["location"].startswith("/p/p/studio/models?error=")         # never off this project

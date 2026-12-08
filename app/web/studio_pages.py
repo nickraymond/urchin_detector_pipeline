@@ -45,35 +45,48 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                 "test_frames": next((r["scores"].get("frames") for r in rows if r["scores"].get("frames")), None),
                 "train_est": f"both types · ~{templates.env.globals['minutes'](secs)}" if secs else "",
                 "active": any(j["state"] in BUSY for j in busy.values()) or any(r.get("scoring") for r in rows),
-                "back": f"/p/{name}/studio/models"}, headers={"Cache-Control": "no-store"})
+                # Nick, 2026-12-08: an action in a table never changes the view (sort, stopped shown): it comes back here
+                "back": f"/p/{name}/studio/models" + (f"?{urlencode(q)}" if (q := {k: v for k, v in
+                        {"sort": sort if sort != "date" else "", "stopped": "1" if stopped else ""}.items() if v}) else "")},
+                headers={"Cache-Control": "no-store"})
         return with_project(request, name, work)
+
+    def back_to(name: str, back: str) -> str:
+        """Nick, 2026-12-08: an action in a table never changes the view: return to the page as it was (its sort, its
+        stopped rows shown), only ever a page of this project."""
+        return back if back.startswith(f"/p/{name}/studio/") and "//" not in back else f"/p/{name}/studio/models"
+
+    def with_error(url: str, error: str) -> str:
+        base = url.split("?", 1)
+        q = [kv for kv in (base[1].split("&") if len(base) > 1 else []) if not kv.startswith("error=")]
+        return base[0] + "?" + "&".join(q + [urlencode({"error": error})])
 
     @app.post("/p/{name}/studio/name")
     def studio_model_name(request: Request, name: str, model: str = Form(""), label: str = Form("", alias="name"),
                           back: str = Form("")):
         """Nick, 2026-12-08: a person may give a model a name of their own; the ID stays what tables track."""
         def work(cfg, info, conn):
-            to = back if back.startswith(f"/p/{name}/") else f"/p/{name}/studio/models"
+            to = back_to(name, back)
             try:
                 studio_ids.set_model_name(info["folder"], model, label)
             except ValueError as e:
-                return RedirectResponse(f"/p/{name}/studio/models?" + urlencode({"error": str(e)}), status_code=303)
+                return RedirectResponse(with_error(to, str(e)), status_code=303)
             return RedirectResponse(to, status_code=303)
         return with_project(request, name, work)
 
     @app.post("/p/{name}/studio/restart")
-    def studio_restart(request: Request, name: str, model: str = Form("")):
+    def studio_restart(request: Request, name: str, model: str = Form(""), back: str = Form("")):
         """Nick, 2026-12-08: a stopped run's ⋯ menu. Restart trains a new model as Train new would, same training set and type (a new ID; IDs
         are never reused) and hides the stopped one, as Delete does."""
         def work(cfg, info, conn):
             folder, jc = info["folder"], jobctl(cfg)
-            back = f"/p/{name}/studio/models"
+            to = back_to(name, back)
             row = next((r for r in model_rows(cfg, folder) if r["id"] == model), None)
             if row is None or row["status"] not in ("Stopped", "Failed"):
-                return RedirectResponse(back + "?" + urlencode({"error": "Only a stopped or failed run can be restarted."}),
+                return RedirectResponse(with_error(to, "Only a stopped or failed run can be restarted."),
                                         status_code=303)
             if job_view(jc.latest("train", str(folder))).get("state") in BUSY:
-                return RedirectResponse(back + "?" + urlencode({"error": "A model is still training. Wait for it, or cancel it."}),
+                return RedirectResponse(with_error(to, "A model is still training. Wait for it, or cancel it."),
                                         status_code=303)
             old = models.root(folder) / model
             try:                          # as Train new would plan it today (same set and type, today's start)
@@ -84,27 +97,26 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                 for _, recipe in planned:
                     train_job.tool_python(recipe["train"]["trainer"], cfg.tools_dir)
             except (loaders.DatasetError, models.ModelError, starting.StartError, ValueError, KeyError, TypeError) as e:
-                return RedirectResponse(back + "?" + urlencode({"error": str(e)}), status_code=303)
+                return RedirectResponse(with_error(to, str(e)), status_code=303)
             for key, recipe in planned:
                 mdir = models.create(folder, key, recipe)
                 jc.submit("train", {"model_dir": str(mdir), "trainer": recipe["train"]["trainer"],
                                     "tools_dir": str(cfg.tools_dir)}, project=str(folder))
             studio_listing.set_archived(old, True)
-            return RedirectResponse(back, status_code=303)
+            return RedirectResponse(to, status_code=303)
         return with_project(request, name, work)
 
     @app.post("/p/{name}/studio/delete")
-    def studio_delete(request: Request, name: str, model: str = Form("")):
+    def studio_delete(request: Request, name: str, model: str = Form(""), back: str = Form("")):
         """Nick, 2026-12-08: Delete in a stopped run's ⋯ menu hides the model (archive: nothing is removed from disk,
         Advanced › Models shows archived models and can bring one back)."""
         def work(cfg, info, conn):
-            folder = info["folder"]
+            folder, to = info["folder"], back_to(name, back)
             row = next((r for r in model_rows(cfg, folder) if r["id"] == model), None)
             if row is None or row["status"] not in ("Stopped", "Failed"):
-                return RedirectResponse(f"/p/{name}/studio/models?" + urlencode(
-                    {"error": "Only a stopped or failed run can be deleted here."}), status_code=303)
+                return RedirectResponse(with_error(to, "Only a stopped or failed run can be deleted here."), status_code=303)
             studio_listing.set_archived(models.root(folder) / model, True)
-            return RedirectResponse(f"/p/{name}/studio/models", status_code=303)
+            return RedirectResponse(to, status_code=303)
         return with_project(request, name, work)
 
     def scored_now(cfg, jc, folder: Path, rows: list[dict]) -> None:
@@ -145,14 +157,9 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             ex = example(folder)
             sets = studio_train.sets(folder)
             pre = studio_train.preview(folder, sets[0]["number"] if sets else None)
-            best = {s["kind"]: s["best"] for s in studio_models.sections(model_rows(cfg, folder))}
-            mins = templates.env.globals["minutes"]
-            info_by = {key: {**pre[key], "best": best.get("detector" if key == "boxes" else "instance"),
-                             "time": f"~{mins(pre[key]['secs'])}" if pre[key]["secs"] else ""} for key in pre}
             return templates.TemplateResponse(request, "studio_new.html", {
                 "cfg": cfg, "info": info, "error": error, "sets": sets,
-                "choices": studio_train.CHOICES, "example": bool(ex), "pre": info_by,
-                "legend": studio_example.legend(ex) if ex else []})
+                "choices": studio_train.CHOICES, "example": bool(ex), "pre": pre})
         return with_project(request, name, work)
 
     @app.get("/p/{name}/studio/example/{kind}.jpg")
@@ -167,7 +174,9 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
 
     @app.post("/p/{name}/studio/new")
     async def studio_new_run(request: Request, name: str, version: int = Form(0)):
-        picked = (await request.form()).getlist("types")
+        form_ = await request.form()
+        picked = form_.getlist("types")
+        classes = form_.getlist("classes") if "classes_shown" in form_ else None
 
         def work(cfg, info, conn):
             folder, jc = info["folder"], jobctl(cfg)
@@ -177,7 +186,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             if job_view(jc.latest("train", str(folder))).get("state") in BUSY:
                 return back("A model is still training. Wait for it, or cancel it on the Models list.")
             try:
-                planned = studio_train.plans(folder, version, picked, lambda: cfg.outside_data_dir)
+                planned = studio_train.plans(folder, version, picked, lambda: cfg.outside_data_dir, classes)
                 for _, recipe in planned:          # refused before any model exists
                     train_job.tool_python(recipe["train"]["trainer"], cfg.tools_dir)
             except (loaders.DatasetError, starting.StartError, models.ModelError, ValueError) as e:

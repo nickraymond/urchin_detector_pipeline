@@ -559,3 +559,11 @@ td.actions { white-space: nowrap; }
 table.facts { width: auto; }
 details.more { margin: 0 0 0 8px; padding: 0; border: 0; }
 details.more > summary { padding: 0 10px; line-height: 26px; }
+
+/* UI review 2, round 4 (Nick, 2026-12-08): the Models action column is fixed and left-aligned, so a row's buttons
+   start in the same place on every row. */
+table.studio-models td.actions { text-align: left; }
+table.studio-models td.actions details.more { margin-left: 0; }
+table.studio-models td.status { white-space: nowrap; }
+fieldset.class-pick { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 8px 24px; }
+fieldset.class-pick label { white-space: nowrap; }
