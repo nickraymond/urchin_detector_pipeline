@@ -10,6 +10,7 @@ from fastapi import Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from app.datasets import loaders
+from app.evaluate import listing as studio_listing
 from app.fit import table as fit_table
 from app.jobctl import JobError
 from app.studio import deploy as studio_deploy
@@ -58,6 +59,52 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             except ValueError as e:
                 return RedirectResponse(f"/p/{name}/studio/models?" + urlencode({"error": str(e)}), status_code=303)
             return RedirectResponse(to, status_code=303)
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/studio/restart")
+    def studio_restart(request: Request, name: str, model: str = Form("")):
+        """Nick, 2026-12-08: a stopped run's ⋯ menu. Restart trains a new model as Train new would, same training set and type (a new ID; IDs
+        are never reused) and hides the stopped one, as Delete does."""
+        def work(cfg, info, conn):
+            folder, jc = info["folder"], jobctl(cfg)
+            back = f"/p/{name}/studio/models"
+            row = next((r for r in model_rows(cfg, folder) if r["id"] == model), None)
+            if row is None or row["status"] not in ("Stopped", "Failed"):
+                return RedirectResponse(back + "?" + urlencode({"error": "Only a stopped or failed run can be restarted."}),
+                                        status_code=303)
+            if job_view(jc.latest("train", str(folder))).get("state") in BUSY:
+                return RedirectResponse(back + "?" + urlencode({"error": "A model is still training. Wait for it, or cancel it."}),
+                                        status_code=303)
+            old = models.root(folder) / model
+            try:                          # as Train new would plan it today (same set and type, today's start)
+                rec = models.read_recipe(old)
+                choice = "outlines" if (rec.get("arch") or {}).get("kind") == "instance" else "boxes"
+                planned = studio_train.plans(folder, int(rec["train"]["dataset"]["version"]), [choice],
+                                             lambda: cfg.outside_data_dir)
+                for _, recipe in planned:
+                    train_job.tool_python(recipe["train"]["trainer"], cfg.tools_dir)
+            except (loaders.DatasetError, models.ModelError, starting.StartError, ValueError, KeyError, TypeError) as e:
+                return RedirectResponse(back + "?" + urlencode({"error": str(e)}), status_code=303)
+            for key, recipe in planned:
+                mdir = models.create(folder, key, recipe)
+                jc.submit("train", {"model_dir": str(mdir), "trainer": recipe["train"]["trainer"],
+                                    "tools_dir": str(cfg.tools_dir)}, project=str(folder))
+            studio_listing.set_archived(old, True)
+            return RedirectResponse(back, status_code=303)
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/studio/delete")
+    def studio_delete(request: Request, name: str, model: str = Form("")):
+        """Nick, 2026-12-08: Delete in a stopped run's ⋯ menu hides the model (archive: nothing is removed from disk,
+        Advanced › Models shows archived models and can bring one back)."""
+        def work(cfg, info, conn):
+            folder = info["folder"]
+            row = next((r for r in model_rows(cfg, folder) if r["id"] == model), None)
+            if row is None or row["status"] not in ("Stopped", "Failed"):
+                return RedirectResponse(f"/p/{name}/studio/models?" + urlencode(
+                    {"error": "Only a stopped or failed run can be deleted here."}), status_code=303)
+            studio_listing.set_archived(models.root(folder) / model, True)
+            return RedirectResponse(f"/p/{name}/studio/models", status_code=303)
         return with_project(request, name, work)
 
     def scored_now(cfg, jc, folder: Path, rows: list[dict]) -> None:

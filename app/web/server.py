@@ -284,7 +284,14 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         newest = max(running + queued, key=lambda j: j["id"], default=None)
         # mock v5: the job just pressed answers at once with its place in line, behind the running one
         just = ({"what": newest["what"], "place": queued.index(newest) + 1} if running and newest in queued else None)
-        return {"now": (running or queued or [None])[0], "running": len(running),
+        now = (running or queued or [None])[0]
+        if now and now["kind"] == "convert" and not now.get("eta_s") and now["state"] == "running":
+            # Nick, 2026-12-08: the header bar is the one place for a build's progress and time left
+            from app.studio import deploy as studio_deploy
+            jc = jobctl(cfg)
+            left = studio_deploy.time_left(now, studio_deploy.typical_seconds(jc, (now.get("params") or {}).get("camera")))
+            now = {**now, "eta_s": left} if left else now
+        return {"now": now, "running": len(running),
                 "queued": len(queued) - (0 if running else 1 if queued else 0),
                 "just": just, "paused": paused[0] if paused and not (running or queued) else None}
 

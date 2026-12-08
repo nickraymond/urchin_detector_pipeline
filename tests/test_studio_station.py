@@ -176,4 +176,4 @@ def test_install_puts_every_ticked_model_on_one_card_and_only_the_newest_counts(
     station.start(cfg, client.app.state.jobctl(cfg), folder, [mdir.name], "n6")      # the next install: mdir alone
     assert station.line_models(station.newest(folder, "n6")) == [mdir.name]
     html = client.get("/p/p/studio/deploy?device=n6").text
-    assert html.count(">Checks</a>") == 1 and "Install on OpenMV N6" in html and 'data-vendor="' in html
+    assert html.count(">Checks</a>") == 1 and 'id="install-go">Install<' in html and 'data-vendor="' in html

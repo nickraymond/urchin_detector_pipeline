@@ -541,3 +541,21 @@ details.limits-fold > summary { cursor: pointer; font-family: var(--mono, monosp
 .deploy-models input[type=checkbox]:checked::after { content: ""; width: 7px; height: 4px; border: solid #fff; border-width: 0 0 1.6px 1.6px; transform: translate(0, -1px) rotate(-45deg); }
 .st.off { background: #ececef; color: var(--mut, #6b6b70); }
 td.mono { font-family: var(--mono, ui-monospace, monospace); font-size: 13px; }
+/* Nick, 2026-12-08: uniform cell padding, left-aligned status; space facts as a small grey-ruled table; ⋯ menu */
+table.studio-models th, table.studio-models td, table.deploy-models th, table.deploy-models td { padding: 10px 12px; }
+table.studio-models td.num + td, table.deploy-models td.num + td, table.studio-models th.num + th, table.deploy-models th.num + th { padding-left: 24px; }
+table.facts { border-collapse: collapse; margin-top: 8px; font-size: 13px; min-width: 320px; }
+table.facts th, table.facts td { border-bottom: 1px solid var(--rule, #dcdce1); padding: 4px 16px 4px 0; text-align: left; }
+table.facts th { font: 12px var(--mono, monospace); text-transform: uppercase; letter-spacing: .04em; color: var(--mut, #6b6b70); font-weight: 400; }
+table.facts tr.over td, table.facts tr.over th { color: #b42318; }
+details.more { display: inline-block; position: relative; vertical-align: middle; margin-left: 8px; }
+details.more > summary { list-style: none; cursor: pointer; padding: 2px 10px; border: 1px solid var(--rule, #dcdce1); font-weight: 700; }
+details.more > summary::-webkit-details-marker { display: none; }
+details.more .menu { position: absolute; right: 0; z-index: 5; background: #fff; border: 1px solid var(--rule, #dcdce1); padding: 6px; display: grid; gap: 6px; }
+details.more .menu button { width: 100%; }
+.dev.on { color: var(--ok, #0f9f8c); font-weight: 600; margin-right: 10px; }
+details.more:not([open]) .menu { display: none; }
+td.actions { white-space: nowrap; }
+table.facts { width: auto; }
+details.more { margin: 0 0 0 8px; padding: 0; border: 0; }
+details.more > summary { padding: 0 10px; line-height: 26px; }

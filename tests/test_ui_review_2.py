@@ -120,7 +120,7 @@ def test_one_deploy_page_and_the_old_pages_redirect(tmp_path):
     from tests.test_studio_deploy import trained_model
     mdir = trained_model(folder)
     html = client.get("/p/p/studio/deploy?device=ae3").text
-    assert 'id="deploy-detector"' in html and 'id="space"' in html and "Build for OpenMV AE3" in html
+    assert 'id="deploy-detector"' in html and 'id="space"' in html and 'id="deploy-go">Build<' in html
     assert 'aria-current="page"' in html and "OpenMV AE3" in html and mdir.name in html
     for old in ("building", "station"):
         r = client.get(f"/p/p/studio/{old}?model={mdir.name}", follow_redirects=False)
@@ -149,3 +149,15 @@ def test_ids_are_given_once_and_names_are_optional(tmp_path):
     assert "at+most+40" in client.post("/p/p/studio/name", data={"model": c.name, "name": "x" * 41},
                                        follow_redirects=False).headers["location"]
     assert ids.sort_key("d-010") > ids.sort_key("d-002") and ids.dataset_code(1) == "Dataset 001"
+
+
+def test_delete_and_restart_take_only_a_stopped_run(tmp_path):
+    """Nick, 2026-12-08: a stopped run's ⋯ menu has Restart and Delete (Delete hides it, archive); a trained model
+    is neither deleted nor restarted from there. The menu itself is checked on the review copy (no cancelled job here)."""
+    from app.evaluate import listing
+    client, folder = make_project(tmp_path, 1)
+    b = model(folder, "b")
+    for what in ("delete", "restart"):
+        r = client.post(f"/p/p/studio/{what}", data={"model": b.name}, follow_redirects=False)
+        assert "Only+a+stopped" in r.headers["location"] and not listing.archived(b)
+    assert len(__import__("app.train.models", fromlist=["list_ids"]).list_ids(folder)) == 1

@@ -9,16 +9,16 @@
 <h1>Models</h1>
 {% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
 <div class="band"><div class="hint"><div class="sortby">Sort <a href="?sort=date{{ '&stopped=1' if stopped }}"{% if sort != "score" %} class="on"{% endif %}>Date</a> · <a href="?sort=score{{ '&stopped=1' if stopped }}"{% if sort == "score" %} class="on"{% endif %}>mAP50</a></div></div>
-  <div class="run"><a class="button primary" href="/p/{{ info.name }}/studio/new">Train new</a><span class="est">{{ train_est or "on this computer" }}</span></div></div>
+  <div class="run"><a class="button primary" href="/p/{{ info.name }}/studio/new">Train new</a></div></div>
 {% if not total %}<p>No model yet. <a href="/p/{{ info.name }}/studio/new">Train new</a></p>{% endif %}
 {% for s in sections if s.count %}
 <section class="type-block" id="type-{{ s.kind }}">
   <h2 class="type-head">{{ type_icon(s.kind) }} {{ s.title }}</h2>
   <table class="data studio-models" id="studio-models-{{ s.kind }}">
-    <colgroup><col style="width:7%"><col style="width:15%"><col style="width:10%"><col style="width:12%"><col style="width:8%"><col style="width:8%"><col style="width:10%"><col style="width:13%"><col style="width:9%"><col></colgroup>
+    <colgroup><col style="width:7%"><col style="width:12%"><col style="width:10%"><col style="width:12%"><col style="width:9%"><col style="width:8%"><col style="width:10%"><col style="width:19%"><col></colgroup>
     <thead><tr><th>ID</th><th>Name</th><th>Date</th>
     <th class="num" title="{{ 'Masks: the outline matches at IoU 0.5' if s.kind == 'instance' else 'Boxes at IoU 0.5' }}">{{ "Mask mAP50" if s.kind == "instance" else "mAP50" }}</th><th class="num">Precision</th><th class="num">Recall</th>
-    <th>Dataset</th><th>Devices</th><th>Status</th><th></th></tr></thead><tbody>
+    <th>Dataset</th><th>Devices</th><th></th></tr></thead><tbody>
   {% for m in s.rows %}<tr id="{{ m.id }}">
     <td class="mono"><strong>{{ m.code }}</strong></td>
     <td><form method="post" action="/p/{{ info.name }}/studio/name" class="name-edit"><input type="hidden" name="model" value="{{ m.id }}"><input type="hidden" name="back" value="{{ back }}"><input name="name" value="{{ m.label }}" maxlength="40" aria-label="Name of {{ m.code }}" placeholder="add a name"></form></td>
@@ -27,10 +27,16 @@
     <td class="num">{% if m.scoring %}<span class="st runn">Scoring</span>{% elif s.kind == "instance" %}{{ score(sc.mask_map50, sc.mask_map50_ci, why=notes.get(m.id, "")) }} {{ delta(m.delta) }}{% else %}{{ score(sc.map50, sc.map50_ci, why=notes.get(m.id, "")) }} {{ delta(m.delta) }}{% endif %}</td>
     <td class="num">{{ score(sc.precision, whisker=false) }}</td><td class="num">{{ score(sc.recall, whisker=false) }}</td>
     <td>{{ m.dataset_name or m.dataset }}</td>
-    <td>{% for d in m.devices %}<span class="dev{{ ' on' if d.installed }}" title="{{ 'installed: every check passed' if d.installed else 'built, not installed' }}">{{ d.name }}{{ " ✓" if d.installed }}</span>{% else %}<span class="est">—</span>{% endfor %}</td>
-    <td><span class="st {{ m.css }}">{{ m.status }}</span>{% if m.job and m.job.total %}<br><progress max="{{ m.job.total }}" value="{{ m.job.done }}"></progress> <span class="est">{{ m.left }}</span>{% endif %}</td>
-    <td class="actions">{% if m.job %}{{ job_buttons(m.job, back) }}{% elif m.deployable %}<a class="button" href="/p/{{ info.name }}/studio/deploy?model={{ m.id }}">Deploy</a>{% endif %}</td>
-  </tr>{% else %}<tr><td colspan="10" class="est">No {{ s.title | lower }} model yet.</td></tr>{% endfor %}</tbody></table>
+    <td>{% for d in m.devices %}<span class="dev on">{{ d.name }}</span>{% endfor %}</td>
+    <td class="actions">{% if m.job %}<span class="st {{ m.css }}">{{ m.status }}</span> {{ job_buttons(m.job, back) }}
+      {% elif m.deployable %}<a class="button" href="/p/{{ info.name }}/studio/deploy?model={{ m.id }}">Deploy</a>
+      {% elif m.status in ("Stopped", "Failed") %}<span class="st">{{ m.status }}</span>
+        <details class="more"><summary aria-label="More for {{ m.code }}">⋯</summary><div class="menu">
+          <form method="post" action="/p/{{ info.name }}/studio/restart"><input type="hidden" name="model" value="{{ m.id }}"><button class="small" title="Train it again as a new model, same training set and type">Restart</button></form>
+          <form method="post" action="/p/{{ info.name }}/studio/delete"><input type="hidden" name="model" value="{{ m.id }}"><button class="small" title="Hides it from this list; Advanced › Models can bring it back">Delete</button></form>
+        </div></details>
+      {% elif m.status != "Trained" %}<span class="st {{ m.css }}">{{ m.status }}</span>{% endif %}</td>
+  </tr>{% else %}<tr><td colspan="9" class="est">No {{ s.title | lower }} model yet.</td></tr>{% endfor %}</tbody></table>
   {% if s.hidden %}<p class="est"><a href="?stopped=1{{ '&sort=score' if sort == 'score' }}">Show {{ s.hidden }} stopped</a></p>{% endif %}
 </section>
 {% endfor %}
