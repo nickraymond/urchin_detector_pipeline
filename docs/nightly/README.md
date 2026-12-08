@@ -8,7 +8,7 @@ friction and optimizations, judged against `docs/USER_BRIEF.md`. It changes no c
 | --- | --- |
 | `NIGHTLY_TASK.md` | The run's instructions (the task's prompt points here) |
 | `REPORT_TEMPLATE.md` | The morning report's shape |
-| `settings.nightly.json` | The allow list the run needs, merged into the repo's local `.claude/settings.local.json` |
+| `settings.nightly.json` | The allow list the run needs, installed (8 Dec) as the repo's local `.claude/settings.local.json` (gitignored) |
 
 ## Where things live
 
