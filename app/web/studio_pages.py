@@ -93,7 +93,8 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                 rec = models.read_recipe(old)
                 choice = "outlines" if (rec.get("arch") or {}).get("kind") == "instance" else "boxes"
                 planned = studio_train.plans(folder, int(rec["train"]["dataset"]["version"]), [choice],
-                                             lambda: cfg.outside_data_dir)
+                                             lambda: cfg.outside_data_dir, rec["train"].get("class_ids"),
+                                             best_scores(cfg, folder))      # QE: the stopped run's own classes
                 for _, recipe in planned:
                     train_job.tool_python(recipe["train"]["trainer"], cfg.tools_dir)
             except (loaders.DatasetError, models.ModelError, starting.StartError, ValueError, KeyError, TypeError) as e:
@@ -156,9 +157,11 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             folder = info["folder"]
             ex = example(folder)
             sets = studio_train.sets(folder)
-            pre = studio_train.preview(folder, sets[0]["number"] if sets else None)
+            own = [st for st in sets if not st["outside"]]
+            pre = studio_train.preview(folder, own[0]["number"] if own else None)
             return templates.TemplateResponse(request, "studio_new.html", {
                 "cfg": cfg, "info": info, "error": error, "sets": sets,
+                "starts": studio_train.starts(folder, sets, best_scores(cfg, folder)),
                 "choices": studio_train.CHOICES, "example": bool(ex), "pre": pre})
         return with_project(request, name, work)
 
@@ -173,7 +176,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
         return with_project(request, name, work)
 
     @app.post("/p/{name}/studio/new")
-    async def studio_new_run(request: Request, name: str, version: int = Form(0)):
+    async def studio_new_run(request: Request, name: str, version: str = Form("")):
         form_ = await request.form()
         picked = form_.getlist("types")
         classes = form_.getlist("classes") if "classes_shown" in form_ else None
@@ -186,15 +189,18 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             if job_view(jc.latest("train", str(folder))).get("state") in BUSY:
                 return back("A model is still training. Wait for it, or cancel it on the Models list.")
             try:
-                planned = studio_train.plans(folder, version, picked, lambda: cfg.outside_data_dir, classes)
+                where, planned = studio_train.plan_set(folder, version, picked, lambda: cfg.outside_data_dir,
+                                                       classes, best_scores(cfg, folder))
+                if where != folder and job_view(jc.latest("train", str(where))).get("state") in BUSY:
+                    raise ValueError("Urchinbot is still training. Wait for it, or cancel it.")
                 for _, recipe in planned:          # refused before any model exists
                     train_job.tool_python(recipe["train"]["trainer"], cfg.tools_dir)
             except (loaders.DatasetError, starting.StartError, models.ModelError, ValueError) as e:
                 return back(str(e))
-            for key, recipe in planned:
-                mdir = models.create(folder, key, recipe)
+            for key, recipe in planned:     # an Urchinbot run lives in the project that holds it (lead 8)
+                mdir = models.create(where, key, recipe)
                 jc.submit("train", {"model_dir": str(mdir), "trainer": recipe["train"]["trainer"],
-                                    "tools_dir": str(cfg.tools_dir)}, project=str(folder))
+                                    "tools_dir": str(cfg.tools_dir)}, project=str(where))
             return RedirectResponse(f"/p/{name}/studio/models", status_code=303)    # the new rows show at the top
         return with_project(request, name, work)
 
@@ -213,6 +219,11 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
         for r in rows:
             r.update(studio_models.progress(r, jobs.get(r["id"]), templates.env.globals["minutes"]))
         return rows
+
+    def best_scores(cfg, folder: Path) -> dict:
+        """model id -> headline score of every trained, unarchived model: Train new starts from the best (Nick,
+        2026-12-08)."""
+        return {r["id"]: studio_models.headline(r) for r in model_rows(cfg, folder) if r["status"] == "Trained"}
 
     @app.get("/p/{name}/studio/training")
     def studio_training_page(request: Request, name: str):

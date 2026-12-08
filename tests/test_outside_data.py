@@ -168,7 +168,7 @@ def test_starting_weights_are_a_checked_recorded_choice():
     with pytest.raises(starting.StartError, match="No published weights are offered"):
         starting.record({"kind": "published", "name": "yolox_nano.pth"})
     models = {"m1": {"outside": [{"key": "urchinbot"}], "start": {"kind": "scratch"}},
-              "m2": {"outside": [{"key": "duo"}]}, "m3": {"outside": []},
+              "m2": {"outside": [{"key": "duo"}]}, "m3": {"outside": []}, "other/m3": {"outside": []},
               "m4": {"outside": [{"key": "urchinbot"}],
                      "start": {"kind": "pretrained", "licences": ["CC0-1.0"]}},
               "m6": {"outside": [{"key": "rf100_underwater"}]},
@@ -179,7 +179,10 @@ def test_starting_weights_are_a_checked_recorded_choice():
                                 "attribution": outside.BY_KEY["urchinbot"]["attribution"]}]}
     assert starting.record({"kind": "pretrained", "model": "m4"}, models)["licences"] == \
            ["CC-BY-4.0", "CC0-1.0"]                        # the chain's licences are kept
-    for mid, msg in (("m2", "not an allowed outside source"), ("m3", "not trained on outside"),
+    # Nick, 2026-12-08: this project's own model starts a run too (Train new starts from the best of its type)
+    assert starting.record({"kind": "pretrained", "model": "m3"}, models) == \
+           {"kind": "pretrained", "model": "m3", "licences": [], "sources": []}
+    for mid, msg in (("m2", "not an allowed outside source"), ("other/m3", "not trained on outside"),
                      ("m6", "not an allowed outside source"),
                      ("m5", "not a clean"), ("nope", "No model")):
         with pytest.raises(starting.StartError, match=msg):

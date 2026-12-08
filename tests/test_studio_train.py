@@ -79,6 +79,19 @@ def test_one_type_and_cancel_on_the_models_list(page, monkeypatch):
     jid = html.split('action="/jobs/')[1].split("/")[0]
     client.post(f"/jobs/{jid}/cancel", data={"back": "/p/p/studio/models"})
     assert wait_for(lambda: ">Cancel<" not in client.get(where).text, 30)
+    # QE on 0dd0165: Restart trains the stopped run's own classes, not the set's defaults ([1, 3] here)
+    (old_id,) = models.list_ids(folder)
+    rp = models.root(folder) / old_id / "recipe.json"
+    rec = json.loads(rp.read_text())
+    rec["train"]["class_ids"] = [1]
+    rp.write_text(json.dumps(rec))
+    r = client.post("/p/p/studio/restart", data={"model": old_id}, follow_redirects=False)
+    assert "error" not in r.headers["location"], r.headers["location"]
+    new_id = [m for m in models.list_ids(folder) if m != old_id][0]
+    assert json.loads((models.root(folder) / new_id / "recipe.json").read_text())["train"]["class_ids"] == [1]
+    jid = client.get(where).text.split('action="/jobs/')[1].split("/")[0]
+    client.post(f"/jobs/{jid}/cancel", data={"back": "/p/p/studio/models"})
+    assert wait_for(lambda: ">Cancel<" not in client.get(where).text, 30)
 
 
 def test_start_is_the_newest_fitting_outside_data_model(page, monkeypatch):
@@ -105,7 +118,7 @@ def test_a_set_with_a_plain_urchin_class_counts_its_urchins(tmp_path, monkeypatc
                         lambda *a, **k: {"samples": [{"boxes": [[1, 0, 0, 1, 1]] * 2415}]})
     (s,) = train.sets(tmp_path)
     assert s["label"] == "Dataset 001 · 136 frames"
-    assert s["classes"] == [{"id": 1, "name": "urchin", "objects": 2415}] and s["default"] == [1]
+    assert s["classes"] == [{"id": 1, "name": "urchin", "objects": 2415, "outlines": 0}] and s["default"] == [1]
 
 
 def test_step_3_lists_labelled_classes_and_trains_on_the_picked_ones(page, monkeypatch):
@@ -125,3 +138,61 @@ def test_step_3_lists_labelled_classes_and_trains_on_the_picked_ones(page, monke
     assert where == "/p/p/studio/models", where
     (mid,) = models.list_ids(folder)
     assert json.loads((models.root(folder) / mid / "recipe.json").read_text())["train"]["class_ids"] == [1]
+
+
+def test_the_start_is_the_best_own_model_of_the_type_then_urchinbot_then_scratch(monkeypatch):
+    """Nick, 2026-12-08: no start question; the best valid weights of the type, his best earlier model first."""
+    arch = {"family": "yolox", "size": "nano", "variant": "conv"}
+    recs = {"m1-a": {"arch": arch, "outside": []}, "m2-b": {"arch": arch, "outside": []},
+            "m3-seg": {"arch": {**arch, "family": "yoloxproto"}, "outside": []},
+            "urchinbot_pretrain/m4-u": {"arch": arch, "outside": [{"key": "urchinbot"}]}}
+    monkeypatch.setattr(studio_train.train_pages, "start_records", lambda folder: recs)
+    monkeypatch.setitem(train_job.MODEL_TYPES, "t", {"starts": ("scratch", "pretrained")})
+    r = {"arch": arch}
+    assert studio_train._start("f", r, "t", {"m1-a": 0.8, "m2-b": 0.6, "m3-seg": 0.9}) == "m1-a"
+    assert studio_train._start("f", r, "t", {"m1-a": None}) == "urchinbot_pretrain/m4-u"
+    recs.pop("urchinbot_pretrain/m4-u")
+    assert studio_train._start("f", r, "t", {}) == ""
+
+
+def test_urchinbot_is_a_training_set_for_object_detection_only(tmp_path, monkeypatch):
+    here, there = tmp_path / "p", tmp_path / "urchinbot_pretrain"
+    for f in (here, there):
+        f.mkdir()
+        (f / "project.json").write_text("{}")
+    held = {"number": 2, "classes": [], "counts": {},
+            "outside": [{"key": "urchinbot", "name": "Urchinbot (U. Auckland)",
+                         "counts": {"train": {"images": 7913, "boxes": 35548}}}]}
+    monkeypatch.setattr(studio_train.versions, "list_versions", lambda f: [held] if f.name == "urchinbot_pretrain" else [])
+    (u,) = studio_train.sets(here)
+    assert u["value"] == "outside:urchinbot_pretrain:2" and u["label"] == "Urchinbot · 7,913 images"
+    assert u["classes"] == [{"id": 0, "name": "urchin", "objects": 35548, "outlines": 0}] and u["folder"] == there
+    with pytest.raises(ValueError, match="Instance segmentation cannot learn from Urchinbot"):
+        studio_train.plan_set(here, u["value"], ["boxes", "outlines"])
+    with pytest.raises(ValueError, match="not in any training set"):
+        studio_train.plan_set(here, "outside:elsewhere:1", ["boxes"])
+    with pytest.raises(ValueError, match="Pick a training set"):
+        studio_train.plan_set(here, "", ["boxes"])
+    seen = {}
+    monkeypatch.setattr(studio_train.train_pages, "plan",
+                        lambda folder, version, form, mtype, kind, start, cfg: seen.update(
+                            folder=folder, version=version, data=form["data"], kind=kind) or ("k", {}))
+    where, planned = studio_train.plan_set(here, u["value"], ["boxes"])
+    assert where == there and planned == [("k", {})]
+    assert seen == {"folder": there, "version": 2, "data": "outside", "kind": "scratch"}
+
+
+def test_step_3_counts_outlines_for_instance_segmentation(monkeypatch):
+    """QE on 0dd0165: a segmenter learns from outlines, so step 3 counts them beside the boxes."""
+    m = {"number": 1, "classes": [{"id": 1, "name": "urchin", "kind": "object"}]}
+    monkeypatch.setattr(studio_train.loaders, "detector_samples", lambda *a, **k: {"samples": [
+        {"boxes": [[1, 0, 0, 1, 1]] * 3, "polygons": [[[0, 0, 1, 0, 1, 1]], [], [[0, 0, 1, 1, 0, 1]]]}]})
+    assert studio_train.trainable("f", m) == [{"id": 1, "name": "urchin", "objects": 3, "outlines": 2}]
+
+
+def test_the_page_syncs_step_3_on_load_and_says_from_scratch(page):
+    client, folder = page
+    frozen(folder)
+    html = client.get("/p/p/studio/new").text
+    assert "sync(); est(); start(); counts();" in html and '"from scratch"' in html
+    assert 'data-boxes="22" data-outlines="22"' in html

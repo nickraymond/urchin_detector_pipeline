@@ -30,42 +30,81 @@ def trainable(folder: Path, manifest: dict) -> list[dict]:
     a train frame where its class is fully checked (the same rule the trainer uses, D66)."""
     objs = loaders.object_classes(manifest)
     try:
-        samples = loaders.detector_samples(folder, manifest["number"], "train", [c["id"] for c in objs])["samples"]
+        samples = loaders.detector_samples(folder, manifest["number"], "train", [c["id"] for c in objs],
+                                           outlines=True)["samples"]
     except (loaders.DatasetError, OSError, KeyError, ValueError):
         return []
     n: dict[int, int] = {}
+    o: dict[int, int] = {}            # QE: instance segmentation learns from outlines, so those are counted too
     for smp in samples:
-        for b in smp["boxes"]:
+        for b, poly in zip(smp["boxes"], smp.get("polygons") or [[]] * len(smp["boxes"])):
             n[b[0]] = n.get(b[0], 0) + 1
-    return [{"id": c["id"], "name": c["name"], "objects": n[c["id"]]} for c in objs if n.get(c["id"])]
+            if poly:
+                o[b[0]] = o.get(b[0], 0) + 1
+    return [{"id": c["id"], "name": c["name"], "objects": n[c["id"]], "outlines": o.get(c["id"], 0)}
+            for c in objs if n.get(c["id"])]
+
+
+def urchinbot(folder: Path) -> dict | None:
+    """Nick, 2026-12-08: Urchinbot is picked like a training set, next to the project's own. The newest dataset
+    version that holds outside data, in this project or else in another project of the data folder (where the
+    Urchinbot pre-training lives, lead 8): {"value", "folder", "number", "label", "classes", "default"}."""
+    folder = Path(folder)
+    others = sorted(p for p in folder.parent.iterdir() if p.is_dir() and p != folder and (p / "project.json").is_file())
+    for f in [folder, *others]:
+        for m in versions.list_versions(f)[::-1]:
+            out = m.get("outside") or []
+            if not out:
+                continue
+            name = " + ".join(o.get("name", o["key"]).split(" (")[0] for o in out)
+            images = sum(((o.get("counts") or {}).get("train") or {}).get("images", 0) for o in out)
+            boxes = sum(((o.get("counts") or {}).get("train") or {}).get("boxes", 0) for o in out)
+            return {"value": f"outside:{f.name}:{m['number']}", "folder": f, "number": m["number"],
+                    "label": f"{name} · {images:,} images", "outside": True,
+                    "classes": [{"id": 0, "name": "urchin", "objects": boxes, "outlines": 0}], "default": [0]}
+    return None
 
 
 def sets(folder: Path) -> list[dict]:
-    """Training sets, newest first: {"number", "label", "classes", "default"}. Nick, 2026-12-08: the label is the
-    set's ID ("Dataset 001", or its name) and its frames; "classes" are the object classes with valid labels in the
-    set (see trainable), the only ones step 3 offers; "default" the ones ticked first."""
+    """Training sets: the project's own versions, newest first, then Urchinbot (see urchinbot). Each is {"value",
+    "number", "label", "classes", "default"}. Nick, 2026-12-08: the label is the set's ID ("Dataset 001", or its
+    name) and its frames; "classes" are the object classes with valid labels in the set (see trainable), the only
+    ones step 3 offers; "default" the ones ticked first."""
     from app.studio import ids as studio_ids
     out = []
     for m in versions.list_versions(folder)[::-1]:
         frames = sum(((m.get("counts") or {}).get("frames") or {}).values())
         classes = trainable(folder, m)
         name = studio_ids.dataset_name(folder, m["number"]) or studio_ids.dataset_code(m["number"])
-        out.append({"number": m["number"], "label": f"{name} · {frames:,} frames", "classes": classes,
+        out.append({"value": str(m["number"]), "number": m["number"], "label": f"{name} · {frames:,} frames",
+                    "classes": classes, "outside": False,
                     "default": [i for i in loaders.default_class_ids(m) if any(c["id"] == i for c in classes)]})
-    return out
+    u = urchinbot(folder)
+    return out + ([u] if u else [])
 
 
-def _start(folder: Path, recipe: dict, model_type: str) -> str:
-    """The newest finished model trained on outside data whose weights fit this recipe (same rule as plan's
-    check), or "" for scratch."""
+def _fits(a: dict, b: dict, families) -> bool:
+    return b.get("family") in families and all(a.get(k) == b.get(k) for k in ("size", "variant"))
+
+
+def _start(folder: Path, recipe: dict, model_type: str, scores: dict | None = None) -> str:
+    """Nick, 2026-12-08: the start is automatic, the best valid weights of the type: this project's best scored
+    model of the same type whose weights fit (`scores`: model id -> headline score, trained and not archived
+    models only), else the newest finished model trained on outside data that fits (Urchinbot), else "" for
+    scratch. Train (all settings) still lets a person pick another."""
     a = recipe["arch"]
     families = train_job.MODEL_TYPES[model_type].get("start_families") or (a.get("family"),)
     if "pretrained" not in train_job.MODEL_TYPES[model_type].get("starts", ()):
         return ""
-    found = [(mid, r) for mid, r in train_pages.start_records(folder).items() if r["outside"]]
+    records = train_pages.start_records(folder)
+    own = [(sc, mid) for mid, sc in (scores or {}).items()
+           if sc is not None and mid in records and (records[mid]["arch"] or {}).get("family") == a.get("family")
+           and _fits(a, records[mid]["arch"], families)]
+    if own:
+        return max(own)[1]
+    found = [(mid, r) for mid, r in records.items() if r["outside"]]
     for mid, r in sorted(found, key=lambda x: _newest(x[0]), reverse=True):
-        b = r["arch"]
-        if b.get("family") in families and all(a.get(k) == b.get(k) for k in ("size", "variant")):
+        if _fits(a, r["arch"], families):
             return mid
     return ""
 
@@ -78,7 +117,7 @@ def _newest(mid: str) -> tuple:
 
 
 def plans(folder: Path, version: int, picked: list[str], cfg_outside=lambda: None,
-          class_ids=None) -> list[tuple[str, dict]]:
+          class_ids=None, scores: dict | None = None) -> list[tuple[str, dict]]:
     """[(arch key, recipe)] for each picked choice, in the order Boxes, Outlines. Raises ValueError (or the
     loaders' and starting's errors) with a message for the page before any model is made."""
     picked = [p for p in CHOICES if p in picked]
@@ -100,9 +139,66 @@ def plans(folder: Path, version: int, picked: list[str], cfg_outside=lambda: Non
             raise ValueError(f"{CHOICES[p][1]} cannot be trained here: model type {mtype} is missing.")
         form = _Form(data="project", epochs=str(EPOCHS), classes=[str(i) for i in ids])
         _, recipe = train_pages.plan(folder, version, form, mtype, "scratch", "", cfg_outside)
-        start = _start(folder, recipe, mtype)
+        start = _start(folder, recipe, mtype, scores)
         out.append(train_pages.plan(folder, version, form, mtype, "pretrained", start, cfg_outside) if start
                    else train_pages.plan(folder, version, form, mtype, "scratch", "", cfg_outside))
+    return out
+
+
+def plan_set(folder: Path, value: str, picked: list[str], cfg_outside=lambda: None, class_ids=None,
+             scores: dict | None = None) -> tuple[Path, list[tuple[str, dict]]]:
+    """(project folder the models go in, plans) for a set picked on Train new: a version number of this project,
+    or Urchinbot ("outside:<project>:<version>"). An Urchinbot run is pre-training: one class, urchin, the model
+    type's own epochs (as m4), from scratch, in the project that holds the version; only object detection learns
+    from it (the segmenter has no outlines there; it starts from that detector instead)."""
+    value = str(value or "")
+    if not value.startswith("outside:"):
+        try:
+            version = int(value)
+        except ValueError:
+            raise ValueError("Pick a training set.") from None
+        return Path(folder), plans(folder, version, picked, cfg_outside, class_ids, scores)
+    u = urchinbot(folder)
+    if u is None or u["value"] != value:
+        raise ValueError("Urchinbot is not in any training set of this data folder any more.")
+    picked = [p for p in CHOICES if p in picked]
+    if not picked:
+        raise ValueError("Pick object detection, instance segmentation or both.")
+    if "outlines" in picked:
+        raise ValueError("Instance segmentation cannot learn from Urchinbot: it has boxes only. Train object "
+                         "detection on it; instance segmentation then starts from that model.")
+    mtype = CHOICES["boxes"][0]
+    if mtype not in train_job.MODEL_TYPES:
+        raise ValueError(f"{CHOICES['boxes'][1]} cannot be trained here: model type {mtype} is missing.")
+    form = _Form(data="outside", classes=[])
+    return u["folder"], [train_pages.plan(u["folder"], u["number"], form, mtype, "scratch", "", cfg_outside)]
+
+
+def starts(folder: Path, sets_: list[dict], scores: dict | None = None) -> dict[str, dict[str, str]]:
+    """For the grey line under Train: per set value, per choice, what the run starts from: a model's ID ("d-001"),
+    "Urchinbot", or "scratch"."""
+    from app.studio import ids as studio_ids
+    records = train_pages.start_records(folder)
+    out = {}
+    for st in sets_:
+        out[st["value"]] = {}
+        for key, (mtype, _) in CHOICES.items():
+            label = "scratch"
+            if not st["outside"] and mtype in train_job.MODEL_TYPES:
+                try:
+                    manifest = next(m for m in versions.list_versions(folder) if m["number"] == st["number"])
+                    form = _Form(data="project", epochs=str(EPOCHS),
+                                 classes=[str(i) for i in loaders.default_class_ids(manifest)])
+                    _, recipe = train_pages.plan(folder, st["number"], form, mtype, "scratch", "", lambda: None)
+                    mid = _start(folder, recipe, mtype, scores)
+                except Exception:        # noqa: BLE001 - the line then says scratch; Train gives the real error
+                    mid = ""
+                if mid and "/" not in mid:
+                    label = studio_ids.code(folder, mid)
+                elif mid:
+                    rec = records.get(mid) or {}
+                    label = ((rec.get("outside") or [{}])[0].get("key") or mid.split("/")[0]).replace("_", " ").capitalize()
+            out[st["value"]][key] = label
     return out
 
 

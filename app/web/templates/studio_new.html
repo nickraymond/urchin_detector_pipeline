@@ -29,37 +29,53 @@
     </div>
   </section>
   <section><h2>2 · Training set</h2>
-    <select name="version" id="set-pick">{% for s in sets %}<option value="{{ s.number }}">{{ s.label }}</option>{% endfor %}</select>
+    <select name="version" id="set-pick">{% for s in sets %}<option value="{{ s.value }}">{{ s.label }}</option>{% endfor %}</select>
   </section>
   <section><h2>3 · Classes</h2><input type="hidden" name="classes_shown" value="1">
-    {% for s in sets %}<fieldset class="class-pick" data-version="{{ s.number }}"{% if not loop.first %} hidden disabled{% endif %}>
-      {% for c in s.classes %}<label><input type="checkbox" name="classes" value="{{ c.id }}"{% if c.id in s.default %} checked{% endif %}> {{ c.name }} <span class="est">{{ "{:,}".format(c.objects) }}</span></label>
+    {% for s in sets %}<fieldset class="class-pick" data-version="{{ s.value }}"{% if not loop.first %} hidden disabled{% endif %}>
+      {% for c in s.classes %}<label><input type="checkbox" name="classes" value="{{ c.id }}"{% if c.id in s.default %} checked{% endif %}{% if s.outside %} disabled{% endif %}> {{ c.name }} <span class="est n" data-boxes="{{ c.objects }}" data-outlines="{{ c.outlines if c.outlines is defined else 0 }}">{{ "{:,}".format(c.objects) }}</span></label>
       {% else %}<p class="est">No labelled class in this set.</p>{% endfor %}
     </fieldset>{% endfor %}
   </section>
   <div class="band"><div class="hint"></div>
-    <div class="run"><button class="primary" type="submit" id="train-go">Train {{ choices | length }} models</button><span class="est" id="train-est">on this computer</span></div></div>
+    <div class="run"><button class="primary" type="submit" id="train-go">Train {{ choices | length }} models</button><span class="est" id="train-est">on this computer</span><span class="est" id="train-start"></span></div></div>
 </form>
 <script>
 (function () {  // the button counts the picked types
   const f = document.getElementById("studio-new"), b = document.getElementById("train-go");
   const pick = document.getElementById("set-pick");
-  pick.addEventListener("change", () => {     // step 3 lists the picked set's classes
+  const starts = {{ starts | tojson }};
+  function sync() {   // step 3 lists the picked set's classes (also on load: Back or reload may restore another set)
     f.querySelectorAll(".class-pick").forEach(fs => { const on = fs.dataset.version === pick.value; fs.hidden = !on; fs.disabled = !on; });
-  });
+  }
+  pick.addEventListener("change", () => { sync(); est(); start(); counts(); });
+  function start() {  // Nick, 2026-12-08: one grey line, where each picked type starts
+    const s = starts[pick.value] || {}, out = [];
+    f.querySelectorAll('input[name="types"]:checked').forEach(i => {
+      const w = s[i.value] || "scratch"; out.push(w === "scratch" ? "from scratch" : "from " + w); });
+    document.getElementById("train-start").textContent = out.length ? "starts " + [...new Set(out)].join(", ") : "";
+  }
+  function counts() { // a class's count: boxes for object detection, outlines for instance segmentation
+    const t = [...f.querySelectorAll('input[name="types"]:checked')].map(i => i.value);
+    const fmt = n => (+n).toLocaleString("en-US");
+    f.querySelectorAll(".class-pick .n").forEach(e => {
+      e.textContent = t.length === 1 && t[0] === "outlines" ? fmt(e.dataset.outlines)
+        : t.includes("outlines") && e.dataset.outlines !== e.dataset.boxes ? fmt(e.dataset.boxes) + " boxes · " + fmt(e.dataset.outlines) + " outlines"
+        : fmt(e.dataset.boxes); });
+  }
   f.addEventListener("change", () => {
     const n = f.querySelectorAll('input[name="types"]:checked').length;
     b.textContent = n === 1 ? "Train 1 model" : "Train " + n + " models"; b.disabled = n === 0;
-    est();
+    est(); start(); counts();
   });
   function est() {    // UI review 2: the picked types' time, one after the other, in the page's "~N min" form
     let s = 0, known = true;
     f.querySelectorAll('input[name="types"]:checked').forEach(i => {
       const v = +i.closest(".type-tile").dataset.secs; if (!v) known = false; s += v; });
-    document.getElementById("train-est").textContent = !s || !known ? "on this computer" :   // server.py's minutes()
+    document.getElementById("train-est").textContent = !s || !known || pick.value.startsWith("outside:") ? "on this computer" :   // server.py's minutes()
       (s < 5400 ? "~" + Math.max(1, Math.ceil(s / 60)) + " min" : "~" + (s / 3600).toFixed(1) + " h") + " · one after the other";
   }
-  est();
+  sync(); est(); start(); counts();
 })();
 </script>
 {% endif %}

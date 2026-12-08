@@ -567,3 +567,5 @@ table.studio-models td.actions details.more { margin-left: 0; }
 table.studio-models td.status { white-space: nowrap; }
 fieldset.class-pick { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 8px 24px; }
 fieldset.class-pick label { white-space: nowrap; }
+#train-start { display: block; }
+fieldset.class-pick[hidden] { display: none; }

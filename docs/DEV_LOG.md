@@ -24,7 +24,10 @@ button; a table action keeps the view (sort, Show stopped). Train new: 1 Model t
 classes with fully-checked train boxes); facts block and legend gone. QE nits: Deploy's Dataset column wider; D145
 evidence line.
 **Broke/surprised us:** the test fixture's sea stars are on no fully-checked frame, so step 3 rightly leaves them out.
-**Next:** QE on the new head; Urchinbot as a training set waits on Nick's starting-weights answer.
+Then D145 (q), Nick's decision: Urchinbot in step 2's list; the start is automatic (best own model of the type,
+else Urchinbot, else scratch) with one grey line under Train. A review-copy 500 on Train new came from a template saved
+while the server ran the old code; restarted.
+**Next:** QE on the new head.
 
 ## 2026-12-08 — Build 3 S12 — UI review 2: model types apart, Deploy on one page (UI review 2 builder, project thread)
 **Branch:** sprint/12-ui-review-2 (on sprint/13-station, PR 286).
