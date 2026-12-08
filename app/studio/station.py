@@ -41,8 +41,11 @@ def unit(cfg, device: str) -> units.Unit:
     """The station for a device: the first bench unit in config.local.toml with it on its USB (D130)."""
     if device not in CAMERAS:
         raise StationError(f"{DEVICES.get(device, device)} installs through the station in a later step.")
-    for name in cfg.bench.names():
-        u = cfg.bench.unit(name)
+    for name in cfg.bench.units:              # config.local.toml's order (D139), never sorted by name
+        try:
+            u = cfg.bench.unit(name)
+        except units.Refused:
+            continue
         if not u.fake and device in u.cameras:
             return u
     raise StationError(f"No deploy station has an {DEVICES[device]}: add it to a unit's cameras under [bench] "

@@ -44,10 +44,11 @@ def site(tmp_path, monkeypatch):
 def test_the_station_unit_is_the_first_real_unit_with_the_device(tmp_path):
     p = tmp_path / "config.local.toml"
     p.write_text(f'data_dir = "{tmp_path}"\nvideo_roots = []\n[bench]\nfield_units = ["field-pi"]\n'
-                 '[bench.units.bench-a]\nssh_host = "a"\ncameras = ["ae3"]\n'
-                 '[bench.units.bench-b]\nssh_host = "b"\ncameras = ["n6", "ae3"]\n')
-    cfg = config.load(p)
-    assert station.unit(cfg, "n6").name == "bench-b" and station.unit(cfg, "ae3").name == "bench-a"
+                 '[bench.units.bench-z]\nssh_host = "z"\ncameras = ["ae3"]\n'
+                 '[bench.units.bench-b]\nssh_host = "b"\ncameras = ["n6", "ae3"]\n'
+                 '[bench.units.bench-a]\nssh_host = "a"\ncameras = ["n6"]\n')
+    cfg = config.load(p)            # the config's order, not the names' order (bench-a sorts first)
+    assert station.unit(cfg, "n6").name == "bench-b" and station.unit(cfg, "ae3").name == "bench-z"
     with pytest.raises(station.StationError, match="later step"):
         station.unit(cfg, "pi")
 
