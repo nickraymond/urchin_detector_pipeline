@@ -18,8 +18,8 @@
       {% if j.start_show and j.state == "scheduled" %}<br>starts at <b>{{ j.start_show }}</b>{% endif %}{% if j.stop_show %}{{ "," if j.state == "scheduled" else "<br>" | safe }} stop by {{ j.stop_show }}{% endif %}
       {% for w in j.warnings or [] %}<br><span class="warn-text">⚠ {{ w }}</span>{% endfor %}</td>
     <td>{{ c.images }}</td>
-    <td class="nowrap mono" title="{{ c.files_full }}">{{ c.files }}</td>
-    <td class="nowrap mono">{{ j.created_show }}</td><td class="nowrap mono">{{ j.ended_show }}</td>
+    <td class="nowrap mono files" title="{{ c.files_full }}">{{ c.files }}</td>
+    <td class="mono">{{ j.created_show }}</td><td class="mono">{{ j.ended_show }}</td>
   </tr>
   {% endfor %}
   </tbody>

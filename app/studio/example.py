@@ -28,16 +28,19 @@ def _crop(sample: dict) -> tuple[float, float, float, float] | None:
     if not boxes:
         return None
     _, x, y, w, h = boxes[0]
-    reach = 2.5 * max(w, h)
+    reach = 2.0 * max(w, h)
     cx, cy = x + w / 2, y + h / 2
     near = [b for b in boxes if abs(b[1] + b[3] / 2 - cx) < reach and abs(b[2] + b[4] / 2 - cy) < reach][:6]
     x0, y0 = min(b[1] for b in near), min(b[2] for b in near)
     x1, y1 = max(b[1] + b[3] for b in near), max(b[2] + b[4] for b in near)
-    cw, ch = (x1 - x0) * 1.3, (y1 - y0) * 1.3
+    big = max(w, h)
+    cw, ch = min((x1 - x0) * 1.25, 6 * big), min((y1 - y0) * 1.25, 6 * big)   # close up: at most 6 animals wide
+    cw, ch = max(cw, 3 * big), max(ch, 1.8 * big)
     cw, ch = max(cw, ch * OUT_W / OUT_H), max(ch, cw * OUT_H / OUT_W)
+    mx0, my0 = x + w / 2, y + h / 2                                            # centred on the biggest one if cut
     W, H = sample["width"], sample["height"]
     cw, ch = min(cw, W), min(ch, H)
-    mx, my = (x0 + x1) / 2, (y0 + y1) / 2
+    mx, my = ((x0 + x1) / 2, (y0 + y1) / 2) if (x1 - x0) * 1.25 <= cw else (mx0, my0)
     left, top = min(max(0, mx - cw / 2), W - cw), min(max(0, my - ch / 2), H - ch)
     return left, top, left + cw, top + ch
 
@@ -84,7 +87,7 @@ def render(frame: dict, kind: str) -> bytes:
         for p in (q for q in polys if isinstance(q, list)):
             pts = [((p[i] - left) * sx, (p[i + 1] - top) * sy) for i in range(0, len(p) - 1, 2)]
             if len(pts) >= 3:
-                d.polygon(pts, fill=(*rgb, 110), outline=(*rgb, 255), width=2)
+                d.polygon(pts, fill=(*rgb, 70), outline=(*rgb, 255), width=3)
     im = Image.alpha_composite(im.convert("RGBA"), over).convert("RGB")
     buf = io.BytesIO()
     im.save(buf, "JPEG", quality=88)

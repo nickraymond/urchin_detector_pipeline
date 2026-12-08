@@ -27,12 +27,10 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
     @app.get("/p/{name}/studio/models", response_class=HTMLResponse)
     def studio_models_page(request: Request, name: str):
         def work(cfg, info, conn):
-            rows = studio_models.rows(info["folder"], cfg.data_dir)
+            rows = model_rows(cfg, info["folder"])
             busy = training(cfg, info["folder"])
-            for r in rows:
-                r.update(studio_models.progress(r, busy.get(r["id"]), templates.env.globals["minutes"]))
             return templates.TemplateResponse(request, "studio_models.html", {
-                "cfg": cfg, "info": info, "rows": rows, "active": bool(busy),
+                "cfg": cfg, "info": info, "rows": rows, "active": any(j["state"] in BUSY for j in busy.values()),
                 "back": f"/p/{name}/studio/models"}, headers={"Cache-Control": "no-store"})
         return with_project(request, name, work)
 
@@ -94,13 +92,20 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
         return with_project(request, name, work)
 
     def training(cfg, folder: Path) -> dict:
-        """UI review 1 (Nick, 2026-12-08): training shows on the Models list, not a page of its own. For each model
-        whose newest train job is not finished: the job as pages show it (state, buttons, time left)."""
+        """UI review 1 (Nick, 2026-12-08): training shows on the Models list, not a page of its own. Each model's
+        newest train job as pages show it (state, buttons, time left); a cancelled one marks its model Stopped."""
         jobs = {}
         for j in reversed(jobctl(cfg).list()):       # oldest first, so the newest job of a model wins
             if j["kind"] == "train" and j.get("project") == str(folder) and not j["params"].get("estimate"):
                 jobs[Path(j["params"].get("model_dir", "")).name] = j
-        return {mid: job_view(j) for mid, j in jobs.items() if j["state"] in BUSY}
+        return {mid: job_view(j) for mid, j in jobs.items()}
+
+    def model_rows(cfg, folder: Path) -> list[dict]:
+        """The Models rows with each model's training job applied: a stopped or unfinished model is not deployable."""
+        rows, jobs = studio_models.rows(folder, cfg.data_dir), training(cfg, folder)
+        for r in rows:
+            r.update(studio_models.progress(r, jobs.get(r["id"]), templates.env.globals["minutes"]))
+        return rows
 
     @app.get("/p/{name}/studio/training")
     def studio_training_page(request: Request, name: str):
@@ -110,7 +115,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
     def studio_deploy_page(request: Request, name: str, model: str = "", error: str = ""):
         def work(cfg, info, conn):
             folder = info["folder"]
-            choices = [r for r in studio_models.rows(folder) if r["deployable"]]
+            choices = [r for r in model_rows(cfg, folder) if r["deployable"]]
             picked = next((r for r in choices if r["id"] == model), choices[0] if choices else None)
             ms = studio_deploy.speeds(folder, picked["id"], cfg.bench_dirs) if picked else {}
             return templates.TemplateResponse(request, "studio_deploy.html", {
@@ -125,7 +130,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
 
         def work(cfg, info, conn):
             folder = info["folder"]
-            if model not in {r["id"] for r in studio_models.rows(folder) if r["deployable"]}:
+            if model not in {r["id"] for r in model_rows(cfg, folder) if r["deployable"]}:
                 return RedirectResponse(f"/p/{name}/studio/deploy?" + urlencode(
                     {"error": "Pick a trained model."}), status_code=303)
             try:
@@ -142,7 +147,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
     def studio_building_page(request: Request, name: str, model: str = "", devices: str = ""):
         def work(cfg, info, conn):
             folder = info["folder"]
-            row = next((r for r in studio_models.rows(folder) if r["id"] == model), None)
+            row = next((r for r in model_rows(cfg, folder) if r["id"] == model), None)
             if row is None:
                 return RedirectResponse(f"/p/{name}/studio/models", status_code=303)
             rows = studio_deploy.building(jobctl(cfg), folder, model, [d for d in devices.split(",") if d])
@@ -179,7 +184,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                             error: str = ""):
         def work(cfg, info, conn):
             folder = info["folder"]
-            row = next((r for r in studio_models.rows(folder) if r["id"] == model), None)
+            row = next((r for r in model_rows(cfg, folder) if r["id"] == model), None)
             if row is None:
                 return RedirectResponse(f"/p/{name}/studio/deploy", status_code=303)
             devices = built_devices(folder, model)
@@ -207,7 +212,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
     def studio_install_page(request: Request, name: str, model: str = "", device: str = ""):
         def work(cfg, info, conn):
             folder = info["folder"]
-            row = next((r for r in studio_models.rows(folder) if r["id"] == model), None)
+            row = next((r for r in model_rows(cfg, folder) if r["id"] == model), None)
             line = studio_station.latest(folder, model, device) if row else None
             if line is None:
                 return RedirectResponse(f"/p/{name}/studio/station?" + urlencode({"model": model}), status_code=303)

@@ -486,3 +486,4 @@ table.jobs td { vertical-align: middle; } table.jobs td.mono { font: 12px var(--
 table.jobs progress, #studio-models progress { accent-color: var(--pri, #c026d3); width: 110px; height: 6px; vertical-align: middle; }
 .type-tile .est { font: 12px var(--mono, monospace); color: var(--mut, #6b6b70); }
 #studio-models td.actions { white-space: nowrap; text-align: right; }
+table.jobs { width: 100%; } table.jobs td.files { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }

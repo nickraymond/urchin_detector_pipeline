@@ -57,10 +57,13 @@ def rows(folder, data_dir=None) -> list[dict]:
 def progress(row: dict, job: dict | None, minutes) -> dict:
     """UI review 1 (Nick, 2026-12-08): a training model's row on the Models list: status (Queued, Training n %,
     Paused n %), its time left in the page's form ("~12 min"), and its job for Pause / Resume / Cancel."""
-    if not job:
+    if not job or job["state"] == "done":
         return {"job": None, "left": ""}
     pct = round(job.get("percent") or 0)
     state = job["state"]
+    if state in ("cancelled", "error", "failed"):        # review copy: a cancelled run showed "Trained" with Deploy
+        return {"job": None, "left": "", "status": "Stopped" if state == "cancelled" else "Failed", "css": "",
+                "deployable": False}
     if state in ("running", "pausing"):
         label, css = f"Training {pct} %", "runn"
         left = f"~{minutes(job['eta_s'])}" if job.get("eta_s") else "estimating"

@@ -48,6 +48,12 @@ def columns(job: dict) -> dict:
     out["result"], out["images"] = _images(msg)
     if not out["item"] and params.get("model_dir"):
         out["item"] = Path(params["model_dir"]).name.split("-")[0]
+    if not out["files"] and params.get("model_dir"):
+        out["files_full"], out["files"] = params["model_dir"], short_path(params["model_dir"])
+    if not out["item"] and params.get("camera") and params.get("folder"):           # a convert job: model · device
+        item = short_item(params["folder"])
+        out["item"] = item if item.endswith(params["camera"]) else f"{item} · {params['camera']}"
+        out["files_full"], out["files"] = params["folder"], out["files"] or short_path(params["folder"])
     if not out["item"] and params.get("run_id"):
         out["item"] = str(params["run_id"]).split("-")[-1]          # "card15"
     if not out["files"] and params.get("run_id"):

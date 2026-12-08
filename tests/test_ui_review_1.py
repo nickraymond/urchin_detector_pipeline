@@ -42,3 +42,21 @@ def test_the_example_is_cropped_close_and_drawn_both_ways(tmp_path):
         assert im.size == (example.OUT_W, example.OUT_H)
     assert [c["name"] for c in example.legend(frame)] == ["purple urchin", "sea star"]
     assert example.legend(frame)[0]["colour"] == "#e0218a"
+
+
+def test_a_cancelled_or_waiting_training_never_reads_trained():
+    from app.studio import models as sm
+    row = {"status": "Trained", "css": "done", "deployable": True}
+    mins = lambda s: f"{s // 60} min"
+    assert sm.progress(row, {"state": "cancelled", "percent": 27.7}, mins)["status"] == "Stopped"
+    assert not sm.progress(row, {"state": "cancelled"}, mins)["deployable"]
+    assert sm.progress(row, {"state": "queued"}, mins)["status"] == "Queued"
+    assert sm.progress(row, {"state": "running", "percent": 4, "eta_s": 720}, mins)["left"] == "~12 min"
+    assert sm.progress(row, {"state": "done"}, mins) == {"job": None, "left": ""}
+
+
+def test_a_convert_and_a_train_job_fill_item_and_files():
+    c = job_columns.columns({"message": "", "params": {"camera": "ae3", "folder": "/d/projects/r/models/m2-yolox-x/fit/y"}})
+    assert c["item"] == "m2 · ae3" and c["files"] == "fit/y"
+    t = job_columns.columns({"message": "epoch 3 of 300", "params": {"model_dir": "/d/projects/r/models/m5-yolox-x"}})
+    assert (t["item"], t["files"]) == ("m5", "models/m5-yolox-x")
