@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Install · {{ info.name }}{% endblock %}
+{% block content %}
+{# S13 bites 6-7 (D132): mockups "Deploy · 6 Testing" and "Deploy · 7 Green check" (2026-12-07). #}
+{% set done = state.step == "Done" %}
+<h1>{% if done %}<span class="st done">✓</span> {{ device_name }} passed{% else %}Install{% endif %}</h1>
+<div class="band"><div class="hint">{{ model.name }} · {{ device_name }} · {{ state.step }}</div>
+  <div class="run">{% if done %}<a class="button primary" href="/p/{{ info.name }}/studio/models">Done</a>{% endif %}</div></div>
+{% if state.error %}<section class="problem"><p>{{ state.error }}</p></section>{% endif %}
+<table class="data" id="install-checks"><thead><tr><th>Check</th><th>Status</th><th>Result</th></tr></thead><tbody>
+{% for r in state.rows %}<tr>
+  <td>{{ r.check }}</td>
+  <td>{% if r.ok %}<span class="st done">Pass</span>{% elif r.ok == false %}<span class="st">Fail</span>{% else %}<span class="st runn">Waiting</span>{% endif %}</td>
+  <td class="est">{{ r.result }}</td>
+</tr>{% endfor %}</tbody></table>
+{% if not done and state.step != "Failed" %}<p class="est">Keep the device plugged in.</p><script>setTimeout(() => location.reload(), 5000);</script>{% endif %}
+{% if done %}<p class="est">The station puts the device back as it was at the end.</p>{% endif %}
+{% endblock %}

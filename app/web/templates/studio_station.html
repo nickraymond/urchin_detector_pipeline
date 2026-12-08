@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Install · {{ info.name }}{% endblock %}
+{% block content %}
+{# S13 bites 6-7 (D130, D132): mockups "Deploy · 4 Plug in" and "Deploy · 5 Found" (2026-12-07). #}
+<h1>Install</h1>
+{% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
+<div class="band"><div class="hint">Deploy station · Raspberry Pi 5 · {{ model.name }}</div>
+  <div class="run"><a class="button" href="/p/{{ info.name }}/studio/building?model={{ model.id }}">Back</a></div></div>
+{% if not devices %}<p>{{ model.name }} is not built for a camera yet. <a href="/p/{{ info.name }}/studio/deploy?model={{ model.id }}">Deploy</a></p>{% else %}
+<table class="data" id="station-devices"><thead><tr><th>Device</th><th>Plug into the Pi 5</th><th></th></tr></thead><tbody>
+{% for d in devices %}<tr id="station-{{ d.key }}">
+  <td><strong>{{ d.name }}</strong></td><td class="est">USB cable</td>
+  <td>{% if found and device == d.key %}{% if found.found %}<span class="st done">Found</span>{% else %}<span class="st">Not found</span>{% endif %}{% endif %}
+    <form method="get" action="/p/{{ info.name }}/studio/station" style="display:inline">
+      <input type="hidden" name="model" value="{{ model.id }}"><input type="hidden" name="device" value="{{ d.key }}">
+      <input type="hidden" name="looked" value="1"><button type="submit">{{ "Look again" if found and device == d.key else "Look" }}</button></form></td>
+</tr>{% endfor %}</tbody></table>
+{% if found and found.found %}
+<form method="post" action="/p/{{ info.name }}/studio/station/install" id="station-install">
+  <input type="hidden" name="model" value="{{ model.id }}"><input type="hidden" name="device" value="{{ device }}">
+  <div class="band"><div class="hint">{{ device_name }}{% if found.info.firmware %} · firmware {{ found.info.firmware }}{% endif %}</div>
+    <div class="run"><button class="primary" type="submit">Install and test</button><span class="est">~5 min</span></div></div>
+</form>
+{% elif found %}<p class="est">{{ found.error }}</p>{% endif %}
+{% endif %}
+{% endblock %}

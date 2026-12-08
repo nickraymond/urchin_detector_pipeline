@@ -13,6 +13,7 @@ from app.datasets import loaders
 from app.jobctl import JobError
 from app.studio import deploy as studio_deploy
 from app.studio import models as studio_models
+from app.studio import station as studio_station
 from app.studio import train as studio_train
 from app.train import job as train_job
 from app.train import models, starting
@@ -162,4 +163,58 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                     jc.cancel(r["job"])
             return RedirectResponse(f"/p/{name}/studio/building?" + urlencode({"model": model, "devices": devices}),
                                     status_code=303)
+        return with_project(request, name, work)
+
+    # S13 bites 6-7 (D130, D132): the deploy station
+    def built_devices(folder: Path, model_id: str) -> list[dict]:
+        out = []
+        for d in studio_station.CAMERAS:
+            try:
+                studio_station.board_file(folder, model_id, d)
+                out.append({"key": d, "name": studio_models.DEVICES[d]})
+            except (studio_station.StationError, JobError, models.ModelError):
+                continue
+        return out
+
+    @app.get("/p/{name}/studio/station", response_class=HTMLResponse)
+    def studio_station_page(request: Request, name: str, model: str = "", device: str = "", looked: str = "",
+                            error: str = ""):
+        def work(cfg, info, conn):
+            folder = info["folder"]
+            row = next((r for r in studio_models.rows(folder) if r["id"] == model), None)
+            if row is None:
+                return RedirectResponse(f"/p/{name}/studio/deploy", status_code=303)
+            devices = built_devices(folder, model)
+            found = studio_station.look(cfg, device) if looked and device else None
+            return templates.TemplateResponse(request, "studio_station.html", {
+                "cfg": cfg, "info": info, "model": row, "devices": devices, "device": device,
+                "device_name": studio_models.DEVICES.get(device, ""), "found": found, "error": error},
+                headers={"Cache-Control": "no-store"})
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/studio/station/install")
+    def studio_station_install(request: Request, name: str, model: str = Form(""), device: str = Form("")):
+        def work(cfg, info, conn):
+            try:
+                studio_station.start(cfg, jobctl(cfg), info["folder"], model, device)
+            except (studio_station.StationError, JobError, models.ModelError) as e:
+                return RedirectResponse(f"/p/{name}/studio/station?" + urlencode(
+                    {"model": model, "device": device, "error": str(e)}), status_code=303)
+            return RedirectResponse(f"/p/{name}/studio/install?" + urlencode({"model": model, "device": device}),
+                                    status_code=303)
+        return with_project(request, name, work)
+
+    @app.get("/p/{name}/studio/install", response_class=HTMLResponse)
+    def studio_install_page(request: Request, name: str, model: str = "", device: str = ""):
+        def work(cfg, info, conn):
+            folder = info["folder"]
+            row = next((r for r in studio_models.rows(folder) if r["id"] == model), None)
+            line = studio_station.latest(folder, model, device) if row else None
+            if line is None:
+                return RedirectResponse(f"/p/{name}/studio/station?" + urlencode({"model": model}), status_code=303)
+            state = studio_station.checks(cfg, jobctl(cfg), line)
+            return templates.TemplateResponse(request, "studio_install.html", {
+                "cfg": cfg, "info": info, "model": row, "device": device,
+                "device_name": studio_models.DEVICES.get(device, device), "state": state, "line": line},
+                headers={"Cache-Control": "no-store"})
         return with_project(request, name, work)
