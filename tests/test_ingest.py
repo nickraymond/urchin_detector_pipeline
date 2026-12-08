@@ -96,10 +96,9 @@ def test_ingest_pages_and_sources_unchanged(library, tmp_path):
     r = client.post("/p/p/ingest/add", data={"folder": str(library), "paths": [reef, outside]},
                     follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/p/p/ingest?")
-    assert "1 video (1 recording)" in client.get("/p/p").text
+    assert client.get("/p/p/owl").text.count("<tr data-code=") == 1       # one video on Media Ingest
 
     client.post("/p/p/ingest/remove", data={"folder": str(library), "path": reef})
-    assert "not started" in client.get("/p/p").text
     assert digest(library) == before  # SPEC constraint 4: source videos are read-only
 
 
@@ -127,7 +126,7 @@ def test_same_video_from_two_folders_added_once(library, tmp_path):
     for sub in ("site", "copy"):
         folder = str(library / sub)
         client.post("/p/p/ingest/add", data={"folder": folder, "paths": [f"{folder}/{name}"]})
-    assert "1 video (1 recording)" in client.get("/p/p").text
+    assert client.get("/p/p/owl").text.count("<tr data-code=") == 1       # one video on Media Ingest
     page = client.get("/p/p/ingest?" + urlencode({"folder": str(library / "copy")})).text
     assert "added (other folder)" in page and 'name="paths"' not in page
 

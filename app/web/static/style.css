@@ -586,3 +586,20 @@ table.studio-models th, table.studio-models td { padding-left: 8px; padding-righ
 table.studio-models td.num + td, table.studio-models th.num + th { padding-left: 8px; }
 form.find-station { display: flex; gap: 12px; align-items: center; }
 form.find-station input[name="host"] { width: 14em; }
+/* Models (all scores), Nick 2026-12-08: the record of every model */
+table.record th, table.record td { padding: 10px 7px; white-space: nowrap; vertical-align: middle; }
+table.record tbody.rec > tr:first-child { cursor: zoom-in; }
+table.record tbody.rec > tr:first-child:hover td { background: var(--tint, #fae5fc); }
+table.record tbody.rec.archived { opacity: .55; }
+table.record tr.notes td { border-top: 0; padding-top: 0; }
+form.notes-form { display: flex; align-items: center; gap: 12px; }
+form.notes-form label { color: var(--mut, #6b6b70); }
+form.notes-form textarea { flex: 1; min-height: 32px; resize: vertical; }
+table.record tr.notes td { white-space: normal; }
+table.record tr.notes p.hint { margin: 6px 0 0; font-size: 12px; }
+table.record td.actions { text-align: right; }
+
+/* Nick, 2026-12-08: the validation frames' colour key, nothing else */
+.val-note .swatch { display: inline-block; width: 14px; height: 10px; border: 2px solid; vertical-align: middle; margin: 0 4px 0 12px; }
+.val-note .swatch:first-child { margin-left: 0; }
+.val-note .swatch.white { border-color: #fff; background: #555; } .val-note .swatch.yellow { border-color: #ffd400; background: #555; }

@@ -211,14 +211,16 @@
     const tr = root.contains(a) ? a.closest("tr[data-row]") : null;
     const sel = root.contains(a) && a.classList.length ?
       (tr ? 'tr[data-row="' + tr.dataset.row + '"] ' : "") + "." + a.classList[0] : null;
+    // Nick, 2026-12-08: the SAM settings live under Advanced (F.part "sam"), the classes on Classes ("classes");
+    // both parts stay in this form's data, so one Save writes them together
+    const part = F.part || "both";
     root.replaceChildren(
-      el("table", {class: "classes cf-table"},
+      ...(part === "sam" ? [] : [el("table", {class: "classes cf-table"},
         el("thead", null, el("tr", null, ["Id", "Colour", "Name", "Kind", "SAM prompts", "Group",
                                           "Pixels count as", ""].map(h => el("th", null, h)))),
         el("tbody", null, rows.map(row))),
-      el("p", null, el("button", {type: "button", onclick: add}, "+ Add class")),
-      el("h2", null, "SAM settings"),
-      settingsBlock(),
+      el("p", null, el("button", {type: "button", onclick: add}, "+ Add class"))]),
+      ...(part === "classes" ? [] : [el("h2", null, "SAM settings"), settingsBlock()]),
       el("ul", {class: "error cf-errors", hidden: true}),
       el("p", {class: "run row"}, el("button", {type: "button", class: "cf-save primary", onclick: save}, "Save"),
          el("span", {class: "cf-status est"})));

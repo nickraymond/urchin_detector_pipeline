@@ -35,7 +35,7 @@ def test_the_list_shows_every_model_with_its_status_from_the_files(page):
     rows = {r["id"]: r for r in listing.rows(folder)}
     assert rows["m1-fake-a-32-c1"]["status"] == "trained" and rows["m1-fake-a-32-c1"]["bytes"] == 7
     assert rows["m2-fake-b-32-c1"]["status"] == "training" and rows["m2-fake-b-32-c1"]["bytes"] is None
-    assert "version 1" in html and "outside data (pre-training)" in html and "0.0 MB" in html
+    assert "Dataset 001" in html and "Urchinbot" in html and "0.0 MB" in html
     # Evaluate is offered for a trained model (D115: an outside one too, on its source's test split)
     assert html.count('/evaluate"') == 2 and 'action="/p/p/models/m1-fake-a-32-c1/evaluate"' in html
     assert "source&#39;s test split</button>" in html          # D115: the outside model, on Urchinbot's test split
@@ -51,21 +51,21 @@ def test_evaluate_from_the_list_then_a_changed_best_pt_makes_the_eval_stale(page
     # "waiting or running", so wait for the job itself to be done
     assert wait_for(lambda: 'data-state="done"' in client.get("/p/p/live/evaluate").text, 60)
     html = client.get("/p/p/models").text
-    assert "purple urchin: recall" in html and "precision" in html and "Stale" not in html
+    assert "<div>purple urchin</div>" in html and ">Recall</th>" in html and ">stale<" not in html
     again = client.post("/p/p/models/m1-fake-a-32-c1/evaluate", follow_redirects=True).text
     assert "already evaluated on this test set" in again
     (mdir / "checkpoints" / "best.pt").write_bytes(b"newer weights")        # the run went on after the eval
     row = listing.row(folder, mdir.name)
     old_key = row["evals"][0]["key"]
     assert row["stale"] == [old_key]
-    assert "Stale: v1-" in client.get("/p/p/models").text
+    assert f'title="{old_key} scored other weights' in client.get("/p/p/models").text
     client.post("/p/p/models/m1-fake-a-32-c1/evaluate")                  # the newer weights get their own eval
     assert wait_for(lambda: len(listing.row(folder, mdir.name)["evals"]) == 2, 60)
     assert wait_for(lambda: 'data-state="done"' in client.get("/p/p/live/evaluate").text, 60)
     row = listing.row(folder, mdir.name)
     sha = versions.sha256_file(mdir / "checkpoints" / "best.pt")
     assert {e["key"] for e in row["evals"]} == {old_key, f"{old_key}-b{sha[:8]}"} and row["stale"] == []
-    assert "Stale" not in client.get("/p/p/models").text and row["evals"][0]["key"] == f"{old_key}-b{sha[:8]}"
+    assert ">stale<" not in client.get("/p/p/models").text and row["evals"][0]["key"] == f"{old_key}-b{sha[:8]}"
     assert "already evaluated on this test set" in client.post(
         "/p/p/models/m1-fake-a-32-c1/evaluate", follow_redirects=True).text
 
@@ -91,7 +91,7 @@ def test_notes_and_archive(page):
     html = client.get("/p/p/models").text
     assert "m1-fake-a-32-c1" not in html and "1 archived model hidden" in html and mdir.is_dir()
     shown = client.get("/p/p/models?archived=1").text
-    assert "m1-fake-a-32-c1</a> <em>(archived)</em>" in shown and "Unarchive" in shown
+    assert 'class="rec archived" id="m1-fake-a-32-c1"' in shown and "Unarchive" in shown
     client.post("/p/p/models/m1-fake-a-32-c1/archive", data={"archive": "0"})
     assert "m1-fake-a-32-c1" in client.get("/p/p/models").text
     assert json.loads((mdir / "state.json").read_text()) == {"archived": False}

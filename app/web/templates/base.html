@@ -12,22 +12,26 @@
 {% if _proj %}{% set _p = request.url.path if request is defined else "" %}
 <div class="shell"><nav class="rail" aria-label="Project steps">
   <div class="grp">{{ _proj }}</div>
-  <a href="/p/{{ _proj }}" {% if _p == "/p/" ~ _proj %}class="on"{% endif %}><b>·</b>Overview</a>
+  {# Nick, 2026-12-08: no Overview page; the rail is the steps, named as their pages: Classes, Media Ingest (videos
+     now, images later), Label, Dataset, Models, Deploy #}
   {% for n, label, href, keys in [("01", "Classes", "/classes", ["/classes"]),
-      ("02", "Videos + OWL", "/owl", ["/owl", "/ingest"]),
-      ("03", "Frames + SAM", "/labeling", ["/labeling", "/labels"]),
-      ("04", "Export", "/export", ["/export"])] %}
+      ("02", "Media Ingest", "/owl", ["/owl", "/ingest"]),
+      ("03", "Label", "/labeling", ["/labeling", "/labels"])] %}
   <a href="/p/{{ _proj }}{{ href }}" {% if keys | select("in", _p) | list %}class="on"{% endif %}><b>{{ n }}</b>{{ label }}</a>
   {% endfor %}
-  {# Build 3 (D135): Dataset, Train and Deploy follow the labeling steps; the engineering pages sit under Advanced #}
-  <a href="/p/{{ _proj }}/datasets" {% if "/datasets" in _p %}class="on"{% endif %}><b>05</b>Dataset</a>
+  {# Build 3 (D135): Dataset, Train and Deploy follow the labeling steps; the engineering pages sit under Advanced.
+     Nick, 2026-12-08: Export is a step of the Dataset page, not a rail entry of its own #}
+  <a href="/p/{{ _proj }}/datasets" {% if "/datasets" in _p %}class="on"{% endif %}><b>04</b>Dataset</a>
   {% set _deploy = "/studio/deploy" in _p or "/studio/building" in _p or "/studio/station" in _p %}
-  <a href="/p/{{ _proj }}/studio/models" {% if "/studio/" in _p and not _deploy %}class="on"{% endif %}><b>06</b>Train</a>
-  <a href="/p/{{ _proj }}/studio/deploy" {% if _deploy %}class="on"{% endif %}><b>07</b>Deploy</a>
+  <a href="/p/{{ _proj }}/studio/models" {% if "/studio/" in _p and not _deploy %}class="on"{% endif %}><b>05</b>Models</a>
+  <a href="/p/{{ _proj }}/studio/deploy" {% if _deploy %}class="on"{% endif %}><b>06</b>Deploy</a>
   <div class="grp">Advanced</div>
-  <a href="/p/{{ _proj }}/train"><b>·</b>Train (all settings)</a><a href="/p/{{ _proj }}/models"><b>·</b>Models (all scores)</a>
+  {% set _pp = "/p/" ~ _proj %}{% set _adv_models = [_pp ~ "/models", _pp ~ "/compare", _pp ~ "/sizes"] %}
+  <a href="{{ _pp }}/train" {% if _p == _pp ~ "/train" or _p.startswith(_pp ~ "/train/") %}class="on"{% endif %}><b>·</b>Train (all settings)</a>
+  <a href="{{ _pp }}/models" {% if _adv_models | select("eq", _p) | list or _p.startswith(_pp ~ "/models/") %}class="on"{% endif %}><b>·</b>Models (all scores)</a>
+  <a href="{{ _pp }}/sam-settings" {% if _p == _pp ~ "/sam-settings" %}class="on"{% endif %}><b>·</b>SAM settings</a>
   <div class="grp">Workspace</div>
-  <a href="/"><b>·</b>Projects</a><a href="/jobs"><b>·</b>Jobs</a>
+  <a href="/"><b>·</b>Projects</a><a href="/jobs?p={{ _proj | urlencode }}" {% if _p == "/jobs" %}class="on"{% endif %}><b>·</b>Jobs</a>
 </nav>
 {% else %}{# D125p: the same rail on workspace pages, so the links are not page text #}
 {% set _p = request.url.path if request is defined else "" %}

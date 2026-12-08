@@ -25,7 +25,7 @@ def test_freeze_from_the_page_on_a_real_export(tmp_path):
     seen = []
     assert wait_for(lambda: seen.append(freeze()) or seen[-1] == "/p/p/datasets", 60)
     assert all("export+is+queued+or+running" in s for s in seen[:-1])
-    assert wait_for(lambda: "Version 1: first try" in client.get("/p/p/datasets").text, 60)
+    assert wait_for(lambda: "Dataset 001 · first try" in client.get("/p/p/datasets").text, 60)
     page = client.get("/p/p/datasets").text
     m = json.loads((folder / "datasets" / "v1" / "manifest.json").read_text())
     assert m["hash"][:12] in page and "purple urchin" in page and "splits from the export" in page

@@ -107,5 +107,8 @@
 })();
 </script>
 {% endif %}
-{% if active %}<script>setTimeout(() => location.reload(), 5000);</script>{% endif %}
+{% if active %}<script>setTimeout(() => {   // QE on 1b1dcab: the refresh never runs Find station again
+  const u = new URL(location.href); u.searchParams.delete("find"); u.searchParams.delete("host");
+  location.replace(u.toString());
+}, 5000);</script>{% endif %}
 {% endblock %}

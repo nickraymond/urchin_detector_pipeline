@@ -94,7 +94,6 @@ def test_clips_page_copy_player_and_files(tmp_path):
     for bad in (f"/p/p/playback/ffffff.mp4", f"/p/p/strip/{code}/..%2Fx.jpg",
                 f"/p/p/strip/{code}/1.jpg", f"/p/p/strip/ffffff/0001.jpg"):
         assert client.get(bad).status_code == 404, bad
-    assert "Pick clips</a>" in client.get("/p/p").text
 
 
 def test_strip_times_do_not_drift():
@@ -187,7 +186,6 @@ def test_save_page(tmp_path):
     r = client.post("/p/p/clips/save", json={"video": code, "clips": [
         {"start_s": 1, "end_s": 3, "note": "urchins"}]})
     assert r.status_code == 200 and r.json()["summary"]["frames"] == 1
-    assert "1 clip, 0:02 marked" in client.get("/p/p").text
     r = client.post("/p/p/clips/save", json={"video": code, "clips": [
         {"start_s": 4, "end_s": 2}]})
     assert r.status_code == 400 and "before it starts" in r.json()["error"]
@@ -197,7 +195,6 @@ def test_save_page(tmp_path):
     assert r.status_code == 403
     assert clips.load_clips(data / "projects" / "p")[0]["note"] == "urchins"
     client.post("/p/p/clips/save", json={"video": code, "clips": []})
-    assert "not started" in client.get("/p/p").text
     assert digest(lib) == before
 
 

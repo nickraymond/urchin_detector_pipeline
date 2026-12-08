@@ -17,6 +17,13 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-08 — Build 3 S12 — UI review 2, sixth round: Models (all scores) record, Export into Dataset, the new rail (UI review 2 builder)
+
+- Done: Advanced › Models rebuilt as a record grouped by type, a row opens its test frames in the viewer; Train's validation key; Export merged into the Dataset page; rail highlights, numbering, titles, Jobs keeps the project rail, the idle job bar carries the last job (DESIGN D145 u–x).
+- Checked on the copy (port 8771) at 1400 px: the record table fits (1124 px in a 1180 px work area); clicking d-005 opened "1 of 13 · … · missed 33 · false 2" in the viewer; Dataset, Train (all settings) and Jobs?p= show the right rail item lit.
+- Nick's answers built (D145 y): rail Classes, Media Ingest, Label, Dataset, Models, Deploy; no Overview (/p/<project> redirects); SAM settings under Advanced; Check all / Uncheck all on Media Ingest; datasets shown as "Dataset NNN · name".
+- Open: Jobs actions (cancel, resume) return to /jobs without the project rail; Clips, Extract, Ingest and Review frames have no rail link now (addresses kept).
+
 ## 2026-12-08 — Build 3 S12 — UI review 2, fourth round: Status column, fixed actions, step 3 classes (UI review 2 builder)
 **Branch:** sprint/12-ui-review-2 (PR 290).
 **Done:** D145 (o), (p). Models: no deltas, Status column back, actions in one fixed left-aligned column, no Deploy

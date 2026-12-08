@@ -13,7 +13,7 @@ from app.datasets import loaders, outside, versions, view
 from app.export.splits import SPLITS
 
 
-def register(app, templates, with_project, jobctl, job_view) -> None:
+def register(app, templates, with_project, jobctl, job_view, export_context) -> None:
     def page_url(name: str, **query) -> str:
         return f"/p/{name}/datasets" + ("?" + urlencode(query) if query else "")
 
@@ -26,6 +26,10 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             except versions.FreezeError as e:
                 export, why_not = None, str(e)
             found = versions.list_versions(info["folder"])
+            from app.studio import ids as studio_ids
+            for v in found:     # Nick, 2026-12-08: each dataset by its ID (Dataset NNN) and name, as Models picks it
+                v["code"] = studio_ids.dataset_code(v["number"])
+                v["label"] = studio_ids.dataset_name(info["folder"], v["number"]) or v.get("name") or ""
             for v in found:     # bite 2b: what a detector run would get from this version
                 try:
                     v["view"] = view.cached_view(info["folder"], v, classes or None)     # QE PR 65: once per version
@@ -36,7 +40,8 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                 "outside": outside.catalogue(cfg.outside_data_dir),
                 "outside_dir": cfg.outside_data_dir,
                 "versions": found[::-1], "splits": SPLITS, "name_max": versions.NAME_MAX,
-                "job": job_view(jobctl(cfg).latest("freeze", str(info["folder"])))})
+                "job": job_view(jobctl(cfg).latest("freeze", str(info["folder"]))),
+                **export_context(cfg, info, conn)})
         return with_project(request, name, work)
 
     @app.post("/p/{name}/datasets/freeze")

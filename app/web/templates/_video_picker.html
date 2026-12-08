@@ -1,4 +1,4 @@
-{# D125n (Nick 2026-12-02): Ingest's folder picker on Videos + OWL, only what adding videos needs #}
+{# D125n (Nick 2026-12-02): Ingest's folder picker on Media Ingest, only what adding videos needs #}
 <section id="add" class="picker">
 <div class="lbl">Add videos</div>
 <form method="get" action="/p/{{ info.name }}/owl#add" class="folder">
@@ -15,7 +15,8 @@
 {% if picker.videos %}
 <form method="post" action="/p/{{ info.name }}/ingest/add">
 <input type="hidden" name="folder" value="{{ picker.here }}"><input type="hidden" name="back" value="owl">
-<p><button type="button" onclick="this.form.querySelectorAll('input[name=paths]:not(:disabled)').forEach(b => b.checked = true)">Tick all</button>
+<p><button type="button" onclick="this.form.querySelectorAll('input[name=paths]:not(:disabled)').forEach(b => b.checked = true)">Check all</button>
+   <button type="button" onclick="this.form.querySelectorAll('input[name=paths]:not(:disabled)').forEach(b => b.checked = false)">Uncheck all</button>
    <button type="submit" class="primary">Add ticked</button>
    <span class="hint">{{ picker.videos | length }} videos here; files are only read</span></p>
 <table class="videos" id="pick-videos">

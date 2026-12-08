@@ -79,10 +79,10 @@ def export_ready(folder: Path) -> dict:
     try:
         summary = json.loads((out / "summary.json").read_text())
     except (OSError, ValueError):
-        raise FreezeError("No export yet: press Export on the Export page first.") from None
+        raise FreezeError("No export yet: press Export (step 1 on the Dataset page) first.") from None
     if not summary.get("ok"):
-        raise FreezeError("The last export did not pass its checks: fix it on the Export page "
-                          "and export again.")
+        raise FreezeError("The last export did not pass its checks: fix it, then press Export "
+                          "(step 1 on the Dataset page) again.")
     return summary
 
 

@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% block title %}Videos + OWL · {{ info.name }}{% endblock %}
+{% block title %}Media Ingest · {{ info.name }}{% endblock %}
 {% block content %}
 {% from "_job.html" import job_panel %}
-<h1>Videos + OWL</h1>
+<h1>Media Ingest</h1>
 <p class="hint">{{ n_on }} of {{ rows | length }} videos included</p>
 {% if error %}<section class="problem" id="owl-error"><p>{{ error }}</p></section>{% endif %}
 {# Nick 2026-12-03 (point 5): the main action on top, filters on a sub-line under it #}
@@ -20,6 +20,9 @@
 {% if rows %}
 <form method="post" action="/p/{{ info.name }}/owl/include" id="owl-include">
   <input type="hidden" name="sort" value="{{ sort }}">
+  {# Nick, 2026-12-08: Check all / Uncheck all for the videos OWL runs on #}
+  <p class="rg-filters" id="owl-all"><button type="button" class="small" onclick="this.form.querySelectorAll('input[name=on]').forEach(b => b.checked = true); this.form.submit()">Check all</button>
+    <button type="button" class="small" onclick="this.form.querySelectorAll('input[name=on]').forEach(b => b.checked = false); this.form.submit()">Uncheck all</button></p>
   <table id="owl-videos">
     <thead><tr><th></th><th></th><th>Site</th><th>Date</th><th>Time</th><th>Diver</th><th>Length</th><th>Stills</th><th>With boxes</th><th>Status</th></tr></thead>
     <tbody>{% for r in rows %}

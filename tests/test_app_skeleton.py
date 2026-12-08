@@ -110,10 +110,12 @@ def test_create_project_through_page(setup):
     data, client = setup
     r = client.post("/projects", data={"name": "reef_1"}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/p/reef_1"
+    # Nick, 2026-12-08: no overview page; a project opens on Classes until its classes are saved
+    r = client.get("/p/reef_1", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/p/reef_1/classes"
     page = client.get("/p/reef_1").text
-    # D125p: the overview: one row of numbers and the next step (here: Set classes); the steps are in the rail
-    assert 'id="overview"' in page and 'id="next-step" href="/p/reef_1/classes">Set classes<' in page
-    assert all(f'href="/p/reef_1{h}"' in page for h in ("/classes", "/owl", "/labeling", "/export"))
+    assert "<h1>Classes</h1>" in page and ">Overview<" not in page
+    assert all(f'href="/p/reef_1{h}"' in page for h in ("/classes", "/owl", "/labeling", "/datasets"))
     home = client.get("/").text
     assert 'id="projects"' in home and 'href="/p/reef_1"' in home and 'id="new-project"' in home
     # a new project can start from a class set

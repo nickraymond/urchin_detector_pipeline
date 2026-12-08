@@ -17,7 +17,7 @@ def test_site_date_time_diver_from_the_file_name_else_blank():
 def test_owl_page_include_exclude_and_run_with_boxes(tmp_path, monkeypatch):
     client, lib, folder = project(tmp_path, monkeypatch, hook="tests.fake_owl:FakeOwlBoxes")
     page = client.get("/p/p/owl").text
-    assert "<h1>Videos + OWL</h1>" in page and 'id="owl-videos"' in page and ">Run OWL</button>" in page and "1 video · ~" in page
+    assert "<h1>Media Ingest</h1>" in page and 'id="owl-videos"' in page and ">Run OWL</button>" in page and "1 video · ~" in page
     assert 'id="owl-classes"' not in page                     # D125o: classes live on the Classes page
     code = page.split('data-code="')[1].split('"')[0]
     # untick it: greyed, Run off, nothing to run
@@ -36,7 +36,7 @@ def test_owl_page_include_exclude_and_run_with_boxes(tmp_path, monkeypatch):
     assert any(r.get("boxes") is not None for r in recs if r["status"] == "screened")
     row = client.get("/p/p/owl").text.split(f'data-code="{code}"')[1].split("</tr>")[0]
     assert "—" not in row.split("<td>")[6]                    # Stills counted
-    assert 'href="/p/p/owl">OWL screen</a>' in client.get("/p/p").text
+    assert client.get("/p/p", follow_redirects=False).headers["location"] == "/p/p/owl"   # classes saved: Media Ingest
 
 
 def test_make_frames_extracts_the_stills_with_boxes(tmp_path, monkeypatch):

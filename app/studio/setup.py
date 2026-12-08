@@ -29,7 +29,7 @@ from pathlib import Path
 
 from app.bench import units
 
-HOST = re.compile(r"^[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+$|^[A-Za-z0-9_.-]+$")
+HOST = re.compile(r"^[A-Za-z0-9_.][A-Za-z0-9_.-]*@[A-Za-z0-9_.][A-Za-z0-9_.-]*$|^[A-Za-z0-9_.][A-Za-z0-9_.-]*$")   # never "-…"
 N6_NAME, AE3_NAME = "Pyboard", "OpenMV_Camera"
 FAKE_ROW = {"host": "pi@station-demo", "board": "Raspberry Pi 5", "n6": 1, "ae3": 1, "error": ""}
 LOOK = "tr -d '\\0' < /proc/device-tree/model; echo; ls /dev/serial/by-id 2>/dev/null"
@@ -88,7 +88,7 @@ def look(cfg, host: str, run=subprocess.run) -> dict:
         if units._is_field(host, cfg.bench.field_units) or units._is_field(real, cfg.bench.field_units):
             row["error"] = "field unit"
             return row
-        done = run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", target.ssh_host, LOOK],
+        done = run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "--", target.ssh_host, LOOK],
                    capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.SubprocessError, units.Refused) as e:
         row["error"] = "no answer" if isinstance(e, subprocess.TimeoutExpired) else "cannot reach"

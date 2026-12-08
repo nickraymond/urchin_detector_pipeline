@@ -1,11 +1,50 @@
 {% extends "base.html" %}
-{% block title %}Datasets · {{ info.name }}{% endblock %}
+{% block title %}Dataset · {{ info.name }}{% endblock %}
 {% block content %}
 {% from "_job.html" import job_panel %}
-<h1>Datasets</h1>
+<h1>Dataset</h1>
 {% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
-{# D125p: one band (the main action with its line, then the entry on a sub-line); lists as table.data; how-to text
-   under More #}
+{# Nick, 2026-12-08: "Merge the Export and Dataset pages into one page": 1 Export the accepted frames, 2 Freeze a
+   version from that export, then the versions. D125p: each step one band; details under a fold #}
+<h2 class="step" id="export"><b>1</b> Export</h2>
+<div class="band rg-band" id="export-top"><div class="rg-row1">
+  <form method="post" action="/p/{{ info.name }}/export/start" class="run"><button class="primary" data-job-lock="queued running pausing"{% if not accepted %} disabled data-off-anyway{% endif %}{% if export_job.active %} disabled{% endif %}>Export</button>
+    <span class="est"><b>{{ accepted }}</b> accepted frames · ~seconds</span></form>
+</div>
+<p class="rg-filters">{% if report %}<span class="lbl">Last export</span> {{ report.at | replace('T', ' ') }} ·
+  {% if report.ok %}<span class="pass">PASS</span>{% else %}<span class="fail">FAIL</span>{% endif %} · {{ report.frames }} frames · {{ report.objects }} objects
+  {% else %}No export yet.{% endif %}</p>
+</div>
+<div data-live="/p/{{ info.name }}/live/export?back={{ ('/p/' ~ info.name ~ '/datasets#export') | urlencode }}" data-reload-on="done error cancelled">{{ job_panel(export_job, "/p/" ~ info.name ~ "/datasets#export") }}</div>
+{% if report %}
+{% if report.failed %}<p class="problem">These checks failed, so <code>export/</code> was <b>not</b> replaced. The
+  failed export is kept beside it to look at.</p>{% endif %}
+<details class="more" id="export-details"{% if report.failed %} open{% endif %}><summary>Last export: {{ report.at | replace('T', ' ') }} · checks, splits and classes</summary>
+<table class="stages" id="export-checks">
+  <thead><tr><th>Check</th><th>Result</th><th>Details</th></tr></thead>
+  <tbody>{% for c in report.checks %}
+  <tr class="{{ 'state-done' if c.ok else 'state-failed' }}"><td>{{ c.name }}</td><td>{% if c.ok %}PASS{% else %}<b>FAIL</b>{% endif %}</td><td>{{ c.detail }}</td></tr>{% endfor %}
+  </tbody>
+</table>
+<p>{{ report.frames }} frames exported; {{ report.coco_images }} in COCO ({{ report.split_no }} left out by the split
+  check); {{ report.objects }} objects.</p>
+<h4>Splits (grouped by {{ report.grouped_by }})</h4>
+{% if report.split_warning %}<section class="warning"><p>{{ report.split_warning }}</p></section>{% endif %}
+<table class="stages" id="export-splits"><thead><tr><th>Split</th><th>Frames</th></tr></thead><tbody>
+  {% for sp, n in report.per_split.items() %}<tr><td>{{ sp }}</td><td>{{ n }}</td></tr>{% endfor %}</tbody></table>
+<h4>Objects per class in COCO</h4>
+<table class="stages" id="export-classes"><thead><tr><th>Class</th><th>Objects</th></tr></thead><tbody>
+  {% for c, n in report.per_class.items() %}<tr><td>{{ c }}</td><td>{{ n }}</td></tr>{% endfor %}</tbody></table>
+<table class="data" id="export-files">
+  <thead><tr><th>Writes</th><th>What</th></tr></thead>
+  <tbody><tr><td><code>detector_coco.json</code></td><td>objects: box, outline, class (split-check "no" frames left out)</td></tr>
+    <tr><td><code>seg_masks/</code></td><td>one PNG per frame, pixel = class id, <code>classes.json</code></td></tr>
+    <tr><td><code>splits/</code></td><td>train / valid / test by site and dive date</td></tr>
+    <tr><td><code>frame_metrics.csv</code></td><td>one row per frame</td></tr></tbody>
+</table>
+</details>
+{% endif %}
+<h2 class="step" id="freeze-step"><b>2</b> Freeze a version</h2>
 <form method="post" action="/p/{{ info.name }}/datasets/freeze" id="freeze">
 <div class="band rg-band" id="ds-top"><div class="rg-row1">
   <div class="run"><button class="primary" data-job-lock="queued running pausing"{% if not export %} disabled data-off-anyway{% endif %}{% if job.active %} disabled{% endif %}>Freeze a version</button>
@@ -26,11 +65,11 @@
 </form>
 <div data-live="/p/{{ info.name }}/live/freeze?back={{ ('/p/' ~ info.name ~ '/datasets') | urlencode }}" data-reload-on="done error cancelled">{{ job_panel(job, "/p/" ~ info.name ~ "/datasets") }}</div>
 
-<h2>Versions</h2>
+<h2>Datasets</h2>
 {% if not versions %}<p>No version yet.</p>{% endif %}
 {% for v in versions %}
 <section class="version" id="v{{ v.number }}">
-<h3>Version {{ v.number }}{% if v.name %}: {{ v.name }}{% endif %}</h3>
+<h3>{{ v.code }}{% if v.label %} · {{ v.label }}{% endif %}</h3>
 <p class="hint">Frozen {{ v.created | replace('T', ' ') }} from the export of {{ (v.export.at or '?') | replace('T', ' ') }}
   · hash <code title="{{ v.hash }}">{{ v.hash[:12] }}</code>
   · {% if v.previous %}splits carried from version {{ v.previous }}{% else %}splits from the export{% endif %}

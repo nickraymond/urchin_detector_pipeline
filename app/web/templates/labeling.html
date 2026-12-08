@@ -3,7 +3,7 @@
 {% block content %}
 {% from "_job.html" import job_panel, waiting_banner %}
 <div data-live="/live/banner?project={{ info.name | urlencode }}&back={{ ('/p/' ~ info.name ~ '/labeling') | urlencode }}">{{ waiting_banner(waiting, "/p/" ~ info.name ~ "/labeling") }}</div>
-<h1>Frames + SAM</h1>
+<h1>Label</h1>
 {% if cls.errors %}<section class="problem" id="class-errors"><p>classes.yaml cannot be used yet: fix it on <a href="/p/{{ info.name }}/classes">Classes</a>.</p>
   <ul>{% for line, msg in cls.errors %}<li>{% if line %}Line {{ line }}: {% endif %}{{ msg }}</li>{% endfor %}</ul></section>{% endif %}
 {# Flow mock v5 (D125h): tick the classes to mask, Run SAM with its estimate under it, then Review #}

@@ -77,7 +77,7 @@
       img.addEventListener("click", () => window.openViewer && window.openViewer(list, n));
       return img;
     }));
-    valNote.hidden = false; valNote.querySelector(".val-epoch").textContent = data.val_epoch;
+    valNote.hidden = false;
   }
 
   function draw(data) {

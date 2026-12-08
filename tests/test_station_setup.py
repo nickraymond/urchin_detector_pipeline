@@ -74,7 +74,9 @@ def test_find_looks_at_the_listed_units_and_the_typed_host_only(tmp_path):
     assert looked == {"pi@nereus001.local", "pi@nereus002", "pi@labpi.local"}
     assert not any("ailscale" in c[0] for c in run.calls)               # the tailnet is never asked
     assert {r["host"] for r in setup.find(cfg, "pi@nereus001", run)} == {"pi@nereus001.local", "pi@nereus002"}
-    for bad, msg in (("pi@bmcam001.local", "field unit"), ("pi@x; rm -rf /", "pi@<name>.local")):
+    assert all(c[c.index("--") + 1].startswith("pi@") for c in run.calls if c[0] == "ssh" and c[1] != "-G")
+    for bad, msg in (("pi@bmcam001.local", "field unit"), ("pi@x; rm -rf /", "pi@<name>.local"),
+                     ("-oProxyCommand=x", "pi@<name>.local"), ("pi@-x", "pi@<name>.local")):   # QE on 1b1dcab
         with pytest.raises(setup.SetupError, match=msg):
             setup.find(cfg, bad, run)
 

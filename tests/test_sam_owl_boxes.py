@@ -107,7 +107,7 @@ def test_classes_to_mask_ticks_limit_the_run(tmp_path):
     from tests.test_class_form import start
     client, folder = start(tmp_path)
     page = client.get("/p/p/labeling").text
-    assert "<h1>Frames + SAM</h1>" in page and 'id="sam-classes"' in page and ">Run SAM</button>" in page
+    assert "<h1>Label</h1>" in page and 'id="sam-classes"' in page and ">Run SAM</button>" in page
     keys = [u["key"] for u in classes.run_units(classes.read(folder)["data"]["classes"])]
     r = client.post("/p/p/labeling/sources", data={"classes_form": "1", "owl_boxes": "1", "text": "1", "cls": keys[:2]},
                     follow_redirects=False)

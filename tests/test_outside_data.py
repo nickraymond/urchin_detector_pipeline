@@ -148,7 +148,7 @@ def test_page_lists_sources_with_licences_and_adds_one(tmp_path):
         r = client.post("/p/p/datasets/freeze", data={"outside_keys": key}, follow_redirects=False)
         assert "cannot+be+added" in r.headers["location"]
     client.post("/p/p/datasets/freeze", data={"outside_keys": "urchinbot"})
-    assert wait_for(lambda: "Version 1" in client.get("/p/p/datasets").text, 60)
+    assert wait_for(lambda: "Dataset 001" in client.get("/p/p/datasets").text, 60)
     page = client.get("/p/p/datasets").text
     assert "Outside data in this version" in page and "<td>2 (2)</td><td>1 (1)</td>" in page
     assert "1 of its own test images" in page and "doi.org/10.5281/zenodo.16060266" in page

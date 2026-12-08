@@ -234,3 +234,23 @@ def test_an_urchinbot_run_shows_on_this_projects_models_list(tmp_path, monkeypat
     assert "Urchinbot pre-training" in html and 'id="studio-models-pretrain"' in html
     block = html.split('id="studio-models-pretrain"')[1]
     assert "d-001" in block and 'action="/p/p/studio/name"' not in block
+
+
+def test_the_rail_after_the_sidebar_fixes(tmp_path):
+    """Nick, 2026-12-08: Advanced pages light up in the rail; Export is a step of Dataset (no rail entry); the rail
+    label is the page title; Jobs opened from a project keeps the project's rail."""
+    from tests.test_preview import make_project
+    client, _ = make_project(tmp_path, 1)
+
+    def on(html):
+        return [a.split("</b>")[1].split("</a>")[0] for a in html.split('class="rail"')[1].split("</nav>")[0]
+                .split("<a ")[1:] if 'class="on"' in a]
+    train, models = client.get("/p/p/train").text, client.get("/p/p/models").text
+    assert on(train) == ["Train (all settings)"] and "<h1>Train (all settings)</h1>" in train
+    assert on(models) == ["Models (all scores)"] and "<h1>Models (all scores)</h1>" in models
+    ds = client.get("/p/p/datasets").text
+    assert on(ds) == ["Dataset"] and "<h1>Dataset</h1>" in ds and 'id="export"' in ds and 'id="freeze"' in ds
+    assert ">Export</a>" not in ds and "<b>04</b>Dataset" in ds and "<b>06</b>Deploy" in ds
+    jobs = client.get("/jobs?p=p").text
+    assert 'aria-label="Project steps"' in jobs and on(jobs) == ["Jobs"] and 'href="/jobs?p=p"' in jobs
+    assert 'aria-label="Workspace"' in client.get("/jobs").text and 'aria-label="Workspace"' in client.get("/jobs?p=nope").text

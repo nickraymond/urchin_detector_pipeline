@@ -1,51 +1,71 @@
 {% extends "base.html" %}
-{% block title %}Models · {{ info.name }}{% endblock %}
+{% block title %}Models (all scores) · {{ info.name }}{% endblock %}
 {% block content %}
 {% from "_job.html" import job_panel %}
-<h1>Models</h1>
-{# D125p: one band (Train with its line; the other model pages beside it), the archived toggle on a sub-line #}
+{% from "_studio.html" import type_icon %}
+{# Nick, 2026-12-08: the record of every model, one block per type like the Models list; ID / Name / Date first and
+   one item per column; Evaluate, Fit to cameras and Archive in a ⋯ menu; a row opens the test frames that scored it
+   in the full-screen viewer. The other model pages (Compare, Tile size) stay beside Train. #}
+<h1>Models (all scores)</h1>
 <div class="band rg-band" id="models-top"><div class="rg-row1">
-  <div class="run"><a class="button primary" href="/p/{{ info.name }}/train">Train</a>
-    <span class="est">{{ models | length }} model{{ "s" if models | length != 1 }}{% if hidden %} · {{ hidden }} archived{% endif %}</span></div>
-  <div class="run"><a class="button" href="/p/{{ info.name }}/compare">Compare</a><span class="est">models</span></div>
-  <div class="run"><a class="button" href="/p/{{ info.name }}/sizes">Tile size</a><span class="est">sensor</span></div>
+  <div class="run"><a class="button primary" href="/p/{{ info.name }}/train">Train</a></div>
+  <div class="run"><a class="button" href="/p/{{ info.name }}/compare">Compare</a></div>
+  <div class="run"><a class="button" href="/p/{{ info.name }}/sizes">Tile size</a></div>
 </div>
 <p class="rg-filters">{% if show_archived %}<span class="lbl">Archived</span> shown · <a href="/p/{{ info.name }}/models">Hide them</a>
-  {% elif hidden %}<span class="lbl">Archived</span> {{ hidden }} archived model{{ "s" if hidden != 1 }} hidden · <a href="/p/{{ info.name }}/models?archived=1">Show them</a>
-  {% else %}<span class="lbl">Scores</span> own test split, score 0.3, IoU 0.5{% endif %}</p>
+  {% elif hidden %}<span class="lbl">Archived</span> {{ hidden }} archived model{{ "s" if hidden != 1 }} hidden · <a href="/p/{{ info.name }}/models?archived=1">Show them</a>{% endif %}</p>
 </div>
 {% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
 {% if note %}<p class="note">{{ note }}</p>{% endif %}
-<div data-live="/p/{{ info.name }}/live/evaluate?back={{ ('/p/' ~ info.name ~ '/models') | urlencode }}" data-reload-on="done error cancelled">{{ job_panel(job, "/p/" ~ info.name ~ "/models") }}</div>
-{% if not models %}<p>No model yet. <a href="/p/{{ info.name }}/train">Train one</a>.</p>{% else %}
-<table class="data" id="models"><thead><tr><th>Model</th><th>Kind · type · size</th><th>Data</th><th>Date</th>
-  <th>Scores (latest eval, per class)</th><th>File</th><th>Status</th><th></th></tr></thead><tbody>
-{% for m in models %}<tr id="{{ m.id }}"{% if m.archived %} class="archived"{% endif %}>
-  {% if m.error %}<td>{{ m.id }}</td><td colspan="6" class="problem">{{ m.error }}</td><td></td>{% else %}
-  <td><a href="/p/{{ info.name }}/train?model={{ m.id }}">{{ m.id }}</a>{% if m.archived %} <em>(archived)</em>{% endif %}</td>
-  <td>{{ m.kind }} · {{ m.type }} · {{ m.size }}, {{ m.input }} px</td>
-  <td>{% if m.data == "outside" %}outside data (pre-training){% else %}version {{ m.version }}{% endif %}<br>{{ m.classes | join(", ") }}
-    {% for a in m.attributions %}<div class="hint attribution">Outside data, {{ a.key }} ({{ a.licence }}): {{ a.attribution }}</div>{% endfor %}</td>
-  <td>{{ m.date or "—" }}</td>
-  <td>{% set plain = m.evals | selectattr("own") | selectattr("sensor_width", "none") | list %}{% if plain %}{% set e = plain[0] %}
-    {% for c, s in e.scores.items() %}<div>{{ m.class_names.get(c, "class " ~ c) }}: {% for k, v in s.items() %}{{ k }} {{ "—" if v is none else v | round(3) }}{% if not loop.last %}, {% endif %}{% endfor %}</div>{% endfor %}
-    <div class="hint">{{ e.key }}, {{ e.frames }} test frames{% if m.evals | length > 1 %}; {{ m.evals | length }} evals in all{% endif %}</div>
-    {% elif m.data == "outside" and m.evals | selectattr("outside") | list %}{% set e = (m.evals | selectattr("outside") | list)[0] %}
-    <div><b>{{ e.outside }}</b></div>
-    {% for c, s in e.scores.items() %}<div>urchin: {% for k, v in s.items() %}{{ k }} {{ "—" if v is none else v | round(3) }}{% if not loop.last %}, {% endif %}{% endfor %}</div>{% endfor %}
-    <div class="hint">{{ e.key }}, {{ e.frames }} images (D115: scored apart, never with a dataset version's test frames)</div>
-    {% elif m.evals %}<div class="hint">No eval on its own test set yet: {{ m.evals | length }} other eval{{ "s" if m.evals | length != 1 }} (sensor widths or another model's test set)</div>{% else %}—{% endif %}
-    {% if m.evals %}<div class="eval-links">Test frames, worst first: {% for e in m.evals %}<a href="/p/{{ info.name }}/models/{{ m.id }}/eval/{{ e.key }}">{{ e.key }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</div>{% endif %}
-    {% if m.stale %}<p class="problem stale">Stale: {{ m.stale | join(", ") }} scored other weights than today's <code>best.pt</code> (the run went on after it was evaluated). Evaluate again: the new eval is kept beside it.</p>{% endif %}</td>
-  <td>{% if m.bytes %}{{ (m.bytes / 1e6) | round(1) }} MB{% else %}—{% endif %}</td>
-  <td>{{ m.status }}{% if m.status == "training" %} ({{ m.done }} / {{ m.epochs }} epochs){% endif %}
-    {% if m.fits %}<div class="hint fits">8-bit files, trained at {{ m.input }} px:{% for f in m.fits %}<div title="{{ f.folder }}">{{ f.px }} px · {{ {"pi": "Pi", "n6": "N6", "ae3": "AE3"}.get(f.camera, f.camera) }}: {{ "converts" if f.converts else "does not convert" }}</div>{% endfor %}</div>{% endif %}</td>
-  <td>{% if m.status != "training" %}<form method="post" action="/p/{{ info.name }}/models/{{ m.id }}/evaluate" class="inline"><button>{{ "Evaluate on its source's test split" if m.data == "outside" else "Evaluate" }}</button></form>{% endif %}
-    {% if m.status != "training" and m.type.startswith("yolox") %}<form method="post" action="/p/{{ info.name }}/models/{{ m.id }}/fit" class="inline" title="8-bit files for the Pi, N6 and AE3 at 192, 256, 320 and 416 px, calibrated on tiles of the model's own training split"><button>Fit to cameras</button></form>{% endif %}
-    <form method="post" action="/p/{{ info.name }}/models/{{ m.id }}/archive" class="inline"><input type="hidden" name="archive" value="{{ 0 if m.archived else 1 }}"><button>{{ "Unarchive" if m.archived else "Archive" }}</button></form></td>
-  {% endif %}</tr>
-<tr class="notes"><td></td><td colspan="7"><form method="post" action="/p/{{ info.name }}/models/{{ m.id }}/notes" class="inline">
-  <label>Notes <textarea name="notes" rows="1" cols="70" maxlength="{{ notes_max }}">{{ m.notes }}</textarea></label> <button>Save notes</button></form></td></tr>
-{% endfor %}</tbody></table>{% endif %}
+{% if job %}<div data-live="/p/{{ info.name }}/live/evaluate?back={{ ('/p/' ~ info.name ~ '/models') | urlencode }}" data-reload-on="done error cancelled">{{ job_panel(job, "/p/" ~ info.name ~ "/models", compact=true) }}</div>{% endif %}
+{% if not models %}<p>No model yet. <a href="/p/{{ info.name }}/train">Train one</a>.</p>{% endif %}
+{% for g in groups %}
+<section class="type-block" id="type-{{ g.kind }}">
+  <h2 class="type-head">{{ type_icon(g.kind) }} {{ g.title }}</h2>
+  <table class="data record" id="models-{{ g.kind }}"><thead><tr><th>ID</th><th>Name</th><th>Date</th><th>Type</th><th>Size</th><th class="num">Tile</th><th>Dataset</th>
+    <th>Class</th><th class="num">AP50</th><th class="num">Precision</th><th class="num">Recall</th><th class="num">Within<br>20 %</th>
+    <th class="num">File</th><th>Status</th><th></th></tr></thead>
+  {% for m in g.rows %}<tbody class="rec{% if m.archived %} archived{% endif %}" id="{{ m.id }}" data-frames="/p/{{ info.name }}/models/{{ m.id }}/frames.json">
+  <tr title="Open the test frames that scored it">{% if m.error %}<td class="mono"><strong>{{ m.code }}</strong></td><td colspan="13" class="problem">{{ m.error }}</td>{% else %}
+    <td class="mono"><strong>{{ m.code }}</strong></td><td>{{ m.label }}</td><td class="mono">{{ m.day or "—" }}</td>
+    <td class="mono" title="{{ m.type }}">{{ m.type | replace("-" ~ m.size, "") if m.size else m.type }}</td><td>{{ m.size }}</td><td class="num">{{ m.input }} px</td>
+    <td>{{ m.set_name }}</td>
+    {% set e = m.headline %}{% set cls = e.scores.items() | list if e else [] %}
+    <td>{% for c, sc in cls %}<div>{{ m.class_names.get(c, c) if m.class_names else c }}</div>{% else %}—{% endfor %}</td>
+    {% for k in ("ap50", "precision", "recall", "within_20") %}<td class="num">{% for c, sc in cls %}<div>{{ "—" if sc.get(k) is none else "%.2f" | format(sc.get(k)) }}</div>{% else %}—{% endfor %}</td>{% endfor %}
+    <td class="num">{% if m.bytes %}{{ "%.1f" | format(m.bytes / 1e6) }} MB{% else %}—{% endif %}</td>
+    <td>{{ m.status }}{% if m.status == "training" %} {{ m.done }} / {{ m.epochs }}{% endif %}{% if m.stale %} <span class="st off" title="{{ m.stale | join(', ') }} scored other weights than today's: evaluate again">stale</span>{% endif %}</td>
+    {% endif %}
+    <td class="actions"><details class="more"><summary aria-label="More for {{ m.code }}">⋯</summary><div class="menu">
+      {% if m.status != "training" %}<form method="post" action="/p/{{ info.name }}/models/{{ m.id }}/evaluate"><button class="small">{{ "Evaluate on its source's test split" if m.data == "outside" else "Evaluate" }}</button></form>{% endif %}
+      {% if m.status != "training" and (m.type or "").startswith("yolox") %}<form method="post" action="/p/{{ info.name }}/models/{{ m.id }}/fit"><button class="small" title="8-bit files for the Pi, N6 and AE3">Fit to cameras</button></form>{% endif %}
+      <form method="post" action="/p/{{ info.name }}/models/{{ m.id }}/archive"><input type="hidden" name="archive" value="{{ 0 if m.archived else 1 }}"><button class="small">{{ "Unarchive" if m.archived else "Archive" }}</button></form>
+    </div></details></td></tr>
+  <tr class="notes"><td></td><td colspan="14"><form method="post" action="/p/{{ info.name }}/models/{{ m.id }}/notes" class="notes-form">
+    <label for="notes-{{ m.id }}">Notes</label><textarea id="notes-{{ m.id }}" name="notes" rows="1" maxlength="{{ notes_max }}">{{ m.notes }}</textarea><button class="small">Save notes</button></form>
+    {% for a in m.attributions %}<p class="hint attribution">Outside data, {{ a.key }} ({{ a.licence }}): {{ a.attribution }}</p>{% endfor %}
+    {% if m.fits %}<p class="hint fits">8-bit files, trained at {{ m.input }} px: {% for f in m.fits %}<span title="{{ f.folder }}">{{ f.px }} px · {{ {"pi": "Pi", "n6": "N6", "ae3": "AE3"}.get(f.camera, f.camera) }}: {{ "converts" if f.converts else "does not convert" }}</span>{{ "; " if not loop.last }}{% endfor %}</p>{% endif %}</td></tr>
+  </tbody>{% endfor %}</table>
+</section>
+{% endfor %}
+<div class="viewer" id="viewer" hidden>
+  <button class="v-close" data-v="close" title="Close (Esc)">&times; Close</button>
+  <button class="v-prev" data-v="prev" title="Previous frame (&larr;)">&lsaquo;</button>
+  <img alt="">
+  <button class="v-next" data-v="next" title="Next frame (&rarr;)">&rsaquo;</button>
+  <p class="v-caption"></p>
+</div>
+<script type="application/json" id="frame-list">{"base": "", "frames": []}</script>
 <script src="{{ static('live.js') }}"></script>
+<script src="{{ static('viewer.js') }}"></script>
+<script>
+(function () {   // a row opens its test frames in the viewer; its forms, menu and notes keep their clicks
+  document.querySelectorAll("tbody.rec").forEach(tb => tb.querySelector("tr").addEventListener("click", async e => {
+    if (e.target.closest("form, details, a, button, textarea, input")) return;
+    const got = await (await fetch(tb.dataset.frames)).json();
+    if (got.frames && got.frames.length) window.openViewer(got.frames, 0);
+    else alert(got.why || "No test frames.");
+  }));
+})();
+</script>
 {% endblock %}
