@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//Volumes/Nick_R_SSD/NereusData/**)",
+      "Read(~/Documents/GitHub/urchin_detector_pipeline/**)",
+      "Edit(//Volumes/Nick_R_SSD/NereusData/urchin_nightly/**)",
+      "Write(//Volumes/Nick_R_SSD/NereusData/urchin_nightly/**)",
+      "Write(~/NereusData/urchin_nightly_missed/**)",
+      "Bash(git fetch origin main)",
+      "Bash(git checkout --detach origin/main)",
+      "Bash(git show origin/main:*)",
+      "Bash(uv run app --config /Volumes/Nick_R_SSD/NereusData/urchin_nightly/config.nightly.toml --port 8765 --no-open *)",
+      "Bash(uv run --with playwright *)",
+      "Bash(curl -s http://127.0.0.1:8765/*)",
+      "Bash(mkdir -p /Volumes/Nick_R_SSD/NereusData/urchin_nightly/*)",
+      "Bash(mkdir -p ~/NereusData/urchin_nightly_missed)",
+      "Bash(cp /Volumes/Nick_R_SSD/NereusData/urchin_nightly/reports/*)",
+      "Bash(lsof -ti :8765)",
+      "Bash(date *)"
+    ]
+  }
+}
