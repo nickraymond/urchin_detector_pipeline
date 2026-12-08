@@ -53,16 +53,48 @@ firmware where it was run (see "Known to work").
 
 | Board | Host | Firmware | Base backup the cards end on |
 |---|---|---|---|
-| OpenMV N6 | Pi 5 station | moving to stock v5.0.1 (2026-12-08) | (new read-back after the flash; sha256 in config.local.toml) |
-| OpenMV AE3 | Pi 5 station | moving to stock v5.0.1 (2026-12-08) | (new read-back after the flash) |
+| OpenMV N6 | Pi 5 station | stock v5.0.1 since 2026-12-08: FIRMWARE and ROMFS0 read back byte-equal to the release | its v5.0.1 ROMFS0 read-back (partition sha256 7710c6ff…; the file's sha256 is in config.local.toml) |
+| OpenMV AE3 | Pi 5 station | stock v5.0.1 firmware (HP and HE byte-equal to the release); its TOC, ROMFS0 and ROMFS1 are **not** the release's (other vendor model builds) | none: AE3 installs use /flash and remove their file at the end |
 | OpenMV N6 | Pi Zero unit | stock v5.0.1 | OpenMV v5.0.1 `romfs0.img`, sha256 16a4e3bc… (D82g) |
+
+## How to check what a board really runs
+
+The version string is a label, not a fingerprint: a custom build made from the v5.0.1 tag prints the same
+`OpenMV v5.0.1; MicroPython v1.28.0-64`. To know, read the partitions over DFU and compare them with the release zip
+(`firmware_v5.0.1.zip` from OpenMV's GitHub release; its sha256 1338b960… is GitHub's asset digest):
+
+- N6: `machine.bootloader()` over mpremote, then `dfu-util -d 37c5:9206 -S <serial> -a 1 -U fw.bin` (FIRMWARE) and
+  `-a 3` (ROMFS0). Compare the first `len(OPENMV_N6/firmware.bin)` bytes and the first `len(OPENMV_N6/romfs0.img)`
+  bytes. Leave the bootloader with `-a 2 -U x.bin -R`. Every read is 4 bytes longer than its partition.
+- AE3: `machine.bootloader()`, then `dfu-util -d 37c5:96e3 -a HP -U hp.bin` (also `HE`, `TOC`, `ROMFS0`, `ROMFS1`).
+  Compare with `OPENMV_AE3/firmware_M55_HP.bin`, `firmware_M55_HE.bin`, `firmware_pad.toc`, `romfs0.img`,
+  `romfs1.img`. Boot with `-a TOC -U x.bin -R` (ADIN_SPI_OpenMV `pi/ae3_flash/flash_ae3.py`, header).
+- The reads, the backups and every step of a change go in the rig backup folder in the data folder, never in git.
+
+## Known issues
+
+- **2026-12-08, open: Look hangs on the Pi 5 station.** On stock v5.0.1, the agent's info script prints its line and
+  then `mpremote exec` does not end (60 s); the board then refuses raw REPL until a USB reset of its device (D126).
+  Both the N6 and the AE3 do it. It is intermittent in plain mpremote 1.29.0 on the Pi too, outside the agent (the
+  same command ends in 0 s one time and hangs the next); not stdin, not the working folder. It blocks Install and test.
+  The 2026-11-29 note in that unit's RESTORE.md describes the same symptom on v5.0.0 (then put down to usb-storage).
 
 ## Log (newest first)
 
 - **2026-12-08**: Nick: "put both openMV on the latest stock firmware, 5.0.1 and then we test". The Pi 5 station's N6
   goes from factory v5.0.0 to stock v5.0.1, and its AE3 to stock v5.0.1 (a bench comment called its earlier image "its
   own build", which was never confirmed to be stock). Each board is backed up before and after. Why: the deploy station
-  should test the firmware we ship. Earlier sessions lost time guessing which firmware each board had. (Results go here.)
+  should test the firmware we ship. Earlier sessions lost time guessing which firmware each board had.
+  Result (rig test session, test card and rig log in the data folder's `rig_backup/2026-12-07_pi5_v501/`):
+  - N6: before, factory v5.0.0, with its FIRMWARE equal to the 2026-11-29 backup; its ROMFS0 held the base plus m2 and
+    m3, left there by other work after 2026-12-03 (no bench card wrote them). All four partitions were read twice
+    before the flash. FIRMWARE and ROMFS0 were written with the release's `firmware.bin` and `romfs0.img` and read back
+    byte-equal; the bootloader and /flash were not touched. It boots v5.0.1. The fresh read-back is the unit's
+    `n6_base` (firmware v5.0.1).
+  - AE3: its HP and HE were already byte-equal to the release, so nothing was written. Its TOC, ROMFS0 and ROMFS1
+    differ from the release's (for example, ROMFS0 has 17 vendor entries, without person_detect and movenet). They are
+    not used by our /flash installs and were left as found; read twice and kept.
+  - m2 and m3 on v5.0.1: not run yet; blocked by the Look hang (Known issues).
 - **2026-12-07**: the first deploy station run went to the Pi Zero unit instead of the Pi 5. The station picked units in
   alphabetical order; this is fixed in PR 286 (config order, D139). A session then took the Pi Zero's N6 (v5.0.1) for the
   Pi 5's (v5.0.0). Lesson: check this file, and the unit a page names, before reading firmware differences.
