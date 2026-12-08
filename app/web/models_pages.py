@@ -50,7 +50,10 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
         then any other), ID / Name / Date first and one item per column; the headline eval is the newest on the
         model's own test set (or, for an outside-data model, on its source's), never a sensor-width one."""
         from app.studio import ids as studio_ids
+        from app.datasets import versions as ds_versions
+        from app.export.splits import BY_TIME
         reg = studio_ids.ensure(folder)
+        by_time = {m["number"] for m in ds_versions.list_versions(folder) if m.get("grouped_by") == BY_TIME}
         for r in rows:
             got = reg.get(r["id"]) or {}
             r["code"], r["label"] = got.get("id", r["id"]), got.get("name", "")
@@ -60,6 +63,8 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             r["set_name"] = ("Urchinbot" if r.get("data") == "outside" else
                              studio_ids.dataset_name(folder, r.get("version")) or studio_ids.dataset_code(r.get("version")))
             r["day"] = (r.get("date") or "")[:10]
+            # Nick, 2026-12-08: a dataset with fewer than 3 dives is split by time in each video; say so by its scores
+            r["by_time"] = r.get("data") != "outside" and r.get("version") in by_time
         titles = {"detector": "Object detection", "instance": "Instance segmentation", "segmenter": "Area segmentation"}
         order = ["detector", "instance"] + sorted({r.get("kind", "") for r in rows} - {"detector", "instance"})
         out = []

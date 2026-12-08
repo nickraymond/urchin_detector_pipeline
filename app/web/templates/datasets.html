@@ -18,6 +18,7 @@
     <td class="num" title="{{ v.video_names | join(', ') }}">{{ v.video_names | length }}</td>
     <td>{% for c in v.usable %}<span class="cls-chip"><i style="background:{{ c.colour }}"></i>{{ c.name }}</span>{% else %}—{% endfor %}</td>
     {% for sp in splits %}<td class="num">{{ v.counts.frames[sp] }}</td>{% endfor %}</tr>
+  {% if v.grouped_by == "time in each video" %}<tr class="ds-note"><td></td><td colspan="{{ 5 + splits | length }}" class="hint by-time">Fewer than 3 dives: each video split by time (first 70 % train, next 20 % valid, last 10 % test). Scores may read a little high.</td></tr>{% endif %}
 
   <tr class="ds-more"><td colspan="{{ 6 + splits | length }}"><details id="v{{ v.number }}-more"><summary>Per class, frames and objects</summary>
 <table class="data counts per-class">
@@ -30,7 +31,7 @@
 <p class="hint">From {{ v.video_names | length }} video{{ "s" if v.video_names | length != 1 }}: {{ v.video_names | join(", ") }}.</p>
 <p class="hint">Splits {% if v.previous %}carried from Dataset {{ "%03d" | format(v.previous) }}{% else %}from the export{% endif %}, grouped by {{ v.grouped_by }}.</p>
 
-{% if v.split_warning and not v.previous %}<section class="warning"><p>{{ v.split_warning }}</p></section>{% endif %}
+{% if v.split_warning and (not v.previous or v.grouped_by == "time in each video") %}<section class="warning"><p>{{ v.split_warning }}</p></section>{% endif %}
 {% set straddling = v.groups | selectattr("straddles") | list %}
 {% if straddling %}<section class="warning"><p>{{ straddling | length }} group(s) have frames in more than one
   split, because earlier versions grouped by video: {% for g in straddling %}<b>{{ g.group }}</b>

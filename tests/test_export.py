@@ -77,16 +77,30 @@ def test_group_assignment_is_deterministic_close_to_70_20_10_and_never_empty():
     assert sorted(a3.values()) == ["test", "train", "valid"]
 
 
-def test_fewer_than_three_groups_split_by_video_with_a_warning():
-    frames = [{"file": f"f{i}.jpg", "source": f"/v/Site-25-10-16-09{i % 4}0-x.MP4"}
-              for i in range(8)]
-    sp = splits.split(frames)                 # one site + date, four videos
-    assert sp["grouped_by"] == "video" and "fair split" in sp["warning"]
-    assert set(sp["by_frame"].values()) == set(splits.SPLITS)
-    by_video = {}
-    for f in frames:
-        by_video.setdefault(f["source"], set()).add(sp["by_frame"][f["file"]])
-    assert all(len(v) == 1 for v in by_video.values())   # a video never spans two splits
+def test_fewer_than_three_groups_split_each_video_by_time_with_a_warning():
+    """Nick, 2026-12-08: fewer than 3 dives -> each video by time, first 70 % train, next 20 % valid, last 10 %
+    test, with a note that scores may read a little high."""
+    frames = [{"file": f"v{v}_{i}.jpg", "source": f"/v/Site-25-10-16-09{v}0-x.MP4", "timestamp_ms": 1000 * i}
+              for v in range(2) for i in reversed(range(10))]
+    sp = splits.split(frames)                 # one site + date, two videos of 10 frames
+    assert sp["grouped_by"] == splits.BY_TIME and "read a little high" in sp["warning"]
+    for v in range(2):
+        got = [sp["by_frame"][f"v{v}_{i}.jpg"] for i in range(10)]
+        assert got == ["train"] * 7 + ["valid"] * 2 + ["test"]          # in time order, whatever the input order
+    assert {g["group"]: (g["split"], g["frames"]) for g in sp["groups"]}["/v/Site-25-10-16-0900-x.MP4 [valid]"] == \
+        ("valid", 2)
+    assert sum(g["frames"] for g in sp["groups"]) == 20
+
+
+def test_split_by_time_small_videos_and_stills():
+    def one(n, ms=True):
+        fs = [{"file": f"a_{i}.png", "source": "/v/A.MP4", "timestamp_ms": i if ms else None} for i in range(n)]
+        return [splits.by_time(fs)[f"a_{i}.png"] for i in range(n)]
+    assert one(1) == ["train"] and one(2) == ["train", "valid"] and one(3) == ["train", "valid", "test"]
+    assert one(20) == ["train"] * 14 + ["valid"] * 4 + ["test"] * 2
+    assert one(12, ms=False) == one(12)        # no time: the number ending the file name orders them (2 < 10)
+    still = {"file": "IMG_1.jpg", "source": "/stills/IMG_1.JPG", "timestamp_ms": None}
+    assert splits.split([still])["by_frame"] == {"IMG_1.jpg": "train"}
 
 
 # ---- the whole export ----

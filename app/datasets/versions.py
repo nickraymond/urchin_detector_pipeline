@@ -32,6 +32,7 @@ from typing import Callable
 
 from app.datasets import outside as ds_outside
 from app.datasets import splits as ds_splits
+from app.export.splits import BY_TIME
 from app.export.splits import SPLITS
 
 VERSION_DIR = re.compile(r"^v(\d+)$")
@@ -144,7 +145,7 @@ def plan(folder: Path, name: str = "", outside_keys=(), outside_dir: Path | None
         frames.append({
             "file": r["frame"], "image": sha256_file(img) + img.suffix.lower(),
             "width": size[r["frame"]][0], "height": size[r["frame"]][1], "source": r["source"],
-            "group": ds_splits.group_of(r["source"], r["frame"], split_info["grouped_by"]),
+            "group": ds_splits.group_of(r["source"], r["frame"], split_info["grouped_by"], r["split"]),
             "split": r["split"], "split_ok": r["split_ok"], "seg_mask": r["seg_mask"],
             "checked_classes": [int(i) for i in r["checked_classes"].split()]})
     added, outside_files = [], {}
@@ -160,6 +161,15 @@ def plan(folder: Path, name: str = "", outside_keys=(), outside_dir: Path | None
         outside_files[entry["rows"]] = data
     versions = list_versions(folder)
     prev = versions[-1] if versions else None
+    if split_info["grouped_by"] == BY_TIME:
+        # each video split by time: a frame of an earlier version keeps its split and its group is named by that
+        # split, so a slice of the new export never drags the frames around it into test (no straddling groups)
+        old = {}
+        for v in versions:
+            old.update({f["file"]: f["split"] for f in v["frames"]})
+        for f in frames:
+            f["split"] = old.get(f["file"], f["split"])
+            f["group"] = ds_splits.group_of(f["source"], f["file"], BY_TIME, f["split"])
     by_frame, groups = ds_splits.assign(frames, versions)
     for f in frames:
         f["split"] = by_frame[f["file"]]

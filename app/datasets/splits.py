@@ -21,15 +21,18 @@ Export (D44), so its content hash can change while it is still that frame.
 
 from __future__ import annotations
 
-from app.export.splits import SHARES, SPLITS, site_date
+from app.export.splits import BY_TIME, SHARES, SPLITS, site_date
 
 HELD_OUT = ("test", "valid", "train")     # most held-out first
 
 
-def group_of(source: str, file: str, grouped_by: str) -> str:
+def group_of(source: str, file: str, grouped_by: str, split: str = "") -> str:
     """The export's group for a frame (app/export/splits.split): site + dive date, else the
-    source video; by video when the export fell back to it. A still without a source is its
-    own group."""
+    source video; by video when an older export fell back to it; "<video> [<split>]" when the
+    export split each video by time (split is then the export's split for the frame). A still
+    without a source is its own group."""
+    if grouped_by == BY_TIME:
+        return f"{source or file} [{split}]"
     if grouped_by == "video":
         return source or file
     return site_date(source) or source or file

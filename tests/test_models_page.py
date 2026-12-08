@@ -36,6 +36,7 @@ def test_the_list_shows_every_model_with_its_status_from_the_files(page):
     assert rows["m1-fake-a-32-c1"]["status"] == "trained" and rows["m1-fake-a-32-c1"]["bytes"] == 7
     assert rows["m2-fake-b-32-c1"]["status"] == "training" and rows["m2-fake-b-32-c1"]["bytes"] is None
     assert "Dataset 001" in html and "Urchinbot" in html and "0.0 MB" in html
+    assert "by-time" not in html and 'class="ds-note"' not in client.get("/p/p/datasets").text   # 3 dives
     # Evaluate is offered for a trained model (D115: an outside one too, on its source's test split)
     assert html.count('/evaluate"') == 2 and 'action="/p/p/models/m1-fake-a-32-c1/evaluate"' in html
     assert "source&#39;s test split</button>" in html          # D115: the outside model, on Urchinbot's test split
@@ -117,3 +118,19 @@ def test_converted_and_bench_tested_come_from_the_files(page):
     row = listing.row(folder, mdir.name, data)
     assert row["status"] == "bench tested" and row["bench_runs"] == ["r3"]
     assert "bench tested" in client.get("/p/p/models").text
+
+
+def test_a_model_of_a_dataset_split_by_time_says_its_scores_may_read_high(tmp_path, monkeypatch):
+    """Nick, 2026-12-08: fewer than 3 dives -> each video split by time, with a short note that scores may read a
+    little high, on the Dataset row and by the model's scores."""
+    monkeypatch.setitem(runs.PREDICTORS, "fake", FAKE)
+    client, folder = make_project(tmp_path, 1)
+    fake_export(folder, dive("reef", 1, 10))
+    assert versions.freeze(folder)["new"]
+    assert versions.list_versions(folder)[0]["grouped_by"] == "time in each video"
+    page = client.get("/p/p/datasets").text
+    assert 'class="ds-note"' in page and "Scores may read a little high" in page
+    model(folder, "a")
+    model(folder, "c", data="outside")
+    html = client.get("/p/p/models").text
+    assert html.count('class="hint by-time"') == 1 and "these scores may read a little high" in html

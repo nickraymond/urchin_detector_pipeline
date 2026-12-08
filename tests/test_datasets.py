@@ -150,6 +150,26 @@ def test_stills_and_the_video_fallback_group_like_the_export():
     src = "/videos/reef-25-10-01-0900-xx-GOPR.MP4"
     assert ds_splits.group_of(src, "f.png", "site and dive date") == "reef 2025-10-01"
     assert ds_splits.group_of(src, "f.png", "video") == src
+    assert ds_splits.group_of(src, "f.png", "time in each video", "valid") == f"{src} [valid]"
+
+
+def test_a_one_video_dataset_is_split_by_time_and_later_versions_keep_the_frames(tmp_path):
+    """Nick, 2026-12-08: one video gives all three splits (by time); its frames keep them in the next version and
+    its new frames join the group of their time slice."""
+    src = "/videos/reef-25-10-01-0900-xx-GOPR.MP4"
+    first = [frame(src, i) for i in range(10)]
+    fake_export(tmp_path, first)
+    versions.freeze(tmp_path)
+    m1 = versions.list_versions(tmp_path)[-1]
+    assert m1["grouped_by"] == "time in each video" and "read a little high" in m1["split_warning"]
+    assert {s: m1["counts"]["frames"][s] for s in ("train", "valid", "test")} == {"train": 7, "valid": 2, "test": 1}
+    fake_export(tmp_path, first + [frame(src, 10 + i) for i in range(10)])
+    versions.freeze(tmp_path)
+    m2 = versions.list_versions(tmp_path)[-1]
+    old = {f["file"]: f["split"] for f in m1["frames"]}
+    assert all(f["split"] == old[f["file"]] for f in m2["frames"] if f["file"] in old)
+    assert all(g["group"].rsplit(" [", 1)[1][:-1] == g["split"] and not g["straddles"] for g in m2["groups"])
+    assert m2["counts"]["frames"] == {"train": 11, "valid": 6, "test": 3}   # old 7/2/1 kept, new 4/4/2 by time
     assert frame(src, 0)["file"].endswith("_0.png")
 
 

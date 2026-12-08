@@ -606,7 +606,7 @@ table.record td.actions { text-align: right; }
 
 /* Nick, 2026-12-08: the Dataset page's table of frozen datasets; class chips and swatches in the Classes page colours */
 table.datasets td { vertical-align: middle; }
-table.datasets tr.ds-more > td { border-top: 0; padding-top: 0; }
+table.datasets tr.ds-more > td, table.datasets tr.ds-note > td { border-top: 0; padding-top: 0; }
 table.datasets tr.ds-more details > summary { color: var(--mut, #6b6b70); font-size: 13px; }
 table.datasets tr.ds-more details[open] { padding: 8px 0 16px; }
 .cls-chip { display: inline-flex; align-items: center; gap: 5px; margin-right: 10px; white-space: nowrap; }

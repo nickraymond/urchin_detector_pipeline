@@ -43,6 +43,7 @@
     </div></details></td></tr>
   <tr class="notes"><td></td><td colspan="14"><form method="post" action="/p/{{ info.name }}/models/{{ m.id }}/notes" class="notes-form">
     <label for="notes-{{ m.id }}">Notes</label><textarea id="notes-{{ m.id }}" name="notes" rows="1" maxlength="{{ notes_max }}">{{ m.notes }}</textarea><button class="small">Save notes</button></form>
+    {% if m.by_time %}<p class="hint by-time">{{ m.set_name }} has fewer than 3 dives, so each video was split by time (first 70 % train, next 20 % valid, last 10 % test): frames either side of a cut look alike, so these scores may read a little high.</p>{% endif %}
     {% for a in m.attributions %}<p class="hint attribution">Outside data, {{ a.key }} ({{ a.licence }}): {{ a.attribution }}</p>{% endfor %}
     {% if m.fits %}<p class="hint fits">8-bit files, trained at {{ m.input }} px: {% for f in m.fits %}<span title="{{ f.folder }}">{{ f.px }} px · {{ {"pi": "Pi", "n6": "N6", "ae3": "AE3"}.get(f.camera, f.camera) }}: {{ "converts" if f.converts else "does not convert" }}</span>{{ "; " if not loop.last }}{% endfor %}</p>{% endif %}</td></tr>
   </tbody>{% endfor %}</table>

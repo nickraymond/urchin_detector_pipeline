@@ -17,6 +17,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-08 — Build 3 S12 — UI review 2, eighth round: one-video datasets split by time (UI review 2 builder)
+**Branch:** sprint/12-ui-review-2 (PR 290)
+**Done:** Nick's decision card (2:20 PM): with fewer than 3 site-and-dive-date groups the export splits each video by time, first 70 % train, next 20 % valid, last 10 % test (DESIGN D145 dd). Later versions keep each old frame's split and name its group by it (no straddling). The note "scores may read a little high" is on the Dataset row and by the model's scores on Models (all scores). Evaluation treats these as no dive groups.
+**Broke/surprised us:** the first build let the straddle rule send a whole train slice to test in version 2 (7/6/7); fixed by naming groups by the kept split.
+**Next:** QE on the head.
+
 ## 2026-12-08 — Build 3 S12 — UI review 2, seventh round: simple Media Ingest, OWL in a project with frames, Dataset table (UI review 2 builder)
 
 - Done (DESIGN D145 z–bb): Media Ingest one table and a picker of new videos only; file names parsed (29 of 29 on the copy); Run OWL adds frames beside existing ones (`extract.run(add_only=True)`); Dataset page leads with a table of frozen datasets in class colours; outside data shows only usable sources, with an Open folder button.

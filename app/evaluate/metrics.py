@@ -102,7 +102,8 @@ def draws(files: list[str], groups: dict[str, str] | None = None, n: int = DRAWS
         out["index"] = [rng.integers(0, len(files), len(files)) for _ in range(n)] if files else []
         out["note"] = (f"The test split holds {len(names)} site-and-date group(s), fewer than {GROUPS_MIN}: the "
                        "intervals resample frames and speak for these dives only." if names else
-                       "The test split's frames have no site-and-date groups (the version was split by video or "
+                       "The test split's frames have no site-and-date groups (the version was split by video or by "
+                       "time in each video, or "
                        "the groups are unknown): the intervals resample frames and speak for these dives only.")
     return out
 
