@@ -143,3 +143,21 @@ def test_found_page_warns_on_firmware_not_marked_compatible(site):
     built(folder, mdir)
     html = client.get(f"/p/p/studio/station?model={mdir.name}&device=n6&looked=1").text
     assert "Loading onto untested firmware" in html and "fake 1.0" in html and "Install and test" in html
+
+
+def test_same_results_forgives_only_boxes_at_the_threshold():
+    """D142 (card 13): int8 rounding on the device moved scores of 0.298 to 0.31 across the 0.3 threshold."""
+    from app.evaluate import run as eruns
+    t = eruns.THRESHOLD
+    box = [3, 10, 10, 50, 50]
+    other = [3, 100, 100, 140, 140]
+
+    def same(board, laptop):
+        return station._frames_same({"predictions": {"board": {"f": board}, "laptop_int8": {"f": laptop}}})
+
+    assert same([box + [0.9]], [box + [0.88]]) == (1, 1)
+    assert same([box + [0.9], other + [t + 0.01]], [box + [0.9], other + [t - 0.002]]) == (1, 1)   # both near
+    assert same([box + [0.9], other + [t + 0.01]], [box + [0.9]]) == (1, 1)                       # extra, near
+    assert same([box + [0.9]], [box + [0.9], other + [t + 0.02]]) == (1, 1)                       # missed, near
+    assert same([box + [0.9], other + [0.6]], [box + [0.9]]) == (0, 1)                            # extra, clear
+    assert same([box + [0.9]], [box + [0.9], other + [0.6]]) == (0, 1)                            # missed, clear

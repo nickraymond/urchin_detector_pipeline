@@ -133,19 +133,28 @@ def latest(folder: Path, model_id: str, device: str) -> dict | None:
     return next((x for x in reversed(installs(folder)) if x["model"] == model_id and x["device"] == device), None)
 
 
+NEAR = 0.05    # D142: a box this close to the score threshold may fall either side of it from int8 rounding alone
+
+
+def _boxes(x) -> list:
+    return x.get("boxes", []) if isinstance(x, dict) else x
+
+
 def _frames_same(score_model: dict) -> tuple[int, int]:
-    """Test frames where the device's boxes and this computer's int8 boxes agree (every laptop box matched at IoU
-    0.5, no extra box), of the frames scored."""
+    """Test frames where the device's boxes and this computer's int8 boxes agree, of the frames scored (D138): every
+    laptop box matched at IoU 0.5 and no extra board box. D142: a box within NEAR of the threshold on one side need
+    not be found on the other, since the device's int8 rounding can move a score of 0.299 to 0.31 (card 13)."""
     from app.bench.score import box_agreement
     from app.evaluate import run as eruns
     preds = score_model.get("predictions") or {}
     board, laptop = preds.get("board") or {}, preds.get("laptop_int8") or {}
+    low, high = eruns.THRESHOLD - NEAR, eruns.THRESHOLD + NEAR
     same = 0
     for f in laptop:
-        b, lp = board.get(f, []), laptop[f]
-        b, lp = (b.get("boxes", []) if isinstance(b, dict) else b), (lp.get("boxes", []) if isinstance(lp, dict) else lp)
-        a = box_agreement(b, lp, eruns.THRESHOLD)
-        same += int(a["matched"] == a["laptop_boxes"] and a["board_only"] == 0)
+        b, lp = _boxes(board.get(f, [])), _boxes(laptop[f])
+        found = box_agreement(b, [x for x in lp if x[5] >= high], low)           # each clear laptop box on the device
+        extra = box_agreement([x for x in b if x[5] >= high], lp, low)           # no clear device box the laptop lacks
+        same += int(found["matched"] == found["laptop_boxes"] and extra["board_only"] == 0)
     return same, len(laptop)
 
 
