@@ -17,6 +17,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-09 — S12 — Queue several SAM boxes on a frame, one run (D147)
+**Branch:** claude/project-thread-ica2j5 (on sprint/12-ui-review-2)
+**Done:** add mode stays on and queues boxes and clicks on the frame (dashed, numbered, class colour); Run SAM · N (Enter) sends them as one sam_add job, SAM loads once, masks appear as each is saved; X drops the last, Esc all; the viewer holds the frame while any are queued. Old one-prompt jobs still run.
+**Broke/surprised us:** the Add section sits below the panel's fold on a laptop screen, so Run SAM went to the footer in Accept's place.
+**Next:** Nick tries it on the review copy; a cost line for Run SAM once click/box timings exist.
+
 ## 2026-12-08 — Build 3 S12 — UI review 2, eighth round: one-video datasets split by time (UI review 2 builder)
 **Branch:** sprint/12-ui-review-2 (PR 290)
 **Done:** Nick's decision card (2:20 PM): with fewer than 3 site-and-dive-date groups the export splits each video by time, first 70 % train, next 20 % valid, last 10 % test (DESIGN D145 dd). Later versions keep each old frame's split and name its group by it (no straddling). The note "scores may read a little high" is on the Dataset row and by the model's scores on Models (all scores). Evaluation treats these as no dive groups.
