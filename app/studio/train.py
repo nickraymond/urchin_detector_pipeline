@@ -66,16 +66,9 @@ def urchinbot(folder: Path) -> dict | None:
 
 
 def default_classes(manifest: dict, classes: list[dict]) -> list[int]:
-    """The classes Train new ticks first: the Reef Check ones (urchin types, sea stars, D143) when the set has urchin
-    types; else every class with labels to learn from (D145 ee: Reef Check simplified's one "urchin", Nick's own
-    lists)."""
-    have = {c["id"] for c in classes}
-    if any(c["name"] in URCHIN_TYPES for c in loaders.object_classes(manifest)):
-        return [i for i in loaders.default_class_ids(manifest) if i in have]
+    """The classes Train new ticks first: every class with labels to learn from (D145 ee; Nick, 2026-12-08 4:52 PM:
+    Accept checks every class, so every class is trained by default)."""
     return [c["id"] for c in classes]
-
-
-URCHIN_TYPES = ("purple urchin", "red urchin", "black urchin")
 
 
 def sets(folder: Path) -> list[dict]:

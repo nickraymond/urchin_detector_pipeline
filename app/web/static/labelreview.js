@@ -358,10 +358,14 @@
   viewer.querySelectorAll('input[name="rv-mode"]').forEach(r => r.addEventListener("change", () => {
     mode = r.value; r.blur(); redraw();
   }));
-  viewer.querySelectorAll('input[name="rv-split"]').forEach(r => r.addEventListener("change", () =>
-    act({action: "split", ok: r.value === "" ? null : r.value === "yes"})));
+  // a ticked box or radio gives the keys back at once, so Space hides the masks instead of ticking it again
+  viewer.querySelectorAll('input[name="rv-split"]').forEach(r => r.addEventListener("change", () => {
+    r.blur();
+    act({action: "split", ok: r.value === "" ? null : r.value === "yes"});
+  }));
   $("rv-checked").addEventListener("change", e => {
     const cb = e.target;
+    if (cb.blur) cb.blur();
     if (cb.dataset && cb.dataset.cid) act({action: "checked", class_id: Number(cb.dataset.cid), checked: cb.checked});
   });
   $("rv-class").addEventListener("change", e => {

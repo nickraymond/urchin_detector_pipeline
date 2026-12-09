@@ -167,7 +167,7 @@ def test_export_writes_every_output_and_the_checks_pass(proj):
     assert "kelp" not in {c["name"] for c in coco["categories"]}             # objects only
     assert "f2.jpg" not in {i["file_name"] for i in coco["images"]}          # split check "no"
     f0 = next(i for i in coco["images"] if i["file_name"] == "f0.jpg")
-    assert f0["checked_classes"] == [1, 2, 3, 10]                # accept ticks them (D64a)
+    assert f0["checked_classes"] == sorted(c["id"] for c in coco["categories"])   # accept ticks every object (D145 ee)
     anns = [a for a in coco["annotations"] if a["image_id"] == f0["id"]]
     assert sorted(a["category_id"] for a in anns) == [1, 2, 3]
     assert next(a for a in anns if a["category_id"] == 1)["bbox"] == [10, 10, 10, 10]

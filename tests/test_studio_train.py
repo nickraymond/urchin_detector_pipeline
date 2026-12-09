@@ -219,4 +219,4 @@ def test_train_new_ticks_every_class_with_labels_whatever_its_name(tmp_path):
     from app.studio.train import default_classes
     full = {"classes": [{"id": 1, "name": "purple urchin", "kind": "object"}, {"id": 3, "name": "sea star", "kind": "object"},
                         {"id": 21, "name": "fish", "kind": "object"}]}
-    assert default_classes(full, [{"id": 1}, {"id": 3}, {"id": 21}]) == [1, 3]      # urchin types: D143, fish not
+    assert default_classes(full, [{"id": 1}, {"id": 3}, {"id": 21}]) == [1, 3, 21]  # Nick 4:52 PM: every class

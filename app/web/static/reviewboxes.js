@@ -18,6 +18,10 @@
   const CZ = [3, 2, 1.4, 1.1];   // close-up: the box's longer side × this
   // items: {p, s, xy, owl}: owl = from OWL (hidden under the score slider), else kept or drawn (always shown)
   let at = -1, items = [], thr = 0.3, sel = -1, show = true, undo = [], checked = false;
+  // after a delete, where the deleted box stood among those shown: Tab goes on from there, not back to the first box
+  // (Nick, 2026-12-08: "it starts be back at the start of the loop"; Review masks has had this since #217, and this
+  // page's own next() never got it when the two pages became one module, #266)
+  let gap = -1;
   let ui = null;
 
   const colour = p => data.colours[p] || "#ffcc00";
@@ -68,7 +72,7 @@
     g.strokeRect((x0 * W - (cx - w / 2)) * k, (y0 * H - (cy - h / 2)) * k, (x1 - x0) * W * k, (y1 - y0) * H * k);
   }
   async function load(i) {
-    at = i; sel = -1; undo = []; items = []; ui.msg("Loading…", true); draw();
+    at = i; sel = -1; gap = -1; undo = []; items = []; ui.msg("Loading…", true); draw();
     const r = await fetch(url("still", stills[i]), {cache: "no-store"});
     const d = await r.json();
     if (!r.ok) { ui.msg(d.error || "Could not load this still."); return; }
@@ -102,13 +106,18 @@
     next(back) {   // Nick 2026-12-02 / 03: only the close-up follows; Shift+Tab goes back
       const vis = shown();
       if (!vis.length) return;
-      const k = vis.findIndex(([, i]) => i === sel), n = vis.length;
-      sel = vis[k < 0 ? (back ? n - 1 : 0) : (k + (back ? -1 : 1) + n) % n][1];
+      sel = window.reviewNext(vis.map(([, i]) => i), sel, gap, back);
+      gap = -1;
       draw();
     },
-    del() { if (sel < 0) return; snap(); items.splice(sel, 1); sel = -1; draw(); },
+    del() {
+      if (sel < 0) return;
+      snap();
+      gap = shown().findIndex(([, i]) => i === sel);
+      items.splice(sel, 1); sel = -1; draw();
+    },
     accept,
-    undo() { if (undo.length) { ({items, thr} = JSON.parse(undo.pop())); sel = -1; draw(); } },
+    undo() { if (undo.length) { ({items, thr} = JSON.parse(undo.pop())); sel = -1; gap = -1; draw(); } },
     add() { boxMode(!window.viewerBoxMode); },
     show(on) { show = on; draw(); },
     score(v) { thr = v; draw(); },   // a drag is one undo step (the pointerdown below)
