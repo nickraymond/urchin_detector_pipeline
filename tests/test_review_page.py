@@ -26,7 +26,7 @@ def test_page_lists_labeled_frames_and_the_project_links_it(tmp_path):
     page = client.get("/p/p/labels").text
     assert "Review labels" in page and F in page and "v_aaaaaa_1.png" in page
     assert 'id="todo-count">2<' in page and "labelreview.js" in page and "viewer.js" in page
-    assert 'href="/p/p/labels"' in client.get("/p/p").text
+    assert 'href="/p/p/labels"' in client.get("/p/p/labeling").text
 
 
 def test_page_without_results_says_run_sam_first(tmp_path):

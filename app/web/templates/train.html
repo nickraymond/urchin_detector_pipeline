@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% block title %}Train · {{ info.name }}{% endblock %}
+{% block title %}Train (all settings) · {{ info.name }}{% endblock %}
 {% block content %}
 {% from "_job.html" import job_panel %}
-<h1>Train</h1>
+<h1>Train (all settings)</h1>
 {% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
 {% if not versions %}<p class="problem">No dataset version yet: <a href="/p/{{ info.name }}/datasets">freeze one</a> first.</p>
 {% elif not types %}<p class="problem">No model type can be trained yet (the first one, YOLOX, comes with S8 bite 4b).</p>
@@ -68,12 +68,22 @@
 <div id="curves" data-src="/p/{{ info.name }}/train/metrics/{{ shown.id }}" data-val="/p/{{ info.name }}/train/val/{{ shown.id }}/"><div class="charts"></div>
   <p class="hint curve-note"></p>
   <div class="val-frames"></div>
-  <p class="hint val-note" hidden>Validation frames after epoch <span class="val-epoch"></span>: whole frames at the model's evaluation scale, checked in tiles of the training size, as the evaluation and the cameras will see them.
-    <b>White</b> boxes are the labels, <b>yellow</b> boxes are what the model finds (score 0.3 or more). They are redrawn after every validated epoch.</p></div>
+  <p class="hint val-note" hidden><span class="swatch white"></span> labels <span class="swatch yellow"></span> model finds</p></div>
 {% endif %}
 
 <h2>Models</h2>
 <div data-live="/p/{{ info.name }}/train/live/models">{% include "_model_list.html" %}</div>
+{# Nick, 2026-12-08: a validation frame opens full screen in the review pages' viewer (viewer.js): previous / next,
+   zoom in and out, Esc closes #}
+<div class="viewer" id="viewer" hidden>
+  <button class="v-close" data-v="close" title="Close (Esc)">&times; Close</button>
+  <button class="v-prev" data-v="prev" title="Previous frame (&larr;)">&lsaquo;</button>
+  <img alt="">
+  <button class="v-next" data-v="next" title="Next frame (&rarr;)">&rsaquo;</button>
+  <p class="v-caption"></p>
+</div>
+<script type="application/json" id="frame-list">{"base": "", "frames": []}</script>
 <script src="{{ static('live.js') }}"></script>
+<script src="{{ static('viewer.js') }}"></script>
 <script src="{{ static('train.js') }}"></script>
 {% endblock %}

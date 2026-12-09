@@ -1,9 +1,9 @@
 {% extends "base.html" %}
-{% block title %}Videos + OWL · {{ info.name }}{% endblock %}
+{% block title %}Media Ingest · {{ info.name }}{% endblock %}
 {% block content %}
 {% from "_job.html" import job_panel %}
-<h1>Videos + OWL</h1>
-<p class="hint">{{ n_on }} of {{ rows | length }} videos included</p>
+<h1>Media Ingest</h1>
+<p class="hint">{{ n_on }} of {{ rows | length }} videos used</p>
 {% if error %}<section class="problem" id="owl-error"><p>{{ error }}</p></section>{% endif %}
 {# Nick 2026-12-03 (point 5): the main action on top, filters on a sub-line under it #}
 <div class="band rg-band" id="owl-top"><div class="rg-row1">
@@ -12,32 +12,37 @@
     <span class="est">{% if job.active %}running{% elif n_todo %}{{ n_todo }} video{{ "s" if n_todo != 1 }} · ~{{ minutes_todo }} min{% elif not classes %}<a href="/p/{{ info.name }}/classes">no classes</a>{% elif n_on %}complete{% else %}no videos included{% endif %}</span>
   </form>
   <div class="run"><a class="button" href="?add=1#add">Add videos</a><span class="est">from a folder</span></div>
+  {# Nick, 2026-12-08 5:21 PM: Review at the top right, seen first; solid = things to review, light = run first #}
+  <div class="run review-top" id="owl-review"><a class="button primary{% if not n_review %} off{% endif %}" href="/p/{{ info.name }}/owl/boxes">Review</a>
+    <span class="est">{% if n_review %}{{ to_check }} of {{ n_review }} frames{% elif job.active %}OWL is running: Review opens when it ends{% else %}run OWL first{% endif %}</span></div>
 </div>
 {% if rows %}<p class="rg-filters" id="owl-sort"><span class="lbl">Sort</span> {% for s in sorts %}{% if s == sort %}<b>{{ s }}</b>{% else %}<a href="?sort={{ s }}">{{ s }}</a>{% endif %}{{ " · " if not loop.last }}{% endfor %}</p>{% endif %}
 </div>
-<div data-live="/p/{{ info.name }}/live/screen?back={{ ('/p/' ~ info.name ~ '/owl') | urlencode }}">{{ job_panel(job, "/p/" ~ info.name ~ "/owl") }}</div>
+{# Nick, 2026-12-08 2:52 PM: "the review button is not working": the page reloads when OWL ends, so Review (off
+   while there was nothing to review) and the counts are those of the finished run #}
+<div data-live="/p/{{ info.name }}/live/screen?back={{ ('/p/' ~ info.name ~ '/owl') | urlencode }}" data-reload-on="done error cancelled">{{ job_panel(job, "/p/" ~ info.name ~ "/owl") }}</div>
 {% if picker %}{% include "_video_picker.html" %}{% endif %}
 {% if rows %}
 <form method="post" action="/p/{{ info.name }}/owl/include" id="owl-include">
   <input type="hidden" name="sort" value="{{ sort }}">
-  <table id="owl-videos">
-    <thead><tr><th></th><th></th><th>Site</th><th>Date</th><th>Time</th><th>Diver</th><th>Length</th><th>Stills</th><th>With boxes</th><th>Status</th></tr></thead>
+  {# Nick, 2026-12-08: Check all / Uncheck all for the videos OWL runs on #}
+  <p class="rg-filters" id="owl-all"><button type="button" class="small" onclick="this.form.querySelectorAll('input[name=on]').forEach(b => b.checked = true); this.form.submit()">Check all</button>
+    <button type="button" class="small" onclick="this.form.querySelectorAll('input[name=on]').forEach(b => b.checked = false); this.form.submit()">Uncheck all</button></p>
+  {# Nick, 2026-12-08: one simple table: each video once, its thumbnail, what the file name says, length and size;
+     ticked = used for stills, unticked = not #}
+  <table id="owl-videos" class="data">
+    <thead><tr><th>Use</th><th></th><th>Site</th><th>Date</th><th>Time</th><th>Diver</th><th class="num">Length</th><th class="num">Size</th></tr></thead>
     <tbody>{% for r in rows %}
-    <tr data-code="{{ r.path_code }}"{% if not r.included %} class="off"{% endif %}>
-      <td><input type="checkbox" name="on" value="{{ r.path_code }}"{% if r.included %} checked{% endif %} onchange="this.form.submit()"></td>
-      <td class="thumb"><img src="/thumbs/{{ r.path_code }}.jpg" alt="" loading="lazy" title="{{ r.name }}"></td>
-      <td>{{ r.site or r.name }}</td><td>{{ r.date }}</td><td>{{ r.time }}</td><td>{{ r.diver }}</td>
-      <td>{{ "%d:%02d" | format((r.duration_s or 0) // 60, (r.duration_s or 0) % 60) }}</td>
-      <td>{{ r.stills if r.stills is not none else "—" }}</td><td>{{ r.with_boxes if r.with_boxes is not none else "—" }}</td>
-      <td>{% if not r.included %}<span class="st">left out</span>{% elif r.stills is not none %}<span class="st done">done</span>{% elif job.active %}<span class="st runn">{{ job.state }}</span>{% else %}<span class="st">to screen</span>{% endif %}</td></tr>{% endfor %}
+    <tr data-code="{{ r.path_code }}"{% if not r.included %} class="off"{% endif %} title="{{ r.name }}">
+      <td><input type="checkbox" name="on" value="{{ r.path_code }}" aria-label="Use {{ r.name }}"{% if r.included %} checked{% endif %} onchange="this.form.submit()"></td>
+      <td class="thumb"><img src="/thumbs/{{ r.path_code }}.jpg" alt="" loading="lazy"></td>
+      <td>{{ r.site or r.name }}</td><td class="mono">{{ r.date }}</td><td class="mono">{{ r.time }}</td><td>{{ r.diver }}</td>
+      <td class="num">{{ "%d:%02d" | format((r.duration_s or 0) // 60, (r.duration_s or 0) % 60) }}</td>
+      <td class="num">{% if r.size_bytes %}{{ "%.1f" | format(r.size_bytes / 1e9) }} GB{% endif %}</td></tr>{% endfor %}
     </tbody>
   </table>
   <noscript><button>Save</button></noscript>
 </form>
-<div class="band end" id="owl-review">
-  <div class="run row"><a class="button primary{% if not n_review %} off{% endif %}" href="/p/{{ info.name }}/owl/boxes">Review</a>
-  <span class="est">{% if n_review %}{{ to_check }} of {{ n_review }} frames{% else %}run OWL first{% endif %}</span></div>
-</div>
 {% endif %}
 <script src="{{ static('live.js') }}"></script>
 {% endblock %}

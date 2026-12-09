@@ -32,12 +32,12 @@ def test_rows_name_type_status_and_devices_in_plain_words(tmp_path):
     model(folder, "c", best=False, epochs=300, done=120)
     model(folder, "d", kind="detector", family="rfdetr")
     rows = studio_models.rows(folder)
-    assert [r["name"] for r in rows] == ["Detection 3", "Detection 2", "Segmentation 1", "Detection 1"]     # newest first, stable names
+    assert [r["name"] for r in rows] == ["d-003", "d-002", "s-001", "d-001"]     # newest first, stable names
     by = {r["name"]: r for r in rows}
-    assert by["Detection 1"]["built"] == ["Pi Zero 2W", "N6"] and by["Detection 1"]["set"] == "Version 2"
-    assert by["Detection 1"]["deployable"] and by["Segmentation 1"]["deployable"] and by["Segmentation 1"]["type"] == "Instance segmentation"
-    assert by["Detection 2"]["status"] == "Training 40 %" and not by["Detection 2"]["deployable"]
-    assert by["Detection 3"]["status"] == "Trained" and not by["Detection 3"]["deployable"]          # RF-DETR: laptop only
+    assert by["d-001"]["built"] == ["Pi Zero 2W", "N6"] and by["d-001"]["set"] == "Version 2"
+    assert by["d-001"]["deployable"] and by["s-001"]["deployable"] and by["s-001"]["type"] == "Instance segmentation"
+    assert by["d-002"]["status"] == "Training 40 %" and not by["d-002"]["deployable"]
+    assert by["d-003"]["status"] == "Trained" and not by["d-003"]["deployable"]          # RF-DETR: laptop only
 
 
 def test_the_page_and_the_rail(tmp_path):
@@ -46,6 +46,7 @@ def test_the_page_and_the_rail(tmp_path):
     assert "No model yet." in html and "Train new" in html
     model(folder, "a")
     html = client.get("/p/p/studio/models").text
-    assert "Detection 1" in html and "Trained" in html and ">Deploy</a>" in html
+    body = html.split("<tbody>")[-1].split("</tbody>")[0]
+    assert "d-001" in html and ">Deploy</a>" not in body and ">Trained<" in body     # round 4: a Status column
     assert 'href="/p/p/studio/models" class="on"' in html and "Advanced" in html
     assert 'href="/p/p/models"' in client.get("/p/p").text        # the engineering pages stay reachable

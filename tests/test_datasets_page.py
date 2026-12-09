@@ -11,7 +11,7 @@ from tests.test_review_page import labeled
 def test_freeze_from_the_page_on_a_real_export(tmp_path):
     client, folder = labeled(tmp_path)
     page = client.get("/p/p/datasets").text
-    assert "No export yet" in page and "No version yet." in page
+    assert "No dataset made yet" in page and "No dataset yet" in page
     assert 'href="/p/p/datasets"' in client.get("/p/p").text
     r = client.post("/p/p/datasets/freeze", data={}, follow_redirects=False)
     assert r.status_code == 303 and "No+export+yet" in r.headers["location"]
@@ -25,10 +25,10 @@ def test_freeze_from_the_page_on_a_real_export(tmp_path):
     seen = []
     assert wait_for(lambda: seen.append(freeze()) or seen[-1] == "/p/p/datasets", 60)
     assert all("export+is+queued+or+running" in s for s in seen[:-1])
-    assert wait_for(lambda: "Version 1: first try" in client.get("/p/p/datasets").text, 60)
+    assert wait_for(lambda: "<strong>Dataset 001</strong></td><td>first try</td>" in client.get("/p/p/datasets").text, 60)
     page = client.get("/p/p/datasets").text
     m = json.loads((folder / "datasets" / "v1" / "manifest.json").read_text())
-    assert m["hash"][:12] in page and "purple urchin" in page and "splits from the export" in page
+    assert "purple urchin" in page and "Splits from the export" in page   # Nick: no hash line
     assert len(m["frames"]) == 2 and sum(m["counts"]["frames"].values()) == 2
     assert {c["name"] for c in m["classes"]} >= {"unknown", "purple urchin", "kelp"}
     for f in m["frames"]:
@@ -37,10 +37,32 @@ def test_freeze_from_the_page_on_a_real_export(tmp_path):
     assert "Freeze a dataset version" in client.get("/jobs").text
     # the same export again: the job says so and no version 2 appears
     client.post("/p/p/datasets/freeze", data={})
-    assert wait_for(lambda: "nothing changed since version 1" in client.get("/p/p/datasets").text, 60)
+    assert wait_for(lambda: "nothing changed since version 1" in client.get("/jobs").text, 60)
     assert not (folder / "datasets" / "v2").exists()
     # a name that is too long is refused before any job
     r = client.post("/p/p/datasets/freeze", data={"version_name": "x" * 81}, follow_redirects=False)
+    assert "too+long" in r.headers["location"]
+
+
+def test_create_dataset_exports_and_freezes_in_one_step(tmp_path):
+    """Nick, 2026-12-08 5:19 PM ("if I want to export I want to freeze for this tool"): one Create dataset button; one
+    job exports and, when the checks pass, freezes the next dataset with its ID. Refused with no accepted frame."""
+    client, folder = labeled(tmp_path)
+    page = client.get("/p/p/datasets").text
+    assert ">Create dataset</button>" in page and 'action="/p/p/datasets/create"' in page
+    assert "Freeze a version" not in page and "/export/start" not in page
+    r = client.post("/p/p/datasets/create", data={}, follow_redirects=False)
+    assert "No+accepted+frames" in r.headers["location"]
+    accept_all(client)
+    r = client.post("/p/p/datasets/create", data={"version_name": "one step"}, follow_redirects=False)
+    assert r.headers["location"] == "/p/p/datasets#create"
+    assert wait_for(lambda: "<strong>Dataset 001</strong></td><td>one step</td>" in client.get("/p/p/datasets").text, 60)
+    assert wait_for(lambda: "Dataset 001 created: 2 frames" in client.get("/p/p/datasets").text, 60)
+    assert (folder / "export" / "summary.json").is_file() and (folder / "datasets" / "v1" / "manifest.json").is_file()
+    client.post("/p/p/datasets/create", data={})
+    assert wait_for(lambda: "nothing changed since Dataset 001" in client.get("/p/p/datasets").text, 60)
+    assert not (folder / "datasets" / "v2").exists()
+    r = client.post("/p/p/datasets/create", data={"version_name": "x" * 81}, follow_redirects=False)
     assert "too+long" in r.headers["location"]
 
 
@@ -65,3 +87,17 @@ def test_page_shows_what_training_will_see(tmp_path):
     assert "<td>purple urchin</td><td>22 (11)</td>" not in stars and "frame(s) with this choice" not in stars
     assert "<td>sea star</td><td>0 (11)</td>" in stars
     assert "not object classes" in client.get("/p/p/datasets?classes=9").text
+
+
+def test_review_one_datasets_test_frames(tmp_path):
+    """Nick, 2026-12-08 6:43 PM: review only a dataset's test frames before the scores count. The Dataset page links
+    to Review labels with ?dataset=N&split=test; frames of that split not in the review list are named, not hidden."""
+    from tests.test_dataset_loaders import frozen
+    from tests.test_preview import make_project
+    client, folder = make_project(tmp_path, 1)
+    frozen(folder)
+    assert 'href="/p/p/labels?dataset=1&split=test"' in client.get("/p/p/datasets").text
+    page = client.get("/p/p/labels?dataset=1&split=test").text
+    assert 'id="only-set"' in page and "Dataset 001's test frames" in page and "Show every frame" in page
+    assert "cannot be read" in client.get("/p/p/labels?dataset=9&split=test").text
+    assert 'id="only-set"' not in client.get("/p/p/labels?dataset=1&split=nope").text

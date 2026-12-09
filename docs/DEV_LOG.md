@@ -17,6 +17,59 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-08 — Build 3 S12 — UI review 2, eighth round: one-video datasets split by time (UI review 2 builder)
+**Branch:** sprint/12-ui-review-2 (PR 290)
+**Done:** Nick's decision card (2:20 PM): with fewer than 3 site-and-dive-date groups the export splits each video by time, first 70 % train, next 20 % valid, last 10 % test (DESIGN D145 dd). Later versions keep each old frame's split and name its group by it (no straddling). The note "scores may read a little high" is on the Dataset row and by the model's scores on Models (all scores). Evaluation treats these as no dive groups.
+**Broke/surprised us:** the first build let the straddle rule send a whole train slice to test in version 2 (7/6/7); fixed by naming groups by the kept split.
+Nick (2:37 PM): a project always opens on Classes. Run OWL on the review copy failed ("No module named 'transformers'"): the copy ran on the main checkout's .venv, which predates `transformers==5.24.1` in pyproject; it now runs on this worktree's own `uv sync --frozen` .venv (OWLv2 loads and scores there).
+QE on a06fa2f: a video added in a later version had its time slices dealt again as new groups; now nothing is dealt again when split by time (`ds_splits.by_time`). Nick (2:52 PM) "the review button is not working": Media Ingest drew Review off while OWL ran and never reloaded when it ended; the job panel now reloads the page on done/error/cancelled.
+End-to-end walk on a new one-video project "path_check" on the review copy (OWL, Review, SAM, Review labels, Export, Freeze, Train, evaluate: mAP50 0.36). It found that Accept never ticked Reef Check simplified's lone "urchin", so no urchin trained, and that Train new left it unticked. Fixed (D145 ee, narrowed after QE so D64a stands for lists with urchin types): a list without urchin types ticks every object class on Accept and on Train new. Nick (4:00 PM): Label showed reefcheck_r1's 2,162 old frames, not the 20 he approved from OWL; Label, Review and Export now share one rule for the frames in use (D145 ff), so it shows 20.
+Nick (4:52 PM): Accept ticks every class (D145 ee, final), and two review regressions are fixed (D145 gg): Tab after a delete on OWL Review boxes (checked in the browser: delete box 3 of 71, Tab selects the new 3 of 70), and the Space zoom jump (not reproduced in the app's browser; every refit path is now closed). tests/test_review_keys.py pins the wiring, because the tests have no JS runtime.
+SAM straight edges (Nick 4:54 PM, D23e): masks whose outline runs straight on a tile seam are looked at again even when a merge pushed their box past it, and SAM's box head (pushed past the cut) replaces D23d's click. On Nick's frame 54054: 3 straight masks → 0 of 22.
+Then: one Create dataset button (D145 hh), Review at the top right of Media Ingest and Label (ii), and QE's two nits on 934194c (a failed overlay load no longer lands on another frame; a new score clears Tab's place).
+**Next:** QE on the head; Nick presses Run on SAM to redo the 5 classes on 4 frames.
+
+## 2026-12-08 — Build 3 S12 — UI review 2, seventh round: simple Media Ingest, OWL in a project with frames, Dataset table (UI review 2 builder)
+
+- Done (DESIGN D145 z–bb): Media Ingest one table and a picker of new videos only; file names parsed (29 of 29 on the copy); Run OWL adds frames beside existing ones (`extract.run(add_only=True)`); Dataset page leads with a table of frozen datasets in class colours; outside data shows only usable sources, with an Open folder button.
+- Checked: tests/test_owl_makes_frames.py adds a batch beside a kept and a dropped_blur clip frame and leaves both as they were.
+- Then (D145 cc): Export takes only the videos checked on Media Ingest; the dataset records its videos.
+- Open: a one-video dataset is one split group (D43), so it has no valid or test frames; Nick to decide.
+
+## 2026-12-08 — Build 3 S12 — UI review 2, sixth round: Models (all scores) record, Export into Dataset, the new rail (UI review 2 builder)
+
+- Done: Advanced › Models rebuilt as a record grouped by type, a row opens its test frames in the viewer; Train's validation key; Export merged into the Dataset page; rail highlights, numbering, titles, Jobs keeps the project rail, the idle job bar carries the last job (DESIGN D145 u–x).
+- Checked on the copy (port 8771) at 1400 px: the record table fits (1124 px in a 1180 px work area); clicking d-005 opened "1 of 13 · … · missed 33 · false 2" in the viewer; Dataset, Train (all settings) and Jobs?p= show the right rail item lit.
+- Nick's answers built (D145 y): rail Classes, Media Ingest, Label, Dataset, Models, Deploy; no Overview (/p/<project> redirects); SAM settings under Advanced; Check all / Uncheck all on Media Ingest; datasets shown as "Dataset NNN · name".
+- Open: Jobs actions (cancel, resume) return to /jobs without the project rail; Clips, Extract, Ingest and Review frames have no rail link now (addresses kept).
+
+## 2026-12-08 — Build 3 S12 — UI review 2, fourth round: Status column, fixed actions, step 3 classes (UI review 2 builder)
+**Branch:** sprint/12-ui-review-2 (PR 290).
+**Done:** D145 (o), (p). Models: no deltas, Status column back, actions in one fixed left-aligned column, no Deploy
+button; a table action keeps the view (sort, Show stopped). Train new: 1 Model type, 2 Training set, 3 Classes (only
+classes with fully-checked train boxes); facts block and legend gone. QE nits: Deploy's Dataset column wider; D145
+evidence line.
+**Broke/surprised us:** the test fixture's sea stars are on no fully-checked frame, so step 3 rightly leaves them out.
+Then D145 (q), Nick's decision: Urchinbot in step 2's list; the start is automatic (best own model of the type,
+else Urchinbot, else scratch) with one grey line under Train. A review-copy 500 on Train new came from a template saved
+while the server ran the old code; restarted.
+Then D145 (r)-(t): Find station / Use on Deploy (no config editing; after QE's FAIL on b466215 it looks only at the listed units and one typed host, never the tailnet), Models cells on one line, validation frames in
+the full-screen viewer. Rehearsed on the copy with URCHIN_FAKE_STATIONS=1; no real Pi or board was contacted.
+**Broke/surprised us:** restarting the review server interrupted a training run on the copy (s-005, paused 58 %);
+Resume continues it.
+**Next:** QE on the new head.
+
+## 2026-12-08 — Build 3 S12 — UI review 2: model types apart, Deploy on one page (UI review 2 builder, project thread)
+**Branch:** sprint/12-ui-review-2 (on sprint/13-station, PR 286).
+**Done:** D145. Models in one block per type with scores (auto-scored), start, devices and sort; Train new shows start,
+best so far and time per type; Deploy is one page per device with a space bar, build progress, Pause / Cancel / time
+left and Install in the row; Building and station pages redirect to Deploy; Jobs names models and shows its table
+first. Rehearsal on a copy (port 8771): scored Detection 5, built it for the AE3 from its row. Tests: full suite green.
+**Broke/surprised us:** Detection 2–5 and Segmentation 2–4 in reefcheck_r1 all trained from scratch (the review copy
+lacked urchinbot_pretrain); Detection 5 scores 0.17 against Detection 1's 0.83. Install runs name models by path,
+which the speed lookup did not parse (fixed).
+**Next:** QE on the draft PR; Nick's check on the pages; then S12 bite 3 (Model page).
+
 ## 2026-12-07 — Build 3 plan — Train and Deploy MVP (Build 3 lead, project thread)
 **Branch:** docs/s12-train-deploy-plan (docs only).
 **Done:** SPEC Build 3 goal and Q36–Q41 from Nick's answers; TRACKER S12 (pages on the laptop) and S13 (deploy

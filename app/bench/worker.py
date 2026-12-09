@@ -206,7 +206,7 @@ def _clear_tiles(board, run: dict):
         return BoardError(RESTORE_FAILED, f"the RAM tile folder was not removed: {e}")
 
 
-def _end_restore(board, run: dict):
+def _end_restore(board, run: dict, keep: bool = False):
     """Lead call (lead 2, PR 123): every N6 card ends with ROMFS0 put back from the backup and read back, pass or
     fail, then a hard reset of the booted board so its own main.py runs again (lead 2, after PR 123): the board is
     left as found. Returns the BoardError of either step, or None."""
@@ -216,9 +216,19 @@ def _end_restore(board, run: dict):
         return None                       # the board never answered: nothing to restore or reset (QE PR 126 nit 2)
     cleared = _clear_tiles(board, run)              # D116a (lead 6): the run's RAM tile folder goes first
     try:
-        if getattr(board, "image_on_board", False):
+        if keep and getattr(board, "image_on_board", False):
+            # D146 (Nick: "deploy should leave it"): a kept card that ended well leaves our models on the board
+            run["kept_on_board"] = sorted(getattr(board, "flash_names", {}).values()) or sorted(
+                getattr(board, "loaded", {}) or getattr(board, "rom_names", {}) or [])
+            from app.bench import riglog          # QE nit 1: the log says why no restore follows the load
+            with riglog.change(board.data_dir, board.unit.name, board.kind,
+                               f"kept on board (D146), restore skipped: {', '.join(run['kept_on_board'])}",
+                               "a Test or another Install on the Deploy page (each clears ours first), or a restore-only "
+                               "card", fake=board.unit.fake):
+                pass
+        elif getattr(board, "image_on_board", False):
             board.restore()
-        if getattr(board, "ended_in_exec", False):        # Q3 (QE PR 156): a fresh session lists /flash first
+        if getattr(board, "ended_in_exec", False) and not keep:        # Q3 (QE PR 156): a fresh session lists /flash first
             run["end_listing"] = board.end_listing()
         run["finish"] = board.finish()
         return cleared
@@ -469,6 +479,8 @@ def main() -> None:
         elif c.get("rom_models"):                         # models already in /rom (N6 after card 6; AE3): no write
             loaded = board.use_rom(c["rom_models"])
         else:
+            if c.get("clear_ours_first"):                 # D146: a kept install's files go first (AE3 /flash)
+                run["cleared_first"] = board.clear_ours()["cleared"]
             loaded = board.load_several([Model(m["name"], m["path"]) for m in c["models"]])
         timed = c["models"] or [{"name": n, "rom": True} for n in c.get("rom_models", [])]
         run["route"] = loaded.get("route", "")
@@ -581,7 +593,7 @@ def main() -> None:
             pass                          # the disk may be the fault; the job's error still says it all
         raise RuntimeError(f"the run stopped on an error the board did not report: {type(e).__name__}: {e}.{note} "
                            "The windows already timed are kept.") from None
-    failed = _end_restore(board, run)
+    failed = _end_restore(board, run, keep=bool(c.get("keep_on_board")))
     _close(board)
     if failed:
         run.update(outcome=f"stopped: {failed.stop}", ended=_now(), error=str(failed))

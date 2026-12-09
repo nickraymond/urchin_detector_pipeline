@@ -33,11 +33,13 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import config, db, project, sidecars
 from app.train import job as train_job
+from app.studio import score as studio_score
 from app.web import job_columns, datasets_pages, models_pages, studio_pages, train_pages
 from app.jobctl import JobControl, JobError
 from app.jobctl import limits as job_limits
 from app.jobctl import awake, schedule
 from app.jobctl.runner import GUARD_REASON
+from app.datasets import loaders as dataset_loaders
 from app.datasets import worker as datasets_worker
 from app.export import worker as export_worker
 from app.fit import convert as fit_convert
@@ -88,7 +90,7 @@ def _job_bar(ctx) -> str:
 
 templates.env.globals["job_bar"] = _job_bar
 JOB_NAMES = {"sam": "SAM labeling", "extract": "Extraction", "playback": "Playback copy",
-             "export": "Export", "sam_add": "Add a missed object",
+             "export": "Create dataset", "sam_add": "Add a missed object",
              "freeze": "Freeze a dataset version", "train": "Training",
              "screen": "OWL screen", "rescreen": "Re-screen (Suggest clips)"}
 AWAKE_CMD: list[str] | None = None   # tests: a fake keep-awake command (D38); None = the real one
@@ -149,6 +151,8 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             jc.register(bench_run.score_kind())       # D116 part 2: the laptop scores an images run
             jc.register(evaluate_run.evaluate_kind())  # Build 2 (S9): one model x one test set
             jc.register(fit_setup.setup_kind())       # Build 2 (S6): the tool environments
+            # QE on PR 290: a finished training run is scored at once, so it counts as a start right away
+            jc.runner.on_done.append(lambda job, cfg=cfg, jc=jc: studio_score.after_train(cfg, jc, job))
             jc.start()
             controls[key] = jc
         return controls[key]
@@ -230,7 +234,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             row["classes"] = len(review_classes(info) or [])
             conn = db.connect(info["folder"] / "state.sqlite")
             try:
-                files = label.frames_to_label(conn)
+                files = label.frames_to_label(conn, info["folder"])
                 row.update(videos=len(ingest.added(conn)), frames=len(files),
                            labeled=len(label.labeled_frames(info["folder"], files)))
             finally:
@@ -284,9 +288,20 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         newest = max(running + queued, key=lambda j: j["id"], default=None)
         # mock v5: the job just pressed answers at once with its place in line, behind the running one
         just = ({"what": newest["what"], "place": queued.index(newest) + 1} if running and newest in queued else None)
-        return {"now": (running or queued or [None])[0], "running": len(running),
+        now = (running or queued or [None])[0]
+        if now and now["kind"] == "convert" and not now.get("eta_s") and now["state"] == "running":
+            # Nick, 2026-12-08: the header bar is the one place for a build's progress and time left
+            from app.studio import deploy as studio_deploy
+            jc = jobctl(cfg)
+            left = studio_deploy.time_left(now, studio_deploy.typical_seconds(jc, (now.get("params") or {}).get("camera")))
+            now = {**now, "eta_s": left} if left else now
+        ended = [j for j in jobs if j["state"] in ("done", "error", "cancelled")]
+        last = max(ended, key=lambda j: j["id"], default=None) if not (running or queued or paused) else None
+        return {"now": now, "running": len(running),
                 "queued": len(queued) - (0 if running else 1 if queued else 0),
-                "just": just, "paused": paused[0] if paused and not (running or queued) else None}
+                "just": just, "paused": paused[0] if paused and not (running or queued) else None,
+                # Nick, 2026-12-08 (review rank 6, cut e): the idle bar says the last job, so Projects is just the list
+                "last": last}
 
     def job_bar_html() -> str:
         cfg = config.load(config_path)
@@ -327,13 +342,19 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                                  back=safe_back(back or f"/p/{name}"), compact=bool(compact))))
 
     @app.get("/jobs", response_class=HTMLResponse)
-    def jobs_page(request: Request, note: str = "", error: str = ""):
+    def jobs_page(request: Request, note: str = "", error: str = "", p: str = ""):
         cfg = config.load(config_path)
         if not cfg.ok:
             return dashboard(request, status=503)
         jc = jobctl(cfg)
+        info = None
+        if p:   # Nick, 2026-12-08 (review rank 6): Jobs opened from a project keeps that project's rail
+            try:
+                info = project.open_project(cfg.data_dir, p)
+            except (project.ProjectError, OSError):
+                info = None
         return templates.TemplateResponse(request, "jobs.html", {
-            "cfg": cfg, "note": note, "error": error, "jobs": [job_view(j) for j in jc.list()],
+            "cfg": cfg, "info": info, "note": note, "error": error, "jobs": [job_view(j) for j in jc.list()],
             "limits": job_limits.load(jc.root), "devices": job_limits.DEVICES,
             "cores": os.cpu_count() or 1, "free_gb": round(job_limits.free_gb(), 1),
             "awake": awake_view(jc), "waiting": waiting_jobs(cfg)})
@@ -450,72 +471,12 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             state = "in progress"
         return {"state": state, "counts": f"{stills} stills · {boxed} with boxes" if stills else ""}
 
-    def stages_with_labels(info, conn) -> list[dict]:
-        """The stage table, with SAM labeling counted from the results on disk (bite 6c, Nick:
-        a finished run still said "not started"): a kept frame counts once it has a results
-        file. "done" = every kept frame has one; a class added later still shows on the
-        Labeling page's Run plan."""
-        stages = db.stage_statuses(conn)
-        files = label.frames_to_label(conn)
-        n = len(label.labeled_frames(info["folder"], files))
-        owl = owl_status(info, conn)
-        for s in stages:
-            if s["stage"] == "clips" and owl:   # e2e test: the OWL screen row said "not started" after a run
-                s.update(owl)
-            if s["stage"] == "labeling" and files and n:
-                s.update(state="done" if n == len(files) else "in progress",
-                         counts=f"{n} of {len(files)} frames labeled")
-        return stages
-
-    def overview(cfg, info, conn) -> dict:
-        """D125p (Nick 2026-12-02: the project page repeated the rail): the project's numbers in one row, and the one
-        next step (its page and the button's words)."""
-        cl = review_classes(info) or []
-        vids = ingest.added(conn)
-        on = included_videos(info, conn)
-        try:
-            counts = [screen_videos.counts(info["folder"], v["path_code"]) for v in vids]
-        except (OSError, ValueError):
-            counts = []
-        stills = sum(c["stills"] or 0 for c in counts)
-        boxed = sum(c["with_boxes"] or 0 for c in counts)
-        try:
-            rb = box_review.stills(info["folder"], on, owl_prompts(info))
-        except (OSError, ValueError):
-            rb = []
-        files = label.frames_to_label(conn)
-        labeled = len(label.labeled_frames(info["folder"], files))
-        ex = next((s for s in db.stage_statuses(conn) if s["stage"] == "export"), {})
-        n = info["name"]
-        if not classes.file_path(info["folder"]).is_file():
-            nxt = ("Set classes", f"/p/{n}/classes")
-        elif not vids:
-            nxt = ("Add videos", f"/p/{n}/owl")
-        elif not stills:
-            nxt = ("Run OWL", f"/p/{n}/owl")
-        elif any(not r["checked"] for r in rb):
-            nxt = ("Review boxes", f"/p/{n}/owl/boxes")
-        elif files and labeled < len(files):
-            nxt = ("Run SAM", f"/p/{n}/labeling")
-        elif labeled:
-            nxt = ("Review masks", f"/p/{n}/labels") if ex.get("state") != "done" else ("Export", f"/p/{n}/export")
-        else:
-            nxt = ("Run OWL", f"/p/{n}/owl")
-        return {"classes": len(cl), "set": class_sets.current(info["folder"]), "videos": len(vids), "included": len(on),
-                "stills": stills, "boxed": boxed, "to_check": sum(not r["checked"] for r in rb), "frames": len(files),
-                "labeled": labeled, "export": ex.get("state") or "not started", "next": nxt}
-
-    @app.get("/p/{name}", response_class=HTMLResponse)
+    @app.get("/p/{name}")
     def project_page(request: Request, name: str):
-        return with_project(request, name, lambda cfg, info, conn: templates.TemplateResponse(
-            request, "project.html", {
-                "cfg": cfg, "info": info, "stages": stages_with_labels(info, conn), "o": overview(cfg, info, conn),
-                "class_names": [c["name"] for c in (review_classes(info) or [])],
-                "classes_saved": classes.file_path(info["folder"]).is_file(),
-                "waiting": waiting_jobs(cfg, info["name"]),
-                # bite 6b item 8: each job stage row shows its latest job, live
-                "jobs": {k: job_view(jobctl(cfg).latest(k, str(info["folder"])))
-                         for k in ("sam", "extract")}}))
+        """Nick, 2026-12-08: "I do not want an overview page"; 2:37 PM: "the first page should go to Classes": a
+        project always opens on Classes."""
+        return with_project(request, name, lambda cfg, info, conn: RedirectResponse(f"/p/{name}/classes",
+                                                                                    status_code=303))
 
     def ingest_url(name: str, folder: str) -> str:
         return f"/p/{name}/ingest?" + urlencode({"folder": folder})
@@ -539,10 +500,14 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         for v in videos:
             ingest.thumbnail(v, cfg.data_dir / "thumbs")
         keys = ingest.added_keys(conn)
+        added_paths = set(keys.values())
+        elsewhere = {str(v.path): keys[(v.path.name, v.size)] for v in videos
+                     if (v.path.name, v.size) in keys and keys[(v.path.name, v.size)] != str(v.path)}
         return {"here": here, "error": error, "subfolders": subfolders, "videos": videos,
-                "added_paths": set(keys.values()),
-                "added_elsewhere": {str(v.path): keys[(v.path.name, v.size)] for v in videos
-                                    if (v.path.name, v.size) in keys and keys[(v.path.name, v.size)] != str(v.path)}}
+                "added_paths": added_paths, "added_elsewhere": elsewhere,
+                # Nick, 2026-12-08: Media Ingest's picker lists only the videos not in the project yet
+                "fresh": [v for v in videos if str(v.path) not in added_paths and str(v.path) not in elsewhere],
+                "meta": {str(v.path): screen_videos.meta(str(v.path)) for v in videos}}
 
     @app.get("/p/{name}/ingest", response_class=HTMLResponse)
     def ingest_page(request: Request, name: str, folder: str = "", note: str = ""):
@@ -949,9 +914,8 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             except screen_files.Unreadable as e:
                 return back(str(e))
             vids = [v for v in ingest.added(conn) if v["path_code"] not in off]
-            if screen_videos.foreign_frames(info["folder"], conn):   # D125a (lead 8 on PR 242): new projects only
-                return back("This project has frames from clips or Extract. Run OWL makes frames only in a new "
-                            "project: add the same videos there.")
+            # Nick, 2026-12-08: Run OWL adds a new batch of frames in a project that has frames already (no longer
+            # refused, D125a): the worker adds only frames the project does not have and leaves every other as it is
             st = {**project.DEFAULT_SETTINGS, **info["settings"]}
             try:
                 p = screen_job.params(info["folder"], vids, owl_prompts(info),
@@ -1409,8 +1373,10 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "models": list(classes.MODELS), "untagged": classes.UNTAGGED_COLOUR,
                 "palette": classes.PALETTE, "brand": classes.BRAND, "save": f"/p/{info['name']}/labeling/classes/form"}
 
-    def classes_page_for(request, cfg, info, text=None, errors=None, note="", error="", status=200):
-        """Nick 2026-12-01 (OWL_FLOW_SPEC step 1): classes on their own page, before videos, with saved sets."""
+    def classes_page_for(request, cfg, info, text=None, errors=None, note="", error="", status=200, part="classes"):
+        """Nick 2026-12-01 (OWL_FLOW_SPEC step 1): classes on their own page, before videos, with saved sets.
+        Nick 2026-12-08: "SAM settings should move to advanced": part "classes" shows the classes, part "sam" (Advanced
+        › SAM settings) the SAM settings; one form and one Save keep both in classes.yaml."""
         cls = classes.read(info["folder"])
         if text is not None:
             cls = {**cls, "text": text, "errors": errors or []}
@@ -1421,8 +1387,10 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         chosen = class_sets.current(info["folder"])
         if form and chosen:   # D125k: Save also saves the classes under the set shown in the list
             form = {**form, "save": form["save"] + "?" + urlencode({"set": chosen})}
+        if form:
+            form = {**form, "part": part}
         return templates.TemplateResponse(request, "classes.html", {
-            "cfg": cfg, "info": info, "cls": cls, "form": form, "units": units, "chosen": chosen,
+            "cfg": cfg, "info": info, "cls": cls, "form": form, "units": units, "chosen": chosen, "part": part,
             "next_id": max(ids) + 1, "untagged": classes.UNTAGGED_COLOUR, "refused": text is not None,
             "note": note, "error": error, "sets": class_sets.list_sets(cfg.data_dir)}, status_code=status)
 
@@ -1430,6 +1398,11 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
     def classes_page(request: Request, name: str, note: str = "", error: str = ""):
         return with_project(request, name, lambda cfg, info, conn: classes_page_for(
             request, cfg, info, note=note, error=error))
+
+    @app.get("/p/{name}/sam-settings", response_class=HTMLResponse)
+    def sam_settings_page(request: Request, name: str, note: str = "", error: str = ""):
+        return with_project(request, name, lambda cfg, info, conn: classes_page_for(
+            request, cfg, info, note=note, error=error, part="sam"))
 
     @app.post("/p/{name}/classes/sets/save")
     def classes_set_save(request: Request, name: str, set_name: str = Form(""), data: str = Form("")):
@@ -1499,7 +1472,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                               f" · {f['seconds']} s" if f["seconds"] else ""),
                           "counts": {k: c["masks"] for k, c in f["counts"].items()}}
                          for f in shown if not f["problem"]]
-        files = label.frames_to_label(conn)
+        files = label.frames_to_label(conn, info["folder"])
         estimate = label.read_estimate(info["folder"])
         try:
             plan = (label.run_plan(info["folder"], files, sam_results.active_units(info["folder"], units), data["settings"], prev,
@@ -1520,7 +1493,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             "n_label": len(files),
             "labeled": labeled_view(info, conn, n_labeled),
             # handoff item: Review's line says how many masks are left to check (to_check_total)
-            "to_check": review_labels.to_check_total(info["folder"], conn, label.frames_to_label(conn),
+            "to_check": review_labels.to_check_total(info["folder"], conn, label.frames_to_label(conn, info["folder"]),
                                                      data["classes"]) if data else 0,
             "next_id": max(ids) + 1, "untagged": classes.UNTAGGED_COLOUR,
             "kept": review.summary(conn), "refused": text is not None,
@@ -1596,34 +1569,43 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 found.append({**rep, "folder": str(folder / sub), "failed": sub != "export"})
         return max(found, key=lambda r: r.get("at", "")) if found else None
 
-    @app.get("/p/{name}/export", response_class=HTMLResponse)
+    def export_context(cfg, info, conn) -> dict:
+        """What the Dataset page's Export step shows (Nick, 2026-12-08: Export and Dataset are one page)."""
+        from app.export import writers as export_writers
+        try:   # Nick, 2026-12-08: the export takes the accepted frames in use (label.in_use), as Label shows them
+            ok = label.in_use(info["folder"], conn)
+        except screen_files.Unreadable:
+            ok = None
+        acc = sum(1 for f in export_writers.accepted_frames(conn)
+                  if ok is None or f["timestamp_ms"] is None or ok(f["file"], f["source"]))
+        return {"accepted": acc, "export_job": job_view(jobctl(cfg).latest("export", str(info["folder"]))),
+                "report": export_report(info["folder"])}
+
+    @app.get("/p/{name}/export")
     def export_page(request: Request, name: str, error: str = ""):
-        def work(cfg, info, conn):
-            acc = conn.execute("SELECT COUNT(*) FROM frame_review WHERE accepted = 1").fetchone()[0]
-            return templates.TemplateResponse(request, "export.html", {
-                "cfg": cfg, "info": info, "accepted": acc, "error": error,
-                "job": job_view(jobctl(cfg).latest("export", str(info["folder"]))),
-                "report": export_report(info["folder"])})
-        return with_project(request, name, work)
+        """Nick, 2026-12-08: "Merge the Export and Dataset pages into one page": the old address opens the Dataset
+        page at its Export step."""
+        return RedirectResponse(f"/p/{name}/datasets" + ("?" + urlencode({"error": error}) if error else "")
+                                + "#create", status_code=303)
 
     @app.post("/p/{name}/export/start")
     def export_start(request: Request, name: str):
         def work(cfg, info, conn):
             jc = jobctl(cfg)
             if job_view(jc.latest("export", str(info["folder"]))).get("active"):
-                return RedirectResponse(f"/p/{name}/export?" + urlencode(
-                    {"error": "An export is already queued or running."}), status_code=303)
+                return RedirectResponse(f"/p/{name}/datasets?" + urlencode(
+                    {"error": "An export is already queued or running."}) + "#create", status_code=303)
             if not conn.execute("SELECT 1 FROM frame_review WHERE accepted = 1").fetchone():
-                return RedirectResponse(f"/p/{name}/export?" + urlencode(
-                    {"error": "No accepted frames yet: accept frames on the Review labels page."}),
+                return RedirectResponse(f"/p/{name}/datasets?" + urlencode(
+                    {"error": "No accepted frames yet: accept frames on the Review labels page."}) + "#create",
                     status_code=303)
             jc.submit("export", {"folder": str(info["folder"])}, project=str(info["folder"]))
-            return RedirectResponse(f"/p/{name}/export", status_code=303)
+            return RedirectResponse(f"/p/{name}/datasets#create", status_code=303)
         return with_project(request, name, work)
 
     @app.get("/p/{name}/labels", response_class=HTMLResponse)
     def labels_page(request: Request, name: str, error: str = "", sort: str = "", show: str = "",
-                    has_: list[str] = Query([], alias="has")):
+                    has_: list[str] = Query([], alias="has"), dataset: int = 0, split: str = ""):
         # the review grid's one Class select (review module): "" = all classes
         has = [int(h) for h in has_ if h.strip().lstrip("-").isdigit()]
 
@@ -1654,6 +1636,28 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                     frames = review_labels.filter_order(info["folder"], conn, cl, [], "")
                 except review_state.ReviewError:
                     pass
+            # Nick, 2026-12-08 6:43 PM ("be careful with the test images, I should review them once more"): only the
+            # frames of one dataset's split, e.g. ?dataset=1&split=test; a frame not in the review list is named
+            only_set, only_missing = None, []
+            if dataset and split in ("train", "valid", "test"):
+                try:
+                    manifest, _ = dataset_loaders.load(info["folder"], dataset)
+                except Exception as e:                       # a version that does not exist or does not load
+                    filter_error = f"Dataset {dataset:03d} cannot be read: {e}"
+                else:
+                    want = [f["file"] for f in manifest["frames"] if f.get("split") == split]
+                    try:
+                        frames = review_labels.filter_order(info["folder"], conn, cl or [], has, sort if sort in
+                                                            review_labels.ORDERS else "", shown, files=want)
+                    except review_state.ReviewError as e:
+                        filter_error = str(e)
+                    here = {f["file"] for f in frames}
+                    frames = [f for f in frames if f["file"] in set(want)]
+                    only_missing = [w for w in want if w not in here]
+                    use = review_labels.label.in_use(info["folder"], conn)
+                    vids = dict(conn.execute("SELECT file, video FROM frames").fetchall())
+                    only_set = {"dataset": dataset, "split": split, "frames": len(want), "shown": len(frames),
+                                "out_of_use": sum(1 for f in frames if use is not None and not use(f["file"], vids.get(f["file"])))}
             return templates.TemplateResponse(request, "review_labels.html", {
                 "skipped": sam_results.sources(info["folder"])["skip"],   # QE nit on 245: classes SAM did not mask
                 "cfg": cfg, "info": info, "frames": frames, "class_list": cl or [],
@@ -1661,6 +1665,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "sort": sort if by_sam or listed is not None else "", "by_sam": by_sam,
                 "listed": listed is not None, "has": has if listed is not None else [],
                 "show": shown if listed is not None else "",
+                "only_set": only_set, "only_missing": only_missing,
                 # Nick 2026-12-03: Accept all tags each frame's untagged urchins purple (the first type if none is)
                 "tag_rest": next((t for t in review_tagging.urchin_types(cl or []) if t["name"].lower().startswith("purple")),
                                  next(iter(review_tagging.urchin_types(cl or [])), None)),
@@ -1815,7 +1820,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         """Queue a SAM Preview or Run on the job module; returns a note if it was refused.
         An older paused or interrupted SAM job of this project is cancelled first: the new
         job skips whatever that one finished (D33)."""
-        files = label.frames_to_label(conn)
+        files = label.frames_to_label(conn, info["folder"])
         try:
             classes.ensure(info["folder"])
         except classes.ClassesError:
@@ -1925,7 +1930,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         """The "Labeled so far" grid's data: newest first, n tiles, with counts per run unit.
         sig changes whenever a results file is written; when it equals `since` only
         {"sig", "same"} is sent, so polling costs a directory listing."""
-        files = label.frames_to_label(conn)
+        files = label.frames_to_label(conn, info["folder"])
         have = label.labeled_frames(info["folder"], files)
         sig = f"{len(have)}-{max((t for _, t in have), default=0)}-{n}"
         if since == sig:
@@ -2048,7 +2053,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         return project_file(request, name, code, lambda f: clips.strip_dir(f, code) / file)
 
     # Build 2 pages live in their own modules (S8: Datasets).
-    datasets_pages.register(app, templates, with_project, jobctl, job_view)
+    datasets_pages.register(app, templates, with_project, jobctl, job_view, export_context)
     train_pages.register(app, templates, with_project, jobctl, job_view, read_schedule)
     models_pages.register(app, templates, with_project, jobctl, job_view)
     studio_pages.register(app, templates, with_project, jobctl, job_view)

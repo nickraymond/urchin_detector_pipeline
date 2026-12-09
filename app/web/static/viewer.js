@@ -42,6 +42,19 @@
     s = fitS;
     place();
   }
+  // the window or the side panel changed size: keep the zoom and the middle of the view (Nick, 2026-12-08: "when I
+  // hit the space bar to remove the masks the zoom jumps"; a re-fit to the whole frame is only for a new frame)
+  function refit() {
+    if (!img.naturalWidth) return;
+    if (s <= fitS * 1.01) { fit(); return; }
+    const W = areaW(), H = viewer.clientHeight, z = s / fitS;
+    const cx = (W / 2 - ox) / s, cy = (H / 2 - oy) / s;
+    fitS = Math.min(W / img.naturalWidth, H / img.naturalHeight);
+    s = fitS * z;
+    ox = W / 2 - cx * s;
+    oy = H / 2 - cy * s;
+    place();
+  }
   function zoomAt(px, py, next) {
     next = Math.max(fitS, Math.min(Math.max(4, fitS * 8), next));
     ox = px - (px - ox) * next / s;
@@ -53,8 +66,15 @@
   function show(i, keep) {
     keepZoom = !!keep && !viewer.hidden;
     at = (i + frames.length) % frames.length;  // wraps around at both ends
-    const f = frames[at];
-    img.src = f.src || base + encodeURIComponent(f.file);
+    const f = frames[at], src = f.src || base + encodeURIComponent(f.file);
+    if (keepZoom) {   // the same frame, a new overlay: swap only once it is ready, so the view never flickers
+      const pre = new Image();
+      const want = src;
+      const still = () => frames[at] === f && (f.src || base + encodeURIComponent(f.file)) === want;   // QE nit
+      pre.onload = () => { if (keepZoom && still()) img.src = want; };
+      pre.onerror = () => { if (still()) img.src = want; };
+      pre.src = want;
+    } else img.src = src;
     caption.textContent = (at + 1) + " of " + frames.length + " · " + (f.caption ||
       f.video + (f.t == null ? " (still image)" : " at " + fmt(f.t)) +
       (f.label ? " · " + f.label : ""));
@@ -73,10 +93,10 @@
   }
 
   img.addEventListener("load", () => (keepZoom ? place() : fit()));
-  window.addEventListener("resize", fit);
+  window.addEventListener("resize", refit);
   // Esc in full screen is taken by the browser to leave full screen: close the viewer with it
   document.addEventListener("fullscreenchange", () => {
-    if (!document.fullscreenElement && !viewer.hidden) close(); else fit();
+    if (!document.fullscreenElement && !viewer.hidden) close(); else refit();
   });
 
   // open the viewer on a list of {file, video, t}; the filter examples use this too
@@ -85,7 +105,7 @@
   window.viewerShow = (i, keep) => show(i, keep);         // redraw / move (review keys)
   // zoom to `factor` × the fitted size around the middle (label review's zoom slider, S5)
   window.viewerZoom = factor => { if (!viewer.hidden) zoomAt(areaW() / 2, viewer.clientHeight / 2, fitS * factor); };
-  window.viewerFit = () => { if (!viewer.hidden) fit(); };   // after the side panel changes width
+  window.viewerFit = () => { if (!viewer.hidden) refit(); };   // after the side panel changes width: keeps the zoom
   window.viewerZoomFactor = () => s / fitS;
   // show the picture rectangle (x0, y0, x1, y1, picture pixels) as large as fits (label review's Tab, S5)
   window.viewerFocus = (x0, y0, x1, y1) => {

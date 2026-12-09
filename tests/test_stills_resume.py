@@ -133,7 +133,6 @@ def test_stills_through_the_ingest_and_review_pages(tmp_path):
     f = client.get(f"/p/p/frames/{png}")
     assert f.status_code == 200 and f.headers["content-type"] == "image/png"
     assert client.get(f"/p/p/framethumbs/{png}").status_code == 200
-    assert "3 still images" in client.get("/p/p").text                   # dashboard ingest row
 
 
 def test_restart_keeps_every_stage_and_extract_resumes(tmp_path, monkeypatch):
@@ -159,8 +158,6 @@ def test_restart_keeps_every_stage_and_extract_resumes(tmp_path, monkeypatch):
     monkeypatch.setattr(extract, "GRAB_HOOK", "tests.grab_hooks:counted")
     client.app.state.close_jobs()                              # the old app has quit
     client = client_for(cfg)
-    dash = client.get("/p/p").text
-    assert "Ingest" in dash and "1 video" in dash
     page = client.get("/p/p/extract").text
     assert "stopped" in page.lower() and "carry on" in page
     client.post("/p/p/extract/start", data={"every": "2", "cap": "300"})

@@ -14,4 +14,7 @@
   {% if p.total %}<progress max="100" value="{{ p.percent }}"></progress> {{ p.done }} / {{ p.total }}{% endif %}
   · <span class="jb-paused">{{ p.state }}</span>
   <form method="post" action="/jobs/{{ p.id }}/resume" class="inline"><input type="hidden" name="back" value="/jobs"><button class="small">Resume</button></form>
-</span>{% endif %}
+</span>{% elif bar.last %}{% set l = bar.last %}<a class="job-bar idle" href="/jobs/{{ l.id }}/log" title="The last job's log" data-state="idle">
+  <span class="jb-state">idle</span> · last: <span class="jb-what">{{ l.what }}</span>{% if l.project_name %} <span class="jb-project">{{ l.project_name }}</span>{% endif %}
+  {{ l.state }}{% if l.ended %} {{ l.ended[11:16] }}{% endif %}{% set su = l.summary %}{% if su and su["items"] is not none %}
+  · {{ su["items"] }} {{ su.item or "item" }}{{ "s" if su["items"] != 1 }} done{% endif %}{% if l.found %} · {% for k, n in l.found[:3] %}{{ k }} {{ n }}{{ ", " if not loop.last }}{% endfor %}{% endif %}</a>{% endif %}

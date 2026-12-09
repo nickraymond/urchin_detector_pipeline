@@ -11,13 +11,19 @@ def test_site_date_time_diver_from_the_file_name_else_blank():
     assert m == {"site": "Example Reef North", "date": "25-10-16", "time": "11:30", "diver": "DiverA"}
     assert videos.meta("/x/Test-Cove-25-10-18-0910-DiverB.mov")["diver"] == "DiverB"
     assert videos.meta("/x/GX010234.MP4") == {"site": "", "date": "", "time": "", "diver": ""}
+    # Nick, 2026-12-08: the names on his drive that were shown unparsed
+    assert videos.meta("/x/FullersResto-2022-10-15-xxx-JanFreiwald-leadline.MP4") == {
+        "site": "FullersResto", "date": "22-10-15", "time": "", "diver": "JanFreiwald"}
+    assert videos.meta("/x/South Wreck-21-7-30-0946-DanAbbott-f4.MP4") == {
+        "site": "South Wreck", "date": "21-07-30", "time": "09:46", "diver": "DanAbbott"}
+    assert videos.meta("/x/South Wreck-24-07-14-1320-TrueBarnes-f3.mp4")["diver"] == "TrueBarnes"
     assert videos.estimate_min([{"duration_s": 600}, {"duration_s": 300}]) == 3   # 0.2 x footage
 
 
 def test_owl_page_include_exclude_and_run_with_boxes(tmp_path, monkeypatch):
     client, lib, folder = project(tmp_path, monkeypatch, hook="tests.fake_owl:FakeOwlBoxes")
     page = client.get("/p/p/owl").text
-    assert "<h1>Videos + OWL</h1>" in page and 'id="owl-videos"' in page and ">Run OWL</button>" in page and "1 video · ~" in page
+    assert "<h1>Media Ingest</h1>" in page and 'id="owl-videos"' in page and ">Run OWL</button>" in page and "1 video · ~" in page
     assert 'id="owl-classes"' not in page                     # D125o: classes live on the Classes page
     code = page.split('data-code="')[1].split('"')[0]
     # untick it: greyed, Run off, nothing to run
@@ -34,9 +40,14 @@ def test_owl_page_include_exclude_and_run_with_boxes(tmp_path, monkeypatch):
     assert wait_for(lambda: status(client)["job"].get("state") == "done", 60), status(client)
     recs = [json.loads(l) for l in (folder / "screen" / code_of(folder) / "stills.jsonl").read_text().splitlines()]
     assert any(r.get("boxes") is not None for r in recs if r["status"] == "screened")
-    row = client.get("/p/p/owl").text.split(f'data-code="{code}"')[1].split("</tr>")[0]
-    assert "—" not in row.split("<td>")[6]                    # Stills counted
-    assert 'href="/p/p/owl">OWL screen</a>' in client.get("/p/p").text
+    head = client.get("/p/p/owl").text.split('id="owl-videos"')[1].split("</thead>")[0]   # Nick, 2026-12-08: one plain table
+    assert [h.split(">")[-1] for h in head.split("</th>")[:-1]] == ["Use", "", "Site", "Date", "Time", "Diver", "Length", "Size"]
+    assert client.get("/p/p", follow_redirects=False).headers["location"] == "/p/p/classes"   # Nick 2:37 PM: always Classes
+    # Nick 2:52 PM, "the review button is not working": the page reloads when OWL ends, so Review is on after a run
+    page = client.get("/p/p/owl").text
+    assert 'data-reload-on="done error cancelled"' in page.split('/live/screen')[1].split(">")[0]
+    review = page.split('id="owl-review"')[1].split("</a>")[0]
+    assert 'href="/p/p/owl/boxes"' in review and " off" not in review
 
 
 def test_make_frames_extracts_the_stills_with_boxes(tmp_path, monkeypatch):
@@ -107,7 +118,8 @@ def test_videos_are_added_on_the_videos_owl_page(tmp_path):
                     follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/p/p/owl?") and "add=1" in r.headers["location"]
     page = client.get(r.headers["location"]).text
-    assert 'id="owl-videos"' in page and '<span class="st done">added</span>' in page
+    assert 'id="owl-videos"' in page and ">added<" not in page          # Nick, 2026-12-08: no repeated "added" rows
+    assert "Every video in this folder is in the project already." in page
     page = client.get("/p/p/owl").text                       # videos in the project: the picker waits for Add videos
     assert 'id="pick-videos"' not in page and 'href="?add=1#add"' in page
 

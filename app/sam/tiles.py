@@ -128,6 +128,57 @@ def relook_region(det: dict, width: int, height: int, tile: int, grow: float = 1
     return (sx, sy, sx + side, sy + side)
 
 
+def seam_lines(width: int, height: int, tile: int, overlap: float) -> tuple[list[int], list[int]]:
+    """The inner tile edges of a frame: x of every vertical one, y of every horizontal one."""
+    grid = tile_grid(width, height, tile, overlap)
+    xs = sorted({e for r in grid for e in (r[0], r[2])} - {0, width})
+    ys = sorted({e for r in grid for e in (r[1], r[3])} - {0, height})
+    return xs, ys
+
+
+SEAM_SHARE = 0.4   # D23e: a mask outline this share of the mask's height (width) straight on a seam line is cut
+
+
+def seam_edge(det: dict, xs: list[int], ys: list[int], share: float = SEAM_SHARE) -> int:
+    """D23e (Nick 2026-12-08, still straight lines): the most outline pixels the mask has lying exactly on one inner
+    tile edge, inside the mask or at its box edge, when that is at least `share` of the mask's extent along that
+    edge (and 12 px); else 0. Unlike touches_inner_edge it also sees a cut piece that a merge or a re-look unioned
+    with a smaller piece past the seam: the box goes on past the line, but the outline still runs straight on it."""
+    x0, y0, x1, y1 = det["box"]
+    m = np.pad(np.asarray(det["mask"], bool), 1)
+    rows, cols = int(m.any(1).sum()), int(m.any(0).sum())
+    best = 0
+    for X in xs:
+        c = X - x0 + 1                          # padded column of frame x = X
+        if 1 <= c < m.shape[1]:
+            n = int((m[:, c - 1] ^ m[:, c]).sum())
+            best = max(best, n if n >= max(12, share * rows) else 0)
+    for Y in ys:
+        r = Y - y0 + 1
+        if 1 <= r < m.shape[0]:
+            n = int((m[r - 1] ^ m[r]).sum())
+            best = max(best, n if n >= max(12, share * cols) else 0)
+    return best
+
+
+def past_cut_box(det: dict, xs: list[int], ys: list[int]) -> list[int]:
+    """D23e: the box prompt for a cut mask: its box, pushed on each side that ends on a seam line out to the mask's
+    longer side (the object goes on past the cut; urchins are about round). A straight line inside the box (a
+    piece past the seam is already joined) leaves the box as it is."""
+    x0, y0, x1, y1 = det["box"]
+    side = max(x1 - x0, y1 - y0)
+    near = lambda v, lines: any(abs(v - L) <= EDGE_PX for L in lines)
+    if near(x1, xs):
+        x1 = max(x1, x0 + side)
+    elif near(x0, xs):
+        x0 = min(x0, x1 - side)
+    if near(y1, ys):
+        y1 = max(y1, y0 + side)
+    elif near(y0, ys):
+        y0 = min(y0, y1 - side)
+    return [x0, y0, x1, y1]
+
+
 def iou(a: dict, b: dict) -> float:
     i = intersection(a, b)
     return i / (area(a) + area(b) - i) if i else 0.0

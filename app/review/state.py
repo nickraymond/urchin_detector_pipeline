@@ -195,14 +195,16 @@ def delete(conn, folder: Path, frame: str, mask_ids: list[int]) -> None:
     conn.commit()
 
 
-AUTO_CHECKED = ("sea star",)     # with every urchin type: ticked "fully checked" on accept (D64a)
+AUTO_CHECKED = ("sea star",)     # D64a's list; since Nick 2026-12-08 4:52 PM every object class is ticked
 
 
 def auto_checked(conn, frame: str, class_list: list[dict]) -> list[int]:
     """The classes accepting this frame marks fully checked (Nick, 2026-11-28, D64a): every
     urchin type (a class in a sam_group) and sea star, except one the reviewer unticked on this
-    frame (their newest "checked" / "not checked" step for it, from the undo log, is "not")."""
-    want = [c for c in class_list if c.get("sam_group") or c["name"] in AUTO_CHECKED]
+    frame (their newest "checked" / "not checked" step for it, from the undo log, is "not"). Nick, 2026-12-08
+    4:52 PM ("I am carefully reviewing for every class in the frame, so lets auto accept to all as checked"):
+    every object class of the list, urchin types or not (D145 ee; amends D64a)."""
+    want = [c for c in class_list if c.get("kind", "object") == "object"]
     steps = [r[0] for r in conn.execute("SELECT action FROM label_review_log WHERE frame = ? "
                                         "ORDER BY id DESC", (frame,))]
     out = []

@@ -66,9 +66,9 @@ def outside_key(key: str, frames: list[dict]) -> str:
 
 def test_groups(folder: Path, version: int) -> dict[str, str] | None:
     """file -> the frame's site-and-date group (D43) for D92's bootstrap; None when the version was split by video
-    (the export could not read site and date), as those groups are not dives."""
+    or by time in each video (fewer than 3 dives), as those groups are not dives."""
     manifest, _ = loaders.load(folder, version)
-    if manifest.get("grouped_by") == "video":
+    if manifest.get("grouped_by") in ("video", "time in each video"):
         return None
     return {f["file"]: f["group"] for f in manifest["frames"] if f.get("group")}
 

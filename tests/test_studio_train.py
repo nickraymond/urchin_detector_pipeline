@@ -32,7 +32,8 @@ def test_train_new_asks_two_questions_and_trains_both_one_after_the_other(page):
     assert "No training set yet." in client.get("/p/p/studio/new").text
     frozen(folder)
     html = client.get("/p/p/studio/new").text
-    assert "Version 1 · " in html and " frames · " in html and "urchins" in html
+    assert "Dataset 001 · " in html and " frames" in html and "From scratch" not in html     # round 4: no facts block
+    assert html.index("1 · Model type") < html.index("2 · Training set") < html.index("3 · Classes")
     assert 'value="boxes" checked' in html and 'value="outlines" checked' in html and "Train 2 models" in html
     r = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes", "outlines"]}, follow_redirects=False)
     where = r.headers["location"]
@@ -44,14 +45,47 @@ def test_train_new_asks_two_questions_and_trains_both_one_after_the_other(page):
     assert all(r["train"]["epochs"] == 2 and r["train"]["class_ids"] == [1, 3] for r in recs)
     assert all(r["train"]["start"]["kind"] == "scratch" for r in recs)     # no outside-data model to start from
     html = client.get(where).text
-    assert "Detection 1" in html and "Segmentation 1" in html and "Time left" in html and ">Cancel<" in html
+    assert "d-001" in html and "s-001" in html and "<progress" in html and ">Cancel<" in html
     assert wait_for(lambda: all(len(models.read_metrics(models.root(folder) / m)) == 2 for m in ids), 60)
     assert wait_for(lambda: ">Cancel<" not in client.get(where).text, 30)
     assert client.get("/p/p/studio/training", follow_redirects=False).headers["location"] == "/p/p/studio/models"
     for m in ids:                       # the fake trainer writes no weights; a real one writes best.pt
         (models.root(folder) / m / "checkpoints" / "best.pt").write_bytes(b"w")
     models_html = client.get("/p/p/studio/models").text
-    assert 'href="/p/p/studio/new"' in models_html and models_html.count(">Deploy</a>") == 2 + 1   # + the rail
+    assert 'href="/p/p/studio/new"' in models_html and models_html.count(">Deploy</a>") == 1   # the rail only (round 4)
+    assert models_html.count(">Trained<") == 2
+
+
+def test_advanced_trains_the_ticked_models_and_is_closed_with_the_verified_two_ticked(page, monkeypatch):
+    """Nick, 2026-12-08 6:02 PM: an Advanced fold, closed by default, lists the models the trainer has to compare on
+    one set; the two verified on hardware are ticked. Open, the ticked models are trained one after the other; closed
+    (advanced=0), the tiles decide as before even if boxes in the fold are ticked."""
+    client, folder = page
+    monkeypatch.setattr(train_job, "MODEL_TYPES", {**train_job.MODEL_TYPES, "yolox-tiny-conv": {**BOXES, "name": "Fake tiny"}})
+    frozen(folder)
+    html = client.get("/p/p/studio/new").text
+    assert '<details class="more" id="advanced">' in html and 'name="advanced" value="0"' in html   # closed by default
+    fold = html.split('id="advanced"', 1)[1].split("</details>", 1)[0]
+    assert 'value="yolox-nano-relu6-conv" checked' in fold and 'value="yoloxproto-nano-conv" checked' in fold
+    assert 'value="yolox-tiny-conv">' in fold and "not verified on hardware" in fold and "verified on the N6 and AE3 (m2)" in fold
+    assert "yoloxproto-tiny-conv" not in fold                  # only model types the trainer has
+    r = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"], "advanced": "0",
+                                             "models": ["yolox-tiny-conv"]}, follow_redirects=False)
+    assert r.headers["location"] == "/p/p/studio/models"
+    recs = lambda: [json.loads((models.root(folder) / m / "recipe.json").read_text())["train"]["model_type"]
+                    for m in models.list_ids(folder)]
+    assert recs() == ["yolox-nano-relu6-conv"]
+    assert wait_for(lambda: ">Cancel<" not in client.get("/p/p/studio/models").text, 60)
+    r = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"], "advanced": "1",
+                                             "models": ["yolox-tiny-conv", "yoloxproto-nano-conv", "yolox-nano-relu6-conv"]},
+                    follow_redirects=False)
+    assert r.headers["location"] == "/p/p/studio/models"
+    assert recs()[1:] == ["yolox-nano-relu6-conv", "yolox-tiny-conv", "yoloxproto-nano-conv"]   # COMPARE's order
+    assert wait_for(lambda: ">Cancel<" not in client.get("/p/p/studio/models").text, 60)
+    for models_, msg in (([], "Tick+at+least+one"), (["rtmdet-tiny"], "Not+a+model")):
+        where = client.post("/p/p/studio/new", data={"version": 1, "advanced": "1", "models": models_},
+                            follow_redirects=False).headers["location"]
+        assert msg in where, where
 
 
 def test_train_new_refuses_with_a_reason_and_makes_no_model(page):
@@ -77,6 +111,19 @@ def test_one_type_and_cancel_on_the_models_list(page, monkeypatch):
     jid = html.split('action="/jobs/')[1].split("/")[0]
     client.post(f"/jobs/{jid}/cancel", data={"back": "/p/p/studio/models"})
     assert wait_for(lambda: ">Cancel<" not in client.get(where).text, 30)
+    # QE on 0dd0165: Restart trains the stopped run's own classes, not the set's defaults ([1, 3] here)
+    (old_id,) = models.list_ids(folder)
+    rp = models.root(folder) / old_id / "recipe.json"
+    rec = json.loads(rp.read_text())
+    rec["train"]["class_ids"] = [1]
+    rp.write_text(json.dumps(rec))
+    r = client.post("/p/p/studio/restart", data={"model": old_id}, follow_redirects=False)
+    assert "error" not in r.headers["location"], r.headers["location"]
+    new_id = [m for m in models.list_ids(folder) if m != old_id][0]
+    assert json.loads((models.root(folder) / new_id / "recipe.json").read_text())["train"]["class_ids"] == [1]
+    jid = client.get(where).text.split('action="/jobs/')[1].split("/")[0]
+    client.post(f"/jobs/{jid}/cancel", data={"back": "/p/p/studio/models"})
+    assert wait_for(lambda: ">Cancel<" not in client.get(where).text, 30)
 
 
 def test_start_is_the_newest_fitting_outside_data_model(page, monkeypatch):
@@ -99,4 +146,109 @@ def test_a_set_with_a_plain_urchin_class_counts_its_urchins(tmp_path, monkeypatc
          "counts": {"frames": {"train": 95, "valid": 28, "test": 13},
                     "classes": [{"id": 1, "name": "urchin", "objects": {"train": 2415, "valid": 357, "test": 238}}]}}
     monkeypatch.setattr(train.versions, "list_versions", lambda folder: [m])
-    assert train.sets(tmp_path)[0]["label"] == "Version 1 · 136 frames · 3,010 urchins"
+    monkeypatch.setattr(train.loaders, "detector_samples",
+                        lambda *a, **k: {"samples": [{"boxes": [[1, 0, 0, 1, 1]] * 2415}]})
+    (s,) = train.sets(tmp_path)
+    assert s["label"] == "Dataset 001 · 136 frames"
+    assert s["classes"] == [{"id": 1, "name": "urchin", "objects": 2415, "outlines": 0}] and s["default"] == [1]
+
+
+def test_step_3_lists_labelled_classes_and_trains_on_the_picked_ones(page, monkeypatch):
+    """UI review 2, round 4 (Nick, 2026-12-08): step 3 lists only the classes with labels in the set's train split,
+    and the run trains on the ones ticked."""
+    client, folder = page
+    frozen(folder)
+    html = client.get("/p/p/studio/new").text
+    # the fixture's sea stars (2 boxes in train) are on no frame where sea star is fully checked (D66): not offered
+    assert 'name="classes" value="1" checked' in html and 'value="3"' not in html and "sea star" not in html
+    assert "kelp" not in html                                           # an area class, not trainable here
+    where = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"], "classes_shown": "1"},
+                        follow_redirects=False).headers["location"]
+    assert "Pick+at+least+one+class" in where and not models.list_ids(folder)
+    where = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"], "classes_shown": "1",
+                                                  "classes": ["1"]}, follow_redirects=False).headers["location"]
+    assert where == "/p/p/studio/models", where
+    (mid,) = models.list_ids(folder)
+    assert json.loads((models.root(folder) / mid / "recipe.json").read_text())["train"]["class_ids"] == [1]
+
+
+def test_the_start_is_the_best_own_model_of_the_type_then_urchinbot_then_scratch(monkeypatch):
+    """Nick, 2026-12-08: no start question; the best valid weights of the type, his best earlier model first."""
+    arch = {"family": "yolox", "size": "nano", "variant": "conv"}
+    recs = {"m1-a": {"arch": arch, "outside": []}, "m2-b": {"arch": arch, "outside": []},
+            "m3-seg": {"arch": {**arch, "family": "yoloxproto"}, "outside": []},
+            "urchinbot_pretrain/m4-u": {"arch": arch, "outside": [{"key": "urchinbot"}]}}
+    monkeypatch.setattr(studio_train.train_pages, "start_records", lambda folder: recs)
+    monkeypatch.setitem(train_job.MODEL_TYPES, "t", {"starts": ("scratch", "pretrained")})
+    r = {"arch": arch}
+    assert studio_train._start("f", r, "t", {"m1-a": 0.8, "m2-b": 0.6, "m3-seg": 0.9}) == "m1-a"
+    assert studio_train._start("f", r, "t", {"m1-a": None}) == "urchinbot_pretrain/m4-u"
+    recs.pop("urchinbot_pretrain/m4-u")
+    assert studio_train._start("f", r, "t", {}) == ""
+
+
+def test_urchinbot_is_a_training_set_for_object_detection_only(tmp_path, monkeypatch):
+    here, there = tmp_path / "p", tmp_path / "urchinbot_pretrain"
+    for f in (here, there):
+        f.mkdir()
+        (f / "project.json").write_text("{}")
+    held = {"number": 2, "classes": [], "counts": {},
+            "outside": [{"key": "urchinbot", "name": "Urchinbot (U. Auckland)",
+                         "counts": {"train": {"images": 7913, "boxes": 35548}}}]}
+    monkeypatch.setattr(studio_train.versions, "list_versions", lambda f: [held] if f.name == "urchinbot_pretrain" else [])
+    (u,) = studio_train.sets(here)
+    assert u["value"] == "outside:urchinbot_pretrain:2" and u["label"] == "Urchinbot · 7,913 images"
+    assert u["classes"] == [{"id": 0, "name": "urchin", "objects": 35548, "outlines": 0}] and u["folder"] == there
+    with pytest.raises(ValueError, match="Instance segmentation cannot learn from Urchinbot"):
+        studio_train.plan_set(here, u["value"], ["boxes", "outlines"])
+    with pytest.raises(ValueError, match="not in any training set"):
+        studio_train.plan_set(here, "outside:elsewhere:1", ["boxes"])
+    with pytest.raises(ValueError, match="Pick a training set"):
+        studio_train.plan_set(here, "", ["boxes"])
+    seen = {}
+    monkeypatch.setattr(studio_train.train_pages, "plan",
+                        lambda folder, version, form, mtype, kind, start, cfg: seen.update(
+                            folder=folder, version=version, data=form["data"], kind=kind) or ("k", {}))
+    where, planned = studio_train.plan_set(here, u["value"], ["boxes"])
+    assert where == there and planned == [("k", {})]
+    assert seen == {"folder": there, "version": 2, "data": "outside", "kind": "scratch"}
+
+
+def test_step_3_counts_outlines_for_instance_segmentation(monkeypatch):
+    """QE on 0dd0165: a segmenter learns from outlines, so step 3 counts them beside the boxes."""
+    m = {"number": 1, "classes": [{"id": 1, "name": "urchin", "kind": "object"}]}
+    monkeypatch.setattr(studio_train.loaders, "detector_samples", lambda *a, **k: {"samples": [
+        {"boxes": [[1, 0, 0, 1, 1]] * 3, "polygons": [[[0, 0, 1, 0, 1, 1]], [], [[0, 0, 1, 1, 0, 1]]]}]})
+    assert studio_train.trainable("f", m) == [{"id": 1, "name": "urchin", "objects": 3, "outlines": 2}]
+
+
+def test_the_page_syncs_step_3_on_load_and_says_from_scratch(page):
+    client, folder = page
+    frozen(folder)
+    html = client.get("/p/p/studio/new").text
+    assert "sync(); est(); start(); counts();" in html and '"from scratch"' in html
+    assert 'data-boxes="22" data-outlines="22"' in html
+
+
+def test_train_new_ticks_every_class_with_labels_whatever_its_name(tmp_path):
+    """D145 ee (walk-through 2026-12-08): a set without urchin types ticks every class that has labels to learn
+    from: a class of Nick's own ("boat") is ticked too. With urchin types the Reef Check defaults stand."""
+    from app.datasets import versions
+    from tests.dataset_fixtures import dive, fake_export
+    fake_export(tmp_path, dive("reef", 1, 8, stars=2) + dive("cove", 2, 3) + dive("wall", 3, 2))
+    versions.freeze(tmp_path)
+    mf = versions.root(tmp_path) / "v1" / "manifest.json"
+    m = json.loads(mf.read_text())
+    for c in m["classes"]:
+        if c["id"] == 3:
+            c["name"] = "boat"
+        elif c["kind"] == "object" and "urchin" in c["name"]:
+            c["name"] = "urchin"
+    mf.write_text(json.dumps(m))
+    (s,) = [x for x in studio_train.sets(tmp_path) if not x["outside"]]
+    assert {c["name"] for c in s["classes"]} >= {"boat"}
+    assert s["default"] == [c["id"] for c in s["classes"]] and 3 in s["default"]
+    from app.studio.train import default_classes
+    full = {"classes": [{"id": 1, "name": "purple urchin", "kind": "object"}, {"id": 3, "name": "sea star", "kind": "object"},
+                        {"id": 21, "name": "fish", "kind": "object"}]}
+    assert default_classes(full, [{"id": 1}, {"id": 3}, {"id": 21}]) == [1, 3, 21]  # Nick 4:52 PM: every class

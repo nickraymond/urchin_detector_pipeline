@@ -80,22 +80,21 @@ def test_building_steps_from_the_job_and_the_fit_files(setup):
     assert deploy.submit(jc, cfg, folder, mdir.name, ["n6"]) == []                 # built: nothing to queue
 
 
-def test_deploy_and_building_pages(setup):
+def test_deploy_page_builds_in_the_row(setup):
+    """UI review 2: one Deploy page per device; Build queues the ticked models and comes back to the same page."""
     client, folder, _, mdir = setup
     html = client.get("/p/p/studio/deploy").text
-    assert "Detection 1" in html and "OpenMV N6" in html and "Raspberry Pi Zero 2W" in html and "not timed yet" in html
-    assert 'href="/p/p/studio/deploy" class="on"' in html and ">Build</button>" in html
-    assert f'/studio/deploy?model={mdir.name}' in client.get("/p/p/studio/models").text
-    assert "Pick+a+trained+model" in client.post("/p/p/studio/deploy", data={"model": "m9"},
-                                                 follow_redirects=False).headers["location"]
-    assert "Pick+at+least+one+device" in client.post("/p/p/studio/deploy", data={"model": mdir.name},
-                                                     follow_redirects=False).headers["location"]
+    assert "d-001" in html and "OpenMV N6" in html and "Raspberry Pi Zero 2W" in html and "not timed" in html
+    assert 'href="/p/p/studio/deploy" class="on"' in html and 'id="deploy-go">Build<' in html
+    assert f'/studio/deploy?model={mdir.name}' not in client.get("/p/p/studio/models").text   # round 4: no Deploy button
+    assert "Tick+at+least+one" in client.post("/p/p/studio/deploy", data={"device": "n6"},
+                                              follow_redirects=False).headers["location"]
     fdir = trained.fit_folder(mdir, deploy.arch(folder, mdir.name))
     t = convert.fit_path(fdir, "n6")
     t.parent.mkdir(parents=True)
     t.write_text(json.dumps({"converts": True}))
-    where = client.post("/p/p/studio/deploy", data={"model": mdir.name, "devices": ["n6"]},
+    where = client.post("/p/p/studio/deploy", data={"device": "n6", "models": [mdir.name]},
                         follow_redirects=False).headers["location"]
-    assert where == f"/p/p/studio/building?model={mdir.name}&devices=n6"
+    assert where.startswith("/p/p/studio/deploy?") and "device=n6" in where
     html = client.get(where).text
-    assert "OpenMV N6" in html and ">Built<" in html and ">Install</a>" in html and "2 of 2" in html
+    assert ">Built<" in html and 'id="space"' in html

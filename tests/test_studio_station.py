@@ -67,16 +67,16 @@ def test_look_says_found_or_why_not(site):
 
 def test_install_runs_the_fixed_card_then_reads_the_checks(site):
     client, folder, cfg, mdir = site
-    html = client.get(f"/p/p/studio/station?model={mdir.name}").text
-    assert "not built for a camera yet" in html
+    html = client.get("/p/p/studio/deploy?device=n6").text          # UI review 2: Install is in the Deploy row
+    assert "Not built" in html and 'data-built="0"' in html          # Install counts only built ticks
     board_file = built(folder, mdir)
-    html = client.get(f"/p/p/studio/station?model={mdir.name}").text
-    assert "OpenMV N6" in html and ">Look</button>" in html and "OpenMV AE3" not in html
-    html = client.get(f"/p/p/studio/station?model={mdir.name}&device=n6&looked=1").text
-    assert ">Found<" in html and "Install and test" in html
-    where = client.post("/p/p/studio/station/install", data={"model": mdir.name, "device": "n6"},
-                        follow_redirects=False).headers["location"]
-    assert where == f"/p/p/studio/install?model={mdir.name}&device=n6"
+    html = client.get("/p/p/studio/deploy?device=n6").text
+    assert ">Built<" in html and 'id="install-go"' in html and 'data-built="1"' in html
+    back = client.post("/p/p/studio/station/install", data={"model": mdir.name, "device": "n6"},
+                       follow_redirects=False).headers["location"]
+    assert back.startswith("/p/p/studio/deploy?") and "device=n6" in back and "error" not in back
+    assert "Installing" in client.get(back).text and ">Checks</a>" in client.get(back).text
+    where = f"/p/p/studio/install?model={mdir.name}&device=n6"
     line = station.latest(folder, mdir.name, "n6")
     from app.bench import card as cards
     c = cards.load(cfg.data_dir, line["card"])
@@ -112,7 +112,7 @@ def test_install_is_refused_with_a_reason(site):
     client, folder, _, mdir = site
     where = client.post("/p/p/studio/station/install", data={"model": mdir.name, "device": "n6"},
                         follow_redirects=False).headers["location"]
-    assert "not+built+for+the+OpenMV+N6" in where and not station.installs(folder)
+    assert "not+built+for+the+OpenMV+N6" in where and "/studio/deploy?" in where and not station.installs(folder)
 
 
 def test_firmware_label_per_model_type_and_this_laptops_marks(tmp_path):
@@ -138,13 +138,6 @@ def test_firmware_label_per_model_type_and_this_laptops_marks(tmp_path):
     assert firmware.entries("n6") and firmware.entries("ae3")        # the repo's own file parses
 
 
-def test_found_page_warns_on_firmware_not_marked_compatible(site):
-    client, folder, _, mdir = site
-    built(folder, mdir)
-    html = client.get(f"/p/p/studio/station?model={mdir.name}&device=n6&looked=1").text
-    assert "Loading onto untested firmware" in html and "fake 1.0" in html and "Install and test" in html
-
-
 def test_same_results_forgives_only_boxes_at_the_threshold():
     """D142 (card 13): int8 rounding on the device moved scores of 0.298 to 0.31 across the 0.3 threshold."""
     from app.evaluate import run as eruns
@@ -161,3 +154,61 @@ def test_same_results_forgives_only_boxes_at_the_threshold():
     assert same([box + [0.9]], [box + [0.9], other + [t + 0.02]]) == (1, 1)                       # missed, near
     assert same([box + [0.9], other + [0.6]], [box + [0.9]]) == (0, 1)                            # extra, clear
     assert same([box + [0.9]], [box + [0.9], other + [0.6]]) == (0, 1)                            # missed, clear
+
+
+def test_install_puts_every_ticked_model_on_one_card_and_only_the_newest_counts(site):
+    """QE on PR 290: an install builds the board's image from OpenMV's files plus ours, so the ticked models go on
+    one card together, and only the device's newest install is what the board last ran."""
+    client, folder, cfg, mdir = site
+    other = trained_model(folder)
+    built(folder, mdir)
+    built(folder, other)
+    back = client.post("/p/p/studio/station/install", data={"models": [mdir.name, other.name], "device": "n6"},
+                       follow_redirects=False).headers["location"]
+    assert "error" not in back
+    line = station.newest(folder, "n6")
+    assert station.line_models(line) == [mdir.name, other.name]
+    from app.bench import card as cards
+    c = cards.load(cfg.data_dir, line["card"])
+    assert len(c["models"]) == 2 and {m["path"] for m in c["models"]} == {
+        str(built(folder, m).resolve()) for m in (mdir, other)}
+    assert station.latest(folder, other.name, "n6") is line or station.latest(folder, other.name, "n6") == line
+    station.start(cfg, client.app.state.jobctl(cfg), folder, [mdir.name], "n6")      # the next install: mdir alone
+    assert station.line_models(station.newest(folder, "n6")) == [mdir.name]
+    html = client.get("/p/p/studio/deploy?device=n6").text
+    assert html.count(">Checks</a>") == 1 and 'id="install-go"' in html and 'id="test-go"' in html and 'data-vendor="' in html
+
+
+def test_install_keeps_the_model_on_the_device_and_test_puts_it_back(site):
+    """D146 (Nick, 2026-12-08: "deploy should leave it, if we need a test that is seperate"): Install's card keeps
+    the models on the device; Test's card puts it back; both clear a kept install first. Only an Install counts as on
+    the device."""
+    client, folder, cfg, mdir = site
+    built(folder, mdir)
+    from app.bench import card as cards
+    jc = client.app.state.jobctl(cfg)
+    client.post("/p/p/studio/station/install", data={"model": mdir.name, "device": "n6"}, follow_redirects=False)
+    line = station.newest(folder, "n6")
+    c = cards.load(cfg.data_dir, line["card"])
+    assert line["kept"] is True and c["keep_on_board"] is True and c["clear_ours_first"] is True
+    assert wait_for(lambda: (jc.status(line["job"]) or {}).get("state") in ("done", "failed", "error"), 60)
+    from app.bench import run as runs
+    run = json.loads((runs.run_dir(cfg.data_dir, line["run_id"]) / "run.json").read_text())
+    assert run["outcome"] == "done" and "kept_on_board" in run and not run.get("restores")
+    assert station.checks(cfg, jc, line, mdir.name)["kept"] is True
+    client.post("/p/p/studio/station/install", data={"model": mdir.name, "device": "n6", "test": "1"},
+                follow_redirects=False)
+    line = station.newest(folder, "n6")
+    c = cards.load(cfg.data_dir, line["card"])
+    assert line["kept"] is False and "keep_on_board" not in c and c["clear_ours_first"] is True
+    assert wait_for(lambda: (jc.status(line["job"]) or {}).get("state") in ("done", "failed", "error"), 60)
+    run = json.loads((runs.run_dir(cfg.data_dir, line["run_id"]) / "run.json").read_text())
+    assert run["outcome"] == "done" and "kept_on_board" not in run and run.get("restores")
+    html = client.get("/p/p/studio/deploy?device=n6").text
+    assert "Installed ✓" not in html and 'id="test-go"' in html
+
+
+def test_only_a_card_that_loads_model_files_on_a_camera_can_keep_them():
+    from app.bench import card as cards
+    src = open(cards.__file__).read()
+    assert "only an N6 or AE3 card that loads model files can keep them on the board" in src

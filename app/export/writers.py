@@ -40,6 +40,17 @@ JPEG_QUALITY = 95          # as for extraction (D17, D44)
 SIMPLIFY_PX = 0.5          # polygon points may move at most this far (Douglas-Peucker)
 
 
+def used_videos(folder: Path, conn) -> set[str] | None:
+    """Nick, 2026-12-08 ("a new training set with just one video"): the paths of the videos checked on Media Ingest,
+    or None when the project has no video (stills only: nothing to choose)."""
+    from app.screen import videos as screen_videos
+    rows = conn.execute("SELECT path, path_code FROM videos").fetchall()
+    if not rows:
+        return None
+    off = screen_videos.excluded(folder)
+    return {r[0] for r in rows if r[1] not in off}
+
+
 def accepted_frames(conn) -> list[dict]:
     """Accepted frames still kept in frames/ (a frame rejected after it was accepted is left
     out): [{"file", "source", "timestamp_ms"}] in name order."""
@@ -126,7 +137,14 @@ def build(folder: Path, conn, class_list: list[dict], out: Path,
           progress: Callable[[int, int, str], None] | None = None) -> dict:
     """Write every output into `out` (an empty folder). Returns a summary for the page."""
     by_id = {c["id"]: c for c in class_list}
-    frames = accepted_frames(conn)
+    from app.stages.label import in_use
+    ok = in_use(folder, conn)
+    # an accepted frame of an unchecked video stays out, and of an OWL-screened video only its OWL frames (the frames
+    # Label shows); a still (no video) is always in
+    frames = [f for f in accepted_frames(conn) if ok is None or f["timestamp_ms"] is None or ok(f["file"], f["source"])]
+    if not frames:
+        raise ExportError("No accepted frame from the videos checked on Media Ingest: check a video there, or "
+                          "accept its frames on Label.")
     for sub in ("images", "seg_masks", "splits"):
         (out / sub).mkdir(parents=True)
     sp = splits_mod.split(frames)
@@ -191,7 +209,8 @@ def build(folder: Path, conn, class_list: list[dict], out: Path,
             "per_class": {c["name"]: sum(1 for a in coco["annotations"]
                                          if a["category_id"] == c["id"])
                           for c in class_list if c["kind"] == "object"},
-            "grouped_by": sp["grouped_by"], "split_warning": sp["warning"]}
+            "grouped_by": sp["grouped_by"], "split_warning": sp["warning"],
+            "videos": sorted({f["source"] for f in frames if f["timestamp_ms"] is not None and f["source"]})}
 
 
 class ExportError(RuntimeError):

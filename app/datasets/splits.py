@@ -21,15 +21,18 @@ Export (D44), so its content hash can change while it is still that frame.
 
 from __future__ import annotations
 
-from app.export.splits import SHARES, SPLITS, site_date
+from app.export.splits import BY_TIME, SHARES, SPLITS, site_date
 
 HELD_OUT = ("test", "valid", "train")     # most held-out first
 
 
-def group_of(source: str, file: str, grouped_by: str) -> str:
+def group_of(source: str, file: str, grouped_by: str, split: str = "") -> str:
     """The export's group for a frame (app/export/splits.split): site + dive date, else the
-    source video; by video when the export fell back to it. A still without a source is its
-    own group."""
+    source video; by video when an older export fell back to it; "<video> [<split>]" when the
+    export split each video by time (split is then the export's split for the frame). A still
+    without a source is its own group."""
+    if grouped_by == BY_TIME:
+        return f"{source or file} [{split}]"
     if grouped_by == "video":
         return source or file
     return site_date(source) or source or file
@@ -79,3 +82,26 @@ def assign(frames: list[dict], earlier: list[dict]) -> tuple[dict[str, str], lis
         have[s] += len(members[g])
         by_frame.update({f["file"]: s for f in members[g]})
     return by_frame, [{"group": g, "frames": len(members[g]), **where[g]} for g in sorted(members)]
+
+
+def by_time(frames: list[dict], earlier: list[dict]) -> tuple[dict[str, str], list[dict]]:
+    """assign() for an export split by time in each video (Nick, 2026-12-08): nothing is dealt again. A frame of an
+    earlier version keeps its split (from the newest version that holds it), a new frame keeps the export's
+    70 / 20 / 10 slice of its video, and each group is "<video> [<split>]" named by that split, so it never
+    straddles. carried: "export" for version 1, else "v<N>" (the newest version that had the group) or "new"."""
+    old_frame: dict[str, str] = {}
+    old_group: dict[str, int] = {}
+    for v in earlier:
+        old_frame.update({f["file"]: f["split"] for f in v["frames"]})
+        old_group.update({g["group"]: v["number"] for g in v["groups"]})
+    by_frame, members = {}, {}
+    for f in frames:
+        sp = old_frame.get(f["file"], f["split"])
+        by_frame[f["file"]] = sp
+        g = group_of(f.get("source", ""), f["file"], BY_TIME, sp)
+        f["group"] = g
+        members.setdefault(g, [sp, 0])[1] += 1
+    rows = [{"group": g, "split": sp, "frames": n,
+             "carried": "export" if not earlier else (f"v{old_group[g]}" if g in old_group else "new"),
+             "straddles": []} for g, (sp, n) in sorted(members.items())]
+    return by_frame, rows

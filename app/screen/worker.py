@@ -144,39 +144,23 @@ def main() -> None:
         if n is None:
             jw.emit("paused")
             return
-        made = (", frames not made: this project has frames from clips or Extract (use a new project)" if n[1] < 0
-                else f", {n[0]} frames ({n[1]} with boxes, {n[2]} empty)")
+        made = f", {n[0]} frames ({n[1]} with boxes, {n[2]} empty), {n[3]} new"
     jw.emit("done", message=f"{s['done']} videos screened, {s['stills']} stills{ratio}{made}")
 
 
-def make_frames(job: dict, ctl) -> tuple[int, int, int] | None:
+def make_frames(job: dict, ctl) -> tuple[int, int, int, int] | None:
     """The stills with boxes plus ~10 % empty ones become frames at full size from the original video, through
-    Extract's own code (resume, one file per frame). The plan also lists every timed frame the project already
-    has, so no frame is ever moved out (D125a's concern); OWL stills skip the blur / duplicate drop (D125d)."""
-    from app import db
+    Extract's own code (resume, one file per frame), added beside the project's frames: none of those is moved,
+    re-filtered or rewritten (D125a's concern, add_only); OWL stills skip the blur / duplicate drop (D125d)."""
     from app.screen import videos as owl_videos
     from app.stages import extract
     folder = Path(job["folder"])
     boxed = owl_videos.frame_samples(folder, job["videos"], job["prompts"])
     empty = owl_videos.empty_samples(folder, job["videos"], job["prompts"])
-    from app.stages import ingest
-    conn = db.connect(folder / "state.sqlite")
-    try:   # every timed frame the project has, of any added video, stays in the plan: none is ever moved out
-        by_path = {v["path"]: {"path": v["path"], "path_code": v["path_code"]} for v in ingest.added(conn)}
-        rows = conn.execute("SELECT video, timestamp_ms FROM frames WHERE timestamp_ms IS NOT NULL").fetchall()
-    finally:
-        conn.close()
-    conn = db.connect(folder / "state.sqlite")
-    try:
-        foreign = owl_videos.foreign_frames(folder, conn)   # D125a: never re-filter or move clip frames
-    finally:
-        conn.close()
-    if foreign:
-        print(f"{foreign} frames come from clips / Extract or were filtered; frames not made", flush=True)
-        return (0, -1, -1)
-    have = [{"video": by_path[r[0]], "t": r[1] / 1000} for r in rows]
+    # Nick, 2026-12-08: Run OWL in a project that has frames (from clips, Extract or an earlier OWL run) adds the new
+    # stills' frames beside them; extract.run(add_only=True) never moves, re-filters or rewrites a frame it has
     seen, samples = set(), []
-    for smp in boxed + empty + have:
+    for smp in boxed + empty:
         k = (smp["video"]["path_code"], round(smp["t"] * 1000))
         if k not in seen:
             seen.add(k)
@@ -187,10 +171,10 @@ def make_frames(job: dict, ctl) -> tuple[int, int, int] | None:
     def item(i, n_, name, new):
         jw.emit("item", i=i, n=n_, name=name, new=new, counts={"new": int(new)})
     new = extract.run(folder, samples, blur_percent=0, duplicate_distance=0,
-                      should_pause=ctl.pause_requested, on_item=item)
+                      should_pause=ctl.pause_requested, on_item=item, add_only=True)
     if new is None:
         return None
-    return (len(boxed) + len(empty), len(boxed), len(empty))
+    return (len(boxed) + len(empty), len(boxed), len(empty), new)
 
 
 if __name__ == "__main__":

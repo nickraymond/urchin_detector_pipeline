@@ -419,6 +419,8 @@ details.more > summary { cursor: pointer; font: 500 12px var(--mono); letter-spa
 .rg-band { flex-direction: column; align-items: stretch; gap: 0; padding-bottom: 10px; }
 .rg-row1 { display: flex; align-items: flex-start; gap: 14px; }
 .rg-row1 .run:first-of-type { margin-left: 0; } .rg-row1 .rb-tools { margin-left: auto; }
+.rg-row1 .run.review-top { margin-left: auto; align-items: flex-end; }   /* Nick 2026-12-08: Review at the top right */
+.rg-row1 .run.review-top .button { min-width: 180px; text-align: center; }
 .rg-filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
 .rg-filters .lbl { margin: 0 0 0 8px; } .rg-filters .lbl:first-child { margin-left: 0; }
 p.rg-filters, form.rg-filters { margin-bottom: 0; }
@@ -487,3 +489,152 @@ table.jobs progress, #studio-models progress { accent-color: var(--pri, #c026d3)
 .type-tile .est { font: 12px var(--mono, monospace); color: var(--mut, #6b6b70); }
 #studio-models td.actions { white-space: nowrap; text-align: right; }
 table.jobs { width: 100%; } table.jobs td.files { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+/* UI review 2 (Nick, 2026-12-08): model types in their own blocks; scores with a 95 % whisker; device tabs; space bar */
+.type-block { margin: 8px 0 28px; }
+.type-head { display: flex; align-items: center; gap: 12px; font-size: 18px; margin: 18px 0 6px; padding-bottom: 6px;
+  border-bottom: 2px solid var(--ink, #141414); }
+.type-head .est { font: 12px var(--mono, monospace); color: var(--mut, #6b6b70); font-weight: 400; }
+.type-icon { display: block; flex: none; }
+.studio-models td.num, .studio-models th.num, .deploy-models td.num, .deploy-models th.num { text-align: right; white-space: nowrap; }
+.studio-models td.actions, .deploy-models td.actions { white-space: nowrap; text-align: right; }
+.studio-models progress, .deploy-models progress { accent-color: var(--pri, #c026d3); width: 110px; height: 6px; vertical-align: middle; }
+.score { font: 600 14px var(--mono, monospace); }
+.whisker { display: inline-block; position: relative; width: 56px; height: 10px; vertical-align: middle; margin-left: 6px; }
+.whisker s { position: absolute; top: 4px; height: 2px; background: #bdbdc3; }
+.whisker u { position: absolute; top: 1px; width: 3px; height: 8px; margin-left: -1px; background: var(--ink, #141414); }
+.delta { font: 11px var(--mono, monospace); margin-left: 4px; }
+.delta.up { color: var(--ok, #0f9f8c); } .delta.down { color: #b45309; }
+.st.best { background: var(--ink, #141414); color: #fff; }
+tr.best td { background: #fafafb; }
+.dev { font-size: 13px; margin-right: 8px; white-space: nowrap; color: var(--mut, #6b6b70); }
+.dev.on { color: var(--ok, #0f9f8c); font-weight: 600; }
+.sortby { margin-top: 6px; font: 12px var(--mono, monospace); color: var(--mut, #6b6b70); }
+.sortby a { color: var(--mut, #6b6b70); } .sortby a.on { color: var(--ink, #141414); font-weight: 600; text-decoration: none; }
+.warn-text { color: #b45309; }
+.tile-facts { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--rule, #dcdce1);
+  font-size: 13px; }
+.device-tabs { display: flex; flex-wrap: wrap; border: 1px solid #bdbdc3; width: max-content; max-width: 100%; margin: 4px 0 14px; }
+.device-tabs a { padding: 8px 16px; color: var(--ink, #141414); text-decoration: none; border-right: 1px solid #bdbdc3; font-size: 14px; }
+.device-tabs a:last-child { border-right: 0; }
+.device-tabs a.on { background: var(--ink, #141414); color: #fff; }
+.device-tabs a .est { margin-left: 6px; }
+.device-tabs a.on .est { color: #ccc; }
+.space { margin: 16px 0 4px; max-width: 640px; }
+.space-bar { display: flex; height: 16px; background: #f3f3f5; border: 1px solid var(--rule, #dcdce1); margin: 6px 0 4px; }
+.space-bar i { display: block; height: 100%; border-right: 1px solid #fff; }
+.space-bar i.det { background: #3b1f6b; } .space-bar i.ins { background: #e0218a; }
+.space.over .space-bar { border-color: #b45309; }
+.deploy-models td { vertical-align: middle; }
+.pm { font: 11px var(--mono, monospace); color: var(--mut, #6b6b70); margin-left: 3px; }
+table.studio-models, table.deploy-models { table-layout: fixed; }
+table.studio-models td, table.deploy-models td { overflow-wrap: anywhere; }
+details.limits-fold { margin-top: 24px; }
+details.limits-fold > summary { cursor: pointer; font-family: var(--mono, monospace); text-transform: uppercase; letter-spacing: .08em; font-size: 12px; }
+.space-bar i.vendor { background: #c9c9ce; }
+.band .run button { white-space: nowrap; }
+/* Nick, 2026-12-08: IDs and optional names; style guide check box (14 px square, ink border, ink fill when ticked) */
+.name-edit input { border: 1px solid transparent; background: transparent; font: inherit; width: 100%; padding: 2px 4px; border-radius: 0; }
+.name-edit input:hover, .name-edit input:focus { border-color: var(--rule, #d4d4d8); background: #fff; outline: none; }
+.name-edit input::placeholder { color: transparent; }
+.name-edit input:hover::placeholder, .name-edit input:focus::placeholder { color: var(--mut, #8a8a90); }
+.deploy-models input[type=checkbox] { appearance: none; -webkit-appearance: none; width: 14px; height: 14px; margin: 0;
+  border: 1.5px solid var(--ink, #18181b); border-radius: 0; background: #fff; display: inline-grid; place-content: center; cursor: pointer; vertical-align: middle; }
+.deploy-models input[type=checkbox]:checked { background: var(--ink, #18181b); }
+.deploy-models input[type=checkbox]:checked::after { content: ""; width: 7px; height: 4px; border: solid #fff; border-width: 0 0 1.6px 1.6px; transform: translate(0, -1px) rotate(-45deg); }
+.st.off { background: #ececef; color: var(--mut, #6b6b70); }
+td.mono { font-family: var(--mono, ui-monospace, monospace); font-size: 13px; }
+/* Nick, 2026-12-08: uniform cell padding, left-aligned status; space facts as a small grey-ruled table; ⋯ menu */
+table.studio-models th, table.studio-models td, table.deploy-models th, table.deploy-models td { padding: 10px 12px; }
+table.studio-models td.num + td, table.deploy-models td.num + td, table.studio-models th.num + th, table.deploy-models th.num + th { padding-left: 24px; }
+table.facts { border-collapse: collapse; margin-top: 8px; font-size: 13px; min-width: 320px; }
+table.facts th, table.facts td { border-bottom: 1px solid var(--rule, #dcdce1); padding: 4px 16px 4px 0; text-align: left; }
+table.facts th { font: 12px var(--mono, monospace); text-transform: uppercase; letter-spacing: .04em; color: var(--mut, #6b6b70); font-weight: 400; }
+table.facts tr.over td, table.facts tr.over th { color: #b42318; }
+details.more { display: inline-block; position: relative; vertical-align: middle; margin-left: 8px; }
+details.more > summary { list-style: none; cursor: pointer; padding: 2px 10px; border: 1px solid var(--rule, #dcdce1); font-weight: 700; }
+details.more > summary::-webkit-details-marker { display: none; }
+details.more .menu { position: absolute; right: 0; z-index: 5; background: #fff; border: 1px solid var(--rule, #dcdce1); padding: 6px; display: grid; gap: 6px; }
+details.more .menu button { width: 100%; }
+.dev.on { color: var(--ok, #0f9f8c); font-weight: 600; margin-right: 10px; }
+details.more:not([open]) .menu { display: none; }
+td.actions { white-space: nowrap; }
+table.facts { width: auto; }
+details.more { margin: 0 0 0 8px; padding: 0; border: 0; }
+details.more > summary { padding: 0 10px; line-height: 26px; }
+
+/* UI review 2, round 4 (Nick, 2026-12-08): the Models action column is fixed and left-aligned, so a row's buttons
+   start in the same place on every row. */
+table.studio-models td.actions { text-align: left; }
+table.studio-models td.actions details.more { margin-left: 0; }
+table.studio-models td.status { white-space: nowrap; }
+fieldset.class-pick { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 8px 24px; }
+fieldset.class-pick label { white-space: nowrap; }
+#train-start { display: block; }
+fieldset.class-pick[hidden] { display: none; }
+/* Station setup (Nick, 2026-12-08) */
+section.station { margin-top: 16px; }
+table.station-found { width: auto; min-width: 520px; }
+img.val-frame { cursor: zoom-in; }
+/* Nick, 2026-12-08: a model's devices stay on one line */
+table.studio-models td.devices { white-space: nowrap; }
+/* Nick, 2026-12-08: every cell on one line; the columns size to their contents, the actions column keeps its width */
+table.studio-models { table-layout: auto; }
+table.studio-models td, table.studio-models th { white-space: nowrap; }
+table.studio-models td.actions { width: 190px; min-width: 190px; }
+table.studio-models .name-edit input { width: 7em; }
+table.studio-models td.num + td, table.studio-models th.num + th { padding-left: 12px; }
+table.studio-models td.actions { width: auto; min-width: 0; }
+table.studio-models th, table.studio-models td { padding-left: 8px; padding-right: 8px; }
+table.studio-models td.num + td, table.studio-models th.num + th { padding-left: 8px; }
+form.find-station { display: flex; gap: 12px; align-items: center; }
+form.find-station input[name="host"] { width: 14em; }
+/* Models (all scores), Nick 2026-12-08: the record of every model */
+table.record th, table.record td { padding: 10px 7px; white-space: nowrap; vertical-align: middle; }
+table.record tbody.rec > tr:first-child { cursor: zoom-in; }
+table.record tbody.rec > tr:first-child:hover td { background: var(--tint, #fae5fc); }
+table.record tbody.rec.archived { opacity: .55; }
+table.record tr.notes td { border-top: 0; padding-top: 0; }
+form.notes-form { display: flex; align-items: center; gap: 12px; }
+form.notes-form label { color: var(--mut, #6b6b70); }
+form.notes-form textarea { flex: 1; min-height: 32px; resize: vertical; }
+table.record tr.notes td { white-space: normal; }
+table.record tr.notes p.hint { margin: 6px 0 0; font-size: 12px; }
+table.record td.actions { text-align: right; }
+
+/* Nick, 2026-12-08: the validation frames' colour key, nothing else */
+.val-note .swatch { display: inline-block; width: 14px; height: 10px; border: 2px solid; vertical-align: middle; margin: 0 4px 0 12px; }
+.val-note .swatch:first-child { margin-left: 0; }
+.val-note .swatch.white { border-color: #fff; background: #555; } .val-note .swatch.yellow { border-color: #ffd400; background: #555; }
+
+/* Nick, 2026-12-08: the Dataset page's table of frozen datasets; class chips and swatches in the Classes page colours */
+table.datasets td { vertical-align: middle; }
+table.datasets tr.ds-more > td, table.datasets tr.ds-note > td { border-top: 0; padding-top: 0; }
+table.datasets tr.ds-more details > summary { color: var(--mut, #6b6b70); font-size: 13px; }
+table.datasets tr.ds-more details[open] { padding: 8px 0 16px; }
+.cls-chip { display: inline-flex; align-items: center; gap: 5px; margin-right: 10px; white-space: nowrap; }
+.cls-chip i, i.swatch { display: inline-block; width: 10px; height: 10px; }
+td.sw { width: 14px; }
+
+/* Nick 2026-12-08: Train new's Advanced fold, models to compare */
+#advanced { margin-top: 18px; }
+#advanced fieldset.compare { border: 0; padding: 0; margin: 10px 0 14px; }
+#advanced legend { font-weight: 600; margin-bottom: 4px; }
+#advanced .cmp-row { display: grid; grid-template-columns: 22px minmax(260px, 340px) 1fr auto; gap: 10px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--rule, #eee); }
+#advanced .tag { font-size: 12px; padding: 1px 8px; border-radius: 10px; justify-self: start; }
+#advanced .tag.ok { background: #e8f5e9; color: #1b5e20; }
+#advanced .tag.warn { background: #fff4e0; color: #8a5300; }
+.type-tiles.dim { opacity: .4; pointer-events: none; }
+
+/* Nick 2026-12-08 6:05 PM: the Dataset page in the Models page's look; the per-class fold set apart from the rows */
+table.datasets th, table.datasets td { padding: 10px 12px; }
+table.datasets td.status { white-space: nowrap; }
+.st.warn { background: #fff4e0; color: #8a5300; }
+table.datasets tbody.ds { border-bottom: 1px solid var(--rule, #ddd); }
+table.datasets tr.ds-more > td { padding: 0 12px 12px 32px; }
+table.datasets tbody.ds > tr:first-child > td:nth-child(-n+3) { white-space: nowrap; }
+table.datasets tbody.ds > tr:first-child .cls-chip { white-space: nowrap; margin-right: 10px; }
+table.datasets tr.ds-more > td > details > summary { display: inline-block; cursor: pointer; font: 500 12px var(--mono, monospace);
+  text-transform: uppercase; letter-spacing: .04em; color: var(--pri, #c026d3); background: var(--tint, #fae5fc);
+  padding: 3px 10px; border-radius: 12px; }
+table.datasets tr.ds-more > td > details[open] > summary { margin-bottom: 10px; }
+table.datasets tr.ds-more > td > details[open] { padding: 0 0 12px 12px; border-left: 3px solid var(--tint, #fae5fc); }

@@ -201,12 +201,12 @@ def test_a_mask_cut_at_a_tile_seam_is_looked_at_again_centred_on_it():
     assert worker.relook(fake, img, [whole], {"tile_px": 1008}) == ([whole], 0, 0)
 
 
-class Clicker:
-    """SAM 3 on a re-look tile: the text prompt finds nothing (Nick's urchins scored 0.41-0.59 in their tile and
-    under 0.4 in the re-look); a click answers the blob under it with `score`."""
-    def __init__(self, score=0.6):
+class Boxer:
+    """SAM 3 on a re-look tile: the text prompt finds nothing (Nick's urchins scored under the confidence in every
+    re-look, 2026-12-03 and 2026-12-08); a box prompt answers the blob under the box's middle with `score`."""
+    def __init__(self, score=0.77):
         from tests.fake_sam import FakePredictor
-        self.fake, self.score, self.clicked = FakePredictor({}), score, []
+        self.fake, self.score, self.boxes = FakePredictor({}), score, []
 
     def set_image(self, image):
         return self.fake.set_image(image)
@@ -214,12 +214,13 @@ class Clicker:
     def find(self, state, prompt):
         return []
 
-    def point(self, state, xy):
+    def box(self, state, box):
         from scipy import ndimage
-        self.clicked.append(tuple(xy))
+        self.boxes.append([int(v) for v in box])
         labels, _ = ndimage.label(np.abs(state - COLOURS["urchin"]).sum(axis=2) < 30)
-        lab = labels[xy[1], xy[0]]
-        return (labels == lab, self.score) if lab else None
+        x0, y0, x1, y1 = (int(v) for v in box)
+        found = set(labels[y0:y1, x0:x1].ravel()) - {0}
+        return (np.isin(labels, list(found)), self.score) if found else None
 
 
 def seam_image():
@@ -229,35 +230,59 @@ def seam_image():
     return img, det((1700, 500, 1814, 700), (806, 0, 1814, 1008), score=0.45)        # the piece tile 806-1814 found
 
 
-def test_a_cut_mask_the_text_relook_misses_is_completed_by_a_click():
-    """D23d (Nick 2026-12-03, urchins cut at x 3426 on main 03fa4d9): the re-look's text prompt finds nothing, so
-    one click inside the cut piece, in the re-look region, gives the whole urchin."""
-    from app.sam import worker
-    img, cut = seam_image()
-    pred = Clicker()
-    dets, looks, clicks = worker.relook(pred, img, [cut], {"tile_px": 1008, "confidence": 0.4})
-    assert looks == 1 and clicks == 1 and dets[0]["box"] == [1700, 500, 1900, 700]
-    assert tiles.area(dets[0]) == 200 * 200 and dets[0]["score"] == 0.6
-    reg = tiles.relook_region(cut, *img.size, 1008)
-    x, y = pred.clicked[0]
-    assert cut["box"][0] <= x + reg[0] < cut["box"][2] and cut["box"][1] <= y + reg[1] < cut["box"][3]
+ST = {"tile_px": 1008, "tile_overlap": 0.2, "confidence": 0.4}
 
 
-def test_a_click_mask_under_the_confidence_is_not_used():
-    """D23d: a click answer scoring under the job's confidence (Nick's frame: 0.31, a clump of urchins) is dropped;
-    the cut mask stays as it was."""
+def test_a_cut_mask_the_text_relook_misses_is_completed_by_a_box_past_the_cut():
+    """D23e (Nick 2026-12-08, "still get straight lines in clipping from SAM"): the re-look's text prompt finds
+    nothing, so SAM's box head gets the cut mask's box pushed past the cut, and its mask replaces the cut one."""
     from app.sam import worker
     img, cut = seam_image()
-    dets, looks, clicks = worker.relook(Clicker(score=0.31), img, [cut], {"tile_px": 1008, "confidence": 0.4})
-    assert (looks, clicks) == (1, 0) and dets[0]["box"] == [1700, 500, 1814, 700]
+    pred = Boxer()
+    dets, looks, boxed = worker.relook(pred, img, [cut], ST)
+    assert looks == 1 and boxed == 1 and dets[0]["box"] == [1700, 500, 1900, 700]
+    assert tiles.area(dets[0]) == 200 * 200 and dets[0]["score"] == 0.77
+    assert tiles.past_cut_box(cut, *tiles.seam_lines(3000, 1200, 1008, 0.2)) == [1700, 500, 1900, 700]
+
+
+def test_a_box_mask_under_the_confidence_is_not_used():
+    """D23e: a box answer scoring under the job's confidence is dropped; the cut mask stays as it was."""
+    from app.sam import worker
+    img, cut = seam_image()
+    dets, looks, boxed = worker.relook(Boxer(score=0.31), img, [cut], ST)
+    assert (looks, boxed) == (1, 0) and dets[0]["box"] == [1700, 500, 1814, 700]
+
+
+def test_a_cut_piece_joined_to_a_smaller_piece_is_still_seen_as_cut():
+    """D23e, Nick's frame 59666a_54054 (mask 19): the merge joined the piece cut at x 3426 to a smaller piece past the
+    seam, so its box goes past the line and touches_inner_edge missed it; its outline still runs straight on x 1814
+    here for most of its height, so it is looked at again and replaced by the whole urchin."""
+    from app.sam import worker
+    img, _ = seam_image()
+    m = np.zeros((200, 160), bool)
+    m[:, :114] = True                     # the cut piece, x 1700-1813
+    m[:60, 114:160] = True                # a smaller piece past the seam, top rows only
+    joined = {"prompt": "urchin", "score": 0.58, "box": [1700, 500, 1860, 700], "mask": m, "region": (806, 0, 3000, 1200)}
+    xs, ys = tiles.seam_lines(3000, 1200, 1008, 0.2)
+    assert not tiles.touches_inner_edge(joined, 3000, 1200)
+    assert tiles.seam_edge(joined, xs, ys) == 140           # 140 of 200 rows end on x 1814
+    dets, looks, boxed = worker.relook(Boxer(), img, [joined], ST)
+    assert (looks, boxed) == (1, 1) and dets[0]["box"] == [1700, 500, 1900, 700] and tiles.seam_edge(dets[0], xs, ys) == 0
+
+
+def test_a_round_mask_near_a_seam_is_not_cut():
+    """D23e: an outline that only crosses a seam line (an urchin lying over it, found whole) is not a straight edge."""
+    yy, xx = np.mgrid[0:200, 0:200]
+    whole = {"box": [1714, 500, 1914, 700], "mask": (yy - 100) ** 2 + (xx - 100) ** 2 < 100 ** 2}
+    assert tiles.seam_edge(whole, *tiles.seam_lines(3000, 1200, 1008, 0.2)) == 0
 
 
 def test_label_frame_completes_a_seam_cut_mask_and_marks_the_unit():
-    """D23d through label_frame: the tiles see the urchin only cut (the fake's text finds nothing in the tile that
-    holds it whole, nor in the re-look); a click completes it, and the unit records seam_fix and the click."""
+    """D23e through label_frame: the tiles see the urchin only cut (the fake's text finds nothing in the tile that
+    holds it whole, nor in the re-look); the box past the cut completes it, and the unit records seam_fix."""
     from app.sam import worker
 
-    class TileCut(Clicker):
+    class TileCut(Boxer):
         def find(self, state, prompt):   # a 1008 px tile: only a blob touching its right edge is found
             if state.shape[1] != 1008:
                 return []
@@ -268,7 +293,7 @@ def test_label_frame_completes_a_seam_cut_mask_and_marks_the_unit():
     st = {"tile_px": 1008, "tile_overlap": 0.2, "tile_above_px": 2000, "min_mask_area_px": 0, "confidence": 0.4}
     out = worker.label_frame(TileCut(), img, [unit], st)["urchin"]
     assert [d["box"] for d in out["dets"]] == [[1700, 500, 1900, 700]]
-    assert out["relook_clicks"] == 1 and out["seam_fix"] == results.SEAM_FIX
+    assert out["relook_clicks"] == 1 and out["seam_fix"] == results.SEAM_FIX == 2
 
 
 def test_run_redoes_a_class_whose_old_masks_end_on_a_tile_seam(tmp_path):

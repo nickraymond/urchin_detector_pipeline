@@ -52,7 +52,7 @@ def test_rows_are_worst_first_with_missed_and_false_boxes(ev):
 
 def test_the_page_lists_the_frames_in_order_and_feeds_the_viewer(ev):
     client, _, mid, key, test = ev
-    assert f'href="/p/p/models/{mid}/eval/{key}"' in client.get("/p/p/models").text
+    assert f'data-frames="/p/p/models/{mid}/frames.json"' in client.get("/p/p/models").text
     html = client.get(f"/p/p/models/{mid}/eval/{key}").text
     assert html.index(test[1]["file"]) < html.index(test[0]["file"]) and 'id="frame-grid"' in html
     listed = json.loads(html.split('id="frame-list">')[1].split("</script>")[0])
@@ -61,6 +61,29 @@ def test_the_page_lists_the_frames_in_order_and_feeds_the_viewer(ev):
     assert "count error 3 · missed 0 · false 3" in listed["frames"][0]["caption"]
     assert "viewer.js" in html and 'data-i="0"' in html
     assert 'value="wrong" selected' in client.get(f"/p/p/models/{mid}/eval/{key}?sort=wrong").text
+
+
+def test_a_models_row_opens_its_test_frames_worst_first(ev):
+    """Nick, 2026-12-08: a row on Models (all scores) opens the test frames that scored it in the viewer."""
+    client, folder, mid, key, test = ev
+    got = client.get(f"/p/p/models/{mid}/frames.json").json()
+    assert got["key"] == key
+    assert [f["file"] for f in got["frames"]][:2] == [test[1]["file"], test[0]["file"]]
+    assert got["frames"][0]["src"] == f"/p/p/models/{mid}/eval/{key}/frame/{test[1]['file']}"
+    assert "count error 3 · missed 0 · false 3" in got["frames"][0]["caption"]
+    assert client.get(f"/p/p/models/{mid}/eval/{key}/frame/{test[1]['file']}").status_code == 200
+    assert "No model" in client.get("/p/p/models/nope/frames.json").json()["why"]
+
+
+def test_the_models_record_groups_by_type_with_one_item_per_column(ev):
+    client, folder, mid, key, test = ev
+    html = client.get("/p/p/models").text
+    assert 'id="type-detector"' in html and "Object detection" in html
+    head = html.split('id="models-detector"')[1].split("</thead>")[0]
+    cols = [c.split(">")[-1] for c in head.split("</th>")[:-1]]
+    assert cols[:7] == ["ID", "Name", "Date", "Type", "Size", "Tile", "Dataset"]
+    assert "DONE" not in html and "/Volumes/" not in html
+    assert 'class="more"' in html and ">Evaluate<" in html and ">Archive<" in html
 
 
 def test_the_overlay_draws_missed_true_boxes_red_and_false_predictions_cyan(ev):

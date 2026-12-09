@@ -18,7 +18,7 @@ def accept_all(client, n=2):
 def test_export_page_runs_the_job_and_shows_the_checks(tmp_path):
     client, folder = labeled(tmp_path)
     page = client.get("/p/p/export").text
-    assert "No export yet." in page and "<b>0</b> accepted frames" in page
+    assert "No dataset made yet." in page and "<b>0</b> accepted frames" in page
     r = client.post("/p/p/export/start", follow_redirects=False)
     assert r.status_code == 303 and "No+accepted+frames" in r.headers["location"]
     accept_all(client)
@@ -29,10 +29,11 @@ def test_export_page_runs_the_job_and_shows_the_checks(tmp_path):
     assert "fair split" in page                     # one video: the D43 warning
     assert (folder / "export" / "detector_coco.json").is_file()
     assert (folder / "export" / "summary.json").is_file()
-    assert 'href="/p/p/export"' in client.get("/p/p").text
-    assert 'href="/p/p/export"' in client.get("/p/p/labels").text
+    assert 'href="/p/p/datasets"' in client.get("/p/p/labels").text and 'href="/p/p/export"' not in client.get("/p/p/labels").text
+    r = client.get("/p/p/export", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/p/p/datasets#create"
     jobs = client.get("/jobs").text
-    assert "Export" in jobs
+    assert "Create dataset" in jobs
 
 
 def test_a_failed_export_newer_than_the_good_one_is_reported(tmp_path):
@@ -51,3 +52,30 @@ def test_a_failed_export_newer_than_the_good_one_is_reported(tmp_path):
         [{"name": "mask sizes and ids", "ok": False, "detail": "1 problem(s): a.png: 10x10"}]))
     page = client.get("/p/p/export").text
     assert "FAIL" in page and "was <b>not</b> replaced" in page and "a.png: 10x10" in page
+
+
+def test_export_takes_only_the_videos_checked_on_media_ingest(tmp_path):
+    """Nick, 2026-12-08: "a new training set with just one video": Export uses the accepted frames of the videos checked
+    on Media Ingest, and the dataset records which videos it came from."""
+    from app import db
+    from app.export import writers
+    from app.screen import videos as screen_videos
+    client, folder = labeled(tmp_path)
+    accept_all(client)
+    conn = db.connect(folder / "state.sqlite")
+    conn.execute("INSERT OR IGNORE INTO videos (path, path_code, recording) VALUES ('/v/a.MP4', 'aaaaaa', 'a'), "
+                 "('/v/b.MP4', 'bbbbbb', 'b')")
+    conn.execute("UPDATE frames SET video = '/v/a.MP4', timestamp_ms = 1000 WHERE file = 'v_aaaaaa_0.png'")
+    conn.execute("UPDATE frames SET video = '/v/b.MP4', timestamp_ms = 2000 WHERE file = 'v_aaaaaa_1.png'")
+    conn.commit()
+    screen_videos.set_excluded(folder, {"bbbbbb"} | {r[0] for r in conn.execute(
+        "SELECT path_code FROM videos WHERE path NOT IN ('/v/a.MP4', '/v/b.MP4')")})
+    assert [f["file"] for f in writers.accepted_frames(conn)] == ["v_aaaaaa_0.png", "v_aaaaaa_1.png"]
+    assert "<b>1</b> accepted frames" in client.get("/p/p/datasets").text
+    got = writers.run(folder, conn)
+    assert got["summary"]["frames"] == 1 and got["summary"]["videos"] == ["/v/a.MP4"]
+    screen_videos.set_excluded(folder, {r[0] for r in conn.execute("SELECT path_code FROM videos")})
+    import pytest
+    with pytest.raises(writers.ExportError, match="checked on Media Ingest"):
+        writers.run(folder, conn)
+    conn.close()

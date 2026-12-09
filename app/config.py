@@ -104,6 +104,9 @@ def load(path: Path = DEFAULT_PATH) -> Config:
                                 f"Correct outside_data_dir in {path.name}, or remove the line.")
     elif outside is not None:
         cfg.warnings.append(f"outside_data_dir in {path.name} must be a folder path; ignored.")
+    elif cfg.data_dir and (Path(cfg.data_dir) / "outside_data").is_dir():
+        # Nick, 2026-12-08: the Dataset page makes <data_dir>/outside_data and opens it; once there it is the folder
+        cfg.outside_data_dir = Path(cfg.data_dir) / "outside_data"
     for r in cfg.video_roots:
         if not r.is_dir():
             cfg.warnings.append(f"Video folder not found: {r}. Plug in the SSD or correct "

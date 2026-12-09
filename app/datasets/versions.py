@@ -32,6 +32,7 @@ from typing import Callable
 
 from app.datasets import outside as ds_outside
 from app.datasets import splits as ds_splits
+from app.export.splits import BY_TIME
 from app.export.splits import SPLITS
 
 VERSION_DIR = re.compile(r"^v(\d+)$")
@@ -79,10 +80,10 @@ def export_ready(folder: Path) -> dict:
     try:
         summary = json.loads((out / "summary.json").read_text())
     except (OSError, ValueError):
-        raise FreezeError("No export yet: press Export on the Export page first.") from None
+        raise FreezeError("No export yet: press Export (step 1 on the Dataset page) first.") from None
     if not summary.get("ok"):
-        raise FreezeError("The last export did not pass its checks: fix it on the Export page "
-                          "and export again.")
+        raise FreezeError("The last export did not pass its checks: fix it, then press Export "
+                          "(step 1 on the Dataset page) again.")
     return summary
 
 
@@ -144,7 +145,7 @@ def plan(folder: Path, name: str = "", outside_keys=(), outside_dir: Path | None
         frames.append({
             "file": r["frame"], "image": sha256_file(img) + img.suffix.lower(),
             "width": size[r["frame"]][0], "height": size[r["frame"]][1], "source": r["source"],
-            "group": ds_splits.group_of(r["source"], r["frame"], split_info["grouped_by"]),
+            "group": ds_splits.group_of(r["source"], r["frame"], split_info["grouped_by"], r["split"]),
             "split": r["split"], "split_ok": r["split_ok"], "seg_mask": r["seg_mask"],
             "checked_classes": [int(i) for i in r["checked_classes"].split()]})
     added, outside_files = [], {}
@@ -160,7 +161,12 @@ def plan(folder: Path, name: str = "", outside_keys=(), outside_dir: Path | None
         outside_files[entry["rows"]] = data
     versions = list_versions(folder)
     prev = versions[-1] if versions else None
-    by_frame, groups = ds_splits.assign(frames, versions)
+    if split_info["grouped_by"] == BY_TIME:
+        # each video split by time: an old frame keeps its split, a new one its video's 70 / 20 / 10 slice;
+        # nothing is dealt again (QE on a06fa2f: dealing a new video's slices as new groups moved them)
+        by_frame, groups = ds_splits.by_time(frames, versions)
+    else:
+        by_frame, groups = ds_splits.assign(frames, versions)
     for f in frames:
         f["split"] = by_frame[f["file"]]
     for i in coco["images"]:
@@ -180,6 +186,8 @@ def plan(folder: Path, name: str = "", outside_keys=(), outside_dir: Path | None
         "previous": prev["number"] if prev else None,
         "export": {"at": summary.get("at"), "frames": summary.get("frames"),
                    "objects": summary.get("objects"), "split_no": summary.get("split_no")},
+        # Nick, 2026-12-08: the videos it came from (those checked on Media Ingest when it was exported)
+        "videos": sorted({f["source"] for f in frames if f.get("source")}),
         "grouped_by": split_info["grouped_by"], "split_warning": split_info.get("warning"),
         "classes": classes,
         "files": {"detector_coco.json": _sha(coco_bytes), "frame_metrics.csv": _sha(metrics_bytes),

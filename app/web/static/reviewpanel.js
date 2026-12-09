@@ -10,6 +10,17 @@
 // Keys: ` folds the panel; F full screen; Esc, arrows and + / - / 0 stay with viewer.js.
 (function () {
   "use strict";
+  // Tab's next pick among ids (in the order shown): after cur; with no selection after a delete, the one that took the
+  // deleted one's place `gap` (Shift+Tab: the one before it); with neither, the first (Shift+Tab: the last). Shared
+  // by both review pages so a fix to one is the other's too (Nick, 2026-12-03 and 2026-12-08)
+  window.reviewNext = function (ids, cur, gap, back) {
+    const n = ids.length;
+    if (!n) return -1;
+    const k = ids.indexOf(cur);
+    if (k >= 0) return ids[(k + (back ? -1 : 1) + n) % n];
+    if (gap >= 0) return ids[((back ? gap - 1 : gap) % n + n) % n];
+    return ids[back ? n - 1 : 0];
+  };
   window.reviewPanel = function (page) {
     const viewer = document.getElementById("viewer");
     const panel = viewer.querySelector(".v-review");

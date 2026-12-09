@@ -3,7 +3,8 @@
 Three kinds, and what each needs before a run may use it:
 
 - "scratch": nothing.
-- "pretrained": a model trained in this app on outside data. Every source it was trained on
+- "pretrained": a model trained in this app, on outside data or on a project's own frames (Nick, 2026-12-08:
+  Train new starts from his best earlier model of the type). Every outside source it was trained on
   must be an allowed outside source (app/datasets/outside.py) and it must itself have started
   from scratch or from another such model, so no licence is hidden down the chain.
 - "published": weights someone else released. Offered only when listed in PUBLISHED with a
@@ -54,10 +55,11 @@ def record(choice: dict | None, models: dict[str, dict] | None = None) -> dict:
         run = (models or {}).get(choice.get("model") or "")
         if run is None:
             raise StartError(f"No model {choice.get('model')!r} to start from.")
-        sources = run.get("outside") or []
-        if not sources:
-            raise StartError(f"Model {choice['model']} was not trained on outside data, so it "
-                             "is not a pre-trained start. Pick one that was, or scratch.")
+        sources = run.get("outside") or []     # none: trained on this project's own frames; its chain is its parent's
+        if not sources and "/" in (choice.get("model") or ""):
+            raise StartError(f"Model {choice['model']} was not trained on outside data, and another project's own "
+                             "frames are not a start here. Pick a model of this project, one pre-trained on outside "
+                             "data, or scratch.")
         bad = [s["key"] for s in sources
                if not outside.BY_KEY.get(s["key"], {}).get("allowed")]
         if bad:
