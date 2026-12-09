@@ -17,6 +17,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-09 — S12 — Architecture and Size columns on Models and Deploy (D148)
+**Branch:** claude/project-thread-ica2j5 (on sprint/12-ui-review-2)
+**Done:** Architecture ("YOLOX") and Size ("Nano", "Tiny") after Name on Models and Deploy, both types; Deploy's file size column renamed File.
+**Broke/surprised us:** nothing.
+**Next:** QE on PR 291.
+
 ## 2026-12-09 — S12 — Queue several SAM boxes on a frame, one run (D147)
 **Branch:** claude/project-thread-ica2j5 (on sprint/12-ui-review-2)
 **Done:** add mode stays on and queues boxes and clicks on the frame (dashed, numbered, class colour); Run SAM · N (Enter) sends them as one sam_add job, SAM loads once, masks appear as each is saved; click one + Delete drops it (else the last), Esc all; the viewer holds the frame while any are queued. Old one-prompt jobs still run.
