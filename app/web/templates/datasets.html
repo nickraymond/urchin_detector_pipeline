@@ -24,6 +24,7 @@
   {% if v.grouped_by == "time in each video" %}<tr class="ds-note"><td></td><td colspan="{{ 6 + splits | length }}" class="hint by-time">Fewer than 3 dives: each video split by time (first 70 % train, next 20 % valid, last 10 % test). Scores may read a little high.</td></tr>{% endif %}
 
   <tr class="ds-more"><td colspan="{{ 7 + splits | length }}"><details id="v{{ v.number }}-more"><summary>Per class, frames and objects</summary>
+    <p class="hint"><a href="/p/{{ info.name }}/labels?dataset={{ v.number }}&split=test" id="v{{ v.number }}-review-test">Review this dataset's {{ v.counts.frames.test }} test frames</a> on Review labels.</p>
 <table class="data counts per-class">
   <thead><tr><th></th><th>Class</th>{% for sp in splits %}<th>{{ sp }}: objects (frames)</th>{% endfor %}<th>Total objects</th></tr></thead>
   <tbody>

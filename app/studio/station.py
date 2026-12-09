@@ -82,7 +82,7 @@ def board_file(folder: Path, model_id: str, device: str) -> Path:
     return path
 
 
-def card_form(cfg, folder: Path, model_ids, device: str, unit_name: str) -> dict:
+def card_form(cfg, folder: Path, model_ids, device: str, unit_name: str, keep: bool = True) -> dict:
     """UI review 2 (QE on PR 290): every model ticked for the device goes on one card, so the image the board gets
     holds all of them beside OpenMV's own files (romfs.with_ours), as they would ship together."""
     ids = [model_ids] if isinstance(model_ids, str) else list(model_ids)
@@ -108,7 +108,10 @@ def card_form(cfg, folder: Path, model_ids, device: str, unit_name: str) -> dict
             "written_by": WRITER, "unit": unit_name, "board": device, "windows": str(WINDOWS), "n": str(N),
             "cost_minutes": str(15 * len(ids)), "models": "\n".join(paths),
             "stop_rules": "\n".join(cards.DEFAULT_STOP_RULES), "input": "images",
-            "images_source": f"{Path(folder).name} v{int(version)}", "images_split": "test", "images_n": str(FRAMES)}
+            "images_source": f"{Path(folder).name} v{int(version)}", "images_split": "test", "images_n": str(FRAMES),
+            # D146 (Nick, 2026-12-08: "deploy should leave it, if we need a test that is seperate"): Install leaves
+            # the models on the device when the run ends well; Test puts the device back. Both clear a kept install first.
+            "keep_on_board": "on" if keep else "", "clear_ours_first": "on"}
 
 
 def _log(folder: Path) -> Path:
@@ -120,11 +123,12 @@ def installs(folder: Path) -> list[dict]:
     return [json.loads(x) for x in p.read_text().splitlines() if x.strip()] if p.is_file() else []
 
 
-def start(cfg, jc, folder: Path, model_ids, device: str) -> dict:
-    """Write, review and run the station's card for one model or several together; returns the install line."""
+def start(cfg, jc, folder: Path, model_ids, device: str, keep: bool = True) -> dict:
+    """Write, review and run the station's card for one model or several together; returns the install line. keep
+    (D146): Install leaves them on the device; keep=False is Test, which puts the device back at the end."""
     ids = [model_ids] if isinstance(model_ids, str) else list(model_ids)
     u = unit(cfg, device)
-    form = card_form(cfg, folder, ids, device, u.name)
+    form = card_form(cfg, folder, ids, device, u.name, keep=keep)
     try:
         c = cards.build(cfg.data_dir, cfg.bench, form, outside_dir=cfg.outside_data_dir)
         number = cards.save(cfg.data_dir, c)
@@ -136,7 +140,7 @@ def start(cfg, jc, folder: Path, model_ids, device: str) -> dict:
     types = {mid: (models.read_recipe(models.root(folder) / mid).get("train") or {}).get("model_type", "") for mid in ids}
     line = {"at": datetime.now(UTC).isoformat(timespec="seconds"), "model": ids[0], "models": ids, "device": device,
             "unit": u.name, "card": number, "run_id": p["run_id"], "job": job,
-            "model_type": types[ids[0]], "model_types": types}
+            "model_type": types[ids[0]], "model_types": types, "kept": bool(keep)}
     _log(folder).parent.mkdir(parents=True, exist_ok=True)
     with open(_log(folder), "a", encoding="utf-8") as f:
         f.write(json.dumps(line) + "\n")
@@ -222,6 +226,7 @@ def checks(cfg, jc, install: dict, model_id: str | None = None) -> dict:
         if run.get("board_info") else None
     out = _state(cfg, jc, install, jobs, bench, run, rows, score_p, state)
     out["firmware"] = fw
+    out["kept"] = bool(install.get("kept"))       # D146: an Install (kept) or a Test (put back); older lines were tests
     return out
 
 

@@ -87,3 +87,17 @@ def test_page_shows_what_training_will_see(tmp_path):
     assert "<td>purple urchin</td><td>22 (11)</td>" not in stars and "frame(s) with this choice" not in stars
     assert "<td>sea star</td><td>0 (11)</td>" in stars
     assert "not object classes" in client.get("/p/p/datasets?classes=9").text
+
+
+def test_review_one_datasets_test_frames(tmp_path):
+    """Nick, 2026-12-08 6:43 PM: review only a dataset's test frames before the scores count. The Dataset page links
+    to Review labels with ?dataset=N&split=test; frames of that split not in the review list are named, not hidden."""
+    from tests.test_dataset_loaders import frozen
+    from tests.test_preview import make_project
+    client, folder = make_project(tmp_path, 1)
+    frozen(folder)
+    assert 'href="/p/p/labels?dataset=1&split=test"' in client.get("/p/p/datasets").text
+    page = client.get("/p/p/labels?dataset=1&split=test").text
+    assert 'id="only-set"' in page and "Dataset 001's test frames" in page and "Show every frame" in page
+    assert "cannot be read" in client.get("/p/p/labels?dataset=9&split=test").text
+    assert 'id="only-set"' not in client.get("/p/p/labels?dataset=1&split=nope").text

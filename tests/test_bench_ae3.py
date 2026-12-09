@@ -312,3 +312,17 @@ def test_a_long_model_name_gets_a_short_flash_name_the_agent_accepts():
     assert FLASH_NAME.match(a) and FLASH_NAME.match(b) and a != b
     assert a.endswith(".tflite") and "long_tail_" in a
     assert flash_name("a/b.tflite") == "nb_a_b.tflite"                 # short names unchanged
+
+
+def test_clear_ours_removes_a_kept_installs_files_and_nothing_else(rig):
+    """D146: an Install leaves nb_* files on /flash; the next station card removes them before it loads."""
+    b, state = rig["board"], rig["state"]
+    (state / "flash" / OURS).write_bytes(b"left by a kept install")
+    try:
+        assert b.clear_ours() == {"cleared": [OURS]}
+        assert flash(state) == ["main.py"] and (state / "flash" / "main.py").read_text() == "print('his')\n"
+        assert b.clear_ours() == {"cleared": []}                       # nothing of ours: no change
+    finally:
+        b.close()
+    log = riglog.read(rig["data"])
+    assert [r["what"] for r in log if "kept install" in r["what"]] == [f"remove {OURS} (left by a kept install) from the AE3's /flash"]

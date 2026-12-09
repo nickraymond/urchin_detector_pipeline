@@ -140,10 +140,13 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
 
     def installed_on(cfg, jc, folder: Path) -> dict[str, set[str]]:
         """model id -> short names of the devices whose newest install held it and passed every check for it (D132;
-        QE on PR 290: an install replaces the one before, so only the newest install of a device counts)."""
+        QE on PR 290: an install replaces the one before, so only the newest install of a device counts). D146: only an
+        Install leaves models on the device; a Test (kept false) puts it back, so it counts for none."""
         out: dict[str, set[str]] = {}
         for dev in studio_station.CAMERAS:
             line = studio_station.newest(folder, dev)
+            if line and not line.get("kept", False):
+                continue
             for mid in studio_station.line_models(line) if line else []:
                 if (install_state(cfg, jc, folder, mid, dev) or {}).get("step") == "Done":
                     out.setdefault(mid, set()).add(studio_models.SHORT.get(dev, dev))
@@ -353,7 +356,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                                 status_code=303)
 
     @app.post("/p/{name}/studio/station/install")
-    async def studio_station_install(request: Request, name: str, device: str = Form("")):
+    async def studio_station_install(request: Request, name: str, device: str = Form(""), test: str = Form("")):
         form = await request.form()
         picked = [m for m in form.getlist("models") or [form.get("model", "")] if m]
 
@@ -365,7 +368,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             if not todo and picked:
                 todo = picked[:1]                           # so the station names why (not built yet)
             try:
-                studio_station.start(cfg, jobctl(cfg), folder, todo, device)
+                studio_station.start(cfg, jobctl(cfg), folder, todo, device, keep=test != "1")
             except (studio_station.StationError, JobError, models.ModelError) as e:
                 return RedirectResponse(deploy_url(name, device, error=str(e)), status_code=303)
             return RedirectResponse(deploy_url(name, device), status_code=303)     # the checks show in the row

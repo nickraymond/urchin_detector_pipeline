@@ -176,4 +176,39 @@ def test_install_puts_every_ticked_model_on_one_card_and_only_the_newest_counts(
     station.start(cfg, client.app.state.jobctl(cfg), folder, [mdir.name], "n6")      # the next install: mdir alone
     assert station.line_models(station.newest(folder, "n6")) == [mdir.name]
     html = client.get("/p/p/studio/deploy?device=n6").text
-    assert html.count(">Checks</a>") == 1 and 'id="install-go">Install<' in html and 'data-vendor="' in html
+    assert html.count(">Checks</a>") == 1 and 'id="install-go"' in html and 'id="test-go"' in html and 'data-vendor="' in html
+
+
+def test_install_keeps_the_model_on_the_device_and_test_puts_it_back(site):
+    """D146 (Nick, 2026-12-08: "deploy should leave it, if we need a test that is seperate"): Install's card keeps
+    the models on the device; Test's card puts it back; both clear a kept install first. Only an Install counts as on
+    the device."""
+    client, folder, cfg, mdir = site
+    built(folder, mdir)
+    from app.bench import card as cards
+    jc = client.app.state.jobctl(cfg)
+    client.post("/p/p/studio/station/install", data={"model": mdir.name, "device": "n6"}, follow_redirects=False)
+    line = station.newest(folder, "n6")
+    c = cards.load(cfg.data_dir, line["card"])
+    assert line["kept"] is True and c["keep_on_board"] is True and c["clear_ours_first"] is True
+    assert wait_for(lambda: (jc.status(line["job"]) or {}).get("state") in ("done", "failed", "error"), 60)
+    from app.bench import run as runs
+    run = json.loads((runs.run_dir(cfg.data_dir, line["run_id"]) / "run.json").read_text())
+    assert run["outcome"] == "done" and "kept_on_board" in run and not run.get("restores")
+    assert station.checks(cfg, jc, line, mdir.name)["kept"] is True
+    client.post("/p/p/studio/station/install", data={"model": mdir.name, "device": "n6", "test": "1"},
+                follow_redirects=False)
+    line = station.newest(folder, "n6")
+    c = cards.load(cfg.data_dir, line["card"])
+    assert line["kept"] is False and "keep_on_board" not in c and c["clear_ours_first"] is True
+    assert wait_for(lambda: (jc.status(line["job"]) or {}).get("state") in ("done", "failed", "error"), 60)
+    run = json.loads((runs.run_dir(cfg.data_dir, line["run_id"]) / "run.json").read_text())
+    assert run["outcome"] == "done" and "kept_on_board" not in run and run.get("restores")
+    html = client.get("/p/p/studio/deploy?device=n6").text
+    assert "Installed ✓" not in html and 'id="test-go"' in html
+
+
+def test_only_a_card_that_loads_model_files_on_a_camera_can_keep_them():
+    from app.bench import card as cards
+    src = open(cards.__file__).read()
+    assert "only an N6 or AE3 card that loads model files can keep them on the board" in src

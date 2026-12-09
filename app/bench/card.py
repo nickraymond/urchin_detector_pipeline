@@ -252,6 +252,13 @@ def build(data_dir, bench: units.Bench, form: dict, outside_dir=None) -> dict:
     if restore_to == "backup" and not restore_only and board == "n6" and not n6_base:
         problems.append("only a restore-only card can name the backup as its target (every other N6 card ends on "
                         "stock, D82g)")
+    # Nick, 2026-12-08 6:28 PM ("deploy should leave it, if we need a test that is seperate", D146): a card that loads
+    # model files on the N6 or AE3 may leave them on the board when it ends well (keep_on_board); a stop rule still puts
+    # the board back. clear_ours_first: our own files a kept card left on the AE3's /flash go before the load.
+    keep = str(form.get("keep_on_board", "")).strip().lower() in ("on", "1", "true", "yes")
+    clear_first = str(form.get("clear_ours_first", "")).strip().lower() in ("on", "1", "true", "yes")
+    if (keep or clear_first) and (board not in ("n6", "ae3") or restore_only or not str(form.get("models", "")).strip()):
+        problems.append("only an N6 or AE3 card that loads model files can keep them on the board or clear ours first")
     # Lead call (lead 2, after card 6): an N6 card may time models already in /rom (a vendor's), with no write at all
     rom_models = [l.strip() for l in str(form.get("rom_models", "")).splitlines() if l.strip()]
     if rom_models and board not in ("n6", "ae3"):
@@ -425,6 +432,8 @@ def build(data_dir, bench: units.Bench, form: dict, outside_dir=None) -> dict:
             **({"probe_sessions": probe, "probe_when": probe_when} if probe else {}),
             **({"free_first": True} if free_first else {}),       # recorded either way on a camera card (D83f)
             **({"restore_to": restore_to} if restore_only else {}),
+            **({"keep_on_board": True} if keep else {}),
+            **({"clear_ours_first": True} if clear_first else {}),
             **({"ae3_route": ae3_route} if board == "ae3" and not power_cycle and not meter_check else {}),
             **({"power_cycle": True} if power_cycle else {}),
             **({"n6_base": n6_base.record()} if n6_base else {}),     # reviewed with the card; checked again at Run

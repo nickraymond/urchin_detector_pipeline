@@ -39,6 +39,7 @@ from app.jobctl import JobControl, JobError
 from app.jobctl import limits as job_limits
 from app.jobctl import awake, schedule
 from app.jobctl.runner import GUARD_REASON
+from app.datasets import loaders as dataset_loaders
 from app.datasets import worker as datasets_worker
 from app.export import worker as export_worker
 from app.fit import convert as fit_convert
@@ -1604,7 +1605,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
 
     @app.get("/p/{name}/labels", response_class=HTMLResponse)
     def labels_page(request: Request, name: str, error: str = "", sort: str = "", show: str = "",
-                    has_: list[str] = Query([], alias="has")):
+                    has_: list[str] = Query([], alias="has"), dataset: int = 0, split: str = ""):
         # the review grid's one Class select (review module): "" = all classes
         has = [int(h) for h in has_ if h.strip().lstrip("-").isdigit()]
 
@@ -1635,6 +1636,25 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                     frames = review_labels.filter_order(info["folder"], conn, cl, [], "")
                 except review_state.ReviewError:
                     pass
+            # Nick, 2026-12-08 6:43 PM ("be careful with the test images, I should review them once more"): only the
+            # frames of one dataset's split, e.g. ?dataset=1&split=test; a frame not in the review list is named
+            only_set, only_missing = None, []
+            if dataset and split in ("train", "valid", "test"):
+                try:
+                    manifest, _ = dataset_loaders.load(info["folder"], dataset)
+                except Exception as e:                       # a version that does not exist or does not load
+                    filter_error = f"Dataset {dataset:03d} cannot be read: {e}"
+                else:
+                    want = [f["file"] for f in manifest["frames"] if f.get("split") == split]
+                    try:
+                        frames = review_labels.filter_order(info["folder"], conn, cl or [], has, sort if sort in
+                                                            review_labels.ORDERS else "", shown, files=want)
+                    except review_state.ReviewError as e:
+                        filter_error = str(e)
+                    here = {f["file"] for f in frames}
+                    frames = [f for f in frames if f["file"] in set(want)]
+                    only_missing = [w for w in want if w not in here]
+                    only_set = {"dataset": dataset, "split": split, "frames": len(want), "shown": len(frames)}
             return templates.TemplateResponse(request, "review_labels.html", {
                 "skipped": sam_results.sources(info["folder"])["skip"],   # QE nit on 245: classes SAM did not mask
                 "cfg": cfg, "info": info, "frames": frames, "class_list": cl or [],
@@ -1642,6 +1662,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "sort": sort if by_sam or listed is not None else "", "by_sam": by_sam,
                 "listed": listed is not None, "has": has if listed is not None else [],
                 "show": shown if listed is not None else "",
+                "only_set": only_set, "only_missing": only_missing,
                 # Nick 2026-12-03: Accept all tags each frame's untagged urchins purple (the first type if none is)
                 "tag_rest": next((t for t in review_tagging.urchin_types(cl or []) if t["name"].lower().startswith("purple")),
                                  next(iter(review_tagging.urchin_types(cl or [])), None)),

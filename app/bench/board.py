@@ -85,6 +85,11 @@ class Board:
                            self._undo(), fake=self.unit.fake, sha256=files):
             return self._load(models, files)
 
+    def clear_ours(self) -> dict:
+        """D146: our own files an earlier kept install left on the board, removed before a load. The N6 needs none: a
+        load writes the whole model area from the base."""
+        return {"cleared": []}
+
     def time(self, name: str, n: int) -> dict:
         raise NotImplementedError
 

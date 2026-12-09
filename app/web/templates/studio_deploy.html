@@ -30,9 +30,10 @@
     <td>{% if j %}
         <span class="st runn">{% if j.state in ("paused", "interrupted") %}Paused{% elif b.step == "Queued" %}Queued{% else %}{{ b.step }} {{ b.done + 1 }} of {{ b.of }}{% endif %}</span>
       {% elif b.step == "Built" %}
-        {% if inst and inst.step == "Done" %}<span class="st done" title="Passed every check on the {{ dev_name }} in its newest install, with the others marked so. The station puts the device back as it was at the end.">Installed ✓</span>
-        {% elif inst and inst.step in ("Queued", "Testing", "Comparing") %}<span class="st runn">Installing · {{ inst.step | lower }}</span>
-        {% elif inst and inst.step == "Failed" %}<span class="st">Install failed</span><br><span class="est">{{ inst.error }}</span>
+        {% if inst and inst.step == "Done" and inst.kept %}<span class="st done" title="On the {{ dev_name }} now: its newest install, and it passed every check. A Test or another Install replaces it.">Installed ✓</span>
+        {% elif inst and inst.step == "Done" %}<span class="st done" title="Passed every check on the {{ dev_name }}. A Test puts the device back as it was at the end, so it is not on the device.">Tested ✓</span>
+        {% elif inst and inst.step in ("Queued", "Testing", "Comparing") %}<span class="st runn">{{ "Installing" if inst.kept else "Testing" }} · {{ inst.step | lower }}</span>
+        {% elif inst and inst.step == "Failed" %}<span class="st">{{ "Install" if inst.kept else "Test" }} failed</span><br><span class="est">{{ inst.error }}</span>
         {% else %}<span class="st done">Built</span>{% endif %}
       {% elif b.step == "Failed" %}<span class="st">Build failed</span><br><span class="est">{{ b.why }}</span>
       {% elif b.step == "Stopped" %}<span class="st">Stopped</span>
@@ -52,7 +53,8 @@
 </div>
 <div class="band"><div class="hint"></div>
   <div class="run"><button class="primary" type="submit" form="deploy-build" id="deploy-go">Build</button><span class="est" id="build-est">{{ build_est or "on this computer" }}</span></div>
-  {% if station and unit %}<div class="run"><button type="submit" form="deploy-build" formaction="/p/{{ info.name }}/studio/station/install" id="install-go">Install</button><span class="est">~5 min a model</span></div>{% endif %}</div>
+  {% if station and unit %}<div class="run"><button type="submit" form="deploy-build" formaction="/p/{{ info.name }}/studio/station/install" id="install-go" title="Put the ticked models on the {{ dev_name }} and check them; they stay on it">Install</button><span class="est">~5 min a model · stays on</span></div>
+  <div class="run"><button type="submit" form="deploy-build" formaction="/p/{{ info.name }}/studio/station/install" name="test" value="1" id="test-go" title="Check the ticked models on the {{ dev_name }}, then put it back as it was">Test</button><span class="est">~5 min a model · put back after</span></div>{% endif %}</div>
 {% if station %}{# Nick, 2026-12-08: set up the station here, not in config.local.toml (app/studio/setup.py) #}
 <section class="station" id="station">
   <form method="get" action="/p/{{ info.name }}/studio/deploy#station" class="find-station"><span class="est">{% if unit %}Station {{ unit }}{% else %}No station has the {{ dev_name }}{% endif %}</span>
@@ -93,9 +95,14 @@
     go.disabled = !todo;
     if (inst) {
       const ready = on.filter(b => b.dataset.built === "1").length;
-      inst.textContent = ready ? "Install " + ready : "Install";
-      inst.disabled = !ready || (limit && used > limit);
-      inst.title = limit && used > limit ? "Does not fit: untick a model" : "";
+      const over = limit && used > limit, test = document.getElementById("test-go");
+      for (const [btn, word] of [[inst, "Install"], [test, "Test"]]) {      // D146: Install stays on; Test puts back
+        if (!btn) continue;
+        btn.dataset.tip = btn.dataset.tip || btn.title;
+        btn.textContent = ready ? word + " " + ready : word;
+        btn.disabled = !ready || over;
+        btn.title = over ? "Does not fit: untick a model" : btn.dataset.tip;
+      }
     }
   }
   // QE on PR 290: the page keeps refreshing while something builds or installs; the ticks survive the reload

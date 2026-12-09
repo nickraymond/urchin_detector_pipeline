@@ -261,6 +261,24 @@ class AE3Board(PiBoard):
         self.restores.append({"removed": names, "flash": listing, "in_exec": True})   # removed: asked, none left
         return t
 
+    def clear_ours(self) -> dict:
+        """D146: the nb_* files an earlier kept install left on /flash, listed in a fresh call and removed (a rig change,
+        logged), so a new install or test starts from the rig backup's /flash. Nothing listed: no change."""
+        if self.route == "romfs0":
+            return {"cleared": []}
+        self.connect()
+        listed = self.transport.request("remove", kind="ae3", flash_names=[])
+        left = sorted(n for n in listed["flash"] if n.startswith("nb_"))
+        if not left:
+            return {"cleared": []}
+        with riglog.change(self.data_dir, self.unit.name, self.kind, f"remove {', '.join(left)} (left by a kept install) "
+                           "from the AE3's /flash", REMOVE_UNDO, fake=self.unit.fake):
+            done = self.transport.request("remove", kind="ae3", flash_names=left)
+        still = sorted(n for n in done["flash"] if n in left)
+        if still:
+            raise BoardError(LOAD_FAILED, f"{', '.join(still)} could not be removed from the AE3's /flash: nothing loaded")
+        return {"cleared": left}
+
     def end_listing(self) -> dict:
         """QE PR 156: after an end in exec, the card's end step lists /flash in a new session on the freshly booted AE3
         (Q3's check that it answers). A listing, not a change: no rig-log entry. Our files must not be in it."""
