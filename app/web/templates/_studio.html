@@ -11,6 +11,19 @@
 </svg>
 {%- endmacro %}
 
+{# Nick, 2026-12-08 6:05 PM ("add some jazz ... so it looks more like the model page"): the Dataset page's section
+   icons, in the type icons' style: a stack of frames, or a stack with a plus for a new one #}
+{% macro dataset_icon(new=false) -%}
+<svg class="type-icon" viewBox="0 0 48 30" width="48" height="30" aria-hidden="true">
+  <rect width="48" height="30" fill="#eef4f6"/>
+  <rect x="16" y="5" width="20" height="14" fill="#d9e3e6" stroke="#3b1f6b" stroke-width="1.2"/>
+  <rect x="13" y="8" width="20" height="14" fill="#eef4f6" stroke="#3b1f6b" stroke-width="1.2"/>
+  <rect x="10" y="11" width="20" height="14" fill="#fff" stroke="#3b1f6b" stroke-width="1.4"/>
+  {% if new %}<path d="M20 14v8M16 18h8" stroke="#e0218a" stroke-width="2.2"/>
+  {% else %}<circle cx="20" cy="18" r="3.2" fill="#3b1f6b"/><rect x="15.5" y="13.5" width="9" height="9" fill="none" stroke="#e0218a" stroke-width="1.4"/>{% endif %}
+</svg>
+{%- endmacro %}
+
 {# A score: the value, and half its 95 % interval as "±0.07" (the title has the interval itself). #}
 {% macro score(v, ci=none, whisker=true, why="") -%}
 {% if v is none or v is undefined %}<span class="est"{% if why %} title="{{ why }}"{% endif %}>—</span>{% else -%}

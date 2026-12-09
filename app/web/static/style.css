@@ -624,3 +624,17 @@ td.sw { width: 14px; }
 #advanced .tag.ok { background: #e8f5e9; color: #1b5e20; }
 #advanced .tag.warn { background: #fff4e0; color: #8a5300; }
 .type-tiles.dim { opacity: .4; pointer-events: none; }
+
+/* Nick 2026-12-08 6:05 PM: the Dataset page in the Models page's look; the per-class fold set apart from the rows */
+table.datasets th, table.datasets td { padding: 10px 12px; }
+table.datasets td.status { white-space: nowrap; }
+.st.warn { background: #fff4e0; color: #8a5300; }
+table.datasets tbody.ds { border-bottom: 1px solid var(--rule, #ddd); }
+table.datasets tr.ds-more > td { padding: 0 12px 12px 32px; }
+table.datasets tbody.ds > tr:first-child > td:nth-child(-n+3) { white-space: nowrap; }
+table.datasets tbody.ds > tr:first-child .cls-chip { white-space: nowrap; margin-right: 10px; }
+table.datasets tr.ds-more > td > details > summary { display: inline-block; cursor: pointer; font: 500 12px var(--mono, monospace);
+  text-transform: uppercase; letter-spacing: .04em; color: var(--pri, #c026d3); background: var(--tint, #fae5fc);
+  padding: 3px 10px; border-radius: 12px; }
+table.datasets tr.ds-more > td > details[open] > summary { margin-bottom: 10px; }
+table.datasets tr.ds-more > td > details[open] { padding: 0 0 12px 12px; border-left: 3px solid var(--tint, #fae5fc); }
