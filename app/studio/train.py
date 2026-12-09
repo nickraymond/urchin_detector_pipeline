@@ -21,7 +21,7 @@ EPOCHS = 300                   # m2's and m3's runs (D134)
 # ticked. (model type, kind on the page, what is known on hardware)
 COMPARE = [
     ("yolox-nano-relu6-conv", "detector", "verified on the N6 and AE3 (m2)"),
-    ("yolox-nano-conv", "detector", "not verified: the SiLU version lost most of its accuracy in 8-bit (m1)"),
+    ("yolox-nano-conv", "detector", "not verified: lost about 40 % of its mAP50 in 8-bit (m1: 0.558 to 0.332)"),
     ("yolox-tiny-conv", "detector", "not verified on hardware"),
     ("yoloxproto-nano-conv", "instance", "verified on the N6 and AE3 (m3)"),
     ("yoloxproto-tiny-conv", "instance", "not verified on hardware"),
