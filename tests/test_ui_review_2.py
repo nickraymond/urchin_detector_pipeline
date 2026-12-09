@@ -249,7 +249,7 @@ def test_the_rail_after_the_sidebar_fixes(tmp_path):
     assert on(train) == ["Train (all settings)"] and "<h1>Train (all settings)</h1>" in train
     assert on(models) == ["Models (all scores)"] and "<h1>Models (all scores)</h1>" in models
     ds = client.get("/p/p/datasets").text
-    assert on(ds) == ["Dataset"] and "<h1>Dataset</h1>" in ds and 'id="export"' in ds and 'id="freeze"' in ds
+    assert on(ds) == ["Dataset"] and "<h1>Dataset</h1>" in ds and 'id="create"' in ds and 'id="create-form"' in ds
     assert ">Export</a>" not in ds and "<b>04</b>Dataset" in ds and "<b>06</b>Deploy" in ds
     jobs = client.get("/jobs?p=p").text
     assert 'aria-label="Project steps"' in jobs and on(jobs) == ["Jobs"] and 'href="/jobs?p=p"' in jobs

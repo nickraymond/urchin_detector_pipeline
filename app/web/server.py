@@ -89,7 +89,7 @@ def _job_bar(ctx) -> str:
 
 templates.env.globals["job_bar"] = _job_bar
 JOB_NAMES = {"sam": "SAM labeling", "extract": "Extraction", "playback": "Playback copy",
-             "export": "Export", "sam_add": "Add a missed object",
+             "export": "Create dataset", "sam_add": "Add a missed object",
              "freeze": "Freeze a dataset version", "train": "Training",
              "screen": "OWL screen", "rescreen": "Re-screen (Suggest clips)"}
 AWAKE_CMD: list[str] | None = None   # tests: a fake keep-awake command (D38); None = the real one
@@ -1585,7 +1585,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         """Nick, 2026-12-08: "Merge the Export and Dataset pages into one page": the old address opens the Dataset
         page at its Export step."""
         return RedirectResponse(f"/p/{name}/datasets" + ("?" + urlencode({"error": error}) if error else "")
-                                + "#export", status_code=303)
+                                + "#create", status_code=303)
 
     @app.post("/p/{name}/export/start")
     def export_start(request: Request, name: str):
@@ -1593,13 +1593,13 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             jc = jobctl(cfg)
             if job_view(jc.latest("export", str(info["folder"]))).get("active"):
                 return RedirectResponse(f"/p/{name}/datasets?" + urlencode(
-                    {"error": "An export is already queued or running."}) + "#export", status_code=303)
+                    {"error": "An export is already queued or running."}) + "#create", status_code=303)
             if not conn.execute("SELECT 1 FROM frame_review WHERE accepted = 1").fetchone():
                 return RedirectResponse(f"/p/{name}/datasets?" + urlencode(
-                    {"error": "No accepted frames yet: accept frames on the Review labels page."}) + "#export",
+                    {"error": "No accepted frames yet: accept frames on the Review labels page."}) + "#create",
                     status_code=303)
             jc.submit("export", {"folder": str(info["folder"])}, project=str(info["folder"]))
-            return RedirectResponse(f"/p/{name}/datasets#export", status_code=303)
+            return RedirectResponse(f"/p/{name}/datasets#create", status_code=303)
         return with_project(request, name, work)
 
     @app.get("/p/{name}/labels", response_class=HTMLResponse)

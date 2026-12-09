@@ -419,6 +419,8 @@ details.more > summary { cursor: pointer; font: 500 12px var(--mono); letter-spa
 .rg-band { flex-direction: column; align-items: stretch; gap: 0; padding-bottom: 10px; }
 .rg-row1 { display: flex; align-items: flex-start; gap: 14px; }
 .rg-row1 .run:first-of-type { margin-left: 0; } .rg-row1 .rb-tools { margin-left: auto; }
+.rg-row1 .run.review-top { margin-left: auto; align-items: flex-end; }   /* Nick 2026-12-08: Review at the top right */
+.rg-row1 .run.review-top .button { min-width: 180px; text-align: center; }
 .rg-filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
 .rg-filters .lbl { margin: 0 0 0 8px; } .rg-filters .lbl:first-child { margin-left: 0; }
 p.rg-filters, form.rg-filters { margin-bottom: 0; }

@@ -79,6 +79,31 @@ def register(app, templates, with_project, jobctl, job_view, export_context) -> 
             return RedirectResponse(page_url(name) + "#outside", status_code=303)
         return with_project(request, name, work)
 
+    @app.post("/p/{name}/datasets/create")
+    def datasets_create(request: Request, name: str, version_name: str = Form(""),
+                        outside_keys: list[str] = Form(default=[])):
+        """Nick, 2026-12-08 5:19 PM ("if I want to export I want to freeze for this tool"): one button exports the
+        accepted frames and, when every export check passes, freezes them as the next dataset, in one job."""
+        def work(cfg, info, conn):
+            jc, folder = jobctl(cfg), str(info["folder"])
+            problem = ""
+            if any(job_view(jc.latest(k, folder)).get("active") for k in ("export", "freeze")):
+                problem = "A dataset is already being made: wait for it to end."
+            elif not conn.execute("SELECT 1 FROM frame_review WHERE accepted = 1").fetchone():
+                problem = "No accepted frames yet: accept frames on the Review labels page."
+            elif len(" ".join(version_name.split())) > versions.NAME_MAX:
+                problem = f"The name is too long (at most {versions.NAME_MAX} characters)."
+            elif [k for k in outside_keys if not any(
+                    c["key"] == k and c["can_add"] for c in outside.catalogue(cfg.outside_data_dir))]:
+                problem = "That outside source cannot be added (the list says why)."
+            if problem:
+                return RedirectResponse(page_url(name, error=problem) + "#create", status_code=303)
+            jc.submit("export", {"folder": folder, "freeze": {
+                "name": version_name, "outside": sorted(set(outside_keys)),
+                "outside_dir": str(cfg.outside_data_dir or "")}}, project=folder)
+            return RedirectResponse(page_url(name) + "#create", status_code=303)
+        return with_project(request, name, work)
+
     @app.post("/p/{name}/datasets/freeze")
     def datasets_freeze(request: Request, name: str, version_name: str = Form(""),
                         outside_keys: list[str] = Form(default=[])):

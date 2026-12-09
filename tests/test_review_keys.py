@@ -33,3 +33,15 @@ def test_space_keeps_the_zoom():
     lr = js("labelreview.js")
     assert "function redraw() {\n    frames[at].src = picture();\n    window.viewerShow(at, true);" in lr
     assert "show: toggleMasks" in lr and "if (cb.blur) cb.blur();" in lr
+
+
+def test_review_sits_at_the_top_right_of_media_ingest_and_label():
+    """Nick, 2026-12-08 5:21 PM: the Review button at the top right of the page, beside Run OWL / Run SAM, with its
+    sub-text; solid when there is something to review, light (off) when a run comes first."""
+    t = STATIC.parent / "templates"
+    for page, top, rid in (("owl.html", 'id="owl-top"', 'id="owl-review"'), ("labeling.html", 'id="sam-top"', 'id="sam-review"')):
+        s = (t / page).read_text(encoding="utf-8")
+        row = s.split(top, 1)[1].split('<p class="rg-filters"', 1)[0].split('<form method="post" action="/p/{{ info.name }}/labeling/sources"', 1)[0]
+        assert f'class="run review-top" {rid}' in row and "button primary{% if not" in row and "} off{% endif %}" in row
+        assert s.count(rid) == 1
+    assert ".rg-row1 .run.review-top { margin-left: auto;" in (STATIC / "style.css").read_text(encoding="utf-8")

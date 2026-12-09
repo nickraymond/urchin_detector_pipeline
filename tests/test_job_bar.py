@@ -35,7 +35,7 @@ def test_the_bar_shows_the_running_job_and_the_queue(tmp_path):
     jc.store.update(b, state="queued")   # the first in line shows when nothing runs
     c = jc.store.add("sam", {}, project=proj, state="queued")
     bar = client.get("/live/jobbar").text
-    assert "Export" in bar or "export" in bar.lower()
+    assert "Create dataset" in bar   # the export kind, named for its one button (D145 hh)
     assert "+1 queued" in bar
 
 

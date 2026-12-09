@@ -32,6 +32,26 @@ def main() -> None:
     finally:
         conn.close()
     s = res["summary"]
+    make = job.get("freeze")   # Nick, 2026-12-08 5:19 PM: "if I want to export I want to freeze": Create dataset
+    if make is not None:
+        if not res["ok"]:
+            bad = ", ".join(c["name"] for c in res["checks"] if not c["ok"])
+            jw.emit("done", message=f"no dataset created: the export checks FAILED ({bad}); the failed export is "
+                                    f"in {res['folder']}")
+            return
+        from app.datasets import versions
+        from app.studio import ids
+        out = versions.freeze(folder, make.get("name") or "", progress, make.get("outside") or (),
+                              Path(make["outside_dir"]) if make.get("outside_dir") else None)
+        m = out["manifest"]
+        if not out["new"]:
+            jw.emit("done", message=f"nothing changed since {ids.dataset_code(out['number'])}: no new dataset")
+            return
+        f = m["counts"]["frames"]
+        jw.emit("done", message=f"{ids.dataset_code(m['number'])} created: {len(m['frames'])} frames "
+                                f"({f['train']} train / {f['valid']} valid / {f['test']} test), "
+                                f"{s['objects']} objects, hash {m['hash'][:12]}")
+        return
     if res["ok"]:
         jw.emit("done", message=f"export PASS: {s['frames']} frames, {s['objects']} objects in "
                                 f"COCO; every check passed")

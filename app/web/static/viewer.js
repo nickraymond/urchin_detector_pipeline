@@ -70,8 +70,9 @@
     if (keepZoom) {   // the same frame, a new overlay: swap only once it is ready, so the view never flickers
       const pre = new Image();
       const want = src;
-      pre.onload = () => { if (keepZoom && frames[at] === f && (f.src || base + encodeURIComponent(f.file)) === want) img.src = want; };
-      pre.onerror = () => { img.src = want; };
+      const still = () => frames[at] === f && (f.src || base + encodeURIComponent(f.file)) === want;   // QE nit
+      pre.onload = () => { if (keepZoom && still()) img.src = want; };
+      pre.onerror = () => { if (still()) img.src = want; };
       pre.src = want;
     } else img.src = src;
     caption.textContent = (at + 1) + " of " + frames.length + " · " + (f.caption ||

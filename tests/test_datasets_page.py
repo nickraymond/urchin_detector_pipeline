@@ -11,7 +11,7 @@ from tests.test_review_page import labeled
 def test_freeze_from_the_page_on_a_real_export(tmp_path):
     client, folder = labeled(tmp_path)
     page = client.get("/p/p/datasets").text
-    assert "No export yet" in page and "No dataset yet" in page
+    assert "No dataset made yet" in page and "No dataset yet" in page
     assert 'href="/p/p/datasets"' in client.get("/p/p").text
     r = client.post("/p/p/datasets/freeze", data={}, follow_redirects=False)
     assert r.status_code == 303 and "No+export+yet" in r.headers["location"]
@@ -37,10 +37,32 @@ def test_freeze_from_the_page_on_a_real_export(tmp_path):
     assert "Freeze a dataset version" in client.get("/jobs").text
     # the same export again: the job says so and no version 2 appears
     client.post("/p/p/datasets/freeze", data={})
-    assert wait_for(lambda: "nothing changed since version 1" in client.get("/p/p/datasets").text, 60)
+    assert wait_for(lambda: "nothing changed since version 1" in client.get("/jobs").text, 60)
     assert not (folder / "datasets" / "v2").exists()
     # a name that is too long is refused before any job
     r = client.post("/p/p/datasets/freeze", data={"version_name": "x" * 81}, follow_redirects=False)
+    assert "too+long" in r.headers["location"]
+
+
+def test_create_dataset_exports_and_freezes_in_one_step(tmp_path):
+    """Nick, 2026-12-08 5:19 PM ("if I want to export I want to freeze for this tool"): one Create dataset button; one
+    job exports and, when the checks pass, freezes the next dataset with its ID. Refused with no accepted frame."""
+    client, folder = labeled(tmp_path)
+    page = client.get("/p/p/datasets").text
+    assert ">Create dataset</button>" in page and 'action="/p/p/datasets/create"' in page
+    assert "Freeze a version" not in page and "/export/start" not in page
+    r = client.post("/p/p/datasets/create", data={}, follow_redirects=False)
+    assert "No+accepted+frames" in r.headers["location"]
+    accept_all(client)
+    r = client.post("/p/p/datasets/create", data={"version_name": "one step"}, follow_redirects=False)
+    assert r.headers["location"] == "/p/p/datasets#create"
+    assert wait_for(lambda: "<strong>Dataset 001</strong></td><td>one step</td>" in client.get("/p/p/datasets").text, 60)
+    assert wait_for(lambda: "Dataset 001 created: 2 frames" in client.get("/p/p/datasets").text, 60)
+    assert (folder / "export" / "summary.json").is_file() and (folder / "datasets" / "v1" / "manifest.json").is_file()
+    client.post("/p/p/datasets/create", data={})
+    assert wait_for(lambda: "nothing changed since Dataset 001" in client.get("/p/p/datasets").text, 60)
+    assert not (folder / "datasets" / "v2").exists()
+    r = client.post("/p/p/datasets/create", data={"version_name": "x" * 81}, follow_redirects=False)
     assert "too+long" in r.headers["location"]
 
 

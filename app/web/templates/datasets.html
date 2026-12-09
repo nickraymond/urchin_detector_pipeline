@@ -9,7 +9,7 @@
 {# Nick, 2026-12-08: the frozen datasets first, one row each: ID, Name, Date, what it holds, the classes it can train
    (their Classes page colours), frames per split; the per-class detail under the row #}
 <h2>Datasets</h2>
-{% if not versions %}<p>No dataset yet: Export, then Freeze, below.</p>{% else %}
+{% if not versions %}<p>No dataset yet: press Create dataset below.</p>{% else %}
 <table class="data datasets" id="datasets">
   <thead><tr><th>ID</th><th>Name</th><th>Date</th><th>Holds</th><th class="num">Videos</th><th>Classes</th>{% for sp in splits %}<th class="num">{{ sp | capitalize }}</th>{% endfor %}</tr></thead>
   {% for v in versions %}<tbody class="ds" id="v{{ v.number }}">
@@ -51,14 +51,14 @@
 {% if w.unseen %}<section class="problem zero-objects"><p><b>Training would see 0 objects of {{ w.unseen | join(", ") }}</b>:
   they are labeled, but no training frame is marked "fully checked" for them. On the
   <a href="/p/{{ info.name }}/labels">Review page</a>, tick "fully checked" for these classes on the frames you
-  reviewed, then Export and freeze a new version.</p></section>{% endif %}
+  reviewed, then Create dataset again.</p></section>{% endif %}
 {% if not w.frames.train.used and w.frames.train.boxes_only %}<section class="problem no-full-frames"><p><b>No training frame has every class picked above fully checked</b>
   ({{ w.frames.train.boxes_only }} have only some of them). A run of these classes trains on labeled boxes only: no frame teaches it
   "no object", so the detector may fire everywhere. Tick "fully checked" for the classes you reviewed on the
-  <a href="/p/{{ info.name }}/labels">Review page</a>, then Export and freeze a new version.</p></section>{% endif %}
+  <a href="/p/{{ info.name }}/labels">Review page</a>, then Create dataset again.</p></section>{% endif %}
 {% if w.frames.train.used and not w.frames.valid.used %}<section class="problem no-valid-frames"><p><b>No validation frame has every class picked above fully checked.</b>
   A run of these classes is refused: it could not be checked while it trains. Pick only the classes that are fully checked, or tick
-  "fully checked" for the others on the <a href="/p/{{ info.name }}/labels">Review page</a>, then Export and freeze a new version.</p></section>{% endif %}
+  "fully checked" for the others on the <a href="/p/{{ info.name }}/labels">Review page</a>, then Create dataset again.</p></section>{% endif %}
 <table class="data counts training-view">
   <thead><tr><th>Class</th>{% for s in splits %}<th>{{ s }}: objects (frames)</th>{% endfor %}<th>Total</th><th>Target {{ w.target[0] }}–{{ w.target[1] }}</th><th>Skipped: not fully checked</th></tr></thead>
   <tbody>
@@ -87,17 +87,33 @@
   </tbody>{% endfor %}
 </table>{% endif %}
 
-<h2>New dataset</h2>
-<h3 class="step" id="export"><b>1</b> Export</h3>
-<div class="band rg-band" id="export-top"><div class="rg-row1">
-  <form method="post" action="/p/{{ info.name }}/export/start" class="run"><button class="primary" data-job-lock="queued running pausing"{% if not accepted %} disabled data-off-anyway{% endif %}{% if export_job.active %} disabled{% endif %}>Export</button>
-    <span class="est"><b>{{ accepted }}</b> accepted frames · from the videos checked on <a href="/p/{{ info.name }}/owl">Media Ingest</a></span></form>
+<h2 id="create">New dataset</h2>
+{# Nick, 2026-12-08 5:19 PM ("if I want to export I want to freeze for this tool"): one Create dataset button exports
+   the accepted frames and freezes them as the next dataset, with its ID, in one job #}
+<form method="post" action="/p/{{ info.name }}/datasets/create" id="create-form">
+<div class="band rg-band" id="ds-top"><div class="rg-row1">
+  <div class="run"><button class="primary" data-job-lock="queued running pausing"{% if not accepted %} disabled data-off-anyway{% endif %}{% if export_job.active or job.active %} disabled{% endif %}>Create dataset</button>
+    <span class="est"><b>{{ accepted }}</b> accepted frames · from the videos checked on <a href="/p/{{ info.name }}/owl">Media Ingest</a></span></div>
 </div>
+<p class="rg-filters"><span class="lbl">Name</span> <input name="version_name" maxlength="{{ name_max }}" size="40" placeholder="optional"></p>
 <p class="rg-filters">{% if report %}<span class="lbl">Last export</span> {{ report.at | replace('T', ' ') }} ·
   {% if report.ok %}<span class="pass">PASS</span>{% else %}<span class="fail">FAIL</span>{% endif %} · {{ report.frames }} frames · {{ report.objects }} objects
-  {% else %}No export yet.{% endif %}</p>
+  {% else %}No dataset made yet.{% endif %}</p>
 </div>
-<div data-live="/p/{{ info.name }}/live/export?back={{ ('/p/' ~ info.name ~ '/datasets#export') | urlencode }}" data-reload-on="done error cancelled">{{ job_panel(export_job, "/p/" ~ info.name ~ "/datasets#export") }}</div>
+<h3 id="outside">Outside data</h3>
+{% if outside %}<table class="data" id="outside-sources">
+  <thead><tr><th>Add</th><th>Source</th><th>Licence</th><th class="num">Images</th><th class="num">Boxes</th></tr></thead><tbody>
+  {% for o in outside %}<tr>
+    <td><input type="checkbox" name="outside_keys" value="{{ o.key }}" aria-label="Add {{ o.name }}" checked></td>
+    <td title="{{ o.verdict }}. {{ o.licence_source }}.{% if o.note %} {{ o.note }}{% endif %}">{{ o.name }}</td>
+    <td>{{ o.licence }}</td>
+    <td class="num">{% if o.recorded %}{{ "{:,}".format(o.recorded.images) }}{% endif %}</td><td class="num">{% if o.recorded %}{{ "{:,}".format(o.recorded.boxes) }}{% endif %}</td></tr>{% endfor %}
+</tbody></table>{% else %}<p class="hint" id="no-outside">No outside source found in the folder.</p>{% endif %}
+<p class="rg-filters"><button type="submit" class="small" formaction="/p/{{ info.name }}/datasets/outside-folder" formmethod="post" formnovalidate title="{{ outside_dir }}">Open outside data folder</button>
+  <span class="hint">Detector pre-training only; never the test split.</span></p>
+</form>
+<div data-live="/p/{{ info.name }}/live/export?back={{ ('/p/' ~ info.name ~ '/datasets#create') | urlencode }}" data-reload-on="done error cancelled">{{ job_panel(export_job, "/p/" ~ info.name ~ "/datasets#create") }}</div>
+{% if job.active %}<div data-live="/p/{{ info.name }}/live/freeze?back={{ ('/p/' ~ info.name ~ '/datasets') | urlencode }}" data-reload-on="done error cancelled">{{ job_panel(job, "/p/" ~ info.name ~ "/datasets") }}</div>{% endif %}
 {% if report %}
 {% if report.failed %}<p class="problem">These checks failed, so <code>export/</code> was <b>not</b> replaced. The
   failed export is kept beside it to look at.</p>{% endif %}
@@ -126,27 +142,6 @@
 </table>
 </details>
 {% endif %}
-<h3 class="step" id="freeze-step"><b>2</b> Freeze a version</h3>
-<form method="post" action="/p/{{ info.name }}/datasets/freeze" id="freeze">
-<div class="band rg-band" id="ds-top"><div class="rg-row1">
-  <div class="run"><button class="primary" data-job-lock="queued running pausing"{% if not export %} disabled data-off-anyway{% endif %}{% if job.active %} disabled{% endif %}>Freeze a version</button>
-    <span class="est">{% if export %}export {{ export.at | replace('T', ' ') }} · {{ export.frames }} frames · {{ export.objects }} objects{% else %}{{ why_not }}{% endif %}</span></div>
-</div>
-<p class="rg-filters"><span class="lbl">Name</span> <input name="version_name" maxlength="{{ name_max }}" size="40" placeholder="optional"></p>
-</div>
-<h3 id="outside">Outside data</h3>
-{% if outside %}<table class="data" id="outside-sources">
-  <thead><tr><th>Add</th><th>Source</th><th>Licence</th><th class="num">Images</th><th class="num">Boxes</th></tr></thead><tbody>
-  {% for o in outside %}<tr>
-    <td><input type="checkbox" name="outside_keys" value="{{ o.key }}" aria-label="Add {{ o.name }}" checked></td>
-    <td title="{{ o.verdict }}. {{ o.licence_source }}.{% if o.note %} {{ o.note }}{% endif %}">{{ o.name }}</td>
-    <td>{{ o.licence }}</td>
-    <td class="num">{% if o.recorded %}{{ "{:,}".format(o.recorded.images) }}{% endif %}</td><td class="num">{% if o.recorded %}{{ "{:,}".format(o.recorded.boxes) }}{% endif %}</td></tr>{% endfor %}
-</tbody></table>{% else %}<p class="hint" id="no-outside">No outside source found in the folder.</p>{% endif %}
-<p class="rg-filters"><button type="submit" class="small" formaction="/p/{{ info.name }}/datasets/outside-folder" formmethod="post" formnovalidate title="{{ outside_dir }}">Open outside data folder</button>
-  <span class="hint">Detector pre-training only; never the test split.</span></p>
-</form>
-<div data-live="/p/{{ info.name }}/live/freeze?back={{ ('/p/' ~ info.name ~ '/datasets') | urlencode }}" data-reload-on="done error cancelled">{{ job_panel(job, "/p/" ~ info.name ~ "/datasets") }}</div>
 
 <script src="{{ static('live.js') }}"></script>
 {% endblock %}

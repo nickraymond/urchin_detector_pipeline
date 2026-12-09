@@ -15,6 +15,9 @@
   </form>
   {% if plan and plan.frames and not plan.estimate_s and not job.active %}{# D125m: timing is a short run, named so #}
   <form method="post" action="/p/{{ info.name }}/labeling/estimate" class="run"><button data-job-lock="queued running pausing scheduled" {% if job.state == "scheduled" %}disabled{% endif %} title="Labels 5 frames to time the run; their results are kept">Time 5 frames</button></form>{% endif %}
+  {# Nick, 2026-12-08 5:21 PM: Review at the top right, seen first; solid = things to review, light = run first #}
+  <div class="run review-top" id="sam-review"><a class="button primary{% if not labeled.total %} off{% endif %}" href="/p/{{ info.name }}/labels">Review</a>
+    <span class="est">{% if labeled.total %}{{ labeled.total }} of {{ labeled.kept }} frames labeled{% if to_check %} · <span id="sam-to-check">{{ to_check }} mask{{ "s" if to_check != 1 }} to check</span>{% endif %}{% else %}run SAM first{% endif %}</span></div>
 </div>
 <form method="post" action="/p/{{ info.name }}/labeling/sources" class="rg-filters" id="sources">
   <span class="lbl">Prompts</span>
@@ -35,8 +38,6 @@
       {% if plan %}<tfoot><tr><td></td><td>Frames with work</td><td>{{ plan.frames }} of {{ plan.total }}</td></tr></tfoot>{% endif %}
     </table>
   </form>
-<div class="band end"><div class="run row" id="sam-review"><a class="button primary{% if not labeled.total %} off{% endif %}" href="/p/{{ info.name }}/labels">Review</a>
-  <span class="est">{% if labeled.total %}{{ labeled.total }} of {{ labeled.kept }} frames labeled{% if to_check %} · <span id="sam-to-check">{{ to_check }} mask{{ "s" if to_check != 1 }} to check</span>{% endif %}{% else %}run SAM first{% endif %}</span></div></div>
 {% if note %}<p class="totals">{{ note }}</p>{% endif %}
 
 <h2 id="run">Time</h2>

@@ -18,7 +18,7 @@ def accept_all(client, n=2):
 def test_export_page_runs_the_job_and_shows_the_checks(tmp_path):
     client, folder = labeled(tmp_path)
     page = client.get("/p/p/export").text
-    assert "No export yet." in page and "<b>0</b> accepted frames" in page
+    assert "No dataset made yet." in page and "<b>0</b> accepted frames" in page
     r = client.post("/p/p/export/start", follow_redirects=False)
     assert r.status_code == 303 and "No+accepted+frames" in r.headers["location"]
     accept_all(client)
@@ -31,9 +31,9 @@ def test_export_page_runs_the_job_and_shows_the_checks(tmp_path):
     assert (folder / "export" / "summary.json").is_file()
     assert 'href="/p/p/datasets"' in client.get("/p/p/labels").text and 'href="/p/p/export"' not in client.get("/p/p/labels").text
     r = client.get("/p/p/export", follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/p/p/datasets#export"
+    assert r.status_code == 303 and r.headers["location"] == "/p/p/datasets#create"
     jobs = client.get("/jobs").text
-    assert "Export" in jobs
+    assert "Create dataset" in jobs
 
 
 def test_a_failed_export_newer_than_the_good_one_is_reported(tmp_path):

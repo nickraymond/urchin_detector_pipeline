@@ -120,7 +120,7 @@
     undo() { if (undo.length) { ({items, thr} = JSON.parse(undo.pop())); sel = -1; gap = -1; draw(); } },
     add() { boxMode(!window.viewerBoxMode); },
     show(on) { show = on; draw(); },
-    score(v) { thr = v; draw(); },   // a drag is one undo step (the pointerdown below)
+    score(v) { thr = v; gap = -1; draw(); },   // a drag is one undo step (the pointerdown below); a new score drops the place (QE nit)
     zoom() { closeup(); },
   });
   $("rv-thr").addEventListener("pointerdown", snap);
