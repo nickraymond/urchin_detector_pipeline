@@ -19,7 +19,7 @@ what broke, what's next.*
 
 ## 2026-12-09 — S12 — Queue several SAM boxes on a frame, one run (D147)
 **Branch:** claude/project-thread-ica2j5 (on sprint/12-ui-review-2)
-**Done:** add mode stays on and queues boxes and clicks on the frame (dashed, numbered, class colour); Run SAM · N (Enter) sends them as one sam_add job, SAM loads once, masks appear as each is saved; X drops the last, Esc all; the viewer holds the frame while any are queued. Old one-prompt jobs still run.
+**Done:** add mode stays on and queues boxes and clicks on the frame (dashed, numbered, class colour); Run SAM · N (Enter) sends them as one sam_add job, SAM loads once, masks appear as each is saved; click one + Delete drops it (else the last), Esc all; the viewer holds the frame while any are queued. Old one-prompt jobs still run.
 **Broke/surprised us:** the Add section sits below the panel's fold on a laptop screen, so Run SAM went to the footer in Accept's place.
 **Next:** Nick tries it on the review copy; a cost line for Run SAM once click/box timings exist.
 

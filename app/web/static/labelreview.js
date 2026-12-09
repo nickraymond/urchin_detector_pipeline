@@ -240,8 +240,8 @@
   });
   // Add missed objects (bite 5b, D46; Nick 2026-12-09: queue several, then one run). In add mode each click or dragged
   // box joins this frame's queue (dashed, its class's colour); Run SAM (Enter) sends them all as one job, so SAM loads
-  // once. X drops the last one, Esc drops them all. The viewer stays on this frame while any are queued.
-  let adding = false;
+  // once. A click on a queued one selects it and X / Delete drops it (else the last one); Esc drops them all. The viewer stays on this frame while any are queued.
+  let adding = false, qsel = -1;   // qsel: the queued box or click selected (-1: none)
   const qsvg = $("rv-queue");
   function placeQueue() {   // the SVG covers the picture exactly, wherever viewer.js put it
     const r = img.getBoundingClientRect(), v = viewer.getBoundingClientRect();
@@ -254,14 +254,14 @@
     const W = img.naturalWidth || 1, H = img.naturalHeight || 1;
     qsvg.setAttribute("viewBox", "0 0 " + W + " " + H);
     qsvg.innerHTML = queue.map((q, k) => {
-      const c = colourOf(q.class_id), n = k + 1;
+      const c = colourOf(q.class_id), n = k + 1, sw = k === qsel ? 4 : 2;
       if (q.point) {
         const [x, y] = q.point;
-        return `<circle cx="${x}" cy="${y}" r="6" fill="none" stroke="${c}" stroke-width="2" vector-effect="non-scaling-stroke"/>` +
+        return `<circle cx="${x}" cy="${y}" r="6" fill="none" stroke="${c}" stroke-width="${sw}" vector-effect="non-scaling-stroke"/>` +
           `<text x="${x + 8}" y="${y - 8}" fill="${c}" font-size="${W / 60}" font-family="monospace">${n}</text>`;
       }
       const [x0, y0, x1, y1] = q.box;
-      return `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="none" stroke="${c}" stroke-width="2" ` +
+      return `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="${k === qsel ? "rgba(255,255,255,.15)" : "none"}" stroke="${c}" stroke-width="${sw}" ` +
         `stroke-dasharray="6 4" vector-effect="non-scaling-stroke"/>` +
         `<text x="${x0}" y="${y0 - 4}" fill="${c}" font-size="${W / 60}" font-family="monospace">${n}</text>`;
     }).join("");
@@ -277,6 +277,7 @@
     adding = on;
     window.viewerBoxMode = on;
     if (!on) queue = [];
+    qsel = -1;
     $("rv-add").classList.toggle("on", on);
     $("rv-add").innerHTML = on ? "Click or drag · Esc cancels" : "+ Object <kbd>A</kbd>";
     drawQueue();
@@ -286,7 +287,17 @@
     msg("Run SAM or Esc first: " + queue.length + " queued.");
     return true;
   };
+  function queuedAt(x, y) {   // the newest queued box around (x, y), or click within 12 screen px
+    const tol = 12 * img.naturalWidth / (img.getBoundingClientRect().width || 1);
+    for (let k = queue.length - 1; k >= 0; k--) {
+      const q = queue[k];
+      if (q.box ? x >= q.box[0] && x <= q.box[2] && y >= q.box[1] && y <= q.box[3]
+                : Math.hypot(x - q.point[0], y - q.point[1]) <= tol) return k;
+    }
+    return -1;
+  }
   function enqueue(q) {
+    qsel = -1;
     q.class_id = Number($("rv-add-class").value);
     queue.push(q);
     drawQueue();
@@ -334,14 +345,22 @@
     if (e.target instanceof Element && e.target.closest("input:not([type=range]), select, textarea")) return;
     if (e.key === "Escape") setAdding(false);
     else if (e.key === "Enter" && queue.length) runQueue();
-    else if (["x", "X", "Delete", "Backspace"].includes(e.key) && queue.length) { queue.pop(); drawQueue(); }
+    else if (["x", "X", "Delete", "Backspace"].includes(e.key) && queue.length) {
+      queue.splice(qsel >= 0 ? qsel : queue.length - 1, 1);
+      qsel = -1;
+      drawQueue();
+    }
     else return;
     e.stopImmediatePropagation(); e.preventDefault();
   }, true);
 
   window.viewerPick = (x, y, i) => {
     if (!view || i !== at || !img.naturalWidth) return false;
-    if (adding) { enqueue({point: [x, y]}); return true; }
+    if (adding) {
+      const k = queuedAt(x, y);
+      if (k >= 0) { qsel = qsel === k ? -1 : k; drawQueue(); } else enqueue({point: [x, y]});
+      return true;
+    }
     const fx = Math.floor(x * view.width / img.naturalWidth), fy = Math.floor(y * view.height / img.naturalHeight);
     fetch(data.project + "/at/" + encodeURIComponent(frames[at].file) + "?x=" + fx + "&y=" + fy + "&min=" + thr +
           "&hide=" + [...off].join(","), {cache: "no-store"})
