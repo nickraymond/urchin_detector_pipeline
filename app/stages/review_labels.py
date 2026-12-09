@@ -26,7 +26,7 @@ WIDTH = label.LARGE_WIDTH        # the viewer's picture; smaller frames stay as 
 def frame_list(folder: Path, conn) -> list[dict]:
     """Kept frames with SAM results, in name order: {file, accepted}."""
     out = []
-    for f in label.frames_to_label(conn):
+    for f in label.frames_to_label(conn, folder):
         if results.raw_path(folder, f).is_file():
             out.append({"file": f, "accepted": state.frame_state(conn, f)["accepted"]})
     return out

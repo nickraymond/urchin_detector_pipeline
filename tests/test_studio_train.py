@@ -199,8 +199,8 @@ def test_the_page_syncs_step_3_on_load_and_says_from_scratch(page):
 
 
 def test_train_new_ticks_every_class_with_labels_whatever_its_name(tmp_path):
-    """D145 ee (walk-through 2026-12-08): step 3 ticks every class that has labels to learn from, not a list of
-    Reef Check names: a class of Nick's own ("boat") is ticked too."""
+    """D145 ee (walk-through 2026-12-08): a set without urchin types ticks every class that has labels to learn
+    from: a class of Nick's own ("boat") is ticked too. With urchin types the Reef Check defaults stand."""
     from app.datasets import versions
     from tests.dataset_fixtures import dive, fake_export
     fake_export(tmp_path, dive("reef", 1, 8, stars=2) + dive("cove", 2, 3) + dive("wall", 3, 2))
@@ -210,7 +210,13 @@ def test_train_new_ticks_every_class_with_labels_whatever_its_name(tmp_path):
     for c in m["classes"]:
         if c["id"] == 3:
             c["name"] = "boat"
+        elif c["kind"] == "object" and "urchin" in c["name"]:
+            c["name"] = "urchin"
     mf.write_text(json.dumps(m))
     (s,) = [x for x in studio_train.sets(tmp_path) if not x["outside"]]
     assert {c["name"] for c in s["classes"]} >= {"boat"}
     assert s["default"] == [c["id"] for c in s["classes"]] and 3 in s["default"]
+    from app.studio.train import default_classes
+    full = {"classes": [{"id": 1, "name": "purple urchin", "kind": "object"}, {"id": 3, "name": "sea star", "kind": "object"},
+                        {"id": 21, "name": "fish", "kind": "object"}]}
+    assert default_classes(full, [{"id": 1}, {"id": 3}, {"id": 21}]) == [1, 3]      # urchin types: D143, fish not

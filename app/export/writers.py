@@ -137,9 +137,11 @@ def build(folder: Path, conn, class_list: list[dict], out: Path,
           progress: Callable[[int, int, str], None] | None = None) -> dict:
     """Write every output into `out` (an empty folder). Returns a summary for the page."""
     by_id = {c["id"]: c for c in class_list}
-    use = used_videos(folder, conn)
-    # an accepted frame of an unchecked video stays out; a still (no video) is always in
-    frames = [f for f in accepted_frames(conn) if use is None or f["timestamp_ms"] is None or f["source"] in use]
+    from app.stages.label import in_use
+    ok = in_use(folder, conn)
+    # an accepted frame of an unchecked video stays out, and of an OWL-screened video only its OWL frames (the frames
+    # Label shows); a still (no video) is always in
+    frames = [f for f in accepted_frames(conn) if ok is None or f["timestamp_ms"] is None or ok(f["file"], f["source"])]
     if not frames:
         raise ExportError("No accepted frame from the videos checked on Media Ingest: check a video there, or "
                           "accept its frames on Label.")

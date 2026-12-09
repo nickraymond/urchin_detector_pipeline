@@ -233,7 +233,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             row["classes"] = len(review_classes(info) or [])
             conn = db.connect(info["folder"] / "state.sqlite")
             try:
-                files = label.frames_to_label(conn)
+                files = label.frames_to_label(conn, info["folder"])
                 row.update(videos=len(ingest.added(conn)), frames=len(files),
                            labeled=len(label.labeled_frames(info["folder"], files)))
             finally:
@@ -1471,7 +1471,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                               f" · {f['seconds']} s" if f["seconds"] else ""),
                           "counts": {k: c["masks"] for k, c in f["counts"].items()}}
                          for f in shown if not f["problem"]]
-        files = label.frames_to_label(conn)
+        files = label.frames_to_label(conn, info["folder"])
         estimate = label.read_estimate(info["folder"])
         try:
             plan = (label.run_plan(info["folder"], files, sam_results.active_units(info["folder"], units), data["settings"], prev,
@@ -1492,7 +1492,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             "n_label": len(files),
             "labeled": labeled_view(info, conn, n_labeled),
             # handoff item: Review's line says how many masks are left to check (to_check_total)
-            "to_check": review_labels.to_check_total(info["folder"], conn, label.frames_to_label(conn),
+            "to_check": review_labels.to_check_total(info["folder"], conn, label.frames_to_label(conn, info["folder"]),
                                                      data["classes"]) if data else 0,
             "next_id": max(ids) + 1, "untagged": classes.UNTAGGED_COLOUR,
             "kept": review.summary(conn), "refused": text is not None,
@@ -1571,12 +1571,12 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
     def export_context(cfg, info, conn) -> dict:
         """What the Dataset page's Export step shows (Nick, 2026-12-08: Export and Dataset are one page)."""
         from app.export import writers as export_writers
-        try:   # Nick, 2026-12-08: the export takes the accepted frames of the videos checked on Media Ingest
-            use = export_writers.used_videos(info["folder"], conn)
+        try:   # Nick, 2026-12-08: the export takes the accepted frames in use (label.in_use), as Label shows them
+            ok = label.in_use(info["folder"], conn)
         except screen_files.Unreadable:
-            use = None
+            ok = None
         acc = sum(1 for f in export_writers.accepted_frames(conn)
-                  if use is None or f["timestamp_ms"] is None or f["source"] in use)
+                  if ok is None or f["timestamp_ms"] is None or ok(f["file"], f["source"]))
         return {"accepted": acc, "export_job": job_view(jobctl(cfg).latest("export", str(info["folder"]))),
                 "report": export_report(info["folder"])}
 
@@ -1796,7 +1796,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         """Queue a SAM Preview or Run on the job module; returns a note if it was refused.
         An older paused or interrupted SAM job of this project is cancelled first: the new
         job skips whatever that one finished (D33)."""
-        files = label.frames_to_label(conn)
+        files = label.frames_to_label(conn, info["folder"])
         try:
             classes.ensure(info["folder"])
         except classes.ClassesError:
@@ -1906,7 +1906,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         """The "Labeled so far" grid's data: newest first, n tiles, with counts per run unit.
         sig changes whenever a results file is written; when it equals `since` only
         {"sig", "same"} is sent, so polling costs a directory listing."""
-        files = label.frames_to_label(conn)
+        files = label.frames_to_label(conn, info["folder"])
         have = label.labeled_frames(info["folder"], files)
         sig = f"{len(have)}-{max((t for _, t in have), default=0)}-{n}"
         if since == sig:

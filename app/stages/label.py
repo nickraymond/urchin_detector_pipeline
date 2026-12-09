@@ -32,11 +32,39 @@ class LabelError(RuntimeError):
     """The SAM run failed; the message says why and points at the log."""
 
 
-def frames_to_label(conn: sqlite3.Connection) -> list[str]:
-    """Kept frames (also kept by hand), in name order."""
+def in_use(folder, conn: sqlite3.Connection):
+    """Which frames the project works on now (Nick, 2026-12-08 4:00 PM: "i have approved 20 frames from owl, but sam
+    shows 2k?"): a function file, video -> bool. A still (no video) is in; a frame of a video unticked on Media
+    Ingest is out; a ticked video that OWL has screened gives only the frames made from its OWL stills (a still
+    dropped on Review already rejected its frame), so older Extract frames of it wait aside, never deleted; a ticked
+    video OWL never screened gives all its frames. None when the project has no video."""
+    from app.export.writers import used_videos
+    from app.screen import index as screen_index
+    use = used_videos(folder, conn)
+    if use is None:
+        return None
+    owl: dict[str, set[str] | None] = {}
+    for path, code in conn.execute("SELECT path, path_code FROM videos").fetchall():
+        if path in use:
+            stills = screen_index.read_stills(folder, code)
+            owl[path] = {extract.frame_name(path, code, s["t"]) for s in stills} if stills else None
+
+    def ok(file: str, video: str | None) -> bool:
+        if not video:
+            return True
+        if video not in owl:
+            return False
+        return owl[video] is None or file in owl[video]
+    return ok
+
+
+def frames_to_label(conn: sqlite3.Connection, folder=None) -> list[str]:
+    """Kept frames (also kept by hand), in name order; with the project folder, only those in use (see in_use), the
+    rule Export uses too."""
     marks = ",".join("?" * len(LABELED))
-    return [r[0] for r in conn.execute(
-        f"SELECT file FROM frames WHERE status IN ({marks}) ORDER BY file", LABELED)]
+    rows = conn.execute(f"SELECT file, video FROM frames WHERE status IN ({marks}) ORDER BY file", LABELED).fetchall()
+    ok = in_use(folder, conn) if folder is not None else None
+    return [r[0] for r in rows if ok is None or ok(r[0], r[1])]
 
 
 def device() -> str:

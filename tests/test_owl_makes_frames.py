@@ -68,6 +68,25 @@ def test_run_owl_adds_a_batch_beside_clip_and_filtered_frames(tmp_path, monkeypa
     got = frames(folder)
     assert got.get("kept", 0) > 1 and "unplanned" not in got and got.get("dropped_blur") == 1, got
     assert " new" in status(client)["job"].get("message", "")
+    # Nick 4:00 PM, "i have approved 20 frames from owl, but sam shows 2k?": Label (and Export) work on the OWL
+    # frames of a ticked, screened video only; the older clip frame waits aside, untouched
+    from app import db
+    from app.stages import label
+    conn = db.connect(folder / "state.sqlite")
+    try:
+        on = label.frames_to_label(conn, folder)
+        assert on and "clip_000000_5678.jpg" not in on and "clip_000000_5678.jpg" in label.frames_to_label(conn)
+        assert len(on) == got["kept"] - 1
+    finally:
+        conn.close()
+    page = client.get("/p/p/labeling").text
+    assert f"{len(on)} frames" in page
+    client.post("/p/p/owl/include", data={})                                  # untick the video: nothing to label
+    conn = db.connect(folder / "state.sqlite")
+    try:
+        assert label.frames_to_label(conn, folder) == []
+    finally:
+        conn.close()
 
 
 def test_foreign_frames_counts_clip_and_filtered_frames(tmp_path, monkeypatch):
