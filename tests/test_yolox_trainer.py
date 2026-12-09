@@ -394,12 +394,12 @@ def test_recipes_for_outside_data_and_pretrained_starts():
         train_job.build_recipe("yolox-nano-conv", {"data": "outside"}, {**manifest, "outside": []}, [1], scratch)
     with pytest.raises(ValueError, match="Train on"):
         train_job.build_recipe("yolox-nano-conv", {"data": "the moon"}, manifest, [1], scratch)
-    # YOLOX may now start from a model pre-trained here; published weights stay refused
+    # YOLOX may now start from a model pre-trained here or from published weights (D147); RF-DETR from scratch only
     _, rec = train_job.build_recipe("yolox-nano-conv", {}, manifest, [1],
                                     {"kind": "pretrained", "model": "m1-x", "licences": ["CC-BY-4.0"]})
     assert rec["train"]["start"]["model"] == "m1-x"
     with pytest.raises(ValueError, match="can only start from scratch for now"):
-        train_job.build_recipe("yolox-nano-conv", {}, manifest, [1], {"kind": "published"})
+        train_job.build_recipe("rfdetr-nano", {}, manifest, [1], {"kind": "published"})
 
 
 def test_a_run_on_outside_data_and_a_run_that_starts_from_it(run, tmp_path, monkeypatch):
@@ -497,8 +497,8 @@ def test_a_run_on_outside_data_and_a_run_that_starts_from_it(run, tmp_path, monk
     other, _ = run("b")
     with pytest.raises(RuntimeError, match="starting model's weights are missing"):
         trainer(other, gone).load()
-    with pytest.raises(RuntimeError, match="cannot start from published weights"):
-        trainer(other, {**recipe, "train": {**recipe["train"], "start": {"kind": "published"}}})
+    with pytest.raises(RuntimeError, match="cannot start from magic weights"):
+        trainer(other, {**recipe, "train": {**recipe["train"], "start": {"kind": "magic"}}})
 
 
 def test_estimate_times_steps_and_validation_and_saves_nothing(run):
@@ -586,3 +586,39 @@ def test_validation_every_n_epochs_and_the_last_and_best_only_from_validated(run
     t.save(2, 0)
     import torch
     assert torch.load(mdir / "checkpoints" / "best.pt", weights_only=True)["epoch"] == 2
+
+
+def test_a_run_that_starts_from_published_weights(run, tmp_path, monkeypatch):
+    """D147: published YOLOX weights (COCO, 80 classes) go into every tensor of the same name and shape except the
+    score layer; the file must be in the data folder's weights/published/ and match its sha256; all of it is recorded."""
+    import hashlib
+    import torch
+    from app.train import starting
+    coco = ydef.build_model(ydef.arch("nano", 96, [f"c{i}" for i in range(80)])).state_dict()
+    f = tmp_path / "weights" / "published" / "fake_nano.pth"
+    f.parent.mkdir(parents=True)
+    torch.save({"model": coco, "start_epoch": 300}, f)
+    sha = hashlib.sha256(f.read_bytes()).hexdigest()
+    monkeypatch.setitem(starting.PUBLISHED, "fake-nano-coco", {
+        **starting.PUBLISHED["yolox-nano-coco"], "file": "fake_nano.pth", "sha256": sha, "bytes": f.stat().st_size})
+    mdir, recipe = run("projects/p")                     # data folder = tmp_path, as in the app's layout
+    start = starting.record({"kind": "published", "model": "fake-nano-coco"})
+    pub = {**recipe, "train": {**recipe["train"], "start": start}}
+    t = trainer(mdir, pub)
+    t.load()
+    got = t.describe()["start_loaded"]
+    assert got["kind"] == "published" and got["name"] == "fake-nano-coco" and got["sha256"] == sha
+    assert got["tensors_fresh"] == 6 and all(k.startswith("head.cls_preds.") for k in got["fresh"])
+    mine = t.model.state_dict()
+    assert torch.equal(mine["backbone.backbone.stem.conv.weight"], coco["backbone.backbone.stem.conv.weight"])
+    assert mine["head.cls_preds.0.weight"].shape[0] == 2
+    # a file that is not the one listed, a missing file and another size stop the run before any work
+    f.write_bytes(b"not weights")
+    with pytest.raises(RuntimeError, match="is not the file listed"):
+        trainer(mdir, pub)
+    f.unlink()
+    with pytest.raises(RuntimeError, match="not in the data folder"):
+        trainer(mdir, pub)
+    tiny = {**recipe, "train": {**recipe["train"], "start": starting.record({"kind": "published", "model": "yolox-tiny-coco"})}}
+    with pytest.raises(RuntimeError, match="are tiny weights; this run is nano"):
+        trainer(mdir, tiny)

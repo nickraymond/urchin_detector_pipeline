@@ -177,8 +177,12 @@ def test_page_without_the_setting_says_how_to_set_it(tmp_path):
 def test_starting_weights_are_a_checked_recorded_choice():
     from app.train import starting
     assert starting.record(None) == {"kind": "scratch", "licences": []}
-    with pytest.raises(starting.StartError, match="No published weights are offered"):
+    with pytest.raises(starting.StartError, match="No published weights named"):
         starting.record({"kind": "published", "name": "yolox_nano.pth"})
+    # D147: YOLOX's COCO weights, on Nick's word; the record says what is known of their licence and pins the file
+    coco = starting.record({"kind": "published", "model": "yolox-nano-coco"})
+    assert coco["kind"] == "published" and coco["size"] == "nano" and coco["file"] == "yolox_nano.pth"
+    assert "no licence stated" in coco["licences"][0] and len(coco["sha256"]) == 64
     models = {"m1": {"outside": [{"key": "urchinbot"}], "start": {"kind": "scratch"}},
               "m2": {"outside": [{"key": "duo"}]}, "m3": {"outside": []}, "other/m3": {"outside": []},
               "m4": {"outside": [{"key": "urchinbot"}],
@@ -201,7 +205,7 @@ def test_starting_weights_are_a_checked_recorded_choice():
             starting.record({"kind": "pretrained", "model": mid}, models)
     with pytest.raises(starting.StartError, match="Unknown starting weights"):
         starting.record({"kind": "magic"})
-    assert not starting.PUBLISHED and len(starting.NOT_OFFERED) == 2
+    assert set(starting.PUBLISHED) == {"yolox-nano-coco", "yolox-tiny-coco"} and len(starting.NOT_OFFERED) == 1   # D147
 
 
 def test_d122_a_pretrained_start_may_name_a_model_of_another_project():

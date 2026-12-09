@@ -103,7 +103,7 @@ for _size, _note in (("nano", "smallest; 10.6 ms on the N6 and 26.4 ms on the AE
         "presets": ["standard + blur + haze", "standard", "none"],
         "defaults": {"epochs": 120, "input": 256, "augment": "standard + blur + haze", "seed": 0,
                      "val_every": 5, "mosaic": 0.0},
-        "starts": ("scratch", "pretrained"), "outside": True, "mosaic": True,
+        "starts": ("scratch", "pretrained", "published"), "outside": True, "mosaic": True,   # D147: COCO
         "why": {"type": _note, **_YOLOX_WHY}, "licence": "Apache-2.0"}
 
 
@@ -165,7 +165,7 @@ for _size, _note in (("nano", "S6: placed whole on both NPUs (N6 126 + 3 of 129 
                      "mosaic": 0.0},
         # D124: it may start from a YOLOX detector pre-trained here of the same size and first layer (SiLU): the
         # backbone, neck and box head carry over, the mask branch starts fresh
-        "starts": ("scratch", "pretrained"), "start_families": ("yolox", "yoloxproto"),
+        "starts": ("scratch", "pretrained", "published"), "start_families": ("yolox", "yoloxproto"),
         "outside": False, "mosaic": True, "licence": "Apache-2.0 (YOLOX) + own code",
         "why": {"type": f"A box and an outline for each animal: {_note}. Our own design, trained here first (D58).",
                 **{k: _YOLOX_WHY[k] for k in ("input", "val_every", "augment", "mosaic")},

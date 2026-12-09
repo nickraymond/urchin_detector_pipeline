@@ -54,8 +54,16 @@ def plan(folder: Path, version: int, form, model_type: str, start_kind: str,
     check = loaders.check_seg_classes if segmenter else loaders.check_classes
     ids = [] if on_outside else check(manifest, form.getlist("classes"))
     records = start_records(folder)
+    if start_kind == "published":       # D147: its own pick on the form
+        start_model = form.get("start_published") or ""
     began = starting.record({"kind": start_kind, "model": start_model}, records)
     key, recipe = train_job.build_recipe(model_type, dict(form), manifest, ids, began)
+    if began["kind"] == "published":     # D147: YOLOX COCO weights of the run's own size
+        if recipe["arch"].get("size") != began["size"]:
+            raise ValueError(f"{start_model} are {began['size']} weights; this run is {recipe['arch'].get('size')}.")
+        problem = starting.published_path(Path(folder).parents[1], start_model)[1]
+        if problem:
+            raise ValueError(problem)
     if began["kind"] == "pretrained":    # the weights must fit: same family, size, first layer
         a, b = recipe["arch"], records[start_model]["arch"]
         # D124: a model type may name other families it starts from (yoloxproto from a YOLOX detector)
@@ -212,7 +220,7 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
                 "classes": loaders.seg_classes(picked) if picked else [],
                 "form": form, "estimate": est, "estimate_steps": train_job.ESTIMATE_STEPS,
                 "types": train_job.MODEL_TYPES, "models": rows, "shown": shown,
-                "pretrained": pre, "not_offered": starting.NOT_OFFERED,
+                "pretrained": pre, "not_offered": starting.NOT_OFFERED, "published": starting.PUBLISHED,
                 "job": job_view(jobctl(cfg).latest("train", str(folder)))})
         return with_project(request, name, work)
 
