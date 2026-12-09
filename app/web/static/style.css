@@ -614,3 +614,13 @@ table.datasets tr.ds-more details[open] { padding: 8px 0 16px; }
 .cls-chip { display: inline-flex; align-items: center; gap: 5px; margin-right: 10px; white-space: nowrap; }
 .cls-chip i, i.swatch { display: inline-block; width: 10px; height: 10px; }
 td.sw { width: 14px; }
+
+/* Nick 2026-12-08: Train new's Advanced fold, models to compare */
+#advanced { margin-top: 18px; }
+#advanced fieldset.compare { border: 0; padding: 0; margin: 10px 0 14px; }
+#advanced legend { font-weight: 600; margin-bottom: 4px; }
+#advanced .cmp-row { display: grid; grid-template-columns: 22px minmax(260px, 340px) 1fr auto; gap: 10px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--rule, #eee); }
+#advanced .tag { font-size: 12px; padding: 1px 8px; border-radius: 10px; justify-self: start; }
+#advanced .tag.ok { background: #e8f5e9; color: #1b5e20; }
+#advanced .tag.warn { background: #fff4e0; color: #8a5300; }
+.type-tiles.dim { opacity: .4; pointer-events: none; }

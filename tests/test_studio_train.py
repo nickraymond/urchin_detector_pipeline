@@ -56,6 +56,38 @@ def test_train_new_asks_two_questions_and_trains_both_one_after_the_other(page):
     assert models_html.count(">Trained<") == 2
 
 
+def test_advanced_trains_the_ticked_models_and_is_closed_with_the_verified_two_ticked(page, monkeypatch):
+    """Nick, 2026-12-08 6:02 PM: an Advanced fold, closed by default, lists the models the trainer has to compare on
+    one set; the two verified on hardware are ticked. Open, the ticked models are trained one after the other; closed
+    (advanced=0), the tiles decide as before even if boxes in the fold are ticked."""
+    client, folder = page
+    monkeypatch.setattr(train_job, "MODEL_TYPES", {**train_job.MODEL_TYPES, "yolox-tiny-conv": {**BOXES, "name": "Fake tiny"}})
+    frozen(folder)
+    html = client.get("/p/p/studio/new").text
+    assert '<details class="more" id="advanced">' in html and 'name="advanced" value="0"' in html   # closed by default
+    fold = html.split('id="advanced"', 1)[1].split("</details>", 1)[0]
+    assert 'value="yolox-nano-relu6-conv" checked' in fold and 'value="yoloxproto-nano-conv" checked' in fold
+    assert 'value="yolox-tiny-conv">' in fold and "not verified on hardware" in fold and "verified on the N6 and AE3 (m2)" in fold
+    assert "yoloxproto-tiny-conv" not in fold                  # only model types the trainer has
+    r = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"], "advanced": "0",
+                                             "models": ["yolox-tiny-conv"]}, follow_redirects=False)
+    assert r.headers["location"] == "/p/p/studio/models"
+    recs = lambda: [json.loads((models.root(folder) / m / "recipe.json").read_text())["train"]["model_type"]
+                    for m in models.list_ids(folder)]
+    assert recs() == ["yolox-nano-relu6-conv"]
+    assert wait_for(lambda: ">Cancel<" not in client.get("/p/p/studio/models").text, 60)
+    r = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"], "advanced": "1",
+                                             "models": ["yolox-tiny-conv", "yoloxproto-nano-conv", "yolox-nano-relu6-conv"]},
+                    follow_redirects=False)
+    assert r.headers["location"] == "/p/p/studio/models"
+    assert recs()[1:] == ["yolox-nano-relu6-conv", "yolox-tiny-conv", "yoloxproto-nano-conv"]   # COMPARE's order
+    assert wait_for(lambda: ">Cancel<" not in client.get("/p/p/studio/models").text, 60)
+    for models_, msg in (([], "Tick+at+least+one"), (["rtmdet-tiny"], "Not+a+model")):
+        where = client.post("/p/p/studio/new", data={"version": 1, "advanced": "1", "models": models_},
+                            follow_redirects=False).headers["location"]
+        assert msg in where, where
+
+
 def test_train_new_refuses_with_a_reason_and_makes_no_model(page):
     client, folder = page
     frozen(folder)

@@ -37,6 +37,21 @@
       {% else %}<p class="est">No labelled class in this set.</p>{% endfor %}
     </fieldset>{% endfor %}
   </section>
+  {# Nick, 2026-12-08 6:02 PM: an Advanced fold, closed by default, to train several models on the same set and compare
+     them; the two verified on the cameras are ticked. Closed, the tiles above decide #}
+  <details class="more" id="advanced"><summary>Advanced · compare models on this set</summary>
+    <input type="hidden" name="advanced" value="0" id="advanced-on">
+    <p class="hint">Open, the ticked models are trained one after the other on the set and classes above, instead of the two model types at the top.</p>
+    {% for kind, title in (("detector", "Object detection"), ("instance", "Instance segmentation")) %}
+    <fieldset class="compare" id="compare-{{ kind }}"><legend>{{ title }}</legend>
+      {% for m in compare if m.kind == kind %}<label class="cmp-row{% if m.verified %} verified{% endif %}" data-secs="{{ m.secs | round | int }}" data-kind="{{ kind }}">
+        <input type="checkbox" name="models" value="{{ m.type }}"{% if m.verified %} checked{% endif %}>
+        <span class="cmp-name">{{ m.name }}</span>
+        <span class="tag {{ 'ok' if m.verified else 'warn' }}">{{ m.note }}</span>
+        <span class="est">{% if m.secs %}~{{ minutes(m.secs) }}{% else %}time not known yet{% endif %}</span></label>
+      {% endfor %}
+    </fieldset>{% endfor %}
+  </details>
   <div class="band"><div class="hint"></div>
     <div class="run"><button class="primary" type="submit" id="train-go">Train {{ choices | length }} models</button><span class="est" id="train-est">on this computer</span><span class="est" id="train-start"></span></div></div>
 </form>
@@ -50,6 +65,7 @@
   }
   pick.addEventListener("change", () => { sync(); est(); start(); counts(); });
   function start() {  // Nick, 2026-12-08: one grey line, where each picked type starts
+    if (adv.open) { document.getElementById("train-start").textContent = "each from its best fitting model, else scratch"; return; }
     const s = starts[pick.value] || {}, out = [];
     f.querySelectorAll('input[name="types"]:checked').forEach(i => {
       const w = s[i.value] || "scratch"; out.push(w === "scratch" ? "from scratch" : "from " + w); });
@@ -63,19 +79,29 @@
         : t.includes("outlines") && e.dataset.outlines !== e.dataset.boxes ? fmt(e.dataset.boxes) + " boxes · " + fmt(e.dataset.outlines) + " outlines"
         : fmt(e.dataset.boxes); });
   }
+  const adv = document.getElementById("advanced"), advOn = document.getElementById("advanced-on");
+  function picked() {  // the tiles, or the Advanced fold's ticked models when it is open
+    return adv.open ? [...f.querySelectorAll('input[name="models"]:checked')].map(i => i.closest(".cmp-row"))
+                    : [...f.querySelectorAll('input[name="types"]:checked')].map(i => i.closest(".type-tile"));
+  }
+  adv.addEventListener("toggle", () => {
+    advOn.value = adv.open ? "1" : "0";
+    f.querySelector(".type-tiles").classList.toggle("dim", adv.open);
+    f.dispatchEvent(new Event("change"));
+  });
   f.addEventListener("change", () => {
-    const n = f.querySelectorAll('input[name="types"]:checked').length;
+    const n = picked().length;
     b.textContent = n === 1 ? "Train 1 model" : "Train " + n + " models"; b.disabled = n === 0;
     est(); start(); counts();
   });
   function est() {    // UI review 2: the picked types' time, one after the other, in the page's "~N min" form
     let s = 0, known = true;
-    f.querySelectorAll('input[name="types"]:checked').forEach(i => {
-      const v = +i.closest(".type-tile").dataset.secs; if (!v) known = false; s += v; });
+    picked().forEach(t => { const v = +t.dataset.secs; if (!v) known = false; s += v; });
     document.getElementById("train-est").textContent = !s || !known || pick.value.startsWith("outside:") ? "on this computer" :   // server.py's minutes()
       (s < 5400 ? "~" + Math.max(1, Math.ceil(s / 60)) + " min" : "~" + (s / 3600).toFixed(1) + " h") + " · one after the other";
   }
   sync(); est(); start(); counts();
+  if (adv.open) adv.dispatchEvent(new Event("toggle"));   // Back may restore it open
 })();
 </script>
 {% endif %}

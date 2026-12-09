@@ -173,7 +173,8 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             return templates.TemplateResponse(request, "studio_new.html", {
                 "cfg": cfg, "info": info, "error": error, "sets": sets,
                 "starts": studio_train.starts(folder, sets, best_scores(cfg, folder)),
-                "choices": studio_train.CHOICES, "example": bool(ex), "pre": pre})
+                "choices": studio_train.CHOICES, "example": bool(ex), "pre": pre,
+                "compare": studio_train.compare_list(folder)})
         return with_project(request, name, work)
 
     @app.get("/p/{name}/studio/example/{kind}.jpg")
@@ -191,6 +192,8 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
         form_ = await request.form()
         picked = form_.getlist("types")
         classes = form_.getlist("classes") if "classes_shown" in form_ else None
+        # Nick, 2026-12-08 6:02 PM: with the Advanced fold open, the ticked models are trained instead of the tiles'
+        mtypes = form_.getlist("models") if form_.get("advanced") == "1" else None
 
         def work(cfg, info, conn):
             folder, jc = info["folder"], jobctl(cfg)
@@ -201,7 +204,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                 return back("A model is still training. Wait for it, or cancel it on the Models list.")
             try:
                 where, planned = studio_train.plan_set(folder, version, picked, lambda: cfg.outside_data_dir,
-                                                       classes, best_scores(cfg, folder))
+                                                       classes, best_scores(cfg, folder), mtypes)
                 if where != folder and job_view(jc.latest("train", str(where))).get("state") in BUSY:
                     raise ValueError("Urchinbot is still training. Wait for it, or cancel it.")
                 for _, recipe in planned:          # refused before any model exists

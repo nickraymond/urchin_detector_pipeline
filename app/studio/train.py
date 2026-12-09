@@ -16,6 +16,18 @@ from app.web import train_pages
 CHOICES = {"boxes": ("yolox-nano-relu6-conv", "Object detection"), "outlines": ("yoloxproto-nano-conv", "Instance segmentation")}
 EPOCHS = 300                   # m2's and m3's runs (D134)
 
+# Nick, 2026-12-08 6:02 PM: Train new's Advanced fold (closed by default) trains several models on the same set to
+# compare them. Only model types the trainer has; the two verified on the cameras (m2, m3: docs/MILESTONE_1.md) are
+# ticked. (model type, kind on the page, what is known on hardware)
+COMPARE = [
+    ("yolox-nano-relu6-conv", "detector", "verified on the N6 and AE3 (m2)"),
+    ("yolox-nano-conv", "detector", "not verified: the SiLU version lost most of its accuracy in 8-bit (m1)"),
+    ("yolox-tiny-conv", "detector", "not verified on hardware"),
+    ("yoloxproto-nano-conv", "instance", "verified on the N6 and AE3 (m3)"),
+    ("yoloxproto-tiny-conv", "instance", "not verified on hardware"),
+]
+VERIFIED = [CHOICES["boxes"][0], CHOICES["outlines"][0]]
+
 
 class _Form(dict):
     """The fixed recipe as the form `train_pages.plan` reads (it calls getlist for classes)."""
@@ -122,13 +134,31 @@ def _newest(mid: str) -> tuple:
     return (int(head) if head.isdigit() else -1, "/" not in mid)
 
 
+def compare_list(folder: Path) -> list[dict]:
+    """The Advanced fold's rows: each model type of COMPARE the trainer has, its name, kind, hardware note, whether
+    it is ticked by default (verified) and its time here (0 = not known yet)."""
+    return [{"type": t, "name": train_job.MODEL_TYPES[t]["name"], "kind": k, "note": note, "verified": t in VERIFIED,
+             "secs": estimate_one(folder, t)} for t, k, note in COMPARE if t in train_job.MODEL_TYPES]
+
+
 def plans(folder: Path, version: int, picked: list[str], cfg_outside=lambda: None,
-          class_ids=None, scores: dict | None = None) -> list[tuple[str, dict]]:
-    """[(arch key, recipe)] for each picked choice, in the order Boxes, Outlines. Raises ValueError (or the
-    loaders' and starting's errors) with a message for the page before any model is made."""
-    picked = [p for p in CHOICES if p in picked]
-    if not picked:
-        raise ValueError("Pick object detection, instance segmentation or both.")
+          class_ids=None, scores: dict | None = None, model_types: list[str] | None = None) -> list[tuple[str, dict]]:
+    """[(arch key, recipe)] for each picked choice, in the order Boxes, Outlines; or, from the Advanced fold, for
+    each model type of `model_types` in COMPARE's order. Raises ValueError (or the loaders' and starting's errors)
+    with a message for the page before any model is made."""
+    if model_types is not None:
+        known = [t for t, _, _ in COMPARE]
+        bad = [t for t in model_types if t not in known]
+        if bad:
+            raise ValueError(f"Not a model this page trains: {', '.join(bad)}.")
+        types = [t for t in known if t in model_types]
+        if not types:
+            raise ValueError("Tick at least one model under Advanced.")
+    else:
+        picked = [p for p in CHOICES if p in picked]
+        if not picked:
+            raise ValueError("Pick object detection, instance segmentation or both.")
+        types = [CHOICES[p][0] for p in picked]
     manifest = next((m for m in versions.list_versions(folder) if m["number"] == version), None)
     if manifest is None:
         raise ValueError(f"Training set {version} cannot be read.")
@@ -139,10 +169,9 @@ def plans(folder: Path, version: int, picked: list[str], cfg_outside=lambda: Non
     else:
         ids = loaders.default_class_ids(manifest)
     out = []
-    for p in picked:
-        mtype = CHOICES[p][0]
+    for mtype in types:
         if mtype not in train_job.MODEL_TYPES:
-            raise ValueError(f"{CHOICES[p][1]} cannot be trained here: model type {mtype} is missing.")
+            raise ValueError(f"{mtype} cannot be trained here: that model type is missing.")
         form = _Form(data="project", epochs=str(EPOCHS), classes=[str(i) for i in ids])
         _, recipe = train_pages.plan(folder, version, form, mtype, "scratch", "", cfg_outside)
         start = _start(folder, recipe, mtype, scores)
@@ -152,7 +181,7 @@ def plans(folder: Path, version: int, picked: list[str], cfg_outside=lambda: Non
 
 
 def plan_set(folder: Path, value: str, picked: list[str], cfg_outside=lambda: None, class_ids=None,
-             scores: dict | None = None) -> tuple[Path, list[tuple[str, dict]]]:
+             scores: dict | None = None, model_types: list[str] | None = None) -> tuple[Path, list[tuple[str, dict]]]:
     """(project folder the models go in, plans) for a set picked on Train new: a version number of this project,
     or Urchinbot ("outside:<project>:<version>"). An Urchinbot run is pre-training: one class, urchin, the model
     type's own epochs (as m4), from scratch, in the project that holds the version; only object detection learns
@@ -163,7 +192,9 @@ def plan_set(folder: Path, value: str, picked: list[str], cfg_outside=lambda: No
             version = int(value)
         except ValueError:
             raise ValueError("Pick a training set.") from None
-        return Path(folder), plans(folder, version, picked, cfg_outside, class_ids, scores)
+        return Path(folder), plans(folder, version, picked, cfg_outside, class_ids, scores, model_types)
+    if model_types is not None:
+        raise ValueError("Advanced compares models on a training set of this project, not on Urchinbot.")
     u = urchinbot(folder)
     if u is None or u["value"] != value:
         raise ValueError("Urchinbot is not in any training set of this data folder any more.")
@@ -213,9 +244,9 @@ def _seconds(mdir: Path) -> float:
 
 
 def estimate_one(folder: Path, key: str) -> float:
-    """Seconds a run of this choice takes here: the newest finished run of the same model type in this project
-    (its epochs' own times, scaled to EPOCHS), else 0 (unknown). UI review 2: the button shows its cost."""
-    mtype = CHOICES[key][0]
+    """Seconds a run of this choice (or model type) takes here: the newest finished run of the same model type in
+    this project (its epochs' own times, scaled to EPOCHS), else 0 (unknown). UI review 2: the button shows its cost."""
+    mtype = CHOICES[key][0] if key in CHOICES else key
     for mid in models.list_ids(folder)[::-1]:
         mdir = models.root(folder) / mid
         try:
