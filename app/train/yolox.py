@@ -28,7 +28,7 @@ such a model (`start.kind: "pretrained"`): at its first start the EMA weights of
 class-score layers (`head.cls_preds.*`) when the two models' class lists differ: those keep
 their fresh values, also when only the number of classes is the same. What was loaded is in the
 run record.
-Published weights are never loaded (none is offered, D62).
+Published weights: YOLOX's COCO weights only, on Nick's word (D147; D62 kept them out before).
 
 Each epoch ends with a check on the validation frames as S9 will score test frames (D90): each whole
 frame at the model's eval factor, in overlapping tiles of the canvas (app/train/tiles.py), detections
@@ -202,10 +202,18 @@ class Trainer:
         folder, version = self.dir.parents[1], self.t["dataset"]["version"]
         self.ids = list(self.t["class_ids"])
         self.start = self.t.get("start") or {"kind": "scratch"}
-        if self.start.get("kind") not in ("scratch", "pretrained"):
+        if self.start.get("kind") not in ("scratch", "pretrained", "published"):
             raise RuntimeError(f"This trainer cannot start from {self.start.get('kind')} weights; "
-                               "the recipe asks for them. Start from scratch or from a model "
-                               "pre-trained here.")
+                               "the recipe asks for them. Start from scratch, from a model "
+                               "pre-trained here or from published weights (D147).")
+        if self.start.get("kind") == "published":        # D147: checked before any work, not at the first epoch
+            from app.train import starting
+            if self.start.get("size") != self.arch.get("size"):
+                raise RuntimeError(f"{self.start.get('name')} are {self.start.get('size')} weights; this run is "
+                                   f"{self.arch.get('size')}.")
+            self.published_file, problem = starting.published_path(self.dir.parents[3], self.start["name"])
+            if problem:
+                raise RuntimeError(problem)
         self.start_used = {"kind": "scratch"}
         self.outside_used = []
         if self.t.get("data") == "outside":
@@ -284,6 +292,20 @@ class Trainer:
                            "tensors_loaded": len(take), "tensors_fresh": len(fresh),
                            "fresh": fresh[:12], "its_classes": theirs}
 
+    def _load_published(self) -> None:
+        """D147: a fresh run from published YOLOX weights (COCO): every tensor of the same name and shape, except the
+        80-class score layer. The plain first layer (ours: 3 input channels) and, on yoloxproto, the mask branch have
+        no match and start fresh; a ReLU6 model takes weights trained with SiLU. All of it is recorded."""
+        have = torch.load(self.published_file, map_location="cpu", weights_only=True)["model"]
+        mine = self.model.state_dict()
+        take = {k: v.to(mine[k].dtype) for k, v in have.items()
+                if k in mine and mine[k].shape == v.shape and not k.startswith("head.cls_preds.")}
+        self.model.load_state_dict(take, strict=False)
+        fresh = sorted(k for k in mine if k not in take)
+        self.start_used = {"kind": "published", "name": self.start["name"], "sha256": self.start.get("sha256"),
+                           "tensors_loaded": len(take), "tensors_fresh": len(fresh), "fresh": fresh[:12],
+                           "not_used": sorted(k for k in have if k not in take)[:12]}
+
     def describe(self) -> dict:
         import torchvision
         return {"device": self.device, "threads": self.threads,
@@ -356,6 +378,12 @@ class Trainer:
                                    "note": "loaded at the run's first start"}
             else:
                 self._load_start()
+        elif self.start.get("kind") == "published":
+            if last.is_file():
+                self.start_used = {"kind": "published", "name": self.start["name"],
+                                   "note": "loaded at the run's first start"}
+            else:
+                self._load_published()
         self.ema = {k: v.detach().clone().float() for k, v in self.model.state_dict().items()}
         if not last.is_file():
             return 0, 0

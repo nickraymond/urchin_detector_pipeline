@@ -41,8 +41,10 @@
   <tr><th>Seed</th><td><input name="seed" type="number" value="{{ form.seed }}"></td><td class="hint">Same inputs and seed: a run that can be repeated.</td></tr>
   <tr><th>Starting weights</th><td><label><input type="radio" name="start_kind" value="scratch" checked> from scratch</label><br>
     <label><input type="radio" name="start_kind" value="pretrained"{% if not pretrained %} disabled{% endif %}> pre-trained here on outside data:</label>
-    <select name="start_model"{% if not pretrained %} disabled{% endif %}>{% for m in pretrained %}<option>{{ m }}</option>{% else %}<option value="">no such model yet</option>{% endfor %}</select></td>
-    <td class="hint">Recorded with the run. Published weights are not offered: {% for n in not_offered %}{{ n.name }} ({{ n.why }}){% if not loop.last %}; {% endif %}{% endfor %}</td></tr>
+    <select name="start_model"{% if not pretrained %} disabled{% endif %}>{% for m in pretrained %}<option>{{ m }}</option>{% else %}<option value="">no such model yet</option>{% endfor %}</select><br>
+    <label><input type="radio" name="start_kind" value="published"> published:</label>
+    <select name="start_published">{% for k, p in published.items() %}<option value="{{ k }}">{{ p.label }}</option>{% endfor %}</select></td>
+    <td class="hint">Recorded with the run. COCO weights: no licence stated for them (D147). Not offered: {% for n in not_offered %}{{ n.name }} ({{ n.why }}){% if not loop.last %}; {% endif %}{% endfor %}</td></tr>
   <tr><th>Start at / Stop by</th><td><input name="start" type="time" aria-label="Start at"> / <input name="stop" type="time" aria-label="Stop by"></td><td class="hint">Optional clock times; the app must stay running. Stop by pauses the run; Resume continues it.</td></tr>
   <tr><th>Keep laptop awake</th><td><label><input type="checkbox" name="keep_awake" value="1"> while this job waits or runs</label></td><td class="hint">Plugged in, lid open.</td></tr>
   </tbody></table>

@@ -209,7 +209,10 @@ Starting weights for YOLOX (the three checks of docs/source/build2_spec.md, "Mod
 - From scratch: no licence involved. Offered.
 - Pre-trained in this app on outside data: the licence of each source is listed under "Outside data" in
   this file when S8 bite 3 adds it. Offered for sources recorded there only.
-- YOLOX's published COCO weights (release files of the repository above, e.g. yolox_nano.pth): NOT OFFERED.
+- YOLOX's published COCO weights (release files of the repository above, e.g. yolox_nano.pth): OFFERED since
+  2026-12-09 on Nick's word (D147: "use the COCO weights for everything", for the start-weights comparison);
+  Nano (sha256 cd28f55f...) and Tiny (9de513de...) from release 0.1.1rc0, kept in the data folder, never in git.
+  The finding below still stands, and a run that starts from them records it. Before D147: NOT OFFERED.
   The repository states no licence for the weights apart from its Apache-2.0 LICENSE. They were trained on
   COCO; COCO's terms of use (github.com/cocodataset/cocodataset.github.io, dataset/termsofuse.htm, read 2026-11-27) license the
   annotations under CC BY 4.0, say the COCO Consortium does not own the images and that their use must
