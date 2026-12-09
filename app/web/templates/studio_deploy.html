@@ -16,14 +16,14 @@
 {% for s in sections if s.rows %}
 <section class="type-block" id="deploy-{{ s.kind }}">
   <h2 class="type-head">{{ type_icon(s.kind) }} {{ s.title }}</h2>
-  <table class="data deploy-models"><colgroup><col style="width:3%"><col style="width:7%"><col style="width:12%"><col style="width:10%"><col style="width:12%"><col style="width:9%"><col style="width:8%"><col style="width:15%"><col style="width:14%"><col></colgroup><thead><tr><th></th><th>ID</th><th>Name</th><th>Date</th>
-    <th class="num">{{ "Mask mAP50" if s.kind == "instance" else "mAP50" }}</th><th class="num">ms per tile</th><th class="num">Size</th>
+  <table class="data deploy-models"><colgroup><col style="width:3%"><col style="width:6%"><col style="width:9%"><col style="width:10%"><col style="width:6%"><col style="width:9%"><col style="width:10%"><col style="width:9%"><col style="width:7%"><col style="width:14%"><col style="width:11%"><col></colgroup><thead><tr><th></th><th>ID</th><th>Name</th><th>Architecture</th><th>Size</th><th>Date</th>
+    <th class="num">{{ "Mask mAP50" if s.kind == "instance" else "mAP50" }}</th><th class="num">ms per tile</th><th class="num" title="The model file on the device">File</th>
     <th>Status</th><th>Dataset</th><th></th></tr></thead><tbody>
   {% for m in s.rows %}{% set b = m.build %}{% set j = m.build_job %}{% set inst = m.install %}
   <tr id="dep-{{ m.id }}">
     <td><input type="checkbox" form="deploy-build" name="models" value="{{ m.id }}" aria-label="{{ m.name }}"
       data-bytes="{{ m.size.bytes or 0 }}" data-kind="{{ s.kind }}" data-built="{{ 1 if b.step == 'Built' else 0 }}"{% if m.ticked %} checked{% endif %}></td>
-    <td class="mono"><strong>{{ m.code }}</strong></td><td>{{ m.label }}</td><td class="mono">{{ m.date }}</td>
+    <td class="mono"><strong>{{ m.code }}</strong></td><td>{{ m.label }}</td><td title="{{ m.model_type }}">{{ m.arch }}</td><td>{{ m.arch_size }}</td><td class="mono">{{ m.date }}</td>
     <td class="num">{% if m.scoring %}<span class="st runn">Scoring</span>{% else %}{% set sc = m.scores %}{{ score(sc.mask_map50 if s.kind == "instance" else sc.map50, sc.mask_map50_ci if s.kind == "instance" else sc.map50_ci, why=notes.get(m.id, "")) }}{% endif %}</td>
     <td class="num">{% if m.ms %}<span class="score">{{ "%.1f" | format(m.ms) }}</span>{% else %}<span class="est" title="No bench run of this model type on the {{ dev_name }} yet">not timed</span>{% endif %}</td>
     <td class="num">{% if m.size.bytes %}<span{% if m.size.estimated %} title="Before a build: the size of a built model of the same architecture"{% endif %}>{{ "~" if m.size.estimated }}{{ "%.1f" | format(m.size.bytes / 1048576) }} MB</span>{% else %}<span class="est">—</span>{% endif %}</td>

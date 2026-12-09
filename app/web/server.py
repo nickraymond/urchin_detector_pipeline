@@ -1732,9 +1732,10 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
 
     @app.post("/p/{name}/labels/add/{file}")
     async def labels_add(request: Request, name: str, file: str):
-        """Add a missed object (bite 5b, D46): JSON {point: [x, y]} or {box: [x0, y0, x1, y1]} in
-        frame pixels, and class_id (an object class). Queues a "sam_add" job (one GPU job at a
-        time, D32) and answers {job_id}; 400 with the reason when the request is not valid."""
+        """Add missed objects (bite 5b, D46): JSON {items: [{class_id, point: [x, y]} or {class_id, box:
+        [x0, y0, x1, y1]}, ...]} in frame pixels (Nick 2026-12-09: boxes queued on one frame, one run), or
+        one such item on its own. class_id is an object class. Queues one "sam_add" job (one GPU job at a
+        time, D32) and answers {job_id}; 400 with the reason when a request is not valid."""
         try:
             body = await request.json()
         except ValueError:
@@ -1744,22 +1745,30 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             cl = review_classes(info)
             if not cl or not review_frame_ok(conn, file) or not isinstance(body, dict):
                 return JSONResponse({"error": "reload the page"}, 400)
+            items = body.get("items", [body])
+            if not isinstance(items, list) or not items or not all(isinstance(it, dict) for it in items):
+                return JSONResponse({"error": "Draw a box first."}, 400)
+            if len(items) > label.ADD_MAX:
+                return JSONResponse({"error": f"At most {label.ADD_MAX} at a time."}, 400)
             by_id = {c["id"]: c for c in cl}
-            cid = body.get("class_id")
-            if not isinstance(cid, int) or cid not in by_id or by_id[cid]["kind"] != "object":
-                return JSONResponse({"error": "Pick an object class for the new mask."}, 400)
-            point, box = body.get("point"), body.get("box")
-            try:
-                for v, n in ((point, 2), (box, 4)):
-                    if v is not None and not (isinstance(v, list) and len(v) == n
-                                              and all(isinstance(x, int) for x in v)):
-                        raise ValueError("Bad request: point is [x, y], box is [x0, y0, x1, y1].")
-                v = review_labels.view(info["folder"], conn, file, cl)
-                add.check_request(v["width"], v["height"], point=point, box=box)
-            except (ValueError, review_state.ReviewError) as e:
-                return JSONResponse({"error": str(e)}, 400)
-            jid = jobctl(cfg).submit("sam_add", label.add_params(info["folder"], file, cid,
-                                                                  point=point, box=box),
+            v = None
+            for it in items:
+                cid = it.get("class_id")
+                if not isinstance(cid, int) or cid not in by_id or by_id[cid]["kind"] != "object":
+                    return JSONResponse({"error": "Pick an object class for the new mask."}, 400)
+                point, box = it.get("point"), it.get("box")
+                try:
+                    for val, n in ((point, 2), (box, 4)):
+                        if val is not None and not (isinstance(val, list) and len(val) == n
+                                                    and all(isinstance(x, int) for x in val)):
+                            raise ValueError("Bad request: point is [x, y], box is [x0, y0, x1, y1].")
+                    v = v or review_labels.view(info["folder"], conn, file, cl)
+                    add.check_request(v["width"], v["height"], point=point, box=box)
+                except (ValueError, review_state.ReviewError) as e:
+                    return JSONResponse({"error": str(e)}, 400)
+            jid = jobctl(cfg).submit("sam_add", label.add_params(
+                info["folder"], file, [{"class_id": it["class_id"], "point": it.get("point"),
+                                        "box": it.get("box")} for it in items]),
                                      project=str(info["folder"]))
             return JSONResponse({"job_id": jid})
         return with_project(request, name, work)

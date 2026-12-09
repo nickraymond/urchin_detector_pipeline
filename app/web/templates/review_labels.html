@@ -89,7 +89,8 @@
 
 {% set add_options = [] %}{% for c in class_list if c.kind == "object" %}{% set _ = add_options.append([c.id, c.name]) %}{% endfor %}
 {% call(part) rp.viewer("Masks", "Masks", score_min, "Object", "A", add_options) %}
-  {%- if part == "closeup" %}<img class="rv-closeup" id="rv-closeup" alt="close-up of the selected mask" hidden>
+  {%- if part == "overlay" %}<svg class="rb-boxes" id="rv-queue" viewBox="0 0 1 1" preserveAspectRatio="none"></svg>
+  {%- elif part == "closeup" %}<img class="rv-closeup" id="rv-closeup" alt="close-up of the selected mask" hidden>
     <p class="rv-noobj" id="rv-noobj" hidden></p>
   {%- elif part == "selected" %}<div class="rv-types" id="rv-types" title="Tag the selected urchin with its type (the key shown)"></div>
     <button type="button" class="rv-btn rv-wide" id="rv-tag-all" disabled></button>
@@ -104,7 +105,7 @@
         <label><input type="radio" name="rv-split" value="yes"><span>Yes</span></label>
         <label><input type="radio" name="rv-split" value="no"><span>No</span></label>
         <label><input type="radio" name="rv-split" value=""><span>Unset</span></label></div></section>
-  {%- elif part == "foot" %}<button type="button" class="rv-btn" id="rv-reopen" hidden>Back to do</button>
+  {%- elif part == "foot" %}<button type="button" class="rv-btn rv-primary" id="rv-run" hidden>Run SAM · 0 <kbd>Enter</kbd></button><button type="button" class="rv-btn" id="rv-reopen" hidden>Back to do</button>
   {%- endif %}
 {% endcall %}
 <script type="application/json" id="frame-list">{{ {

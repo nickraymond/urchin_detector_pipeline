@@ -14,6 +14,7 @@
   const $ = id => document.getElementById(id);
   const frames = data.frames.map(f => ({file: f.file, accepted: f.accepted, src: "", caption: f.file}));
   let at = -1, view = null, sel = null, mode = "all", version = 0;
+  let queue = [];   // boxes and clicks waiting for SAM on this frame (add mode, below)
   let masksOff = false, cz = 0, ui = null, thr = Number(document.getElementById("rv-thr").value);
   // where Tab goes on from when nothing is selected because the selected mask was deleted: its old
   // place in reading order, so Tab moves on instead of back to the start (Nick, 2026-11-30)
@@ -122,8 +123,8 @@
       $("rv-noobj").hidden = true;
     } else clearCloseup(view.masks.some(k => k.kind === "object") ? "Click a mask or press Tab" : "No objects on this frame");
     const st = view.state;
-    $("rv-accept").hidden = st.accepted;
-    $("rv-reopen").hidden = !st.accepted;
+    $("rv-accept").hidden = st.accepted || queue.length > 0;
+    $("rv-reopen").hidden = !st.accepted || queue.length > 0;
     ui.drops(st.accepted ? 0 : view.masks.filter(k => hidden(k.id)).length,
              st.accepted ? 0 : view.masks.filter(k => !hidden(k.id) && offId(k.id)).length);
     const check = (view.to_check || []).filter(id => !hidden(id)).length;
@@ -237,55 +238,129 @@
     redraw();
     load(at);
   });
-  // Add a missed object (bite 5b, D46): in add mode a click or a dragged box goes to SAM as a job
-  let adding = false;
+  // Add missed objects (bite 5b, D46; Nick 2026-12-09: queue several, then one run). In add mode each click or dragged
+  // box joins this frame's queue (dashed, its class's colour); Run SAM (Enter) sends them all as one job, so SAM loads
+  // once. A click on a queued one selects it and X / Delete drops it (else the last one); Esc drops them all. The viewer stays on this frame while any are queued.
+  let adding = false, qsel = -1;   // qsel: the queued box or click selected (-1: none)
+  const qsvg = $("rv-queue");
+  function placeQueue() {   // the SVG covers the picture exactly, wherever viewer.js put it
+    const r = img.getBoundingClientRect(), v = viewer.getBoundingClientRect();
+    Object.assign(qsvg.style, {left: r.left - v.left + "px", top: r.top - v.top + "px",
+                               width: r.width + "px", height: r.height + "px"});
+  }
+  new MutationObserver(placeQueue).observe(img, {attributes: true, attributeFilter: ["style"]});
+  window.addEventListener("resize", placeQueue);
+  function drawQueue() {
+    const W = img.naturalWidth || 1, H = img.naturalHeight || 1;
+    qsvg.setAttribute("viewBox", "0 0 " + W + " " + H);
+    qsvg.innerHTML = queue.map((q, k) => {
+      const c = colourOf(q.class_id), n = k + 1, sw = k === qsel ? 4 : 2;
+      if (q.point) {
+        const [x, y] = q.point;
+        return `<circle cx="${x}" cy="${y}" r="6" fill="none" stroke="${c}" stroke-width="${sw}" vector-effect="non-scaling-stroke"/>` +
+          `<text x="${x + 8}" y="${y - 8}" fill="${c}" font-size="${W / 60}" font-family="monospace">${n}</text>`;
+      }
+      const [x0, y0, x1, y1] = q.box;
+      return `<rect x="${x0}" y="${y0}" width="${x1 - x0}" height="${y1 - y0}" fill="${k === qsel ? "rgba(255,255,255,.15)" : "none"}" stroke="${c}" stroke-width="${sw}" ` +
+        `stroke-dasharray="6 4" vector-effect="non-scaling-stroke"/>` +
+        `<text x="${x0}" y="${y0 - 4}" fill="${c}" font-size="${W / 60}" font-family="monospace">${n}</text>`;
+    }).join("");
+    placeQueue();
+    const run = $("rv-run");
+    run.hidden = !queue.length;
+    const done = !!(view && view.state.accepted);   // one main button: Run SAM while boxes wait
+    $("rv-accept").hidden = !!queue.length || done;
+    $("rv-reopen").hidden = !!queue.length || !done;
+    run.innerHTML = "Run SAM · " + queue.length + " <kbd>Enter</kbd>";
+  }
   function setAdding(on) {
     adding = on;
     window.viewerBoxMode = on;
+    if (!on) queue = [];
+    qsel = -1;
     $("rv-add").classList.toggle("on", on);
-    $("rv-add").innerHTML = on ? "Click it or drag a box · Esc cancels" : "+ Object <kbd>A</kbd>";
+    $("rv-add").innerHTML = on ? "Click or drag · Esc cancels" : "+ Object <kbd>A</kbd>";
+    drawQueue();
   }
-  async function addAt(body) {
-    setAdding(false);
+  window.viewerHold = () => {
+    if (!queue.length) return false;
+    msg("Run SAM or Esc first: " + queue.length + " queued.");
+    return true;
+  };
+  function queuedAt(x, y) {   // the newest queued box around (x, y), or click within 12 screen px
+    const tol = 12 * img.naturalWidth / (img.getBoundingClientRect().width || 1);
+    for (let k = queue.length - 1; k >= 0; k--) {
+      const q = queue[k];
+      if (q.box ? x >= q.box[0] && x <= q.box[2] && y >= q.box[1] && y <= q.box[3]
+                : Math.hypot(x - q.point[0], y - q.point[1]) <= tol) return k;
+    }
+    return -1;
+  }
+  function enqueue(q) {
+    qsel = -1;
+    q.class_id = Number($("rv-add-class").value);
+    queue.push(q);
+    drawQueue();
+  }
+  async function runQueue() {
     const frame = frames[at].file;
     const scale = view.width / img.naturalWidth;
     const px = v => Math.max(0, Math.round(v * scale));
-    if (body.point) body.point = body.point.map(px);
-    if (body.box) body.box = [px(body.box[0]), px(body.box[1]), Math.min(view.width, px(body.box[2])),
-                              Math.min(view.height, px(body.box[3]))];
-    body.class_id = Number($("rv-add-class").value);
+    const items = queue.map(q => q.point ? {class_id: q.class_id, point: q.point.map(px)}
+      : {class_id: q.class_id, box: [px(q.box[0]), px(q.box[1]), Math.min(view.width, px(q.box[2])),
+                                     Math.min(view.height, px(q.box[3]))]});
     const r = await fetch(data.project + "/add/" + encodeURIComponent(frame), {
-      method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(body)});
+      method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({items})});
     const d = await r.json();
     if (!r.ok) { msg(d.error || "not added"); return; }
-    msg("SAM is looking (about 20 s; it waits for any SAM run first)…", true);
+    setAdding(false);
+    msg("SAM: queued", true);
+    let seen = null;
     for (;;) {
       await new Promise(res => setTimeout(res, 1500));
       const j = await (await fetch(data.project + "/job/" + d.job_id, {cache: "no-store"})).json();
-      if (["done", "failed", "cancelled"].includes(j.state)) {
-        if (frames[at] && frames[at].file === frame) {
-          const before = new Set(view.masks.map(m => m.id));
-          await load(at, true);
-          const added = view.masks.find(m => !before.has(m.id));
-          if (added) { sel = added.id; render(); }
-          redraw();
-        }
+      const end = ["done", "failed", "cancelled"].includes(j.state);
+      const here = frames[at] && frames[at].file === frame;
+      if (here && (end || j.line !== seen)) {   // each mask shows as soon as it is saved
+        seen = j.line;
+        const before = new Set(view.masks.map(m => m.id));
+        await load(at, true);
+        const added = view.masks.find(m => !before.has(m.id));
+        if (added) { sel = added.id; render(); }
+        redraw();
+      }
+      if (end) {
         msg((j.state === "done" ? "" : j.state + ": ") + (j.message || j.line), j.state === "done");
         return;
       }
-      if (j.line) msg("SAM: " + j.state + " · " + j.line, true);
+      if (here && j.line) msg("SAM: " + j.state + " · " + j.line, true);
     }
   }
   window.viewerBox = (x0, y0, x1, y1, i) => {
-    if (adding && view && i === at) addAt({box: [x0, y0, x1, y1]});
+    if (adding && view && i === at) enqueue({box: [x0, y0, x1, y1]});
   };
+  $("rv-run").addEventListener("click", e => { e.currentTarget.blur(); if (queue.length) runQueue(); });
   window.addEventListener("keydown", e => {   // before viewer.js, which closes the viewer on Esc
-    if (e.key === "Escape" && adding) { setAdding(false); e.stopImmediatePropagation(); e.preventDefault(); }
+    if (!adding || viewer.hidden || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target instanceof Element && e.target.closest("input:not([type=range]), select, textarea")) return;
+    if (e.key === "Escape") setAdding(false);
+    else if (e.key === "Enter" && queue.length) runQueue();
+    else if (["x", "X", "Delete", "Backspace"].includes(e.key) && queue.length) {
+      queue.splice(qsel >= 0 ? qsel : queue.length - 1, 1);
+      qsel = -1;
+      drawQueue();
+    }
+    else return;
+    e.stopImmediatePropagation(); e.preventDefault();
   }, true);
 
   window.viewerPick = (x, y, i) => {
     if (!view || i !== at || !img.naturalWidth) return false;
-    if (adding) { addAt({point: [x, y]}); return true; }
+    if (adding) {
+      const k = queuedAt(x, y);
+      if (k >= 0) { qsel = qsel === k ? -1 : k; drawQueue(); } else enqueue({point: [x, y]});
+      return true;
+    }
     const fx = Math.floor(x * view.width / img.naturalWidth), fy = Math.floor(y * view.height / img.naturalHeight);
     fetch(data.project + "/at/" + encodeURIComponent(frames[at].file) + "?x=" + fx + "&y=" + fy + "&min=" + thr +
           "&hide=" + [...off].join(","), {cache: "no-store"})

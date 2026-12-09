@@ -19,6 +19,11 @@ DEVICES = {"pi": "Raspberry Pi Zero 2W", "n6": "OpenMV N6", "ae3": "OpenMV AE3"}
 SHORT = {"pi": "Pi Zero 2W", "n6": "N6", "ae3": "AE3"}
 
 
+# Nick, 2026-12-09: the Models and Deploy tables show the architecture ("YOLOX") and its size ("Nano", "Tiny")
+ARCH_NAMES = {"yolox": "YOLOX", "yoloxproto": "YOLOX", "rfdetr": "RF-DETR", "rfdetrplus": "RF-DETR",
+              "rtmdetins": "RTMDet-Ins", "tvseg": "DeepLabV3", "plainseg": "Plain segmenter"}
+
+
 def family(r: dict) -> str:
     t = str(r.get("type") or "")
     return "yoloxproto" if t.startswith("yoloxproto") else "yolox" if t.startswith("yolox") else t
@@ -106,6 +111,8 @@ def rows(folder, data_dir=None) -> list[dict]:
             "dataset": ("Outside data" if r.get("data") == "outside" else ids.dataset_code(r.get("version")) or "—"),
             "dataset_name": ids.dataset_name(folder, r.get("version")) if r.get("data") != "outside" else "",
             "type": TYPES.get(r.get("kind", ""), r.get("kind") or "—"),
+            "arch": ARCH_NAMES.get(family(r).split("-")[0], family(r).split("-")[0].upper() or "—"),
+            "arch_size": str(r.get("size") or "").capitalize() or "—", "model_type": r.get("type") or "",
             "set": ("Outside data" if r.get("data") == "outside" else
                     f"Version {r['version']}" if r.get("version") is not None else "—"),
             "date": (r.get("date") or "")[:10], "status": label, "css": css, "built": built,

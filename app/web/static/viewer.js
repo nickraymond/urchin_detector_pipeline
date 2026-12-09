@@ -63,7 +63,10 @@
     place();
   }
   // keep: redraw the same frame (new overlay) without leaving the zoom and pan
+  // a page may hold the viewer on its frame (label review: boxes queued for SAM, Nick 2026-12-09)
+  const held = () => !viewer.hidden && window.viewerHold && window.viewerHold();
   function show(i, keep) {
+    if ((i + frames.length) % frames.length !== at && held()) return;
     keepZoom = !!keep && !viewer.hidden;
     at = (i + frames.length) % frames.length;  // wraps around at both ends
     const f = frames[at], src = f.src || base + encodeURIComponent(f.file);
@@ -86,6 +89,7 @@
     }
   }
   function close() {
+    if (held()) return;
     viewer.hidden = true;
     document.body.classList.remove("viewing");
     at = -1;

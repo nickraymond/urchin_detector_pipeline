@@ -132,13 +132,19 @@ def sam_kind() -> Kind:
                 env={"PYTORCH_ENABLE_MPS_FALLBACK": "1"}, item="frame")
 
 
-# --- Add a missed object (S5 bite 5, D46): one click or box per job of the "sam_add" kind ---
+# --- Add a missed object (S5 bite 5, D46): clicks or boxes on one frame per job of the "sam_add" kind ---
+# Nick 2026-12-09: several boxes are queued on a frame, then one job runs them all (SAM loads once)
 
-def add_params(folder: Path, frame: str, class_id: int, point: list[int] | None = None,
-               box: list[int] | None = None) -> dict:
+ADD_MAX = 50   # queued prompts per job
+
+
+def add_params(folder: Path, frame: str, items: list[dict]) -> dict:
+    """One job for `items`, each {class_id, point: [x, y]} or {class_id, box: [x0, y0, x1, y1]} in
+    frame pixels; each gets its own request id, so a resumed job adds none of them twice (D33)."""
     import uuid
-    return {"folder": str(folder), "frame": frame, "class_id": class_id, "point": point,
-            "box": box, "request": uuid.uuid4().hex[:12], "predictor": ADD_PREDICTOR}
+    return {"folder": str(folder), "frame": frame, "predictor": ADD_PREDICTOR,
+            "items": [{"class_id": it["class_id"], "point": it.get("point"), "box": it.get("box"),
+                       "request": uuid.uuid4().hex[:12]} for it in items]}
 
 
 def build_add_job(params: dict) -> dict:
@@ -154,13 +160,21 @@ def build_add_job(params: dict) -> dict:
                                                pick_device(params.get("limits") or {}))}
 
 
+def add_items(params: dict) -> list[dict]:
+    """The job's prompts; a job queued before the queue (one point or box) is one item."""
+    if "items" in params:
+        return params["items"]
+    return [{k: params.get(k) for k in ("class_id", "point", "box", "request")}]
+
+
 def add_progress(params: dict) -> tuple[int, int]:
     from app.sam import add
+    items = add_items(params)
     try:
-        done = params["request"] in add.done_requests(Path(params["folder"]), params["frame"])
+        done = add.done_requests(Path(params["folder"]), params["frame"])
     except ValueError:
-        done = False
-    return int(done), 1
+        done = set()
+    return sum(it["request"] in done for it in items), len(items)
 
 
 def add_kind() -> Kind:

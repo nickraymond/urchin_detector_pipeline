@@ -7,8 +7,8 @@ from app.train import models
 from tests.test_preview import make_project
 
 
-def model(folder, hint, kind="detector", family="yolox", best=True, epochs=300, done=0, fits=()):
-    recipe = {"arch": {"kind": kind, "family": family, "classes": ["purple urchin"]},
+def model(folder, hint, kind="detector", family="yolox", best=True, epochs=300, done=0, fits=(), size=None):
+    recipe = {"arch": {"kind": kind, "family": family, "classes": ["purple urchin"], **({"size": size} if size else {})},
               "train": {"trainer": "fake", "model_type": f"{family}-nano", "dataset": {"version": 2, "hash": "h"},
                         "class_ids": [1], "tile": 256, "epochs": epochs, "val_every": 1}}
     mdir = models.create(folder, f"{hint}-256-c1", recipe)
@@ -50,3 +50,28 @@ def test_the_page_and_the_rail(tmp_path):
     assert "d-001" in html and ">Deploy</a>" not in body and ">Trained<" in body     # round 4: a Status column
     assert 'href="/p/p/studio/models" class="on"' in html and "Advanced" in html
     assert 'href="/p/p/models"' in client.get("/p/p").text        # the engineering pages stay reachable
+
+
+def test_architecture_and_size_columns_on_models_and_deploy(tmp_path):
+    """Nick, 2026-12-09: Architecture ("YOLOX") and Size ("Tiny") right after Name, on Models and on Deploy, both types;
+    Deploy's file size column is now "File" so the two sizes are not confused."""
+    from app.modeldefs import yolox, yoloxproto
+    client, folder = make_project(tmp_path, 1)
+    for arch, mt in ((yolox.arch("tiny", 256, ["purple urchin"]), "yolox-tiny-conv"),
+                     (yoloxproto.arch("nano", 256, ["purple urchin"]), "yoloxproto-nano-conv")):
+        mdir = models.create(folder, f"{mt}-256-c1", {"arch": arch, "train": {
+            "trainer": "yolox", "model_type": mt, "tile": 256, "epochs": 2, "dataset": {"version": 1, "hash": "h"},
+            "class_ids": [1], "eval_scale": {"factor": 1.0}}})
+        (mdir / "checkpoints").mkdir(exist_ok=True)
+        (mdir / "checkpoints" / "best.pt").write_bytes(b"weights")
+    model(folder, "c", family="rfdetr")
+    by = {r["name"]: r for r in studio_models.rows(folder)}
+    assert [(by[n]["arch"], by[n]["arch_size"]) for n in ("d-001", "s-001", "d-002")] == \
+        [("YOLOX", "Tiny"), ("YOLOX", "Nano"), ("RF-DETR", "—")]
+    flat = " ".join(client.get("/p/p/studio/models").text.split())
+    assert flat.count("<th>ID</th><th>Name</th><th>Architecture</th><th>Size</th><th>Date</th>") == 2   # both types
+    assert '<td title="yolox-tiny-conv">YOLOX</td><td>Tiny</td>' in flat
+    flat = " ".join(client.get("/p/p/studio/deploy?device=n6").text.split())
+    assert flat.count("<th>Name</th><th>Architecture</th><th>Size</th><th>Date</th>") == 2
+    assert '<td title="yoloxproto-nano-conv">YOLOX</td><td>Nano</td>' in flat
+    assert 'title="The model file on the device">File</th>' in flat

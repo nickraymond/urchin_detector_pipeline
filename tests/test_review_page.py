@@ -182,6 +182,19 @@ def test_add_a_missed_object_through_the_job_module(tmp_path, monkeypatch):
     added = [m for m in v["masks"] if m.get("added")]
     assert [(m["name"], m["box"]) for m in added] == [("sunflower sea star", [2000, 500, 2101, 601])]
     assert client.get("/p/p/labels/job/99999").status_code == 404
+    # Nick 2026-12-09: boxes queued on the frame go as one job; one bad item refuses them all
+    for bad, msg in (({"items": []}, "Draw a box"),
+                     ({"items": [{"point": [5, 5], "class_id": 1}, {"point": [9999, 5], "class_id": 1}]}, "outside"),
+                     ({"items": [{"point": [5, 5], "class_id": 1}] * 51}, "At most 50")):
+        r = client.post(f"/p/p/labels/add/{F}", json=bad)
+        assert r.status_code == 400 and msg in r.json()["error"], (bad, r.json())
+    r = client.post(f"/p/p/labels/add/{F}", json={"items": [{"point": [230, 230], "class_id": 1},
+                                                           {"point": [1010, 350], "class_id": 2}]})
+    jid = r.json()["job_id"]
+    wait_for(lambda: client.get(f"/p/p/labels/job/{jid}").json()["state"] == "done", 60)
+    assert client.get(f"/p/p/labels/job/{jid}").json()["message"].startswith("added masks")
+    page = client.get("/p/p/labels").text
+    assert 'id="rv-queue"' in page and 'id="rv-run"' in page
 
 
 def test_most_sam_objects_first_with_the_running_count_toward_the_target(tmp_path, monkeypatch):
