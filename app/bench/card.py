@@ -341,6 +341,8 @@ def build(data_dir, bench: units.Bench, form: dict, outside_dir=None) -> dict:
     flash_route = board == "ae3" and ae3_route == "flash"
     if end_in_exec and (not flash_route or not one_exec or str(form.get("rom_models", "")).strip()):
         problems.append("only an AE3 card that times its /flash file in one exec can end inside its last exec")
+    if keep and flash_route and one_exec and not end_off:     # QE on a7bef69 nit 4: an end in exec lists /flash
+        problems.append("an AE3 card that keeps its files on the board ends in a new session (end_in_exec off)")
     # The probe's Q0-Q2 (lead 2, QE 12): k short soft-resetting sessions before the windows (Q0) or after them (Q1),
     # and each window's exec freeing its model first (Q2); AE3, /flash, one exec only
     probe_raw = str(form.get("probe_sessions", "") or "").strip()

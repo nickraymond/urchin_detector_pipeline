@@ -9,7 +9,9 @@
 {% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
 {% if only_set %}<p class="note" id="only-set">Showing only Dataset {{ "%03d" | format(only_set.dataset) }}'s {{ only_set.split }} frames:
   {{ only_set.shown }} of {{ only_set.frames }}{% if only_missing %} (not in this project's review list: {{ only_missing | join(", ") }}){% endif %}.
-  Fixes here go into the next dataset you create; these frames keep their {{ only_set.split }} split there.
+  Fixes here go into the next dataset you create only while the frame's video is ticked on Media Ingest; there
+  these frames keep their {{ only_set.split }} split.{% if only_set.out_of_use %} {{ only_set.out_of_use }} of them are
+  from videos not ticked now, so they would not be in it.{% endif %}
   <a href="/p/{{ info.name }}/labels">Show every frame</a></p>{% endif %}
 {% for t in missing_types %}
 <section class="problem" id="missing-type-{{ t.id }}"><form method="post" action="/p/{{ info.name }}/labels/add-type">

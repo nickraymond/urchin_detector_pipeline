@@ -111,7 +111,8 @@ def card_form(cfg, folder: Path, model_ids, device: str, unit_name: str, keep: b
             "images_source": f"{Path(folder).name} v{int(version)}", "images_split": "test", "images_n": str(FRAMES),
             # D146 (Nick, 2026-12-08: "deploy should leave it, if we need a test that is seperate"): Install leaves
             # the models on the device when the run ends well; Test puts the device back. Both clear a kept install first.
-            "keep_on_board": "on" if keep else "", "clear_ours_first": "on"}
+            "keep_on_board": "on" if keep else "", "clear_ours_first": "on",
+            **({"end_in_exec": "off"} if keep and device == "ae3" else {})}
 
 
 def _log(folder: Path) -> Path:

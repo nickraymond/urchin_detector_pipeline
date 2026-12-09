@@ -220,6 +220,12 @@ def _end_restore(board, run: dict, keep: bool = False):
             # D146 (Nick: "deploy should leave it"): a kept card that ended well leaves our models on the board
             run["kept_on_board"] = sorted(getattr(board, "flash_names", {}).values()) or sorted(
                 getattr(board, "loaded", {}) or getattr(board, "rom_names", {}) or [])
+            from app.bench import riglog          # QE nit 1: the log says why no restore follows the load
+            with riglog.change(board.data_dir, board.unit.name, board.kind,
+                               f"kept on board (D146), restore skipped: {', '.join(run['kept_on_board'])}",
+                               "a Test or another Install on the Deploy page (each clears ours first), or a restore-only "
+                               "card", fake=board.unit.fake):
+                pass
         elif getattr(board, "image_on_board", False):
             board.restore()
         if getattr(board, "ended_in_exec", False) and not keep:        # Q3 (QE PR 156): a fresh session lists /flash first

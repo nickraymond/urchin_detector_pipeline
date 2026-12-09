@@ -1654,7 +1654,10 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                     here = {f["file"] for f in frames}
                     frames = [f for f in frames if f["file"] in set(want)]
                     only_missing = [w for w in want if w not in here]
-                    only_set = {"dataset": dataset, "split": split, "frames": len(want), "shown": len(frames)}
+                    use = review_labels.label.in_use(info["folder"], conn)
+                    vids = dict(conn.execute("SELECT file, video FROM frames").fetchall())
+                    only_set = {"dataset": dataset, "split": split, "frames": len(want), "shown": len(frames),
+                                "out_of_use": sum(1 for f in frames if use is not None and not use(f["file"], vids.get(f["file"])))}
             return templates.TemplateResponse(request, "review_labels.html", {
                 "skipped": sam_results.sources(info["folder"])["skip"],   # QE nit on 245: classes SAM did not mask
                 "cfg": cfg, "info": info, "frames": frames, "class_list": cl or [],
