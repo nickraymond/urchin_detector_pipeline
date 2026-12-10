@@ -34,7 +34,9 @@ PUBLISHED: dict[str, dict] = {
                            "licence_source": "THIRD_PARTY_LICENSES (YOLOX); DESIGN D62, D147",
                            "label": f"YOLOX-{size.capitalize()} COCO weights (Megvii)"}
     for size, n, sha in (("nano", 7694953, "cd28f55fbbc1829f99d9ac9b38a16d259a22889739c8728ea877610201feff7b"),
-                         ("tiny", 40755013, "9de513de589ac98bb92d3bca53b5af7b9acfa9b0bacb831f7999d0f7afaee8f0"))}
+                         ("tiny", 40755013, "9de513de589ac98bb92d3bca53b5af7b9acfa9b0bacb831f7999d0f7afaee8f0"),
+                         # D148: the local copy (~/nereus_ml/weights/yolox_s_coco.pth); its size equals the release's
+                         ("s", 72089125, "f55ded7181e1b0c13285c56e7790b8f0e8f8db590fe4edb37f0b7f345c913a30"))}
 NOT_OFFERED = [
     {"name": "Earlier YOLOX stage-1 weights (~/nereus_ml/runs)",
      "why": "Trained on Urchinbot + DUO + RF100; no DUO-trained weights (Nick, 2026-11-27)."},

@@ -26,7 +26,7 @@ from __future__ import annotations
 
 CODE = {"repo": "https://github.com/Megvii-BaseDetection/YOLOX", "commit": "6ddff4824372906469a7fae2dc3206c7aa4bbaee"}
 CHECKOUT = "YOLOX"     # folder under <tools_dir>/third_party/; the convert job checks its commit
-SIZES = {"nano": "yolox-nano", "tiny": "yolox-tiny"}   # size -> YOLOX's own experiment name
+SIZES = {"nano": "yolox-nano", "tiny": "yolox-tiny", "s": "yolox-s"}   # size -> YOLOX's own experiment name (D148: S)
 STRIDES = (8, 16, 32)
 OUTPUT_NAMES = ["out_s8", "out_s16", "out_s32"]
 P2_STRIDES = (4, *STRIDES)                       # D97: Nano + P2
@@ -64,7 +64,7 @@ def arch(size: str, input_px: int, classes: list[str], p2: bool = False, act: st
     }
 
 
-INPUTS = {"nano": (192, 256, 320, 416), "tiny": (256, 320)}    # px; each a multiple of 32
+INPUTS = {"nano": (192, 256, 320, 416), "tiny": (256, 320), "s": (256,)}    # px; each a multiple of 32 (D148: S at 256)
 
 
 def candidates() -> list[dict]:

@@ -205,7 +205,7 @@ def test_starting_weights_are_a_checked_recorded_choice():
             starting.record({"kind": "pretrained", "model": mid}, models)
     with pytest.raises(starting.StartError, match="Unknown starting weights"):
         starting.record({"kind": "magic"})
-    assert set(starting.PUBLISHED) == {"yolox-nano-coco", "yolox-tiny-coco"} and len(starting.NOT_OFFERED) == 1   # D147
+    assert set(starting.PUBLISHED) == {"yolox-nano-coco", "yolox-tiny-coco", "yolox-s-coco"} and len(starting.NOT_OFFERED) == 1   # D147
 
 
 def test_d122_a_pretrained_start_may_name_a_model_of_another_project():
