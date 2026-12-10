@@ -10,9 +10,10 @@ of and send only the uncertain ones to human review?
   the auto-accepted ones (1 %, 2 %, 5 %), the rule that auto-accepts the most. SAM's score alone
   is the baseline.
 
-Model: Qwen3.8-27B (Apache-2.0, https://huggingface.co/Qwen/Qwen3.8-27B), 4-bit MLX build
-`mlx-community/Qwen3.8-27B-4bit` (~16 GB), served on the laptop by mlx-vlm's OpenAI-compatible
-server. The script refuses any endpoint other than 127.0.0.1 / localhost: images never leave
+Model: chosen by Nick from a shortlist (2026-12-10: trusted maker, licence fit for commercial use,
+images now and video later, self-hostable). First pick: Gemma 4 26B-A4B (Google, Apache-2.0),
+second opinion Mistral Small 3.2 24B (Mistral AI, Apache-2.0). Qwen models are out (Nick).
+Any local OpenAI-compatible server works (mlx-vlm, llama.cpp `llama-server`, LM Studio). The script refuses any endpoint other than 127.0.0.1 / localhost: images never leave
 the laptop. On the 32 GB M1 Max it only runs while no SAM or training job is running.
 
 Ground truth: phase 1 uses the masks already reviewed in `reefcheck_r1` (urchins, 136 frames)

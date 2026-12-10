@@ -11,7 +11,7 @@ are skipped). The model is reached through an OpenAI-compatible endpoint on this
 (e.g. `mlx_vlm.server`), so images never leave the laptop.
 
     uv run python research/vlm_judge/judge.py --project <data>/projects/test_04 \
-        --out <data>/research/vlm_judge/test_04.jsonl --model mlx-community/Qwen3.8-27B-4bit
+        --out <data>/research/vlm_judge/test_04.jsonl --model <local model name>
 """
 
 from __future__ import annotations
@@ -160,7 +160,7 @@ def main() -> None:
     ap.add_argument("--project", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--endpoint", default="http://127.0.0.1:8080/v1")
-    ap.add_argument("--model", default="mlx-community/Qwen3.8-27B-4bit")
+    ap.add_argument("--model", required=True)
     ap.add_argument("--side", type=int, default=512, help="longest side of each crop sent, px")
     ap.add_argument("--limit", type=int, default=0, help="stop after this many new masks (0 = all)")
     ap.add_argument("--timeout", type=float, default=300)
