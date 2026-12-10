@@ -70,6 +70,9 @@ def masks(folder: Path, frames: list[str] | None):
     if frames:
         accepted = [f for f in accepted if f in set(frames)]
     for frame in accepted:
+        if not (folder / "frames" / frame).is_file():
+            print(f"[judge] skip {frame}: accepted but no longer in frames/ (dropped later)", file=sys.stderr)
+            continue
         raw = json.loads(results.raw_path(folder, frame).read_text())
         rev = {r["mask_id"]: r for r in conn.execute(
             "SELECT mask_id, class_id, deleted FROM mask_review WHERE frame = ?", (frame,))}
