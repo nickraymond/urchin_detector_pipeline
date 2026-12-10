@@ -48,7 +48,7 @@ def test_run_writes_the_recipe_trains_as_a_job_and_lists_the_model(page):
     html = client.get("/p/p/train").text
     assert "Fake-Tiny (detector)" in html and "three is enough here." in html
     assert 'name="classes" value="1" checked' in html and 'name="classes" value="3" checked' in html
-    assert "YOLOX COCO weights" in html and "No model yet." in html
+    assert "YOLOX-Nano COCO weights (Megvii)" in html and "No model yet." in html
     where = run(client)
     assert where == "/p/p/train?model=m1-fake-tiny-64-c1"
     mdir = folder / "models" / "m1-fake-tiny-64-c1"
@@ -88,7 +88,8 @@ def test_run_is_refused_with_a_reason_and_makes_no_model(page):
                       ({"input": "128"}, "Input+size+must+be+one+of"),
                       ({"augment": "magic"}, "Unknown+augmentation"),
                       ({"version": 9}, "cannot+be+read"),
-                      ({"start_kind": "published"}, "No+published+weights"),
+                      ({"start_kind": "published", "start_published": "nope"}, "No+published+weights+named"),
+                      ({"start_kind": "published", "start_published": "yolox-nano-coco"}, "can+only+start+from+scratch"),
                       ({"start_kind": "pretrained", "start_model": "m1-x"}, "No+model"),
                       ({"start": "25:99"}, "error=")):
         where = run(client, **data)

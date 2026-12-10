@@ -52,7 +52,7 @@ def train_arch(size: str, input_px: int, classes: list[str]) -> dict:
 
 def candidates() -> list[dict]:
     from app.modeldefs import BUILD2_CLASSES
-    return [arch(size, 256, BUILD2_CLASSES) for size in yolox.SIZES]
+    return [arch(size, 256, BUILD2_CLASSES) for size in ("nano", "tiny")]   # D148: S is a detector only for now
 
 
 def check(a: dict) -> list[str]:

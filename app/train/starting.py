@@ -7,10 +7,13 @@ Three kinds, and what each needs before a run may use it:
   Train new starts from his best earlier model of the type). Every outside source it was trained on
   must be an allowed outside source (app/datasets/outside.py) and it must itself have started
   from scratch or from another such model, so no licence is hidden down the chain.
-- "published": weights someone else released. Offered only when listed in PUBLISHED with a
-  recorded permissive licence. None is listed today: YOLOX's COCO weights carry no licence
-  statement of their own (THIRD_PARTY_LICENSES), and Nick's earlier YOLOX weights were trained
-  on the DUO set (Nick, 2026-11-27: not a starting point for a camera model).
+- "published": weights someone else released, listed in PUBLISHED with what is known of their
+  licence. D147: YOLOX's COCO weights (Megvii's release 0.1.1rc0, Nano and Tiny) are listed on
+  Nick's word (2026-12-09: "use the COCO weights for everything"), for the start-weights
+  comparison; the weights carry no licence statement of their own (THIRD_PARTY_LICENSES, D62),
+  and the run records that. Nick's earlier YOLOX weights were trained on the DUO set (Nick,
+  2026-11-27: not a starting point for a camera model). A published file lives in the data
+  folder (weights/published/<file>, never in git) and must match its sha256.
 
 `record()` returns what the run stores in its run record, so a model always says what it
 started from and under which licences.
@@ -21,10 +24,20 @@ from __future__ import annotations
 from app.datasets import outside
 
 KINDS = ("scratch", "pretrained", "published")
-PUBLISHED: dict[str, dict] = {}     # name -> {"licence", "licence_source", "file"}
+_YOLOX_RELEASE = "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/"
+_COCO_LICENCE = ("YOLOX COCO weights: no licence stated for the weights (code Apache-2.0; COCO images under Flickr's "
+                 "terms); used on Nick's word, 2026-12-09 (D147)")
+# name -> where the file comes from, what it is and what is known of its licence (D147)
+PUBLISHED: dict[str, dict] = {
+    f"yolox-{size}-coco": {"family": "yolox", "size": size, "file": f"yolox_{size}.pth", "url": _YOLOX_RELEASE + f"yolox_{size}.pth",
+                           "bytes": n, "sha256": sha, "licence": _COCO_LICENCE,
+                           "licence_source": "THIRD_PARTY_LICENSES (YOLOX); DESIGN D62, D147",
+                           "label": f"YOLOX-{size.capitalize()} COCO weights (Megvii)"}
+    for size, n, sha in (("nano", 7694953, "cd28f55fbbc1829f99d9ac9b38a16d259a22889739c8728ea877610201feff7b"),
+                         ("tiny", 40755013, "9de513de589ac98bb92d3bca53b5af7b9acfa9b0bacb831f7999d0f7afaee8f0"),
+                         # D148: the local copy (~/nereus_ml/weights/yolox_s_coco.pth); its size equals the release's
+                         ("s", 72089125, "f55ded7181e1b0c13285c56e7790b8f0e8f8db590fe4edb37f0b7f345c913a30"))}
 NOT_OFFERED = [
-    {"name": "YOLOX COCO weights (Megvii release files)",
-     "why": "No licence stated for the weights; COCO's images stay under Flickr's terms."},
     {"name": "Earlier YOLOX stage-1 weights (~/nereus_ml/runs)",
      "why": "Trained on Urchinbot + DUO + RF100; no DUO-trained weights (Nick, 2026-11-27)."},
 ]
@@ -44,13 +57,13 @@ def record(choice: dict | None, models: dict[str, dict] | None = None) -> dict:
     if kind == "scratch":
         return {"kind": "scratch", "licences": []}
     if kind == "published":
-        pub = PUBLISHED.get(choice.get("name") or "")
+        name = choice.get("name") or choice.get("model") or ""
+        pub = PUBLISHED.get(name)
         if pub is None:
-            raise StartError("No published weights are offered: none has a recorded permissive "
-                             "licence (THIRD_PARTY_LICENSES). Start from scratch or from a "
-                             "model pre-trained here on the allowed outside data.")
-        return {"kind": "published", "name": choice["name"], "licences": [pub["licence"]],
-                "licence_source": pub["licence_source"], "file": pub["file"]}
+            raise StartError(f"No published weights named {name!r}. Offered: {', '.join(PUBLISHED) or 'none'}.")
+        return {"kind": "published", "name": name, "licences": [pub["licence"]],
+                "licence_source": pub["licence_source"], "file": pub["file"], "sha256": pub["sha256"],
+                "url": pub["url"], "family": pub["family"], "size": pub["size"]}
     if kind == "pretrained":
         run = (models or {}).get(choice.get("model") or "")
         if run is None:
@@ -81,3 +94,18 @@ def record(choice: dict | None, models: dict[str, dict] | None = None) -> dict:
             out["version"] = run.get("version")
         return out
     raise StartError(f"Unknown starting weights {kind!r}. Pick one of: {', '.join(KINDS)}.")
+
+
+def published_path(data_dir, name: str):
+    """The published file's place in the data folder (D147), and a message if it is missing or not the file listed."""
+    import hashlib
+    from pathlib import Path
+    pub = PUBLISHED[name]
+    p = Path(data_dir) / "weights" / "published" / pub["file"]
+    if not p.is_file():
+        return p, (f"{pub['label']} are not in the data folder: download {pub['url']} ({pub['bytes']:,} bytes) "
+                   f"to {p}.")
+    h = hashlib.sha256(p.read_bytes()).hexdigest()
+    if h != pub["sha256"]:
+        return p, f"{p} is not the file listed (sha256 {h[:12]}..., expected {pub['sha256'][:12]}...): download it again."
+    return p, ""

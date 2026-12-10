@@ -59,6 +59,7 @@ def test_detector_candidates_are_complete_recipes():
         f"yolox-nano-conv-p2-{px}-c5" for px in (192, 256, 320, 416)]
     assert not any("tiny-conv-p2" in k for k in keys)
     assert [k for k in keys if k.startswith("yolox-tiny-conv-")] == ["yolox-tiny-conv-256-c5", "yolox-tiny-conv-320-c5"]
+    assert [k for k in keys if k.startswith("yolox-s-conv-")] == ["yolox-s-conv-256-c5"]      # D148
     keys = [modeldefs.arch_key(a) for a in modeldefs.candidates("instance")]
     assert keys == ["rfdetr-seg-nano-312-c5", "yoloxproto-nano-conv-256-c5", "yoloxproto-tiny-conv-256-c5",
                     "rtmdetins-tiny-256-c5"]
@@ -322,3 +323,17 @@ def test_yolox_p2_builds_four_maps_and_keeps_plain_nanos_three(px):
     # about 4x the output cells of plain Nano at the same input (D97)
     cells = lambda outs: sum(o.shape[2] * o.shape[3] for o in outs)
     assert cells(f_outs) == cells(p_outs) + (px // 4) ** 2
+
+
+def test_yolox_s_is_a_256_px_detector_from_coco():          # D148
+    from app.train import job, starting
+    t = job.MODEL_TYPES["yolox-s-conv"]
+    assert (t["size"], t["inputs"], t["kind"]) == ("s", [256], "detector")
+    assert starting.PUBLISHED["yolox-s-coco"]["size"] == "s"
+    assert "yoloxproto-s-conv" not in job.MODEL_TYPES
+    try:
+        job.build_recipe("yolox-s-conv", {"input": "320"}, {"number": 1}, [1], {"kind": "scratch", "licences": []})
+    except ValueError as e:
+        assert "Input size" in str(e)
+    else:
+        raise AssertionError("320 px was accepted for YOLOX-S")
