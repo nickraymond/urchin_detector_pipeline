@@ -246,9 +246,8 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
     def studio_training_page(request: Request, name: str):
         return RedirectResponse(f"/p/{name}/studio/models", status_code=303)     # the old page's links still land
 
-    # UI review 2 (Nick, 2026-12-08): Deploy is one page per device type: pick the device, tick models (sorted by
-    # score or date, in their type's block), watch the space they take, build and install in place. The old Building
-    # and Install-station pages redirect here.
+    # D149 (Nick, 2026-12-09): Deploy is one walkthrough page (hardware, types, models on the board, install); builds
+    # and installs run in place. The old Building and Install-station pages redirect here.
     def walk_back(name: str, device: str, back: str) -> str:
         """D149: an action in the walkthrough comes back to the same step (its device, types and ticks); only ever
         this project's Deploy page."""
@@ -273,8 +272,10 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
     def expected_firmware(device: str, data_dir) -> str:
         """The newest firmware marked compatible for the device (app/bench/firmware_compat.toml, then this laptop's
         marks): what the walkthrough's pre-check expects (Nick, 2026-12-09: stock v5.0.1 on OpenMV, warn if not)."""
+        def ver(e):
+            return tuple(int(x) if x.isdigit() else 0 for x in str(e["openmv"]).lstrip("vV").split("."))
         ok = [e for e in studio_firmware.entries(device, data_dir) if e.get("status") == "compatible" and e.get("openmv")]
-        return f"v{str(ok[-1]['openmv']).lstrip('vV')}" if ok else ""
+        return f"v{str(max(ok, key=ver)['openmv']).lstrip('vV')}" if ok else ""
 
     def prechecks(cfg, device: str, picked: list[dict], unit_: str, used: int, limit: int | None) -> list[dict]:
         """Step 4's pre-checks (D149): station, board, firmware, space. Each {"check", "ok" (True / False / "warn"),
@@ -347,31 +348,35 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                 r["on_board"] = short in r["on"]
             line = studio_station.newest(folder, device_) if device_ in studio_station.CAMERAS else None
             want = [k for k in types.split(",") if k in kinds]
-            if not want and (step >= 3 or busy or model or pick):
+            if not want and (step >= 3 or (busy and not step) or model or pick):
                 want = kinds                                 # a link straight to the models (or a running job) shows both
-            ids = {r["id"] for r in all_rows}
+            vendor = fit_table.VENDOR_BYTES.get(device_, 0)
+            for r in all_rows:                               # D149: a model larger than the board's room is never offered
+                b_ = r["size"].get("bytes") or 0
+                r["too_big"] = bool(size["_limit"]["bytes"] and b_ and b_ > size["_limit"]["bytes"] - vendor
+                                    and not r["on_board"])
+            ids = {r["id"] for r in all_rows if not r["too_big"]}
             if pick:
                 ticked = [m for m in pick.split(",") if m in ids]
             elif busy and line:
                 ticked = [m for m in studio_station.line_models(line) if m in ids]
             else:
                 ticked = [r["id"] for r in all_rows if r["on_board"]] + ([model] if model in ids else [])
-            for r in all_rows:
-                r["ticked"] = r["id"] in ticked or bool(r["build_job"])
+            for r in all_rows:                               # a build in progress counts until the ticks say otherwise
+                r["ticked"] = r["id"] in ticked or (bool(r["build_job"]) and not pick and r["id"] in ids)
             rows = [r for r in all_rows if r["kind"] in want]
-            step_ = 2 if not want else (4 if (step >= 4 or busy) and ticked else 3)
+            # a running job opens step 4, unless a Change link asked for an earlier step
+            step_ = 2 if not want else (4 if (step >= 4 or (busy and not step)) and ticked else 3)
             picked = [r for r in all_rows if r["ticked"]]
-            vendor = fit_table.VENDOR_BYTES.get(device_, 0)
             used = vendor + sum(r["size"].get("bytes") or 0 for r in picked)
-            for r in all_rows:                               # D149: a model larger than the board's room is never offered
-                b_ = r["size"].get("bytes") or 0
-                r["too_big"] = bool(size["_limit"]["bytes"] and b_ and b_ > size["_limit"]["bytes"] - vendor)
             todo = [r for r in picked if r["build"]["step"] != "Built"]
             checks_ = prechecks(cfg, device_, picked, unit_, used, size["_limit"]["bytes"]) \
                 if step_ == 4 and not busy and not todo else []
-            q = {"device": device_, "types": ",".join(want), "step": "4", "pick": ",".join(r["id"] for r in picked)}
+            q = {"device": device_, "types": ",".join(want), "step": "4", "pick": ",".join(r["id"] for r in picked),
+                 "sort": sort if sort != "date" else ""}
             here = f"/p/{name}/studio/deploy?" + urlencode({k: v for k, v in q.items() if v})
-            last = [{"row": r, "state": studio_station.checks(cfg, jc, line, r["id"])} for r in all_rows
+            last = [{"row": r, "state": install_state(cfg, jc, folder, r["id"], device_)
+                     or {"step": "Failed", "rows": [], "error": "not in the newest install"}} for r in all_rows
                     if line and r["id"] in studio_station.line_models(line)] if step_ == 4 and line else []
             return templates.TemplateResponse(request, "studio_deploy.html", {**ctx,
                 "step": step_, "types": want, "sections": [s for s in studio_models.sections(rows, sort) if s["rows"]],
@@ -411,10 +416,12 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             if device not in studio_models.DEVICES or not todo:
                 return RedirectResponse(with_error(to, "Tick at least one trained model."), status_code=303)
             try:
-                for m in todo:
-                    studio_deploy.submit(jobctl(cfg), cfg, folder, m, [device])
+                queued = [m for m in todo if studio_deploy.submit(jobctl(cfg), cfg, folder, m, [device])]
             except (JobError, models.ModelError) as e:
                 return RedirectResponse(with_error(to, str(e)), status_code=303)
+            if not queued:              # a build that failed keeps its fit.json, so nothing is queued again
+                return RedirectResponse(with_error(to, "Nothing to build: the ticked models are built, building, or "
+                                                       "their build failed (its reason is in the row)."), status_code=303)
             return RedirectResponse(to, status_code=303)
         return with_project(request, name, work)
 

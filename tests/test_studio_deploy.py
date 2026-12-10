@@ -104,3 +104,20 @@ def test_deploy_page_builds_in_the_row(setup):
     assert where.startswith("/p/p/studio/deploy?") and "device=n6" in where
     html = client.get(f"/p/p/studio/deploy?device=n6&types=detector&step=3&pick={mdir.name}").text
     assert 'id="space"' in html and f'value="{mdir.name}" aria-label' in html and "checked" in html
+
+
+def test_walkthrough_keeps_too_big_models_out_and_says_when_nothing_builds(setup):
+    """D149 (QE self-review): a model larger than the room beside OpenMV's files is never ticked, even from a link;
+    Build with nothing to queue says so; step 3 keeps the sort links."""
+    client, folder, _, mdir = setup
+    fdir = trained.fit_folder(mdir, deploy.arch(folder, mdir.name))
+    t = convert.fit_path(fdir, "n6")
+    t.parent.mkdir(parents=True)
+    t.write_text(json.dumps({"converts": True, "file_bytes": 20_000_000, "limit_bytes": 25165824}))
+    html = client.get(f"/p/p/studio/deploy?device=n6&step=4&pick={mdir.name}").text
+    assert "Too big" in html and 'id="models-next"' in html and 'id="install-go"' not in html     # back to step 3
+    assert 'data-sort="score"' in html
+    t.write_text(json.dumps({"converts": True}))
+    where = client.post("/p/p/studio/deploy", data={"device": "n6", "models": [mdir.name]},
+                        follow_redirects=False).headers["location"]
+    assert "Nothing+to+build" in where

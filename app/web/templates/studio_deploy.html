@@ -50,7 +50,10 @@
   {% if step == 3 %}<div class="wbody">
   <form method="get" action="{{ base }}" id="pick-form"><input type="hidden" name="device" value="{{ device }}">
     <input type="hidden" name="types" value="{{ types | join(',') }}"><input type="hidden" name="step" value="4">
+    {% if sort != "date" %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
     <input type="hidden" name="pick" id="pick-field" value="{{ picked | map(attribute='id') | join(',') }}"></form>
+  {# UI review 2: sort by Date, Speed or mAP50 (the ticks are kept) #}
+  <div class="sortby" id="sortby">Sort {% for key, label in (("date", "Date"), ("speed", "Speed"), ("score", "mAP50")) %}{% if not loop.first %} · {% endif %}<a href="#" data-sort="{{ key }}"{% if sort == key %} class="on"{% endif %}>{{ label }}</a>{% endfor %}</div>
   <div class="space" id="space" data-limit="{{ limit.bytes or 0 }}" data-vendor="{{ vendor }}">
     <div class="lbl">{{ dev_name }} space</div>
     <div class="space-bar" id="space-bar"></div>
@@ -175,6 +178,13 @@
     field.value = boxes.filter(b => b.checked).map(b => b.value).join(",");
     next.disabled = !field.value || !!over;
   }
+  document.querySelectorAll("[data-sort]").forEach(a => a.addEventListener("click", e => {
+    e.preventDefault();
+    const u = new URL(location.href); u.searchParams.set("step", "3"); u.searchParams.set("pick", field.value);
+    u.searchParams.set("types", document.querySelector('#pick-form [name="types"]').value);
+    if (a.dataset.sort === "date") u.searchParams.delete("sort"); else u.searchParams.set("sort", a.dataset.sort);
+    location.href = u.toString();
+  }));
   boxes.forEach(b => b.addEventListener("change", update));
   update();
   // Nick, 2026-12-09: 5 rows a type, the rest scroll, with a visible track, a fade and "↓ N more" until the end
