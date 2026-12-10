@@ -60,6 +60,8 @@ def look(cfg, device: str, open_board=None, model_type: str = "") -> dict:
         board = (open_board or real_open)(u, device, cfg.data_dir, bench=cfg.bench)
     except (StationError, units.Refused) as e:
         return {"found": False, "error": str(e)}
+    except (BoardError, OSError, RuntimeError) as e:          # D149: the walkthrough's pre-check calls this on every view
+        return {"found": False, "unit": u.name, "error": f"{DEVICES[device]} did not answer: {e}"}
     try:
         info = board.info()
         return {"found": True, "unit": u.name, "info": info, "firmware": firmware.check(device, info, model_type, cfg.data_dir)}

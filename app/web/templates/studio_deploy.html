@@ -1,116 +1,211 @@
 {% extends "base.html" %}
 {% block title %}Deploy · {{ info.name }}{% endblock %}
 {% block content %}
-{# S12 bite 4 (D136); UI review 2 (Nick, 2026-12-08): one page per device type. Tick models in their type's block
-   (sorted by score or date); the space bar fills as models are ticked; Build and Install run in the row, with
-   Pause, Cancel and time left, and the page stays put. The old Building and station pages redirect here. #}
+{# Nick, 2026-12-09 (D149; mockup https://claude.ai/artifact/MTS4UQcwC4ucXL3faZja37, approved with "build it"): Deploy
+   walks through one install on one page. 1 Hardware, 2 Model types (one or both), 3 Models on the board (ticked = on
+   the board after Install: tick to add, untick one that is on it to remove it; 5 rows a type, the rest scroll; the
+   space bar fills as you tick), 4 Install: pre-checks, then Build (when a ticked model is not built yet), Install with
+   its progress and the final check on the board. Each finished step folds to one line with Change. #}
 {% from "_job.html" import job_buttons %}
 {% from "_studio.html" import type_icon, score %}
-{% set dev_name = devices[device] %}
+{% set RUNS = {"pi": "CPU", "n6": "NPU", "ae3": "NPU"} %}
+{% set LINK = {"pi": "USB gadget", "n6": "USB", "ae3": "USB"} %}
+{% set base = "/p/" ~ info.name ~ "/studio/deploy" %}
+{% set dev_name = devices[device] if device else "" %}
 <h1>Deploy</h1>
+{% if unit %}<p class="hint mono">Station {{ unit }}</p>{% endif %}
 {% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
-<nav class="device-tabs" aria-label="Device">{% for key, label in devices.items() %}<a href="?device={{ key }}"{% if key == device %} class="on" aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
 {% if not rows %}<p>No trained model to deploy yet. <a href="/p/{{ info.name }}/studio/new">Train new</a></p>{% else %}
-<form method="post" action="/p/{{ info.name }}/studio/deploy" id="deploy-build"><input type="hidden" name="device" value="{{ device }}"></form>
-<div class="sortby">Sort {% for key, label in (("date", "Date"), ("speed", "Speed"), ("score", "mAP50")) %}{% if not loop.first %} · {% endif %}<a href="?device={{ device }}{{ '&sort=' ~ key if key != 'date' }}"{% if sort == key %} class="on"{% endif %}>{{ label }}</a>{% endfor %}</div>
-{% for s in sections if s.rows %}
-<section class="type-block" id="deploy-{{ s.kind }}">
-  <h2 class="type-head">{{ type_icon(s.kind) }} {{ s.title }}</h2>
-  <table class="data deploy-models"><colgroup><col style="width:3%"><col style="width:6%"><col style="width:9%"><col style="width:10%"><col style="width:6%"><col style="width:9%"><col style="width:10%"><col style="width:9%"><col style="width:7%"><col style="width:14%"><col style="width:11%"><col></colgroup><thead><tr><th></th><th>ID</th><th>Name</th><th>Architecture</th><th>Size</th><th>Date</th>
-    <th class="num">{{ "Mask mAP50" if s.kind == "instance" else "mAP50" }}</th><th class="num">ms per tile</th><th class="num" title="The model file on the device">File</th>
-    <th>Status</th><th>Dataset</th><th></th></tr></thead><tbody>
-  {% for m in s.rows %}{% set b = m.build %}{% set j = m.build_job %}{% set inst = m.install %}
-  <tr id="dep-{{ m.id }}">
-    <td><input type="checkbox" form="deploy-build" name="models" value="{{ m.id }}" aria-label="{{ m.name }}"
-      data-bytes="{{ m.size.bytes or 0 }}" data-kind="{{ s.kind }}" data-built="{{ 1 if b.step == 'Built' else 0 }}"{% if m.ticked %} checked{% endif %}></td>
-    <td class="mono"><strong>{{ m.code }}</strong></td><td>{{ m.label }}</td><td title="{{ m.model_type }}">{{ m.arch }}</td><td>{{ m.arch_size }}</td><td class="mono">{{ m.date }}</td>
-    <td class="num">{% if m.scoring %}<span class="st runn">Scoring</span>{% else %}{% set sc = m.scores %}{{ score(sc.mask_map50 if s.kind == "instance" else sc.map50, sc.mask_map50_ci if s.kind == "instance" else sc.map50_ci, why=notes.get(m.id, "")) }}{% endif %}</td>
-    <td class="num">{% if m.ms %}<span class="score">{{ "%.1f" | format(m.ms) }}</span>{% else %}<span class="est" title="No bench run of this model type on the {{ dev_name }} yet">not timed</span>{% endif %}</td>
-    <td class="num">{% if m.size.bytes %}<span{% if m.size.estimated %} title="Before a build: the size of a built model of the same architecture"{% endif %}>{{ "~" if m.size.estimated }}{{ "%.1f" | format(m.size.bytes / 1048576) }} MB</span>{% else %}<span class="est">—</span>{% endif %}</td>
-    <td>{% if j %}
-        <span class="st runn">{% if j.state in ("paused", "interrupted") %}Paused{% elif b.step == "Queued" %}Queued{% else %}{{ b.step }} {{ b.done + 1 }} of {{ b.of }}{% endif %}</span>
-      {% elif b.step == "Built" %}
-        {% if inst and inst.step == "Done" and inst.kept %}<span class="st done" title="On the {{ dev_name }} now: its newest install, and it passed every check. A Test or another Install replaces it.">Installed ✓</span>
-        {% elif inst and inst.step == "Done" %}<span class="st done" title="Passed every check on the {{ dev_name }}. A Test puts the device back as it was at the end, so it is not on the device.">Tested ✓</span>
-        {% elif inst and inst.step in ("Queued", "Testing", "Comparing") %}<span class="st runn">{{ "Installing" if inst.kept else "Testing" }} · {{ inst.step | lower }}</span>
-        {% elif inst and inst.step == "Failed" %}<span class="st"{% if inst.kept %} title="If the load passed, the model is on the {{ dev_name }} now (Install keeps it); a Test puts the device back."{% endif %}>{{ "Install" if inst.kept else "Test" }} failed</span><br><span class="est">{{ inst.error }}</span>
-        {% else %}<span class="st done">Built</span>{% endif %}
-      {% elif b.step == "Failed" %}<span class="st">Build failed</span><br><span class="est">{{ b.why }}</span>
-      {% elif b.step == "Stopped" %}<span class="st">Stopped</span>
-      {% else %}<span class="st off">Not built</span>{% endif %}</td>
-    <td>{{ m.dataset_name or m.dataset }}</td>
-    <td class="actions">{% if j %}{{ job_buttons(j, back) }}
-      {% elif b.step == "Built" and station and inst %}
-        <a class="button small" href="/p/{{ info.name }}/studio/install?model={{ m.id }}&device={{ device }}">Checks</a>
-      {% endif %}</td>
-  </tr>{% endfor %}</tbody></table>
+<div class="walk">
+
+{# 1 Hardware #}
+<section class="wstep{% if step > 1 %} done{% endif %}" id="step-hardware">
+  <div class="wsh"><span class="n">{{ "✓" if step > 1 else "01" }}</span><h2>Hardware</h2>
+    {% if step > 1 %}<span class="ans">{{ dev_name }} <a href="{{ base }}">Change</a></span>{% endif %}</div>
+  {% if step == 1 %}<div class="wbody tiles">{% for key, label in devices.items() %}
+    <a class="tile" href="{{ base }}?device={{ key }}" id="hw-{{ key }}"><span class="t">{{ label }}</span>
+      <dl><dt>Runs on</dt><dd>{{ RUNS[key] }}</dd><dt>Link</dt><dd>{{ LINK[key] }}</dd>
+          <dt>On board now</dt><dd>{{ on_now[key] }} model{{ "" if on_now[key] == 1 else "s" }}</dd></dl></a>{% endfor %}</div>{% endif %}
 </section>
-{% endfor %}
-<div class="space" id="space" data-limit="{{ limit.bytes or 0 }}" data-vendor="{{ vendor }}">
-  <div class="lbl">{{ dev_name }} space</div>
-  <div class="space-bar" id="space-bar"></div>
-  <table class="facts" id="space-facts"><tbody></tbody></table>
+
+{# 2 Model types: one or both (Nick, 2026-12-09: "deploy both model types ... on one deployment") #}
+<section class="wstep{% if step > 2 %} done{% elif step < 2 %} locked{% endif %}" id="step-types">
+  <div class="wsh"><span class="n">{{ "✓" if step > 2 else "02" }}</span><h2>Model types</h2>
+    {% if step > 2 %}<span class="ans">{% for k in types %}{{ " + " if not loop.first }}{{ titles[k] }}{% endfor %}
+      <a href="{{ base }}?device={{ device }}&amp;step=2">Change</a></span>{% endif %}</div>
+  {% if step == 2 %}<form class="wbody" method="get" action="{{ base }}"><input type="hidden" name="device" value="{{ device }}">
+    <input type="hidden" name="types" id="types-field" value="{{ kinds | join(',') }}">
+    <div class="tiles two">{% for k in kinds %}
+      <label class="tile type-pick"><span class="t"><input type="checkbox" class="cb" value="{{ k }}" checked> {{ type_icon(k) }} {{ titles[k] }}</span>
+        <dl><dt>Output</dt><dd>{{ "Boxes + masks" if k == "instance" else "Boxes" }}</dd>
+            <dt>Models</dt><dd>{{ rows | selectattr("kind", "equalto", k) | list | length }}</dd></dl></label>{% endfor %}</div>
+    <p><button class="primary" id="types-next">Next</button></p></form>{% endif %}
+</section>
+
+{# 3 Models on the board #}
+<section class="wstep{% if step > 3 %} done{% elif step < 3 %} locked{% endif %}" id="step-models">
+  <div class="wsh"><span class="n">{{ "✓" if step > 3 else "03" }}</span><h2>Models on the board</h2>
+    {% if step > 3 %}<span class="ans mono">{{ picked | map(attribute="code") | join(" · ") }}
+      <a href="{{ here | replace('step=4', 'step=3') }}">Change</a></span>{% endif %}</div>
+  {% if step == 3 %}<div class="wbody">
+  <form method="get" action="{{ base }}" id="pick-form"><input type="hidden" name="device" value="{{ device }}">
+    <input type="hidden" name="types" value="{{ types | join(',') }}"><input type="hidden" name="step" value="4">
+    {% if sort != "date" %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
+    <input type="hidden" name="pick" id="pick-field" value="{{ picked | map(attribute='id') | join(',') }}"></form>
+  {% if hidden_keep %}<p class="est" id="also-kept">Also kept: {% for m in hidden_keep %}{{ ", " if not loop.first }}{{ m.code }}{% endfor %}</p>{% endif %}
+  {# UI review 2: sort by Date, Speed or mAP50 (the ticks are kept) #}
+  <div class="sortby" id="sortby">Sort {% for key, label in (("date", "Date"), ("speed", "Speed"), ("score", "mAP50")) %}{% if not loop.first %} · {% endif %}<a href="#" data-sort="{{ key }}"{% if sort == key %} class="on"{% endif %}>{{ label }}</a>{% endfor %}</div>
+  <div class="space" id="space" data-limit="{{ limit.bytes or 0 }}" data-vendor="{{ vendor }}"
+    data-hidden-ids="{{ hidden_keep | map(attribute='id') | join(',') }}" data-hidden-bytes="{{ hidden_bytes }}">
+    <div class="lbl">{{ dev_name }} space</div>
+    <div class="space-bar" id="space-bar"></div>
+    <div class="space-key" id="space-key"></div>
+  </div>
+  {% for s in sections %}
+  <section class="type-block" id="deploy-{{ s.kind }}">
+    <h2 class="type-head">{{ type_icon(s.kind) }} {{ s.title }} <span class="est">{{ s.rows | length }} model{{ "" if s.rows | length == 1 else "s" }}</span></h2>
+    <div class="win-wrap{% if s.rows | length <= 5 %} short{% endif %}"><div class="win" data-win="{{ s.kind }}">
+    <table class="data deploy-models"><colgroup><col style="width:4%"><col style="width:7%"><col style="width:12%"><col style="width:10%"><col style="width:7%"><col style="width:10%"><col style="width:11%"><col style="width:9%"><col style="width:9%"><col></colgroup>
+      <thead><tr><th></th><th>ID</th><th>Name</th><th>Architecture</th><th>Size</th><th>Date</th>
+      <th class="num">{{ "Mask mAP50" if s.kind == "instance" else "mAP50" }}</th><th class="num">ms per tile</th><th class="num" title="The model file on the device">File</th><th>Board</th></tr></thead><tbody>
+    {% for m in s.rows %}
+    <tr id="dep-{{ m.id }}"{% if m.too_big %} class="off"{% endif %}>
+      <td><input type="checkbox" name="models" value="{{ m.id }}" aria-label="{{ m.name }}" data-bytes="{{ m.size.bytes or 0 }}"
+        data-kind="{{ s.kind }}" data-on="{{ 1 if m.on_board else 0 }}"{% if m.ticked and not m.too_big %} checked{% endif %}{% if m.too_big %} disabled{% endif %}></td>
+      <td class="mono"><strong>{{ m.code }}</strong></td><td>{{ m.label }}</td><td title="{{ m.model_type }}">{{ m.arch }}</td><td>{{ m.arch_size }}</td><td class="mono">{{ m.date }}</td>
+      <td class="num">{% if m.scoring %}<span class="st runn">Scoring</span>{% else %}{% set sc = m.scores %}{{ score(sc.mask_map50 if s.kind == "instance" else sc.map50, sc.mask_map50_ci if s.kind == "instance" else sc.map50_ci, why=notes.get(m.id, "")) }}{% endif %}</td>
+      <td class="num">{% if m.ms %}<span class="score">{{ "%.1f" | format(m.ms) }}</span>{% else %}<span class="est" title="No bench run of this model type on the {{ dev_name }} yet">not timed</span>{% endif %}</td>
+      <td class="num">{% if m.size.bytes %}<span{% if m.size.estimated %} title="Before a build: the size of a built model of the same architecture"{% endif %}>{{ "~" if m.size.estimated }}{{ "%.1f" | format(m.size.bytes / 1048576) }} MB</span>{% else %}<span class="est">—</span>{% endif %}</td>
+      <td class="board">{% if m.too_big %}<span class="st off" title="Larger than the {{ dev_name }}'s room for models">Too big</span>{% endif %}</td>
+    </tr>{% endfor %}</tbody></table></div><span class="trk" data-trk="{{ s.kind }}"><i></i></span></div>
+    <div class="more" data-more="{{ s.kind }}">↓ {{ [s.rows | length - 5, 0] | max }} more</div>
+  </section>{% endfor %}
+  <p><button class="primary" type="submit" form="pick-form" id="models-next">Next</button></p>
+  </div>{% endif %}
+</section>
+
+{# 4 Install #}
+<section class="wstep{% if step < 4 %} locked{% endif %}" id="step-install">
+  <div class="wsh"><span class="n">04</span><h2>Install</h2></div>
+  {% if step == 4 %}<div class="wbody">
+  {% set ids = picked | map(attribute="id") | list %}
+  <form method="post" id="deploy-build" action="/p/{{ info.name }}/studio/deploy"><input type="hidden" name="device" value="{{ device }}">
+    <input type="hidden" name="back" value="{{ here }}">{% for m in picked %}<input type="hidden" name="models" value="{{ m.id }}">{% endfor %}</form>
+  {% if todo %}
+  <table class="data walk-build"><thead><tr><th>ID</th><th>Build</th><th></th></tr></thead><tbody>
+    {% for m in todo %}{% set b = m.build %}{% set j = m.build_job %}<tr id="build-{{ m.id }}"><td class="mono"><strong>{{ m.code }}</strong></td>
+      <td>{% if j %}<span class="st runn">{% if j.state in ("paused", "interrupted") %}Paused{% elif b.step == "Queued" %}Queued{% else %}{{ b.step }} {{ b.done + 1 }} of {{ b.of }}{% endif %}</span>
+        {% elif b.step == "Failed" %}<span class="st">Build failed</span> <span class="est">{{ b.why }}</span>
+        {% else %}<span class="st off">Not built</span>{% endif %}</td>
+      <td class="actions">{% if j %}{{ job_buttons(j, back) }}{% endif %}</td></tr>{% endfor %}</tbody></table>
+  {% if not active %}<div class="run"><button class="primary" type="submit" form="deploy-build" id="deploy-go">Build {{ todo | length }}</button>
+    <span class="est">{{ build_est or "on this computer" }} · then Install</span></div>{% endif %}
+  {% else %}
+  {% if checks %}<ul class="checks" id="prechecks">{% for c in checks %}
+    <li class="{{ 'ok' if c.ok is sameas true else ('warn' if c.ok == 'warn' else 'bad') }}"><span class="mark">{{ "✓" if c.ok is sameas true else "!" }}</span>
+      <span class="lbl">{{ c.check }}</span><span>{{ c.result }}</span></li>{% endfor %}</ul>{% endif %}
+  {% if station and unit and not active %}
+  <form method="post" id="install-form" action="/p/{{ info.name }}/studio/station/install"><input type="hidden" name="device" value="{{ device }}">
+    <input type="hidden" name="back" value="{{ here }}">{% for m in picked %}<input type="hidden" name="models" value="{{ m.id }}">{% endfor %}</form>
+  <div class="walk-actions"><div class="run"><button class="primary" type="submit" form="install-form" id="install-go"{% if blocked %} disabled{% endif %}
+      title="Put these models on the {{ dev_name }} and check them; they stay on it">{{ "Install anyway" if checks | selectattr("ok", "equalto", "warn") | list else "Install" }}</button>
+    <span class="est">{{ ids | length }} model{{ "" if ids | length == 1 else "s" }} → {{ dev_name }} · ~{{ 15 * ids | length }} min · stays on</span></div>
+    <div class="run"><button type="submit" form="install-form" name="test" value="1" id="test-go"{% if blocked %} disabled{% endif %}
+      title="Check these models on the {{ dev_name }}, then put it back as it was: this removes any installed model">Test</button>
+    <span class="est">put back after</span></div></div>{% endif %}
+  {% endif %}
+  {% if last %}
+  <div class="lbl walk-last">{{ "Install" if line.kept else "Test" }} · {{ line.at[:16] | replace("T", " ") }}</div>
+  <table class="data walk-checks" id="final-check"><thead><tr><th>ID</th><th>Copy</th><th>File matches</th><th>Same results</th><th class="num">ms per tile</th><th>Status</th><th></th></tr></thead><tbody>
+    {% for x in last %}{% set st = x.state %}<tr><td class="mono"><strong>{{ x.row.code }}</strong></td>
+      {% for r in st.rows %}<td{% if loop.last %} class="num"{% endif %}>{% if r.ok %}<span class="ok-mark">✓</span> {% elif r.ok is sameas false %}<span class="warn-text">✗</span> {% else %}<span class="est">·</span> {% endif %}<span class="est">{{ r.result }}</span></td>{% endfor %}
+      <td>{% if st.step == "Done" %}<span class="st done">{{ "Installed" if st.kept else "Tested" }} ✓</span>
+        {% elif st.step == "Failed" %}<span class="st">Failed</span> <span class="est">{{ st.error }}</span>
+        {% else %}<span class="st runn">{{ st.step }}</span>{% endif %}</td>
+      <td class="actions"><a class="button small" href="/p/{{ info.name }}/studio/install?model={{ x.row.id }}&amp;device={{ device }}">Checks</a></td></tr>{% endfor %}</tbody></table>
+  {% if last | selectattr("state.step", "equalto", "Done") | list | length == last | length and line.kept %}
+  <div class="final-ok" id="green-check"><span class="chk">✓</span>Installed and working <span class="est">{{ last | length }} model{{ "" if last | length == 1 else "s" }} on the {{ dev_name }}</span></div>{% endif %}
+  {% endif %}
+  {% if station %}{# Nick, 2026-12-08: set up the station here, not in config.local.toml (app/studio/setup.py); never a tailnet sweep #}
+  <details class="station" id="station"{% if not unit or found is not none %} open{% endif %}><summary>Station</summary>
+    <form method="get" action="{{ base }}#station" class="find-station"><span class="est">{% if unit %}Station {{ unit }}{% else %}No station has the {{ dev_name }}{% endif %}</span>
+      <input type="hidden" name="device" value="{{ device }}"><input type="hidden" name="types" value="{{ types | join(',') }}">
+      <input type="hidden" name="step" value="4"><input type="hidden" name="pick" value="{{ ids | join(',') }}"><input type="hidden" name="find" value="1">
+      <input name="host" value="{{ typed }}" placeholder="pi@name.local" aria-label="Station address"> <button class="small">Find station</button></form>
+    {% if setup_error %}<p class="problem">{{ setup_error }}</p>{% endif %}
+    {% if found is not none %}<table class="data facts station-found"><thead><tr><th>Station</th><th>Board</th><th class="num">N6</th><th class="num">AE3</th><th></th></tr></thead><tbody>
+      {% for r in found %}<tr><td class="mono">{{ r.host }}</td><td>{% if r.error %}<span class="st off">{{ r.error }}</span>{% else %}{{ r.board }}{% endif %}</td>
+        <td class="num">{{ r.n6 }}</td><td class="num">{{ r.ae3 }}</td>
+        <td>{% if not r.error and (r.n6 or r.ae3) %}<form method="post" action="/p/{{ info.name }}/studio/station/use"><input type="hidden" name="device" value="{{ device }}"><input type="hidden" name="back" value="{{ here }}"><input type="hidden" name="host" value="{{ r.host }}">{% if r.n6 %}<input type="hidden" name="cameras" value="n6">{% endif %}{% if r.ae3 %}<input type="hidden" name="cameras" value="ae3">{% endif %}<button class="small">Use</button></form>{% endif %}</td></tr>
+      {% else %}<tr><td colspan="5" class="est">No station answered.</td></tr>{% endfor %}</tbody></table>{% endif %}
+  </details>{% endif %}
+  </div>{% endif %}
+</section>
 </div>
-<div class="band"><div class="hint"></div>
-  <div class="run"><button class="primary" type="submit" form="deploy-build" id="deploy-go">Build</button><span class="est" id="build-est">{{ build_est or "on this computer" }}</span></div>
-  {% if station and unit %}<div class="run"><button type="submit" form="deploy-build" formaction="/p/{{ info.name }}/studio/station/install" id="install-go" title="Put the ticked models on the {{ dev_name }} and check them; they stay on it">Install</button><span class="est">~5 min a model · stays on</span></div>
-  <div class="run"><button type="submit" form="deploy-build" formaction="/p/{{ info.name }}/studio/station/install" name="test" value="1" id="test-go" title="Check the ticked models on the {{ dev_name }}, then put it back as it was: this removes any installed model">Test</button><span class="est">~5 min a model · put back after</span></div>{% endif %}</div>
-{% if station %}{# Nick, 2026-12-08: set up the station here, not in config.local.toml (app/studio/setup.py) #}
-<section class="station" id="station">
-  <form method="get" action="/p/{{ info.name }}/studio/deploy#station" class="find-station"><span class="est">{% if unit %}Station {{ unit }}{% else %}No station has the {{ dev_name }}{% endif %}</span>
-    <input type="hidden" name="device" value="{{ device }}"><input type="hidden" name="find" value="1">
-    <input name="host" value="{{ typed }}" placeholder="pi@name.local" aria-label="Station address"> <button class="small">Find station</button></form>
-  {% if setup_error %}<p class="problem">{{ setup_error }}</p>{% endif %}
-  {% if found is not none %}<table class="data facts station-found"><thead><tr><th>Station</th><th>Board</th><th class="num">N6</th><th class="num">AE3</th><th></th></tr></thead><tbody>
-    {% for r in found %}<tr><td class="mono">{{ r.host }}</td><td>{% if r.error %}<span class="st off">{{ r.error }}</span>{% else %}{{ r.board }}{% endif %}</td>
-      <td class="num">{{ r.n6 }}</td><td class="num">{{ r.ae3 }}</td>
-      <td>{% if not r.error and (r.n6 or r.ae3) %}<form method="post" action="/p/{{ info.name }}/studio/station/use"><input type="hidden" name="device" value="{{ device }}"><input type="hidden" name="host" value="{{ r.host }}">{% if r.n6 %}<input type="hidden" name="cameras" value="n6">{% endif %}{% if r.ae3 %}<input type="hidden" name="cameras" value="ae3">{% endif %}<button class="small">Use</button></form>{% endif %}</td></tr>
-    {% else %}<tr><td colspan="5" class="est">No station answered.</td></tr>{% endfor %}</tbody></table>{% endif %}
-</section>{% endif %}
 <script>
-(function () {   // the space bar and the Build button follow the ticks
-  const boxes = [...document.querySelectorAll('input[form="deploy-build"][name="models"]')];
-  const space = document.getElementById("space"), limit = +space.dataset.limit, vendor = +space.dataset.vendor;
-  const bar = document.getElementById("space-bar"), inst = document.getElementById("install-go");
-  const facts = document.querySelector("#space-facts tbody"), go = document.getElementById("deploy-go");
-  const row = (k, v, cls) => '<tr' + (cls ? ' class="' + cls + '"' : "") + '><th>' + k + '</th><td>' + v + '</td></tr>';
+(function () {
+  // step 2: the type tiles fill one hidden field; Next needs one type at least
+  const tf = document.getElementById("types-field");
+  if (tf) {
+    const picks = [...document.querySelectorAll(".type-pick input")], next = document.getElementById("types-next");
+    const sync = () => { const on = picks.filter(p => p.checked).map(p => p.value); tf.value = on.join(","); next.disabled = !on.length;
+      picks.forEach(p => p.closest(".tile").classList.toggle("on", p.checked)); };
+    picks.forEach(p => p.addEventListener("change", sync)); sync();
+  }
+  // step 3: ticks = what the board holds after Install; the space bar and the Board column follow them
+  const space = document.getElementById("space");
+  if (!space) return;
+  const boxes = [...document.querySelectorAll('.deploy-models input[name="models"]')];
+  const limit = +space.dataset.limit, vendor = +space.dataset.vendor, bar = document.getElementById("space-bar");
+  const key = document.getElementById("space-key"), field = document.getElementById("pick-field"), next = document.getElementById("models-next");
   const mb = b => (b / 1048576).toFixed(1) + " MB";
   function update() {
-    // QE on PR 290: every image holds OpenMV's own files too (VENDOR_BYTES, app/fit/table.py), so they come first
-    const on = boxes.filter(b => b.checked), ours = on.reduce((s, b) => s + +b.dataset.bytes, 0), used = ours + vendor;
-    const scale = limit || Math.max(used, 1);
-    bar.innerHTML = (vendor ? '<i class="vendor" style="width:' + (100 * vendor / scale).toFixed(2) +
-      '%" title="OpenMV built-in files · about ' + mb(vendor) + '"></i>' : "") + on.filter(b => +b.dataset.bytes).map(b => '<i class="' + (b.dataset.kind === "instance" ? "ins" : "det") +
-      '" style="width:' + (100 * b.dataset.bytes / scale).toFixed(2) + '%" title="' + b.getAttribute("aria-label") + ' · ' + mb(+b.dataset.bytes) + '"></i>').join("");
-    const unknown = on.filter(b => !+b.dataset.bytes).length;
-    // Nick, 2026-12-08: the facts in a small table, not a sentence
-    facts.innerHTML = (vendor ? row("OpenMV built-in", "~" + mb(vendor)) : "") +
-      row(on.length + " model" + (on.length === 1 ? "" : "s"), mb(ours) + (unknown ? " · " + unknown + " not built" : "")) +
-      (limit ? row("Used", mb(used) + " of " + mb(limit) + " · " + Math.round(100 * used / limit) + " %") +
-               row(used > limit ? "Does not fit" : "Left", mb(Math.abs(limit - used)), used > limit ? "over" : "")
-             : row("Limit", "none (SD card)"));
-    document.getElementById("space").classList.toggle("over", limit && used > limit);
-    const todo = on.filter(b => b.dataset.built !== "1").length;
-    go.textContent = todo ? "Build " + todo : "Build";
-    go.disabled = !todo;
-    if (inst) {
-      const ready = on.filter(b => b.dataset.built === "1").length;
-      const over = limit && used > limit, test = document.getElementById("test-go");
-      for (const [btn, word] of [[inst, "Install"], [test, "Test"]]) {      // D146: Install stays on; Test puts back
-        if (!btn) continue;
-        btn.dataset.tip = btn.dataset.tip || btn.title;
-        btn.textContent = ready ? word + " " + ready : word;
-        btn.disabled = !ready || over;
-        btn.title = over ? "Does not fit: untick a model" : btn.dataset.tip;
-      }
-    }
+    const keep = boxes.filter(b => b.checked && b.dataset.on === "1"), add = boxes.filter(b => b.checked && b.dataset.on !== "1");
+    const drop = boxes.filter(b => !b.checked && b.dataset.on === "1"), sum = a => a.reduce((s, b) => s + +b.dataset.bytes, 0);
+    const hiddenIds = space.dataset.hiddenIds ? space.dataset.hiddenIds.split(",") : [], hiddenBytes = +space.dataset.hiddenBytes || 0;
+    const used = vendor + sum(keep) + hiddenBytes + sum(add), scale = limit || Math.max(used + sum(drop), 1), w = v => (100 * v / scale).toFixed(2) + "%";
+    const over = limit && used > limit;
+    bar.innerHTML = (vendor ? '<i class="vendor" style="width:' + w(vendor) + '"></i>' : "") + '<i class="keep" style="width:' + w(sum(keep) + hiddenBytes) +
+      '"></i><i class="' + (over ? "over" : "add") + '" style="width:' + w(sum(add)) + '"></i><i class="drop" style="width:' + w(sum(drop)) + '"></i>';
+    const k = (cls, label) => '<span><i class="' + cls + '"></i>' + label + '</span>';
+    key.innerHTML = '<span class="keys">' + (vendor ? k("vendor", "OpenMV files ~" + mb(vendor)) : "") + k("keep", "Keep " + mb(sum(keep) + hiddenBytes)) +
+      k("add", "Add " + mb(sum(add))) + (drop.length ? k("drop", "Remove " + mb(sum(drop))) : "") + '</span><span class="left' + (over ? " over" : "") + '">' +
+      (limit ? (over ? mb(used - limit) + " over" : mb(limit - used) + " free of " + mb(limit)) : "no limit (SD card)") + '</span>';
+    space.classList.toggle("over", !!over);
+    boxes.forEach(b => {
+      const cell = b.closest("tr").querySelector("td.board"), on = b.dataset.on === "1";
+      if (b.disabled) return;
+      b.closest("tr").classList.toggle("rm", on && !b.checked);
+      cell.innerHTML = on && b.checked ? '<span class="st done">On board</span>' : on ? '<span class="st warn">Remove</span>' : b.checked ? '<span class="st runn">Add</span>' : "";
+    });
+    field.value = boxes.filter(b => b.checked).map(b => b.value).concat(hiddenIds).join(",");
+    next.disabled = !field.value || !!over;
   }
-  // QE on PR 290: the page keeps refreshing while something builds or installs; the ticks survive the reload
-  const key = "deploy-ticks-{{ info.name }}-{{ device }}", kept = sessionStorage.getItem(key);
-  if (kept !== null) { const ids = JSON.parse(kept); boxes.forEach(b => { b.checked = ids.includes(b.value); }); }
-  boxes.forEach(b => b.addEventListener("change", () => {
-    sessionStorage.setItem(key, JSON.stringify(boxes.filter(x => x.checked).map(x => x.value))); update(); }));
+  document.querySelectorAll("[data-sort]").forEach(a => a.addEventListener("click", e => {
+    e.preventDefault();
+    const u = new URL(location.href); u.searchParams.set("step", "3"); u.searchParams.set("pick", field.value);
+    u.searchParams.set("types", document.querySelector('#pick-form [name="types"]').value);
+    if (a.dataset.sort === "date") u.searchParams.delete("sort"); else u.searchParams.set("sort", a.dataset.sort);
+    location.href = u.toString();
+  }));
+  boxes.forEach(b => b.addEventListener("change", update));
   update();
+  // Nick, 2026-12-09: 5 rows a type, the rest scroll, with a visible track, a fade and "↓ N more" until the end
+  document.querySelectorAll("[data-win]").forEach(win => {
+    const wrap = win.parentNode, thumb = wrap.querySelector(".trk i"), more = document.querySelector('[data-more="' + win.dataset.win + '"]');
+    const head = win.querySelector("thead").offsetHeight;
+    const sync = () => {
+      const end = win.scrollTop + win.clientHeight >= win.scrollHeight - 2;
+      wrap.classList.toggle("end", end); if (more) more.style.visibility = end || wrap.classList.contains("short") ? "hidden" : "visible";
+      const H = win.clientHeight - head, body = win.scrollHeight - head; if (body <= 0) return;
+      const t = Math.max(18, H * H / body); thumb.style.height = t + "px";
+      thumb.style.top = (win.scrollTop / Math.max(1, win.scrollHeight - win.clientHeight)) * (H - t) + "px";
+      wrap.querySelector(".trk").style.top = head + "px";
+    };
+    win.addEventListener("scroll", sync); sync();
+    wrap.querySelector(".trk").addEventListener("click", e => { const r = e.currentTarget.getBoundingClientRect();
+      win.scrollTop = (e.clientY - r.top) / r.height * win.scrollHeight - win.clientHeight / 2; });
+  });
 })();
 </script>
 {% endif %}

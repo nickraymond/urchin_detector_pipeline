@@ -119,9 +119,9 @@ def test_one_deploy_page_and_the_old_pages_redirect(tmp_path):
     client, folder = make_project(tmp_path, 1)
     from tests.test_studio_deploy import trained_model
     mdir = trained_model(folder)
-    html = client.get("/p/p/studio/deploy?device=ae3").text
-    assert 'id="deploy-detector"' in html and 'id="space"' in html and 'id="deploy-go">Build<' in html
-    assert 'aria-current="page"' in html and "OpenMV AE3" in html and mdir.name in html
+    html = client.get("/p/p/studio/deploy?device=ae3&step=3").text            # D149: step 3 of the walkthrough
+    assert 'id="deploy-detector"' in html and 'id="space"' in html and 'id="models-next"' in html
+    assert "OpenMV AE3" in html and mdir.name in html
     for old in ("building", "station"):
         r = client.get(f"/p/p/studio/{old}?model={mdir.name}", follow_redirects=False)
         assert r.status_code in (302, 303, 307) and "/studio/deploy" in r.headers["location"]

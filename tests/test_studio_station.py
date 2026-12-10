@@ -67,15 +67,17 @@ def test_look_says_found_or_why_not(site):
 
 def test_install_runs_the_fixed_card_then_reads_the_checks(site):
     client, folder, cfg, mdir = site
-    html = client.get("/p/p/studio/deploy?device=n6").text          # UI review 2: Install is in the Deploy row
-    assert "Not built" in html and 'data-built="0"' in html          # Install counts only built ticks
+    walk = f"/p/p/studio/deploy?device=n6&types=detector&step=4&pick={mdir.name}"    # D149: step 4 of the walkthrough
+    html = client.get(walk).text
+    assert "Not built" in html and 'id="deploy-go">Build 1<' in html and 'id="install-go"' not in html
     board_file = built(folder, mdir)
-    html = client.get("/p/p/studio/deploy?device=n6").text
-    assert ">Built<" in html and 'id="install-go"' in html and 'data-built="1"' in html
-    back = client.post("/p/p/studio/station/install", data={"model": mdir.name, "device": "n6"},
+    html = client.get(walk).text
+    assert 'id="install-go"' in html and 'id="prechecks"' in html and "Station" in html and "OpenMV N6 on USB" in html
+    back = client.post("/p/p/studio/station/install", data={"models": mdir.name, "device": "n6", "back": walk},
                        follow_redirects=False).headers["location"]
-    assert back.startswith("/p/p/studio/deploy?") and "device=n6" in back and "error" not in back
-    assert "Installing" in client.get(back).text and ">Checks</a>" in client.get(back).text
+    assert back == walk                                               # the walkthrough comes back to step 4
+    html = client.get(back).text
+    assert 'id="final-check"' in html and ">Checks</a>" in html
     where = f"/p/p/studio/install?model={mdir.name}&device=n6"
     line = station.latest(folder, mdir.name, "n6")
     from app.bench import card as cards
@@ -175,8 +177,14 @@ def test_install_puts_every_ticked_model_on_one_card_and_only_the_newest_counts(
     assert station.latest(folder, other.name, "n6") is line or station.latest(folder, other.name, "n6") == line
     station.start(cfg, client.app.state.jobctl(cfg), folder, [mdir.name], "n6")      # the next install: mdir alone
     assert station.line_models(station.newest(folder, "n6")) == [mdir.name]
-    html = client.get("/p/p/studio/deploy?device=n6").text
-    assert html.count(">Checks</a>") == 1 and 'id="install-go"' in html and 'id="test-go"' in html and 'data-vendor="' in html
+    jc = client.app.state.jobctl(cfg)
+    assert wait_for(lambda: all((jc.status(x["job"]) or {}).get("state") in ("done", "failed", "error")
+                                for x in station.installs(folder)), 60)
+    walk = f"/p/p/studio/deploy?device=n6&step=4&pick={mdir.name}"
+    assert wait_for(lambda: 'id="install-go"' in client.get(walk).text, 60)     # Install is offered again once it ends
+    html = client.get(walk).text
+    assert html.count(">Checks</a>") == 1 and 'id="install-go"' in html and 'id="test-go"' in html
+    assert 'data-vendor="' in client.get("/p/p/studio/deploy?device=n6&step=3").text
 
 
 def test_install_keeps_the_model_on_the_device_and_test_puts_it_back(site):
@@ -204,11 +212,31 @@ def test_install_keeps_the_model_on_the_device_and_test_puts_it_back(site):
     assert wait_for(lambda: (jc.status(line["job"]) or {}).get("state") in ("done", "failed", "error"), 60)
     run = json.loads((runs.run_dir(cfg.data_dir, line["run_id"]) / "run.json").read_text())
     assert run["outcome"] == "done" and "kept_on_board" not in run and run.get("restores")
-    html = client.get("/p/p/studio/deploy?device=n6").text
-    assert "Installed ✓" not in html and 'id="test-go"' in html
+    html = client.get(f"/p/p/studio/deploy?device=n6&step=4&pick={mdir.name}").text
+    assert "Installed ✓" not in html and ">Test · " in html and 'id="green-check"' not in html
 
 
 def test_only_a_card_that_loads_model_files_on_a_camera_can_keep_them():
     from app.bench import card as cards
     src = open(cards.__file__).read()
     assert "only an N6 or AE3 card that loads model files can keep them on the board" in src
+
+
+def test_one_type_shown_keeps_the_other_types_models_on_the_board(site, monkeypatch):
+    """QE on PR 293 (must fix): with only Instance segmentation shown, an installed detector stays in the pick (and in
+    the space bar's Keep), so Install never removes it unseen."""
+    client, folder, cfg, mdir = site
+    built(folder, mdir)
+    from app.modeldefs import yoloxproto
+    seg = models.create(folder, "yoloxproto-nano-conv-256-c1", {"arch": yoloxproto.arch("nano", 256, ["purple urchin"]),
+        "train": {"trainer": "yolox", "model_type": "yoloxproto-nano-conv", "tile": 256, "epochs": 2,
+                  "dataset": {"version": 1, "hash": "h"}, "class_ids": [1], "eval_scale": {"factor": 1.0}}})
+    (seg / "checkpoints").mkdir(exist_ok=True)
+    (seg / "checkpoints" / "best.pt").write_bytes(b"weights")
+    # the detector is on the N6: the device's newest Install passed for it
+    monkeypatch.setattr(station, "newest", lambda f, d: {"models": [mdir.name], "kept": True, "device": d,
+                                                          "at": "2026-12-10T00:00:00"} if d == "n6" else None)
+    monkeypatch.setattr(station, "checks", lambda cfg_, jc, line, mid=None: {"step": "Done", "rows": [], "kept": True})
+    html = client.get("/p/p/studio/deploy?device=n6&types=instance&step=3").text
+    assert 'id="also-kept"' in html and "d-001" in html and "s-001" in html
+    assert f'id="pick-field" value="{mdir.name}"' in html and f'data-hidden-ids="{mdir.name}"' in html

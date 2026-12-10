@@ -17,6 +17,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-09 — S12 — Deploy as a four-step install walkthrough (D149)
+**Branch:** claude/project-thread-e0o2x0 (on claude/project-thread-ica2j5, PR 291)
+**Done:** Deploy walks through Hardware, Model types (one or both), Models on the board (tick to add, untick to remove, one space bar, 5 rows a type with a visible scroll track), and Install (pre-checks for station, board, firmware against the compat file, space; Build first when needed; Install / Test; per-model checks and a green check). Actions come back to the same step.
+**Broke/surprised us:** the app's `main h2` style (mono caps with a rule) caught the step titles; overridden for the walkthrough. Dates are blank for the synthetic models in the self-test.
+**Next:** QE on the PR; Nick's review from screenshots.
+
 ## 2026-12-09 — S12 — Architecture and Size columns on Models and Deploy (D148)
 **Branch:** claude/project-thread-ica2j5 (on sprint/12-ui-review-2)
 **Done:** Architecture ("YOLOX") and Size ("Nano", "Tiny") after Name on Models and Deploy, both types; Deploy's file size column renamed File.
