@@ -701,4 +701,5 @@ ul.checks li.bad span:last-child { color: #b45309; }
 details.station { margin-top: 18px; }
 details.station > summary { cursor: pointer; font: 500 11px var(--mono, monospace); letter-spacing: .1em; text-transform: uppercase; color: var(--mut, #6b6b70); }
 @media (max-width: 860px) { .tiles, .tiles.two { grid-template-columns: 1fr; } .wbody { margin-left: 0; } }
-.win table.deploy-models { min-width: 760px; }
+.win table.deploy-models { min-width: 760px; table-layout: auto; }
+.win table.deploy-models th { white-space: nowrap; }

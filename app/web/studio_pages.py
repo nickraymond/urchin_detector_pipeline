@@ -378,8 +378,15 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             last = [{"row": r, "state": install_state(cfg, jc, folder, r["id"], device_)
                      or {"step": "Failed", "rows": [], "error": "not in the newest install"}} for r in all_rows
                     if line and r["id"] in studio_station.line_models(line)] if step_ == 4 and line else []
+            secs = [s for s in studio_models.sections(rows, sort) if s["rows"]]
+            for s in secs:                                   # QE on 293: what is on the board comes first
+                s["rows"] = sorted(s["rows"], key=lambda r: not r["on_board"])
             return templates.TemplateResponse(request, "studio_deploy.html", {**ctx,
-                "step": step_, "types": want, "sections": [s for s in studio_models.sections(rows, sort) if s["rows"]],
+                "step": step_, "types": want, "sections": secs,
+                # QE on 293 (must fix): ticked models of a type not shown stay ticked, so picking one type never
+                # removes the other type's models from the board
+                "hidden_keep": [r for r in picked if r["kind"] not in want],
+                "hidden_bytes": sum(r["size"].get("bytes") or 0 for r in picked if r["kind"] not in want),
                 "sort": sort, "picked": picked, "todo": todo, "checks": checks_, "line": line, "last": last,
                 "blocked": any(c["ok"] is False for c in checks_), "here": here,
                 "limit": size["_limit"], "station": device_ in studio_station.CAMERAS,

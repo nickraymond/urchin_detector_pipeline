@@ -220,3 +220,23 @@ def test_only_a_card_that_loads_model_files_on_a_camera_can_keep_them():
     from app.bench import card as cards
     src = open(cards.__file__).read()
     assert "only an N6 or AE3 card that loads model files can keep them on the board" in src
+
+
+def test_one_type_shown_keeps_the_other_types_models_on_the_board(site, monkeypatch):
+    """QE on PR 293 (must fix): with only Instance segmentation shown, an installed detector stays in the pick (and in
+    the space bar's Keep), so Install never removes it unseen."""
+    client, folder, cfg, mdir = site
+    built(folder, mdir)
+    from app.modeldefs import yoloxproto
+    seg = models.create(folder, "yoloxproto-nano-conv-256-c1", {"arch": yoloxproto.arch("nano", 256, ["purple urchin"]),
+        "train": {"trainer": "yolox", "model_type": "yoloxproto-nano-conv", "tile": 256, "epochs": 2,
+                  "dataset": {"version": 1, "hash": "h"}, "class_ids": [1], "eval_scale": {"factor": 1.0}}})
+    (seg / "checkpoints").mkdir(exist_ok=True)
+    (seg / "checkpoints" / "best.pt").write_bytes(b"weights")
+    # the detector is on the N6: the device's newest Install passed for it
+    monkeypatch.setattr(station, "newest", lambda f, d: {"models": [mdir.name], "kept": True, "device": d,
+                                                          "at": "2026-12-10T00:00:00"} if d == "n6" else None)
+    monkeypatch.setattr(station, "checks", lambda cfg_, jc, line, mid=None: {"step": "Done", "rows": [], "kept": True})
+    html = client.get("/p/p/studio/deploy?device=n6&types=instance&step=3").text
+    assert 'id="also-kept"' in html and "d-001" in html and "s-001" in html
+    assert f'id="pick-field" value="{mdir.name}"' in html and f'data-hidden-ids="{mdir.name}"' in html
