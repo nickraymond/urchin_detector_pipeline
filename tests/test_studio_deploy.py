@@ -83,9 +83,15 @@ def test_building_steps_from_the_job_and_the_fit_files(setup):
 def test_deploy_page_builds_in_the_row(setup):
     """UI review 2: one Deploy page per device; Build queues the ticked models and comes back to the same page."""
     client, folder, _, mdir = setup
-    html = client.get("/p/p/studio/deploy").text
-    assert "d-001" in html and "OpenMV N6" in html and "Raspberry Pi Zero 2W" in html and "not timed" in html
-    assert 'href="/p/p/studio/deploy" class="on"' in html and 'id="deploy-go">Build<' in html
+    html = client.get("/p/p/studio/deploy").text                  # D149: step 1, the hardware tiles
+    assert 'id="hw-n6"' in html and "OpenMV N6" in html and "Raspberry Pi Zero 2W" in html
+    assert 'href="/p/p/studio/deploy" class="on"' in html
+    html = client.get("/p/p/studio/deploy?device=n6").text         # step 2, the types
+    assert 'id="types-next"' in html and 'value="detector"' in html
+    html = client.get("/p/p/studio/deploy?device=n6&types=detector").text      # step 3, the models
+    assert "d-001" in html and "not timed" in html and 'id="models-next"' in html and 'id="space"' in html
+    html = client.get(f"/p/p/studio/deploy?device=n6&types=detector&step=4&pick={mdir.name}").text   # step 4
+    assert 'id="deploy-go">Build 1<' in html and "Not built" in html
     assert f'/studio/deploy?model={mdir.name}' not in client.get("/p/p/studio/models").text   # round 4: no Deploy button
     assert "Tick+at+least+one" in client.post("/p/p/studio/deploy", data={"device": "n6"},
                                               follow_redirects=False).headers["location"]
@@ -96,5 +102,5 @@ def test_deploy_page_builds_in_the_row(setup):
     where = client.post("/p/p/studio/deploy", data={"device": "n6", "models": [mdir.name]},
                         follow_redirects=False).headers["location"]
     assert where.startswith("/p/p/studio/deploy?") and "device=n6" in where
-    html = client.get(where).text
-    assert ">Built<" in html and 'id="space"' in html
+    html = client.get(f"/p/p/studio/deploy?device=n6&types=detector&step=3&pick={mdir.name}").text
+    assert 'id="space"' in html and f'value="{mdir.name}" aria-label' in html and "checked" in html

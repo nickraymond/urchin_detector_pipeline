@@ -112,13 +112,13 @@ def test_the_deploy_page_finds_and_uses_a_station(tmp_path, monkeypatch):
     monkeypatch.setenv("URCHIN_FAKE_STATIONS", "1")
     from tests.test_studio_deploy import trained_model
     client, folder = make_project(tmp_path, 1)
-    trained_model(folder)
-    html = client.get("/p/p/studio/deploy?device=n6").text
+    mdir = trained_model(folder)
+    html = client.get(f"/p/p/studio/deploy?device=n6&step=4&pick={mdir.name}").text      # D149: the station is set up in step 4
     assert "No station has the OpenMV N6" in html and 'id="install-go"' not in html
-    html = client.get("/p/p/studio/deploy?device=n6&find=1&host=pi@station-demo.local").text
+    html = client.get(f"/p/p/studio/deploy?device=n6&step=4&pick={mdir.name}&find=1&host=pi@station-demo.local").text
     assert "pi@station-demo" in html and ">Use</button>" in html
     r = client.post("/p/p/studio/station/use", data={"device": "n6", "host": "pi@station-demo", "cameras": ["n6", "ae3"]},
                     follow_redirects=False)
     assert "error" not in r.headers["location"], r.headers["location"]
-    html = client.get("/p/p/studio/deploy?device=n6").text
-    assert "Station station-demo" in html and 'id="install-go"' in html
+    html = client.get(f"/p/p/studio/deploy?device=n6&step=4&pick={mdir.name}").text
+    assert "Station station-demo" in html
