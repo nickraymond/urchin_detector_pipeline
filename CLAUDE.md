@@ -17,6 +17,27 @@ Docs map — read per the ritual, don't skip it:
 Layout: `app/` = the labeling tool (web UI, worker, one module per stage) · `tests/` ·
 `docs/source/` = Nick's full MVP spec · data lives outside git (see `config.example.toml`).
 
+## Lead / coordinator rules (every new session reads this; every lead follows it)
+
+Why: overnight Dec 10-11 a Mac Remote Control session went quiet, the lead was
+replaced, the "check every 30 min" rule was in notes but no timed check carried
+over, and Nick was wrongly told to wake his Mac.
+
+1. **On takeover or a new session:** read this section, list active threads and
+   jobs, and schedule a real timed check (30 min) for every long run. A rule in
+   notes is not a check.
+2. **While any long run is active:** keep a 30-min check chain, day and night,
+   until it finishes. Never let a check lapse.
+3. **Long runs chain from a detached script** (`caffeinate`), never from the
+   session. Every run writes a status file and a log path the next session can read.
+4. **Before handing off, write state:** what is running, ETA, status file path,
+   next step.
+5. **A silent session is ours to fix.** Nudge it and check its status. Never ask
+   Nick to check his Mac unless the device is proven off.
+6. **Post each result when it lands.** Don't wait for morning.
+7. **Before debugging the rig or hardware,** search the repo (DEV_LOG, DESIGN,
+   TRACKER, `.claude/skills/`) for known issues and fixes first.
+
 ## How this team works (Nick, 2026-11-25: approved all 7 changes)
 
 Nick wrote the spec. The team works from it on its own and brings him working
