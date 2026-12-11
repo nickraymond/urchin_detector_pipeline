@@ -15,18 +15,41 @@ import sys
 from collections import Counter, defaultdict
 
 
-def load(paths):
+FLIP = {"kept": "deleted", "deleted": "kept"}
+
+
+def load(paths, corrections=None):
     rows = []
     for p in paths:
         rows += [json.loads(l) for l in open(p) if l.strip()]
-    return [r for r in rows if not str(r.get("raw", "")).startswith("ERROR")]
+    rows = [r for r in rows if not str(r.get("raw", "")).startswith("ERROR")]
+    if corrections:      # Nick's answers on the local review page: his label was wrong -> flip it
+        wrong = {(c["frame"], c["mask_id"]) for c in json.load(open(corrections))
+                 if c.get("answer") in ("my_label_wrong", "both_wrong")}
+        n = 0
+        for r in rows:
+            if (r["frame"], r["mask_id"]) in wrong and r["gt"] in FLIP:
+                r["gt"], n = FLIP[r["gt"]], n + 1
+        print(f"Corrected labels: {n} masks flipped from the review page\n")
+    return rows
+
+
+def held_out(rows, target):
+    """Pick the rule on frames whose name hashes even, report it on the odd ones (no peeking)."""
+    import zlib
+    fit = [r for r in rows if zlib.crc32(r["frame"].encode()) % 2 == 0]
+    test = [r for r in rows if zlib.crc32(r["frame"].encode()) % 2 == 1]
+    b = best(fit, target)
+    if b is None:
+        return None
+    return b, rule_stats(test, b["c"], b["s"]), len(fit), len(test)
 
 
 def rule_stats(rows, c, s):
     acc = [r for r in rows if r["verdict"] == "yes" and r["confidence"] >= c and (r["score"] or 0) >= s]
     bad_acc = sum(r["gt"] != "kept" for r in acc)
     bad = sum(r["gt"] != "kept" for r in rows)
-    return {"c": c, "s": s, "auto": len(acc) / len(rows), "slip": bad_acc / max(1, len(acc)),
+    return {"c": c, "s": s, "auto": len(acc) / max(1, len(rows)), "slip": bad_acc / max(1, len(acc)),
             "caught": 1 - bad_acc / max(1, bad), "n_auto": len(acc)}
 
 
@@ -40,7 +63,7 @@ def best(rows, target, judge=True):
             else:                                   # SAM score alone, the baseline
                 acc = [r for r in rows if (r["score"] or 0) >= s]
                 bad_acc = sum(r["gt"] != "kept" for r in acc)
-                st = {"c": "-", "s": s, "auto": len(acc) / len(rows), "slip": bad_acc / max(1, len(acc)),
+                st = {"c": "-", "s": s, "auto": len(acc) / max(1, len(rows)), "slip": bad_acc / max(1, len(acc)),
                       "caught": 1 - bad_acc / max(1, sum(r["gt"] != "kept" for r in rows)), "n_auto": len(acc)}
             if st["slip"] <= target and (out is None or st["auto"] > out["auto"]):
                 out = st
@@ -48,7 +71,12 @@ def best(rows, target, judge=True):
 
 
 def main(paths):
-    rows = load(paths)
+    corr = None
+    if "--corrections" in paths:
+        i = paths.index("--corrections")
+        corr = paths[i + 1]
+        paths = paths[:i] + paths[i + 2:]
+    rows = load(paths, corr)
     gt = Counter(r["gt"] for r in rows)
     print(f"Masks judged: {len(rows)} ({dict(gt)}); mean {sum(r['seconds'] for r in rows) / max(1, len(rows)):.1f} s per mask\n")
     conf = Counter((r["gt"] == "kept", r["verdict"]) for r in rows)
@@ -65,6 +93,14 @@ def main(paths):
             else:
                 rule = f"{name}, conf >= {b['c']}, SAM >= {b['s']:.2f}" if judge else f"{name} >= {b['s']:.2f}"
                 print(f"| {t:.0%} | {rule} | {b['auto']:.0%} ({b['n_auto']}) | {b['caught']:.0%} |")
+    print("\n| target | rule picked on half A | on half B: auto-accepted | on half B: wrong among auto-accepted |\n|---|---|---|---|")
+    for t in (0.02, 0.05):
+        h = held_out(rows, t)
+        if h is None:
+            print(f"| {t:.0%} | none | - | - |")
+        else:
+            b, st, nf, nt = h
+            print(f"| {t:.0%} | conf >= {b['c']}, SAM >= {b['s']:.2f} ({nf} masks) | {st['auto']:.0%} of {nt} | {st['slip']:.1%} |")
     print("\n| class | masks | wrong | judge said no/unsure on wrong | judge said no/unsure on kept |\n|---|---|---|---|---|")
     by = defaultdict(list)
     for r in rows:

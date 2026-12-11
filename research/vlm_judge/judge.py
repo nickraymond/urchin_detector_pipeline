@@ -92,11 +92,11 @@ def masks(folder: Path, frames: list[str] | None):
     conn.close()
 
 
-def crops(img: Image.Image, m: dict, side: int) -> tuple[Image.Image, Image.Image]:
+def crops(img: Image.Image, m: dict, side: int, margin: float = 0.75) -> tuple[Image.Image, Image.Image]:
     """The mask's box with 50 % margin (at least 160 px across), plain and outlined, longest side `side`."""
     x0, y0, x1, y1 = m["box"]
     w, h = x1 - x0, y1 - y0
-    half = max(w, h, 107) * 0.75
+    half = max(w, h, 107) * margin
     cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
     bx = [int(max(0, cx - half)), int(max(0, cy - half)), int(min(img.width, cx + half)), int(min(img.height, cy + half))]
     plain = img.crop(bx)
@@ -130,12 +130,34 @@ def data_url(im: Image.Image) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
 
 
-def ask(endpoint: str, model: str, name: str, plain, drawn, timeout: float) -> tuple[str, float]:
+CONTEXT_PROMPT = """You check labels made by an automatic segmenter on underwater kelp-forest video frames.
+Image 1 is the whole frame, with a magenta box around the object in question; use it for scene context
+(lighting, distance, what this kind of object looks like elsewhere in the frame).
+Image 2 is a crop around the object. Image 3 is the same crop with the proposed mask outlined in magenta.
+Proposed label: "{name}".
+Answer two things: is the outlined object a {name} (not part of one, not two merged, not something
+else such as rock, kelp or a shadow), and does the outline cover that object reasonably well?
+Small, distant or blurry objects still count if they are recognisably a {name} in this scene.
+Reply with JSON only: {{"verdict": "yes" | "no" | "unsure", "confidence": 0-100, "reason": "<= 12 words"}}"""
+
+
+def frame_view(img: Image.Image, box, width: int = 768) -> Image.Image:
+    """The whole frame at `width` px with the mask's box drawn (scene context)."""
+    s = width / img.width
+    out = img.resize((width, round(img.height * s)), Image.LANCZOS)
+    x0, y0, x1, y1 = [v * s for v in box]
+    pad = 4
+    ImageDraw.Draw(out).rectangle([x0 - pad, y0 - pad, x1 + pad, y1 + pad], outline=OUTLINE, width=3)
+    return out
+
+
+def ask(endpoint: str, model: str, name: str, plain, drawn, timeout: float, whole=None) -> tuple[str, float]:
+    images = ([whole] if whole is not None else []) + [plain, drawn]
+    prompt = (CONTEXT_PROMPT if whole is not None else PROMPT).format(name=name)
     body = {"model": model, "temperature": 0, "max_tokens": 400,
             "messages": [{"role": "user", "content": [
-                {"type": "image_url", "image_url": {"url": data_url(plain)}},
-                {"type": "image_url", "image_url": {"url": data_url(drawn)}},
-                {"type": "text", "text": PROMPT.format(name=name)}]}]}
+                *[{"type": "image_url", "image_url": {"url": data_url(im)}} for im in images],
+                {"type": "text", "text": prompt}]}]}
     req = urllib.request.Request(endpoint.rstrip("/") + "/chat/completions", json.dumps(body).encode(),
                                  {"Content-Type": "application/json"})
     t = time.time()
@@ -165,6 +187,8 @@ def main() -> None:
     ap.add_argument("--endpoint", default="http://127.0.0.1:8080/v1")
     ap.add_argument("--model", required=True)
     ap.add_argument("--side", type=int, default=512, help="longest side of each crop sent, px")
+    ap.add_argument("--context", action="store_true",
+                    help="variant B: also send the whole frame with the box, a wider crop (margin 1.5) and CONTEXT_PROMPT")
     ap.add_argument("--limit", type=int, default=0, help="stop after this many new masks (0 = all)")
     ap.add_argument("--timeout", type=float, default=300)
     a = ap.parse_args()
@@ -186,14 +210,15 @@ def main() -> None:
                 cur_frame = m["frame"]
                 img = Image.open(folder / "frames" / cur_frame).convert("RGB")
             name = names.get(m["class_id"]) if m["class_id"] is not None else m["unit"]
-            plain, drawn = crops(img, m, a.side)
+            plain, drawn = crops(img, m, a.side, 1.5 if a.context else 0.75)
+            whole = frame_view(img, m["box"]) if a.context else None
             try:
-                text, secs = ask(a.endpoint, a.model, name, plain, drawn, a.timeout)
+                text, secs = ask(a.endpoint, a.model, name, plain, drawn, a.timeout, whole)
             except Exception as e:  # noqa: BLE001 — logged per mask, the run goes on
                 text, secs = f"ERROR {type(e).__name__}: {e}", 0.0
                 print(f"[judge] {cur_frame} #{m['mask_id']}: {text}", file=sys.stderr)
             row = {k: m[k] for k in ("frame", "mask_id", "unit", "class_id", "score", "area", "source", "gt")}
-            row.update(name=name, model=a.model, seconds=round(secs, 2), raw=text, **parse(text))
+            row.update(name=name, model=a.model, variant="context" if a.context else "crop", seconds=round(secs, 2), raw=text, **parse(text))
             out.write(json.dumps(row) + "\n")
             out.flush()
             n += 1
