@@ -43,7 +43,6 @@ def held_out(rows, target):
     key = (lambda r: r["frame"]) if by_frame else (lambda r: f'{r["frame"]}#{r["mask_id"]}')
     fit = [r for r in rows if zlib.crc32(key(r).encode()) % 2 == 0]
     test = [r for r in rows if zlib.crc32(key(r).encode()) % 2 == 1]
-    print(f"(held-out split by {'frame' if by_frame else 'mask'})")
     b = best(fit, target)
     if b is None:
         return None
@@ -98,6 +97,7 @@ def main(paths):
             else:
                 rule = f"{name}, conf >= {b['c']}, SAM >= {b['s']:.2f}" if judge else f"{name} >= {b['s']:.2f}"
                 print(f"| {t:.0%} | {rule} | {b['auto']:.0%} ({b['n_auto']}) | {b['caught']:.0%} |")
+    print(f"\nHeld-out halves split by {'frame' if len({r['frame'] for r in rows}) >= 40 else 'mask'}.")
     print("\n| target | rule picked on half A | on half B: auto-accepted | on half B: wrong among auto-accepted |\n|---|---|---|---|")
     for t in (0.02, 0.05):
         h = held_out(rows, t)
