@@ -63,10 +63,14 @@ def ground_truth(raw_cid, review_cid, deleted, group_ids: set[int]) -> str:
     return "reclassed"
 
 
-def masks(folder: Path, frames: list[str] | None):
+def masks(folder: Path, frames: list[str] | None, all_frames: bool = False):
     """Yield one dict per object mask on an accepted frame, with its ground truth."""
     conn = connect_ro(folder)
-    accepted = [r[0] for r in conn.execute("SELECT frame FROM frame_review WHERE accepted = 1 ORDER BY frame")]
+    if all_frames:   # the new workflow: every frame SAM labeled, before any review (gt = "unreviewed")
+        accepted = sorted(p.name[:-5] for p in results.raw_dir(folder).glob("*.json")
+                          if not p.name.startswith("._") and p.name != "class_ids.json")
+    else:
+        accepted = [r[0] for r in conn.execute("SELECT frame FROM frame_review WHERE accepted = 1 ORDER BY frame")]
     if frames:
         accepted = [f for f in accepted if f in set(frames)]
     for frame in accepted:
@@ -87,7 +91,7 @@ def masks(folder: Path, frames: list[str] | None):
                 yield {"frame": frame, "mask_id": m["mask_id"], "unit": unit_name,
                        "class_id": m.get("class_id"), "score": m.get("score"), "area": m.get("area"),
                        "source": m.get("source"), "box": m["box"], "rle": m["rle"],
-                       "gt": ground_truth(m.get("class_id"), r["class_id"] if r else None,
+                       "gt": "unreviewed" if all_frames and not r else ground_truth(m.get("class_id"), r["class_id"] if r else None,
                                           bool(r and r["deleted"]), unit_ids)}
     conn.close()
 
@@ -187,6 +191,8 @@ def main() -> None:
     ap.add_argument("--endpoint", default="http://127.0.0.1:8080/v1")
     ap.add_argument("--model", required=True)
     ap.add_argument("--side", type=int, default=512, help="longest side of each crop sent, px")
+    ap.add_argument("--all-frames", action="store_true",
+                    help="judge every frame with SAM results, not only accepted ones (no review yet)")
     ap.add_argument("--context", action="store_true",
                     help="variant B: also send the whole frame with the box, a wider crop (margin 1.5) and CONTEXT_PROMPT")
     ap.add_argument("--limit", type=int, default=0, help="stop after this many new masks (0 = all)")
@@ -203,7 +209,7 @@ def main() -> None:
         done = {(d["frame"], d["mask_id"]) for d in map(json.loads, a.out.read_text().splitlines()) if d}
     n, cur_frame, img = 0, None, None
     with a.out.open("a") as out:
-        for m in masks(folder, None):
+        for m in masks(folder, None, a.all_frames):
             if (m["frame"], m["mask_id"]) in done:
                 continue
             if m["frame"] != cur_frame:
