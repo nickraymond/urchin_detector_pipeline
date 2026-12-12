@@ -121,3 +121,34 @@ def test_a_missing_features_file_fails_with_a_fix(tmp_path):
         f.unlink()
     with pytest.raises(RuntimeError, match="Run the OWL screen on this video again"):
         frameplan.load(tmp_path, "v1")
+
+
+def test_a_camera_pan_is_followed_so_static_objects_keep_their_tracks(tmp_path):
+    objs = [(0.20, 0.30), (0.45, 0.55), (0.60, 0.25)]
+    # the diver pans 0.15 of the frame per still: no box overlaps its own last box without the shift
+    write(tmp_path, "v1", [(2.5 * i, vec(41 + i, near=40, noise=0.3),
+                            [box(x - 0.15 * i, y) for x, y in objs if x - 0.15 * i > 0.02]) for i in range(3)])
+    stills = frameplan.load(tmp_path, "v1")
+    assert frameplan.shift([box(0.2, 0.3), box(0.45, 0.55)], [box(0.05, 0.3), box(0.30, 0.55), box(0.8, 0.8)]) \
+        == pytest.approx((-0.15, 0.0))
+    tracks = frameplan.link(stills)
+    assert sorted(len(t["items"]) for t in tracks) == [2, 3, 3]   # the object at x 0.20 leaves the frame after still 1
+    assert frameplan.shift([box(0.2, 0.3)], [box(0.5, 0.5)]) == (0.0, 0.0)   # one pair proves nothing
+
+
+def test_centring_removes_the_shared_part_so_different_scenes_stop_looking_alike(tmp_path):
+    common = vec(50)
+    scenes = []
+    for i in range(30):   # every still is 0.99 alike in raw form: one strong shared part, a small own part
+        own = vec(60 + i)
+        v = common * 0.99 + own * 0.14
+        scenes.append((v / np.linalg.norm(v)).astype(np.float32))
+    write(tmp_path, "v1", [(2.5 * i, scenes[i], []) for i in range(30)])
+    raw = frameplan.load(tmp_path, "v1")
+    assert float(raw[0]["pooled"] @ raw[5]["pooled"]) > 0.97
+    mean = frameplan.centre(tmp_path, ["v1"])
+    cen = frameplan.load(tmp_path, "v1", mean)
+    assert abs(float(cen[0]["pooled"] @ cen[5]["pooled"])) < 0.3
+    assert frameplan.dedupe(raw, 0.95)[0].count(None) == 1           # raw: all one scene
+    assert frameplan.dedupe(cen, 0.90)[0].count(None) == 30          # centred: 30 scenes
+    assert frameplan.plan(tmp_path)["centred"] is True

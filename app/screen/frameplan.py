@@ -33,14 +33,14 @@ import numpy as np
 
 from app.screen import box_review, index
 
-MIN_COS = 0.95      # scene repeat (a starting guess; the report's sweep and nearest-neighbour spread tune it)
-SCENE_MIN = 0.85    # two stills are one scene for linking boxes
+MIN_COS = 0.90      # scene repeat on centred fingerprints (a guess; the report's sweep and spread tune it)
+SCENE_MIN = 0.30    # centred fingerprints: two stills are one scene for linking boxes (loose; shift + IoU do the work)
 IOU_MIN = 0.3       # box overlap that links a box to a track
 MAX_GAP_S = 5.0     # two screen windows (index.EVERY_S = 2.5 s)
 NMS_IOU = 0.5       # OWL keeps one box per patch with no NMS (owl.py): merge overlaps within a still first
 EDGE = 0.01         # a box this close to the frame edge is cut by it
 EMPTY_EVERY = 10    # D125g
-SWEEP = (0.90, 0.93, 0.95, 0.97, 0.98, 0.99)
+SWEEP = (0.5, 0.6, 0.7, 0.8, 0.9, 0.95, 0.98)
 
 
 def iou(a, b) -> float:
@@ -65,8 +65,10 @@ def object_boxes(still: dict) -> list:
     return nms(box_review.prompt_boxes(box_review.owl_boxes(still)))
 
 
-def load(folder: Path, code: str) -> list[dict]:
-    """Screened stills of a video in time order, each with its fingerprint under "pooled"."""
+def load(folder: Path, code: str, mean: np.ndarray | None = None) -> list[dict]:
+    """Screened stills of a video in time order, each with its fingerprint under "pooled". With `mean`
+    (the project's mean fingerprint, centre()) the fingerprint is centred: the dry run of 2026-12-12 found raw
+    OWL pooled embeddings 0.98-0.999 alike within a video, so the shared "underwater" part must come off."""
     out = []
     for r in index.read_stills(folder, code):
         if r.get("status") != "screened" or not r.get("feats"):
@@ -77,8 +79,19 @@ def load(folder: Path, code: str) -> list[dict]:
             raise RuntimeError(f"{code}: cannot read the features of the still at {r['t']} s ({e}). "
                                "Run the OWL screen on this video again.") from None
         n = float(np.linalg.norm(pooled))
-        out.append({**r, "pooled": pooled / n if n else pooled})
+        pooled = pooled / n if n else pooled
+        if mean is not None:
+            pooled = pooled - mean
+            n = float(np.linalg.norm(pooled))
+            pooled = pooled / n if n else pooled
+        out.append({**r, "pooled": pooled})
     return sorted(out, key=lambda r: r["t"])
+
+
+def centre(folder: Path, codes: list[str]) -> np.ndarray | None:
+    """Mean unit fingerprint over every screened still of the project (None when there are under 20)."""
+    vs = [s["pooled"] for c in codes for s in load(folder, c)]
+    return np.mean(np.stack(vs), axis=0).astype(np.float32) if len(vs) >= 20 else None
 
 
 def dedupe(stills: list[dict], min_cos: float = MIN_COS) -> tuple[list[int | None], list[float]]:
@@ -109,6 +122,36 @@ def quality(box) -> float:
     return q * (0.5 if cut else 1.0)
 
 
+def centre_of(b) -> tuple[float, float]:
+    x0, y0, x1, y1 = b[2]
+    return (x0 + x1) / 2, (y0 + y1) / 2
+
+
+def shift(prev: list, boxes: list) -> tuple[float, float]:
+    """The camera's move between two stills: the displacement that most box pairs of similar size agree on
+    (within half the median box width), as their mean; (0, 0) when no two pairs agree. Static objects
+    (urchins, sea stars) move with the camera; fish that swim on their own fall outside the agreement."""
+    cand = []
+    for a in prev:
+        for b in boxes:
+            ra = (a[2][2] - a[2][0]) * (a[2][3] - a[2][1])
+            rb = (b[2][2] - b[2][0]) * (b[2][3] - b[2][1])
+            if ra > 0 and rb > 0 and 0.5 <= ra / rb <= 2.0:
+                (ax, ay), (bx, by) = centre_of(a), centre_of(b)
+                cand.append((bx - ax, by - ay))
+    if len(cand) < 2:
+        return 0.0, 0.0
+    tol = 0.5 * float(np.median([b[2][2] - b[2][0] for b in prev + boxes]))
+    best: list = []
+    for cx, cy in cand:
+        agree = [(x, y) for x, y in cand if abs(x - cx) <= tol and abs(y - cy) <= tol]
+        if len(agree) > len(best):
+            best = agree
+    if len(best) < 2:
+        return 0.0, 0.0
+    return float(np.mean([x for x, _ in best])), float(np.mean([y for _, y in best]))
+
+
 def link(stills: list[dict], iou_min: float = IOU_MIN, scene_min: float = SCENE_MIN,
          max_gap_s: float = MAX_GAP_S) -> list[dict]:
     """Tracks: {"id", "cls", "items": [(still index, box)]}. Greedy, highest overlap first; a track ends when it
@@ -118,7 +161,9 @@ def link(stills: list[dict], iou_min: float = IOU_MIN, scene_min: float = SCENE_
         boxes = object_boxes(s)
         live = [t for t in tracks if s["t"] - stills[t["items"][-1][0]]["t"] <= max_gap_s + 1e-6
                 and float(stills[t["items"][-1][0]]["pooled"] @ s["pooled"]) >= scene_min]
-        pairs = sorted(((iou(t["items"][-1][1][2], b[2]), ti, bi) for ti, t in enumerate(live)
+        dx, dy = shift([t["items"][-1][1] for t in live], boxes)
+        moved = [[x0 + dx, y0 + dy, x1 + dx, y1 + dy] for x0, y0, x1, y1 in (t["items"][-1][1][2] for t in live)]
+        pairs = sorted(((iou(moved[ti], b[2]), ti, bi) for ti in range(len(live))
                         for bi, b in enumerate(boxes)), reverse=True)
         used_t, used_b = set(), set()
         for v, ti, bi in pairs:
@@ -164,8 +209,8 @@ def empties(stills: list[dict], allowed: set[int]) -> list[int]:
 
 
 def plan_video(folder: Path, code: str, min_cos: float = MIN_COS, iou_min: float = IOU_MIN,
-               scene_min: float = SCENE_MIN, max_gap_s: float = MAX_GAP_S) -> dict:
-    stills = load(folder, code)
+               scene_min: float = SCENE_MIN, max_gap_s: float = MAX_GAP_S, mean: np.ndarray | None = None) -> dict:
+    stills = load(folder, code, mean)
     every = set(range(len(stills)))
     with_box = [i for i, s in enumerate(stills) if object_boxes(s)]
     today = sorted(set(with_box) | set(empties(stills, every)))
@@ -178,6 +223,7 @@ def plan_video(folder: Path, code: str, min_cos: float = MIN_COS, iou_min: float
     plan = sorted(chosen | set(empties(stills, fresh)))
     boxes = lambda idx: sum(len(object_boxes(stills[i])) for i in idx)
     lengths = [len(t["items"]) for t in tracks]
+    nxt = [float(a["pooled"] @ b["pooled"]) for a, b in zip(stills, stills[1:])]  # noqa: RUF007
     return {
         "video": code, "stills": len(stills),
         "today": {"frames": len(today), "with_boxes": len(with_box), "boxes_to_sam": boxes(today)},
@@ -186,7 +232,8 @@ def plan_video(folder: Path, code: str, min_cos: float = MIN_COS, iou_min: float
                    "sweep": {str(c): sum(1 for v in near if v >= c) for c in SWEEP},
                    "nearest_cos": [round(float(np.percentile(near[1:], p)), 4) for p in (5, 25, 50, 75, 95)]
                    if len(near) > 1 else []},
-        "tracks": {"count": len(tracks), "by_class": {c: sum(t["cls"] == c for t in tracks)
+        "tracks": {"count": len(tracks),
+                   "next_cos": [round(float(np.percentile(nxt, p)), 4) for p in (5, 25, 50, 75, 95)] if nxt else [], "by_class": {c: sum(t["cls"] == c for t in tracks)
                                                       for c in sorted({t["cls"] for t in tracks})},
                    "stills_per_track_median": float(np.median(lengths)) if lengths else 0.0,
                    "single_still_tracks": sum(n == 1 for n in lengths)},
@@ -203,9 +250,11 @@ def videos(folder: Path) -> list[str]:
 
 
 def plan(folder: Path, **kw) -> dict:
-    per = [plan_video(folder, c, **kw) for c in videos(folder)]
+    codes = videos(folder)
+    mean = centre(folder, codes) if kw.pop("centred", True) else None
+    per = [plan_video(folder, c, mean=mean, **kw) for c in codes]
     tot = lambda f: sum(f(v) for v in per)
-    return {"project": str(folder), "videos": per,
+    return {"project": str(folder), "centred": mean is not None, "videos": per,
             "total": {"stills": tot(lambda v: v["stills"]),
                       "today_frames": tot(lambda v: v["today"]["frames"]),
                       "dedupe_frames": tot(lambda v: v["dedupe"]["frames"]),
@@ -223,12 +272,14 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--iou-min", type=float, default=IOU_MIN)
     ap.add_argument("--scene-min", type=float, default=SCENE_MIN)
     ap.add_argument("--max-gap-s", type=float, default=MAX_GAP_S)
+    ap.add_argument("--raw", action="store_true", help="do not centre the fingerprints (the first dry run's way)")
     a = ap.parse_args(argv)
     if not index.screen_dir(a.project).is_dir():
         sys.exit(f"No OWL screen in {a.project} (no screen/ folder). Run the OWL screen first.")
     if a.out and a.project.resolve() in a.out.resolve().parents:
         sys.exit("--out must be outside the project folder: the frame plan is read-only on the project.")
-    p = plan(a.project, min_cos=a.min_cos, iou_min=a.iou_min, scene_min=a.scene_min, max_gap_s=a.max_gap_s)
+    p = plan(a.project, min_cos=a.min_cos, iou_min=a.iou_min, scene_min=a.scene_min, max_gap_s=a.max_gap_s,
+             centred=not a.raw)
     for v in p["videos"]:
         print(f"{v['video']}: {v['stills']} stills | today {v['today']['frames']} frames, "
               f"{v['today']['boxes_to_sam']} boxes | dedupe {v['dedupe']['frames']} | "
