@@ -202,7 +202,7 @@ def summary(paths) -> None:
         acc = [r for r in rs if r["label"] == r["proposed"] and r["confidence"] >= cc]
         bad = sum(not ok(r) for r in acc)
         return len(acc), bad
-    half = lambda r: zlib.crc32(r["frame"].encode()) % 2
+    half = lambda r: zlib.crc32(f'{r["frame"]}#{r["box_i"]}'.encode()) % 2   # by box: 18 frames are too few to split
     A, B = [r for r in rows if half(r) == 0], [r for r in rows if half(r) == 1]
     print("\n| target wrong | conf cut (picked on half A) | half B auto-accepted | half B wrong among them | half B to review |\n|---|---|---|---|---|")
     for t in (0.02, 0.05):

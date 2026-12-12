@@ -69,7 +69,7 @@ def best(rows, target, judge=True):
                 bad_acc = sum(r["gt"] != "kept" for r in acc)
                 st = {"c": "-", "s": s, "auto": len(acc) / max(1, len(rows)), "slip": bad_acc / max(1, len(acc)),
                       "caught": 1 - bad_acc / max(1, sum(r["gt"] != "kept" for r in rows)), "n_auto": len(acc)}
-            if st["slip"] <= target and (out is None or st["auto"] > out["auto"]):
+            if st["n_auto"] and st["slip"] <= target and (out is None or st["auto"] > out["auto"]):
                 out = st
     return out
 
