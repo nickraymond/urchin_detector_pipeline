@@ -42,3 +42,16 @@ Read with care: the rules were picked on the same masks they are scored on (no h
 data is 97 % urchins. Confidence is almost always 85-95, so it barely ranks answers. The judge rejects 26 %
 of masks Nick kept, mostly blurry or dark ones ("shadow", "rock", "kelp"), and calls 158 of 360 deleted
 urchins correct. Outputs: `<review data>/research/vlm_judge/{test_04,reefcheck_r1}.jsonl`, `summary.md`.
+
+## Follow-ups (2026-12-11)
+
+- Nick's review of 100 sampled disagreements (`analysis/answers.json`): the judge was wrong on 21/21 kept masks
+  it rejected (real, mostly small or blurry urchins and fish); Nick's own label was wrong on 20/23 deleted masks
+  it accepted (he had deleted small blurry urchins for "quality"). Nick, 2026-12-11: every real urchin counts.
+- Held-out cutoffs (test_04, with corrections, split by mask): crop-only judge 40 % auto-accepted at 3.0 % wrong;
+  whole-frame variant (`--context`) 49 % at 4.0 % -- it says yes to nearly everything (17/140 bad masks rejected).
+  Keep the crop-only prompt.
+- Judge OWL boxes before SAM (`box_judge.py`, test_04, 222 boxes >= 0.30): OWL's own class was already right on
+  207 (93 %). The judge fixed 4 of OWL's 15 errors, repeated 11 (e.g. 4 sea stars OWL called fish), and called
+  19 real fish "none". No frame would skip SAM. Truth "none" also covers objects SAM never masked, so it is
+  approximate. Too few wrong boxes (15) to show that box-first pays off on this data.
