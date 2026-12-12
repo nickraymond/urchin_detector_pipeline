@@ -13,7 +13,11 @@ set -euo pipefail
 VER="$1"; CHECKOUT="$(cd "$2" && pwd)"; CONFIG="$(cd "$(dirname "$3")" && pwd)/$(basename "$3")"; PORT="$4"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 NAME="Urchin Detector $VER"
-[ -f "$HERE/icon_$VER.png" ] || { echo "no icon_$VER.png (run: python tools/launcher/icon.py and render it)" >&2; exit 1; }
+PNG="$HERE/icon_$VER.png"   # PNGs are gitignored (*.png); render the committed SVG with macOS Quick Look
+if [ ! -f "$PNG" ]; then
+  qlmanage -t -s 1024 -o "$HERE" "$HERE/icon_$VER.svg" >/dev/null 2>&1 && mv "$HERE/icon_$VER.svg.png" "$PNG"
+fi
+[ -f "$PNG" ] || { echo "could not render icon_$VER.svg to PNG (python tools/launcher/icon.py writes the SVG)" >&2; exit 1; }
 [ -f "$CONFIG" ] || { echo "settings file not found: $CONFIG" >&2; exit 1; }
 
 DEST=/Applications; [ -w "$DEST" ] || { DEST="$HOME/Applications"; mkdir -p "$DEST"; }

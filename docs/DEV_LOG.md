@@ -17,6 +17,21 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-12 — v2.0 start — frame plan v2 (dedupe + tracks) and Launchpad launchers (v2 thread)
+**Branch:** claude/project-thread-6vpxkh (draft PR)
+**Done:** `app/screen/frameplan.py` (D150): scene dedupe by OWL's saved fingerprint against every kept still,
+object tracks from OWL's saved boxes (class-free linking), fewest stills that hold every track; a read-only CLI
+report (`uv run python -m app.screen.frameplan <project> --out <file outside it>`); 8 synthetic tests.
+`tools/launcher/` (D151): urchin icon (v1 ink badge, v2 teal), `launch.sh` (start / open / stop / status),
+`make_launchers.sh` (builds the .app on the Mac). launch.sh tested on Linux with a stand-in server: start opens
+the page once it answers, open reuses it, stop ends it, log written.
+**Broke/surprised us:** OWL keeps one box per patch with no NMS, so one urchin can carry several boxes: the plan
+merges overlaps first. The stored top-32 patch features have no positions, so tracks link by box overlap only.
+**Next:** on the Mac after the judge run: find the copy Nick runs, tag v1.0, set up v2, build both apps, run the
+frame plan on the 4 new Reef Check videos and tune the thresholds.
+
+---
+
 ## 2026-12-07 — Build 3 plan — Train and Deploy MVP (Build 3 lead, project thread)
 **Branch:** docs/s12-train-deploy-plan (docs only).
 **Done:** SPEC Build 3 goal and Q36–Q41 from Nick's answers; TRACKER S12 (pages on the laptop) and S13 (deploy
@@ -220,21 +235,6 @@ record show it; older records get the text from SOURCES. A test ties SOURCES' te
 **Broke/surprised us:** the recorded verdict files hold no ready attribution sentence, only its parts (title, DOI,
 licence id). The sentence in SOURCES and THIRD_PARTY_LICENSES is built from them, and `attribution_source` says
 where each part is.
-
-## 2026-12-12 — v2.0 start — frame plan v2 (dedupe + tracks) and Launchpad launchers (v2 thread)
-**Branch:** claude/project-thread-6vpxkh (draft PR)
-**Done:** `app/screen/frameplan.py` (D150): scene dedupe by OWL's saved fingerprint against every kept still,
-object tracks from OWL's saved boxes (class-free linking), fewest stills that hold every track; a read-only CLI
-report (`uv run python -m app.screen.frameplan <project> --out <file outside it>`); 8 synthetic tests.
-`tools/launcher/` (D151): urchin icon (v1 ink badge, v2 teal), `launch.sh` (start / open / stop / status),
-`make_launchers.sh` (builds the .app on the Mac). launch.sh tested on Linux with a stand-in server: start opens
-the page once it answers, open reuses it, stop ends it, log written.
-**Broke/surprised us:** OWL keeps one box per patch with no NMS, so one urchin can carry several boxes: the plan
-merges overlaps first. The stored top-32 patch features have no positions, so tracks link by box overlap only.
-**Next:** on the Mac after the judge run: find the copy Nick runs, tag v1.0, set up v2, build both apps, run the
-frame plan on the 4 new Reef Check videos and tune the thresholds.
-
----
 
 ## 2026-11-29 — Sprint S8 — Review: most SAM objects first (S7 builder 6)
 **Branch:** sprint/8-review-sam-sort

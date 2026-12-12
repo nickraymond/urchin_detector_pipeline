@@ -18,7 +18,7 @@ checkout or no `uv`: a macOS alert says which.
 ## Build and install (on the Mac)
 
 ```bash
-python tools/launcher/icon.py           # icon_v1.svg / icon_v2.svg (PNGs are committed beside them)
+python tools/launcher/icon.py           # icon_v1.svg / icon_v2.svg; make_launchers renders the PNG (gitignored)
 tools/launcher/make_launchers.sh v1 <v1 checkout> <v1 config.local.toml> 8000
 tools/launcher/make_launchers.sh v2 <v2 checkout> <v2 config.local.toml> 8200
 ```
