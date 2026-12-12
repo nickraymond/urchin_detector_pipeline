@@ -1186,6 +1186,16 @@ One line each; details in the linked row or results. Fixed bugs leave this list.
 
 ---
 
+### V2 — Urchin Detector v2.0: fewer, better frames  `[~]`  (Nick, 2026-12-12; plan doc "smarter auto-labeling and RF-DETR flywheel")
+- [x] frame plan v2: scene dedupe + object tracks, read-only CLI report (D150)
+- [x] Launchpad launchers + urchin icon for v1 and v2 (D151; built on the Mac)
+- [ ] Mac: tag v1.0 on the copy Nick runs today, `release/v1`; v2 checkout, data folder copy, port 8200; both apps installed
+- [ ] dry run of the frame plan on the 4 new Reef Check videos; thresholds set from it
+- [ ] frame plan used by Run OWL's frame making in v2 (after Nick sees the dry-run numbers; mockup if the page changes)
+- [ ] agreement bins + 50-per-class audit (plan section 2), after the judge's new-workflow result
+**Demo (Nick):** click "Urchin Detector v1" and "Urchin Detector v2" in Launchpad: both open in the browser on
+their own ports; v1 shows his projects as before. The frame-plan report shows frames today vs with the plan.
+
 ## Icebox (captured, not scheduled)
 
 - "Pre-screen with SAM" button: left out of S2; "Suggest clips" is now sprint SC (OWLv2, D100), SAM as a screener stays out (D100).
