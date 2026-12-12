@@ -37,8 +37,13 @@ def load(paths, corrections=None):
 def held_out(rows, target):
     """Pick the rule on frames whose name hashes even, report it on the odd ones (no peeking)."""
     import zlib
-    fit = [r for r in rows if zlib.crc32(r["frame"].encode()) % 2 == 0]
-    test = [r for r in rows if zlib.crc32(r["frame"].encode()) % 2 == 1]
+    # Split by frame (no frame in both halves) when there are enough frames; with few frames (test_04: 18)
+    # a frame split is too lumpy (one half can hold no bad mask at all), so split by mask instead.
+    by_frame = len({r["frame"] for r in rows}) >= 40
+    key = (lambda r: r["frame"]) if by_frame else (lambda r: f'{r["frame"]}#{r["mask_id"]}')
+    fit = [r for r in rows if zlib.crc32(key(r).encode()) % 2 == 0]
+    test = [r for r in rows if zlib.crc32(key(r).encode()) % 2 == 1]
+    print(f"(held-out split by {'frame' if by_frame else 'mask'})")
     b = best(fit, target)
     if b is None:
         return None
