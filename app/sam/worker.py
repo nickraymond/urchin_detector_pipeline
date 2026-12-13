@@ -194,18 +194,21 @@ def label_frame(pred, image, units: list[dict], settings: dict, boxes: list | No
                     if det is not None:
                         found[u["key"]].append(det)
             secs[u["key"]] += time.perf_counter() - t + load / len(areas_whole)
-    tile_units = [u for u in units if u not in areas_whole]
+    # D152: a class OWL did not find on this frame's still (below its gate) is not run: no text finds, no boxes
+    gates = {u["key"]: results.gate(u, settings) for u in units}
+    tile_units = [u for u in units if u not in areas_whole and (gates[u["key"]] or {"run": True})["run"]]
+    boxes_only = {k for k, g in gates.items() if g and g["boxes_only"]}   # D152: no text finds for these
     # D125: OWL's boxes (fractions of the image) in pixels, each with the object unit of its prompt
     unit_of = {p: u for u in tile_units if u["kind"] == "object" for p in u["prompts"]}
     px = [(unit_of[b[0]], b[0], [b[2][0] * W, b[2][1] * H, b[2][2] * W, b[2][3] * H])
-          for b in boxes or [] if b[0] in unit_of]
+          for b in boxes or [] if b[0] in unit_of and b[1] >= (gates[unit_of[b[0]]["key"]] or {"min": 0})["min"]]
     boxed = {u["key"]: [] for u in units}
     no_text = bool(px) and settings.get("no_text")   # SAM page tick "Text" off: objects from boxes only
     wide = []   # D23c: OWL boxes that stick out of the tile holding their centre
     for region in regions if tile_units else []:
         state = pred.set_image(image.crop(region) if tiled else image)
         for u in tile_units:
-            if no_text and u["kind"] == "object":
+            if (no_text or u["key"] in boxes_only) and u["kind"] == "object":
                 continue
             t = time.perf_counter()
             for prompt in u["prompts"]:
@@ -259,7 +262,10 @@ def label_frame(pred, image, units: list[dict], settings: dict, boxes: list | No
         if u["kind"] == "object" and px:   # D125: this frame has OWL boxes
             box_dets = [d for d in tiles.remove_duplicates(boxed[u["key"]], W, H) if tiles.area(d) >= smallest]
             # one source only (Text off): nothing to compare, so no mask is marked "to check"
-            dets = sorted(box_dets, key=lambda d: -d["score"]) if no_text else merge_sources(dets, box_dets)
+            if u["key"] in boxes_only and not no_text:   # D152: made from OWL's boxes alone, so marked "box"
+                dets = merge_sources([], box_dets)
+            else:
+                dets = sorted(box_dets, key=lambda d: -d["score"]) if no_text else merge_sources(dets, box_dets)
         out[u["key"]] = {"unit": u, "seconds": secs[u["key"]], "dets": dets, "relooks": looks[u["key"]],
                          "relook_clicks": clicks[u["key"]],                             # D23d
                          "seam_fix": results.SEAM_FIX if tiled and u["kind"] == "object" else 0,

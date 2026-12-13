@@ -108,6 +108,33 @@ def boxes_for_frame(folder: Path, frame: str) -> list[list]:
     return []
 
 
+def still_boxes(folder: Path, frame: str) -> list | None:
+    """D152: every OWL box of the still a frame was made from, [[prompt, score, [x0, y0, x1, y1] fractions]];
+    None for a frame not made from a screened still. A still checked on Review boxes counts as Nick left it (his
+    boxes, at any score; a box he drew is 1.0); else every box the screen saved (from its box_min, below
+    BOX_THRESHOLD)."""
+    m = FRAME.match(frame)
+    if not m:
+        return None
+    ms = int(m["ms"])
+    for s in index.read_stills(folder, m["code"]):
+        if s.get("status") == "screened" and round(float(s["t"]) * 1000) == ms:
+            c = box_review.read(folder, m["code"]).get(box_review.ms(s["t"]))
+            return list(c["boxes"] if c is not None else s.get("boxes") or [])
+    return None
+
+
+def scores_for_frame(folder: Path, frame: str) -> dict | None:
+    """D152: OWL's best score per prompt among still_boxes, {prompt: score}; None when that is None."""
+    boxes = still_boxes(folder, frame)
+    if boxes is None:
+        return None
+    out: dict = {}
+    for b in boxes:
+        out[b[0]] = max(out.get(b[0], 0.0), float(b[1]))
+    return out
+
+
 EMPTY_SHARE = 0.10   # D125g (Nick, 2026-12-02): keep ~10 % of the stills with no box as empty examples
 
 

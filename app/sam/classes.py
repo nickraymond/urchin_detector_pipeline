@@ -41,7 +41,15 @@ SETTINGS = {
                          "null or a whole number, 0 or more"),
     "areas_whole_px": (lambda v: _int(v) and (v == 0 or 1008 <= v <= 8192),
                        "0 (areas in tiles) or a whole number from 1008 to 8192"),
+    # D152: SAM only where OWL found the class. owl_gate: class (run unit) name or "default" -> lowest OWL score.
+    "owl_gate": (lambda v: isinstance(v, dict) and all(isinstance(k, str) and _num(s) and 0 <= s <= 1
+                                                       for k, s in v.items()),
+                 "class: lowest OWL score from 0 to 1, e.g. {default: 0.1, fish: 0.6}"),
+    "owl_boxes_only": (lambda v: isinstance(v, list) and all(isinstance(k, str) for k in v),
+                       "a list of class names, e.g. [fish]"),
 }
+# Settings a file may leave out: absent = off, and nothing is filled in (so old results keep their keys).
+MAY_LACK = ("owl_gate", "owl_boxes_only")
 # Settings a file from before may lack; parse fills them in (S5 bite 7, D45).
 OPTIONAL = {"areas_whole_px": 2016}
 # Colours per class id for tables and mask overlays; fixed, so a class keeps its colour.
@@ -148,7 +156,7 @@ def parse(text: str, used: dict[int, str] | None = None) -> dict:
         elif not SETTINGS[k][0](v):
             errs.append((lines["settings"].get(k), f"{k} must be {SETTINGS[k][1]} (got {v!r})"))
     for k in SETTINGS:
-        if data.get("settings") is not None and k not in settings and k not in OPTIONAL:
+        if data.get("settings") is not None and k not in settings and k not in OPTIONAL and k not in MAY_LACK:
             errs.append((lines["top"].get("settings"), f"setting {k} is missing"))
     classes = data.get("classes")
     if not isinstance(classes, list) or not classes:

@@ -1193,6 +1193,11 @@ One line each; details in the linked row or results. Fixed bugs leave this list.
 - [ ] dry run of the frame plan on the 4 new Reef Check videos; thresholds set from it
 - [ ] frame plan used by Run OWL's frame making in v2 (after Nick sees the dry-run numbers; mockup if the page changes)
 - [ ] agreement bins + 50-per-class audit (plan section 2), after the judge's new-workflow result
+- [x] SAM only where OWL found the class: `owl_gate` and `owl_boxes_only` in classes.yaml (D152; fish from OWL boxes >= 0.60)
+- [x] auto-sort after SAM: duplicates, fish gate, the class / source table, Gemma on urchin both / text; CLI + apply to review state (D153)
+- [ ] the all-videos run with D152 + D153 (1,662 frames, 29 videos) and Nick's review of the rest on the phone page
+- [ ] auto-sort as a job with a button and counts on the SAM page (mockup first); phone review page inside the app
+- [ ] wrong-among-accepted is 8 % on the held-out set (target 3 %): spot-check auto-accepted masks from the all-videos run, tighten the table
 **Demo (Nick):** click "Urchin Detector v1" and "Urchin Detector v2" in Launchpad: both open in the browser on
 their own ports; v1 shows his projects as before. The frame-plan report shows frames today vs with the plan.
 

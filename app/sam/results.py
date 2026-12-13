@@ -51,16 +51,41 @@ def raw_path(folder: Path, frame: str) -> Path:
 def unit_settings(unit: dict, settings: dict) -> dict:
     out = {"prompts": list(unit["prompts"]), "kind": unit["kind"],  # kind: areas are unioned
            **{k: settings.get(k) for k in KEY_SETTINGS}}
+    g = gate(unit, settings)
+    if g is not None:                                             # D152; absent without a gate, so old keys stay
+        out["owl_gate"] = [g["min"], g["run"]]
+        if not g["run"]:                                          # skipped: nothing else changes its (no) masks
+            return out
     if unit["kind"] == "object" and settings.get("owl_boxes"):   # D125: OWL boxes as prompts too;
         # absent elsewhere, so old keys stay. The value names this unit's boxes on the frame (D125c): a box
         # checked, moved or deleted on Review boxes after SAM ran makes this class stale, and Run redoes it.
-        mine = sorted(json.dumps(b) for b in settings.get("owl_box_list") or [] if b[0] in unit["prompts"])
+        mine = sorted(json.dumps(b) for b in unit_boxes(unit, settings))
         out["owl_boxes"] = hashlib.sha1("\n".join(mine).encode()).hexdigest()[:12]
-        if settings.get("no_text"):                               # SAM page tick "Text" off: boxes only
+        if settings.get("no_text") or (g and g["boxes_only"]):    # SAM page tick "Text" off, or D152: boxes only
             out["text"] = False
     if unit["kind"] == "area" and settings.get("areas_whole_px"):  # D45; absent = S3 tiles,
         out["areas_whole_px"] = settings["areas_whole_px"]         # so object keys never change
     return out
+
+
+def gate(unit: dict, settings: dict) -> dict | None:
+    """D152: SAM only where OWL found the class. None when no gate applies: no `owl_gate` for this unit in
+    classes.yaml, an area unit, or a frame not made from a screened OWL still (settings has no `owl_scores`).
+    Else {"min": lowest OWL score, "run": OWL's best score for the unit's prompts on the still reaches it,
+    "boxes_only": the unit is in `owl_boxes_only` (no text finds; masks from its boxes at or above min)}."""
+    gates, scores = settings.get("owl_gate") or {}, settings.get("owl_scores")
+    lowest = gates.get(unit["key"], gates.get("default"))
+    if lowest is None or scores is None or unit["kind"] != "object":
+        return None
+    best = max((scores.get(p, 0.0) for p in unit["prompts"]), default=0.0)
+    return {"min": lowest, "run": best >= lowest, "boxes_only": unit["key"] in (settings.get("owl_boxes_only") or [])}
+
+
+def unit_boxes(unit: dict, settings: dict) -> list:
+    """The OWL boxes one unit is prompted with on this frame: its prompts' boxes, at or above its gate (D152)."""
+    g = gate(unit, settings)
+    return [b for b in settings.get("owl_box_list") or []
+            if b[0] in unit["prompts"] and (g is None or b[1] >= g["min"])]
 
 
 def settings_key(unit: dict, settings: dict) -> str:
@@ -193,9 +218,14 @@ def active_units(folder: Path, units: list[dict]) -> list[dict]:
 def frame_settings(folder: Path, frame: str, settings: dict) -> dict:
     """The settings one frame is labeled with: plus owl_boxes when OWL boxed the still it was made from and the
     "OWL boxes" tick is on (D125); plus no_text when the "Text" tick is off on such a frame. A frame without OWL
-    boxes always uses its text prompts (they are its only prompts), whatever the ticks say."""
+    boxes always uses its text prompts (they are its only prompts), whatever the ticks say. Plus owl_scores when
+    classes.yaml has an `owl_gate` and the frame was made from a screened still (D152)."""
     from app.screen import videos   # no model, no torch
     src = sources(folder)
+    if settings.get("owl_gate") and src["owl_boxes"]:   # D152: OWL's best score per prompt on the frame's still
+        scores = videos.scores_for_frame(folder, frame)
+        if scores is not None:
+            settings = {**settings, "owl_scores": scores}
     boxes = videos.boxes_for_frame(folder, frame) if src["owl_boxes"] else []
     if not boxes:
         return settings

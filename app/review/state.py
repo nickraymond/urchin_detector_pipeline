@@ -195,6 +195,22 @@ def delete(conn, folder: Path, frame: str, mask_ids: list[int]) -> None:
     conn.commit()
 
 
+def auto_sort(conn, folder: Path, frame: str, delete_ids: list[int], accept_ids: list[int]) -> None:
+    """D153: the auto-sort's verdicts on one frame, as one action Undo takes back: `delete_ids` are deleted as
+    `X` does (sam_raw keeps them), `accept_ids` are marked reviewed. The caller leaves out masks that already
+    have a review row (a person's action is never overwritten)."""
+    ids = [*delete_ids, *accept_ids]
+    if not ids:
+        return
+    _unit_of(_read(folder, frame), ids)
+    _log(conn, frame, "auto-sort", ids)
+    for mid in delete_ids:
+        _put_mask(conn, frame, mid, deleted=1)
+    for mid in accept_ids:
+        _put_mask(conn, frame, mid)
+    conn.commit()
+
+
 AUTO_CHECKED = ("sea star",)     # with every urchin type: ticked "fully checked" on accept (D64a)
 
 
