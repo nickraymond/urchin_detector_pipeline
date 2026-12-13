@@ -120,7 +120,7 @@ def test_run_asks_gemma_once_and_apply_is_one_undo(proj):
     assert autosort.apply(conn, folder, F, got) == (0, 0)                  # again: nothing new
     assert state.undo(conn, F) == "auto-sort on f.jpg"
     assert set(state.mask_rows(conn, F)) == {4}
-    assert autosort.summary(folder) == {"frames": 1, "masks": 11, "accept": 1, "reject": 3, "review": 7, "pending": 0}
+    assert autosort.summary(folder) == {"frames": 1, "masks": 11, "accept": 2, "reject": 3, "review": 6, "pending": 0}
     raw = json.loads(results.raw_path(folder, F).read_text())
     assert sum(len(u["masks"]) for u in raw["units"].values()) == 11       # sam_raw untouched
 

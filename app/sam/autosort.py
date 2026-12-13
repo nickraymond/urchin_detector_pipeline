@@ -38,6 +38,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from app import sidecars
 from app.sam import results
 
 FORMAT = 1
@@ -226,8 +227,8 @@ def write(folder: Path, frame: str, masks: dict[int, dict]) -> None:
 
 
 def labeled_frames(folder: Path) -> list[str]:
-    return sorted(p.name[:-5] for p in results.raw_dir(folder).glob("*.json")
-                  if not p.name.startswith("._") and p.name != "class_ids.json")
+    return sorted(p.name[:-5] for p in sidecars.real(results.raw_dir(folder).glob("*.json"))
+                  if p.name != "class_ids.json")
 
 
 def run_frame(folder: Path, frame: str, settings: dict, judge=None, log=print) -> dict[int, dict]:
