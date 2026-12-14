@@ -17,6 +17,14 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-13 — Build 4 plan — Import and Publish (project thread "Plan ML service from API contract")
+**Branch:** claude/project-thread-kcwm36 (docs only).
+**Done:** SPEC Build 4 goal; hard constraint 1 reworded for Nick's own dashboard and R2 (his approval, 2026-12-13);
+TRACKER sprint SI; DESIGN D160–D164; `docs/source/build4_data_api_request.md` (the request handed to the dashboard project).
+**Broke/surprised us:** the first plan was a hosted job service behind the dashboard's contract v1; Nick chose the
+laptop-only shape the same day, so that contract waits for the remote GPU step.
+**Next:** SI bite 1 (dashboard client and stand-in server).
+
 ## 2026-12-07 — Build 3 plan — Train and Deploy MVP (Build 3 lead, project thread)
 **Branch:** docs/s12-train-deploy-plan (docs only).
 **Done:** SPEC Build 3 goal and Q36–Q41 from Nick's answers; TRACKER S12 (pages on the laptop) and S13 (deploy
