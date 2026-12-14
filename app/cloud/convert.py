@@ -124,6 +124,9 @@ class Renewer:
                 if e.status == 409:         # the claim is gone; a network blip is tried again next round
                     self.lost = e
                     return
+            except Exception as e:          # noqa: BLE001  a crash here must not end the renewals unseen
+                self.lost = CloudError("renew_failed", f"Renewing the claim stopped: {e}.")
+                return
 
     def check(self) -> None:
         if self.lost is not None:
