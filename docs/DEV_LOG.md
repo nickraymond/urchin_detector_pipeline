@@ -25,6 +25,15 @@ merged as `e0dd9b8` after QC PASS on `c96f2df`.
 **Broke/surprised us:** nothing.
 **Next:** SI: bring the client, stand-in and request doc in line with the dashboard team's conversion calls.
 
+## 2026-12-14 — Sprint SI — bite 3: the result-set writer
+**Branch:** claude/project-thread-kcwm36.
+**Done:** `app/cloud/resultset.py` (D170): the export's COCO file plus Import's records become
+`annotations.coco.json` and the manifest; 8 tests, one through the stand-in's call 5. The claim renewer now reports
+any crash (QC nit, PR 302). PR 302 (bite 2d) merged as `3399b1a`.
+**Broke/surprised us:** nothing. The export already carries scores and each frame's source, so no model or image
+is touched.
+**Next:** bite 2e on the Mac (real clips), then bite 4 Publish.
+
 ## 2026-12-14 — Sprint SI — bite 2d: the converter
 **Branch:** claude/project-thread-kcwm36.
 **Done:** `app/cloud/convert.py` (claim, download, ffmpeg, measure, part upload, complete or fail, claim renewal,
