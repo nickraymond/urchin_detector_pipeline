@@ -1190,10 +1190,11 @@ stand-in for the dashboard's data API, then against its staging.
       copy with the agreed settings, measure it with ffprobe, upload in parts, complete or fail; the claim is renewed
       in the background throughout; nothing starts while a job holds the Mac (D169). Tested on ffmpeg's test pattern only
       (PR 302 merged as `3399b1a` after QC PASS on `b3ad7bd`)
-- [ ] bite 2e (needs the Mac): run 2d on a real 4K HEVC clip, a varying-frame-rate phone clip and a ten-bit HDR
+- [~] bite 2e (needs the Mac; clips run and full-range fix made 2026-12-14, D171; the wiring into the app is open): run 2d on a real 4K HEVC clip, a varying-frame-rate phone clip and a ten-bit HDR
       clip against the stand-in: frame counts, time taken; **must check: how the HDR copy looks, and add tone mapping
       here if it is washed out (QC PR 302)**; then wire `run_waiting` into the
       app (once a minute while open, `busy` = a job is running) and show waiting videos on Media Ingest
+- [ ] bite 2g: HDR originals (refused today, D171): choose tone mapping on a real HDR clip, then convert them
 - [ ] bite 2f: a 20 GB original: resume the download with range requests (today it starts over)
 - [ ] bite 2b: **Import from Nereus** on Media Ingest: customer, camera, dates; a camera video is marked as the
       dashboard's small browser copy (about 480 x 270) and is not imported by default (QC PR 301); runs 2a as a job, then the ordinary

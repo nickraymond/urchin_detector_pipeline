@@ -33,7 +33,11 @@ LONG, SHORT = 3840, 2160
 # The original's resolution, up to 3840 x 2160 for a landscape picture and 2160 x 3840 for a portrait one (iw and
 # ih are the picture after ffmpeg has applied its rotation). Never upscaled; even sides (yuv420p needs them).
 SCALE = (f"scale=w='if(gte(iw,ih),min({LONG},iw),min({SHORT},iw))':h='if(gte(iw,ih),min({SHORT},ih),min({LONG},ih))'"
-         ":force_original_aspect_ratio=decrease:force_divisible_by=2")
+         ":force_original_aspect_ratio=decrease:force_divisible_by=2"
+         # Limited ("tv") range out: GoPro and rig clips are full range (yuvj420p), and ffmpeg 8 keeps that through
+         # -pix_fmt yuv420p, which browsers then show too dark or too flat (bite 2e, 2026-12-14).
+         ":out_range=tv")
+HDR_TRANSFERS = ("smpte2084", "arib-std-b67")      # PQ and HLG
 PROBE_TIMEOUT_S = 3600   # counting frames decodes the whole file
 ENCODE_MIN_S, ENCODE_PER_S = 3600, 120      # ffmpeg is stopped after an hour, or 2 minutes per second of video
 LOCAL_ONLY = ("-protocol_whitelist", "file")    # a crafted upload cannot make ffmpeg or ffprobe open an address
@@ -66,7 +70,8 @@ def facts(path: Path) -> dict:
             raise ConvertError("unreadable_video", f"ffprobe cannot read {path.name}: {_last_line(r.stderr)}")
         return json.loads(r.stdout or "{}")
     video = probe("-select_streams", "v:0", "-count_frames", "-show_entries",
-                  "stream=codec_name,pix_fmt,width,height,avg_frame_rate,nb_read_frames:format=duration")
+                  "stream=codec_name,pix_fmt,color_range,color_transfer,width,height,avg_frame_rate,nb_read_frames"
+                  ":format=duration")
     stream = (video.get("streams") or [None])[0]
     if not stream:
         raise ConvertError("no_video", f"{path.name} has no video stream.")
@@ -76,7 +81,8 @@ def facts(path: Path) -> dict:
         fps = float(num) / float(den or 1)
         out = {"width": int(stream["width"]), "height": int(stream["height"]), "rate": rate, "fps": round(fps, 6),
                "frame_count": int(stream["nb_read_frames"]), "duration_s": float(video["format"]["duration"]),
-               "codec": stream.get("codec_name", ""), "pix_fmt": stream.get("pix_fmt", "")}
+               "codec": stream.get("codec_name", ""), "pix_fmt": stream.get("pix_fmt", ""),
+               "color_range": stream.get("color_range", ""), "color_transfer": stream.get("color_transfer", "")}
     except (KeyError, ValueError, ZeroDivisionError, TypeError):
         raise ConvertError("unreadable_video", f"ffprobe gave no size, frame rate or frame count for {path.name}.") from None
     if fps <= 0 or out["frame_count"] < 1:
@@ -99,12 +105,12 @@ def ffmpeg_args(src: Path, dest: Path, rate: str, fps: float, audio: bool, prese
     return ["ffmpeg", "-nostdin", "-v", "error", "-y", *LOCAL_ONLY, "-i", str(src), "-map", "0:v:0",
             *(["-map", "0:a:0", "-c:a", "aac", "-b:a", "128k"] if audio else ["-an"]),
             "-vf", SCALE, "-c:v", "libx264", "-preset", preset, "-crf", "18", "-pix_fmt", "yuv420p",
-            "-fps_mode", "cfr", "-r", rate, "-g", str(max(1, int(fps))), "-movflags", "+faststart", str(dest)]
+            "-color_range", "tv", "-fps_mode", "cfr", "-r", rate, "-g", str(max(1, int(fps))), "-movflags", "+faststart", str(dest)]
 
 
 def settings_text(rate: str, fps: float, audio: bool, preset: str = PRESET) -> str:
     return (f"libx264 preset {preset} crf 18 yuv420p cfr {rate} g {max(1, int(fps))} "
-            f"max {LONG}x{SHORT} faststart {'aac 128k' if audio else 'no audio'}")
+            f"tv range max {LONG}x{SHORT} faststart {'aac 128k' if audio else 'no audio'}")
 
 
 class Renewer:
@@ -145,6 +151,11 @@ def encode(src: Path, dest: Path, source: dict, check: Callable[[], None] = lamb
            timeout_s: float | None = None) -> dict:
     """Run ffmpeg; `check` is called a few times a second and stops it by raising (a lost claim). ffmpeg is also
     stopped after `timeout_s`. Returns facts(dest) after checking it is what was asked."""
+    if source.get("color_transfer") in HDR_TRANSFERS:
+        # Checked on the Mac (bite 2e): a plain 8-bit conversion of HDR comes out washed out and off in colour.
+        # Refused before the encode until tone mapping is chosen on a real HDR clip.
+        raise ConvertError("hdr_not_supported", f"{src.name} is HDR video ({source['color_transfer']}). The app cannot "
+                           "convert HDR yet without spoiling its colours; upload a standard (SDR) version.")
     cmd = ffmpeg_args(src, dest, source["rate"], source["fps"], source["audio"], preset)
     limit = timeout_s if timeout_s is not None else max(ENCODE_MIN_S, ENCODE_PER_S * source["duration_s"])
     with tempfile.TemporaryFile(mode="w+", errors="replace") as log:    # a file, not a pipe: a pipe fills and stalls ffmpeg
@@ -170,7 +181,9 @@ def encode(src: Path, dest: Path, source: dict, check: Callable[[], None] = lamb
         dest.unlink(missing_ok=True)
         raise ConvertError("ffmpeg_failed", f"ffmpeg stopped on {src.name}: {_last_line(err)}")
     made = facts(dest)
-    wrong = ("is not H.264" if made["codec"] != "h264" else "is not 8-bit 4:2:0" if made["pix_fmt"] != "yuv420p" else
+    wrong = ("is not H.264" if made["codec"] != "h264" else
+             f"is {made['pix_fmt']} ({made['color_range'] or 'no range tag'}), not 8-bit 4:2:0 limited range"
+             if made["pix_fmt"] != "yuv420p" or made["color_range"] not in ("tv", "") else
              "is larger than 3840 x 2160" if max(made["width"], made["height"]) > LONG
              or min(made["width"], made["height"]) > SHORT else "")
     if wrong:
