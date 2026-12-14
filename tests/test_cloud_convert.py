@@ -195,7 +195,9 @@ def test_an_hdr_original_is_refused_before_any_encode(server, client, tmp_path):
     if not x265:
         pytest.skip("needs libx265 to make a ten-bit PQ clip")
     data = clip(tmp_path / "hdr.mp4", codec=("-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020",
-                                              "-color_trc", "smpte2084", "-colorspace", "bt2020nc", "-x265-params", "log-level=error"))
+                                              "-color_trc", "smpte2084", "-colorspace", "bt2020nc",
+                                              # ffmpeg 8 drops the -color_trc tag on this path; x265 writes it itself
+                                              "-x265-params", "log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc"))
     assert convert.facts(tmp_path / "hdr.mp4")["color_transfer"] == "smpte2084"
     org = server.state.add_org("Reef Check")
     media_id = server.state.add_upload(org, data, content_type="video/mp4")

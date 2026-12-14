@@ -182,7 +182,8 @@ def encode(src: Path, dest: Path, source: dict, check: Callable[[], None] = lamb
         raise ConvertError("ffmpeg_failed", f"ffmpeg stopped on {src.name}: {_last_line(err)}")
     made = facts(dest)
     wrong = ("is not H.264" if made["codec"] != "h264" else
-             f"is {made['pix_fmt']}, not 8-bit 4:2:0 limited range" if made["pix_fmt"] != "yuv420p" else
+             f"is {made['pix_fmt']} ({made['color_range'] or 'no range tag'}), not 8-bit 4:2:0 limited range"
+             if made["pix_fmt"] != "yuv420p" or made["color_range"] not in ("tv", "") else
              "is larger than 3840 x 2160" if max(made["width"], made["height"]) > LONG
              or min(made["width"], made["height"]) > SHORT else "")
     if wrong:
