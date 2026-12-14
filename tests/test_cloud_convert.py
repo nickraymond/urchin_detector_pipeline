@@ -218,7 +218,18 @@ def test_a_raw_camera_stream_is_wrapped_frame_for_frame(tmp_path):
     reordered = convert.wrap_h264(raw("b.h264", 30, 2), tmp_path / "b.mp4")
     assert (reordered["frame_count"], reordered["how"], reordered["fps_assumed"]) == (60, "re-encoded", True)
     assert reordered["fps"] == convert.NOMINAL_FPS and not (tmp_path / "b.mp4.part").exists()
+    assert reordered["duration_s"] == 2.0 and convert.facts(tmp_path / "b.mp4")["color_range"] in ("tv", "")
+    unlisted = convert.wrap_h264(tmp_path / "a.h264", tmp_path / "a2.mp4")          # copied, no rate listed
+    assert (unlisted["fps"], unlisted["duration_s"], unlisted["how"]) == (30.0, 1.0, "copied")
     (tmp_path / "junk.h264").write_bytes(b"\x00\x00\x00\x01" + b"not a stream" * 20)
     with pytest.raises(convert.ConvertError):
         convert.wrap_h264(tmp_path / "junk.h264", tmp_path / "junk.mp4")
     assert not (tmp_path / "junk.mp4").exists()
+
+
+def test_an_uploaded_raw_stream_is_refused_not_converted(server, client, tmp_path):
+    org = server.state.add_org("Reef Check")
+    media_id = server.state.add_upload(org, b"\x00\x00\x00\x01" + b"x" * 64, content_type="video/h264")
+    (result,) = convert.run_waiting(client, tmp_path / "work", preset="ultrafast")
+    assert result["state"] == "failed" and "not a video type" in result["message"]
+    assert server.state.media[org][media_id]["state"] == "conversion_failed"
