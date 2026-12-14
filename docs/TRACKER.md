@@ -1196,16 +1196,18 @@ stand-in for the dashboard's data API, then against its staging.
       app (once a minute while open, `busy` = a job is running) and show waiting videos on Media Ingest
 - [ ] bite 2g: HDR originals (refused today, D171): choose tone mapping on a real HDR clip, then convert them
 - [ ] bite 2f: a 20 GB original: resume the download with range requests (today it starts over)
-- [ ] bite 2b: **Import from Nereus** on Media Ingest: customer, camera, dates; a camera video is marked as the
-      dashboard's small browser copy (about 480 x 270) and is not imported by default (QC PR 301); runs 2a as a job, then the ordinary
-      add-from-folder for stills and videos; self-test in the browser with the stand-in (needs the app's full environment)
+- [~] bite 2b (in PR): **Import from Nereus** on Media Ingest (D173): customer, camera, dates; runs 2a as a job
+      (`app/stages/nereus_import_worker.py`), then the ordinary add-from-folder for stills and videos; a camera video
+      (the dashboard's small browser copy, about 480 x 270) is left out and counted in the job's last line (QC PR 301).
+      Self-tested in a browser against the stand-in in the cloud container; not yet clicked on the Mac
 - [x] bite 3: `app/cloud/resultset.py` and `app/export/rawlabels.py` (D170): reviewed labels from the project's
       export, unreviewed OWL and SAM labels straight from the project, matched to media by Import's records; tested on
       synthetic projects only, a real project is checked with bite 4 on the Mac. Result set writer: manifest and `annotations.coco.json` (media_id, score; frame_index, time_s and
       track_id for video) from a labeled project (D162)
       (PR 303 merged as `3b00686` after QC PASS on `422c8e2`)
-- [~] bite 4a: `app/cloud/publish.py` (D172): prepare a set on disk, create, upload, complete; a stopped publish
+- [x] bite 4a: `app/cloud/publish.py` (D172): prepare a set on disk, create, upload, complete; a stopped publish
       carries on with the same set; a ready set is never sent again
+      (PR 305 merged as `f7746c8` after QC PASS on `820ad1f`)
 - [ ] bite 4b: **Publish** for a labeled project (a camera item's position comes from its camera's row of call 2): create the result set, upload over signed links, complete; a
       published set is never overwritten (D162)
 - [ ] bite 5: connect to the dashboard's staging once its data API is up; real SF Bay stills

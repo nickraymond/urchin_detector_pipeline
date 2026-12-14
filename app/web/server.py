@@ -57,7 +57,9 @@ from app.screen import videos as screen_videos
 from app.screen import box_review
 from app.review import state as review_state
 from app.review import tagging as review_tagging
-from app.stages import clips, extract, ingest, label, review, review_labels
+from app.cloud import settings as cloud_settings
+from app.cloud.client import Client as CloudClient, CloudError
+from app.stages import clips, extract, ingest, label, nereus_import_worker, review, review_labels
 
 HOST = "127.0.0.1"  # never 0.0.0.0: images never leave the laptop (SPEC constraint 1)
 # Host and origin rule (DESIGN D14): pages answer only to these host names, and a POST is
@@ -90,7 +92,7 @@ templates.env.globals["job_bar"] = _job_bar
 JOB_NAMES = {"sam": "SAM labeling", "extract": "Extraction", "playback": "Playback copy",
              "export": "Export", "sam_add": "Add a missed object",
              "freeze": "Freeze a dataset version", "train": "Training",
-             "screen": "OWL screen", "rescreen": "Re-screen (Suggest clips)"}
+             "screen": "OWL screen", "rescreen": "Re-screen (Suggest clips)", "nereus_import": "Import from Nereus"}
 AWAKE_CMD: list[str] | None = None   # tests: a fake keep-awake command (D38); None = the real one
 # A duration as the pages show it: "7 min", or "2.5 h" from 90 min on.
 templates.env.globals["minutes"] = lambda s: (
@@ -140,6 +142,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             jc.register(train_job.train_kind())
             jc.register(extract.extract_kind())
             jc.register(clips.playback_kind())
+            jc.register(nereus_import_worker.import_kind())   # Build 4 (SI bite 2b): Import from Nereus
             jc.register(screen_job.screen_kind())     # sprint SC: Suggest clips (D100)
             jc.register(screen_job.rescreen_kind())   # sprint SC bite 4: re-score from the index (D101)
             jc.register(fit_convert.convert_kind())   # Build 2 (S6): one model x one camera
@@ -315,7 +318,8 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
     @app.get("/p/{name}/live/{kind}", response_class=HTMLResponse)
     def live_panel(request: Request, name: str, kind: str, back: str = "", compact: str = ""):
         """The latest job of this kind in this project, as the pages show it."""
-        if kind not in ("sam", "extract", "export", "freeze", "train", "evaluate", "screen", "rescreen"):
+        if kind not in ("sam", "extract", "export", "freeze", "train", "evaluate", "screen", "rescreen",
+                        "nereus_import"):
             return PlainTextResponse(f"No job kind {kind!r}.", status_code=404)
         return with_project(request, name, lambda cfg, info, conn: live_html(
             LIVE["panel"].render(j=job_view(jobctl(cfg).latest(kind, str(info["folder"]))),
@@ -539,8 +543,54 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "added_elsewhere": {str(v.path): keys[(v.path.name, v.size)] for v in videos
                                     if (v.path.name, v.size) in keys and keys[(v.path.name, v.size)] != str(v.path)}}
 
+    def nereus_view(cfg, info, org: str, error: str) -> dict:
+        """Import from Nereus (SI bite 2b) as the Media Ingest page shows it. The dashboard is asked only when the
+        app is connected to it: the customers, and the chosen customer's cameras. The key never reaches a page."""
+        view = {"configured": cfg.cloud.configured, "error": error, "orgs": [], "cameras": [], "org": "",
+                "job": job_view(jobctl(cfg).latest("nereus_import", str(info["folder"])))}
+        if not view["configured"]:
+            return view
+        key, problem = cloud_settings.read_key(cfg.cloud.staff_key_file)
+        if problem:
+            return {**view, "error": error or problem}
+        try:
+            client = CloudClient(cfg.cloud.dashboard_url, key, timeout=15)
+            view["orgs"] = sorted(client.orgs(), key=lambda o: str(o.get("name", "")).lower())
+            if org in {o.get("org_id") for o in view["orgs"]}:
+                view["org"], view["cameras"] = org, list(client.cameras(org))
+        except CloudError as e:
+            view["error"] = error or str(e)
+        return view
+
+    @app.post("/p/{name}/ingest/nereus")
+    def ingest_nereus(request: Request, name: str, folder: str = Form(""), org: str = Form(""),
+                      camera: str = Form(""), date_from: str = Form(""), date_to: str = Form("")):
+        """Queue an Import from Nereus job for one customer (optionally one camera and a span of days)."""
+        def work(cfg, info, conn):
+            def back(**q):
+                return RedirectResponse(ingest_url(name, folder) + "&" + urlencode({"org": org, **q}) + "#nereus",
+                                        status_code=303)
+            jc = jobctl(cfg)
+            if not cfg.cloud.configured:
+                return back(nereus_error="The app is not connected to Nereus: set [cloud] in config.local.toml.")
+            if job_view(jc.latest("nereus_import", str(info["folder"]))).get("active"):
+                return back(nereus_error="An import is already queued or running.")
+            days = []
+            for label_, day, end in (("From", date_from, "T00:00:00Z"), ("To", date_to, "T23:59:59Z")):
+                if day and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+                    return back(nereus_error=f"{label_} must be a date like 2026-12-01.")
+                days.append(day + end if day else "")
+            try:
+                params = nereus_import_worker.job_params(info["folder"], cfg.data_dir, cfg.cloud, org, camera, *days)
+            except ValueError:
+                return back(nereus_error="Choose a customer first.")
+            jc.submit("nereus_import", params, project=str(info["folder"]))
+            return back()
+        return with_project(request, name, work)
+
     @app.get("/p/{name}/ingest", response_class=HTMLResponse)
-    def ingest_page(request: Request, name: str, folder: str = "", note: str = ""):
+    def ingest_page(request: Request, name: str, folder: str = "", note: str = "", org: str = "",
+                    nereus_error: str = ""):
         def work(cfg, info, conn):
             start = folder.strip() or next((str(r) for r in cfg.video_roots if r.is_dir()), "")
             here = Path(start).expanduser() if start else None
@@ -567,6 +617,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "stills": len(stills), "stills_new": sum(
                     1 for p in stills if (p.name, p.stat().st_size) not in have),
                 "stills_added": len(have), "max_stills": ingest.MAX_STILLS, "note": note,
+                "nereus": nereus_view(cfg, info, org, nereus_error),
                 "added_paths": set(keys.values()),
                 # a copy of this video from another folder is already in the project (D13)
                 "added_elsewhere": {str(v.path): keys[(v.path.name, v.size)] for v in videos
