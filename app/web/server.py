@@ -59,8 +59,8 @@ from app.review import state as review_state
 from app.review import tagging as review_tagging
 from app.cloud import settings as cloud_settings
 from app.cloud.client import Client as CloudClient, CloudError
-from app.stages import (clips, extract, ingest, label, nereus_convert_worker, nereus_import_worker, review,
-                        review_labels)
+from app.stages import (clips, extract, ingest, label, nereus_convert_worker, nereus_import_worker,
+                        nereus_publish_worker, review, review_labels)
 
 HOST = "127.0.0.1"  # never 0.0.0.0: images never leave the laptop (SPEC constraint 1)
 # Host and origin rule (DESIGN D14): pages answer only to these host names, and a POST is
@@ -94,7 +94,7 @@ JOB_NAMES = {"sam": "SAM labeling", "extract": "Extraction", "playback": "Playba
              "export": "Export", "sam_add": "Add a missed object",
              "freeze": "Freeze a dataset version", "train": "Training",
              "screen": "OWL screen", "rescreen": "Re-screen (Suggest clips)", "nereus_import": "Import from Nereus",
-             "nereus_convert": "Convert an uploaded video"}
+             "nereus_convert": "Convert an uploaded video", "nereus_publish": "Publish to Nereus"}
 AWAKE_CMD: list[str] | None = None   # tests: a fake keep-awake command (D38); None = the real one
 # A duration as the pages show it: "7 min", or "2.5 h" from 90 min on.
 templates.env.globals["minutes"] = lambda s: (
@@ -146,6 +146,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             jc.register(clips.playback_kind())
             jc.register(nereus_import_worker.import_kind())   # Build 4 (SI bite 2b): Import from Nereus
             jc.register(nereus_convert_worker.convert_kind())  # Build 4 (SI bite 2e): one waiting upload
+            jc.register(nereus_publish_worker.publish_kind())  # Build 4 (SI bite 4b): one result set
             jc.register(screen_job.screen_kind())     # sprint SC: Suggest clips (D100)
             jc.register(screen_job.rescreen_kind())   # sprint SC bite 4: re-score from the index (D101)
             jc.register(fit_convert.convert_kind())   # Build 2 (S6): one model x one camera
@@ -332,7 +333,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
     def live_panel(request: Request, name: str, kind: str, back: str = "", compact: str = ""):
         """The latest job of this kind in this project, as the pages show it."""
         if kind not in ("sam", "extract", "export", "freeze", "train", "evaluate", "screen", "rescreen",
-                        "nereus_import", "nereus_convert"):
+                        "nereus_import", "nereus_convert", "nereus_publish"):
             return PlainTextResponse(f"No job kind {kind!r}.", status_code=404)
         return with_project(request, name, lambda cfg, info, conn: live_html(
             LIVE["panel"].render(j=job_view(jobctl(cfg).latest(     # a conversion belongs to no project (D174)
@@ -1692,13 +1693,54 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         return max(found, key=lambda r: r.get("at", "")) if found else None
 
     @app.get("/p/{name}/export", response_class=HTMLResponse)
-    def export_page(request: Request, name: str, error: str = ""):
+    def export_page(request: Request, name: str, error: str = "", publish_error: str = ""):
         def work(cfg, info, conn):
             acc = conn.execute("SELECT COUNT(*) FROM frame_review WHERE accepted = 1").fetchone()[0]
             return templates.TemplateResponse(request, "export.html", {
                 "cfg": cfg, "info": info, "accepted": acc, "error": error,
                 "job": job_view(jobctl(cfg).latest("export", str(info["folder"]))),
-                "report": export_report(info["folder"])})
+                "report": export_report(info["folder"]), "publish": publish_view(cfg, info, conn, publish_error)})
+        return with_project(request, name, work)
+
+    PUBLISH_ERRORS = {
+        "not_connected": "The app is not connected to Nereus: set [cloud] in config.local.toml.",
+        "busy": "A publish is already queued or running.",
+        "what": "Choose what to publish.",
+        "no_import": "None of this project's frames came from Nereus. Import media on Media Ingest first.",
+        "no_export": "No dataset export yet. Press Export first."}
+
+    def publish_view(cfg, info, conn, error: str) -> dict:
+        """Publish to Nereus (SI bite 4b) as the Export page shows it. Local facts only: no dashboard call."""
+        folder = info["folder"]
+        sam_frames = sum(1 for (f,) in conn.execute("SELECT file FROM frames WHERE status IN ('kept', 'kept_hand')")
+                         if sam_results.raw_path(folder, f).is_file()) if cfg.cloud.configured else 0
+        report = export_report(folder)
+        return {"configured": cfg.cloud.configured, "error": PUBLISH_ERRORS.get(error, ""),
+                "imported": bool(nereus_publish_worker.import_folders(conn)), "sam_frames": sam_frames,
+                "export_frames": report["coco_images"] if report and not report["failed"] else 0,
+                "history": nereus_publish_worker.history(folder),
+                "job": job_view(jobctl(cfg).latest("nereus_publish", str(folder)))}
+
+    @app.post("/p/{name}/export/publish")
+    def publish_start(request: Request, name: str, what: str = Form("")):
+        """Queue a Publish to Nereus job: the unreviewed auto-labels, or the reviewed dataset export."""
+        def work(cfg, info, conn):
+            def back(code: str = ""):
+                return RedirectResponse(f"/p/{name}/export" + (f"?publish_error={code}" if code else "") + "#publish",
+                                        status_code=303)
+            jc, folder = jobctl(cfg), info["folder"]
+            if not cfg.cloud.configured:
+                return back("not_connected")
+            if job_view(jc.latest("nereus_publish", str(folder))).get("active"):
+                return back("busy")
+            if what not in nereus_publish_worker.WHAT:
+                return back("what")
+            if not nereus_publish_worker.import_folders(conn):
+                return back("no_import")
+            if what == "reviewed" and not (folder / "export" / "detector_coco.json").is_file():
+                return back("no_export")
+            jc.submit("nereus_publish", nereus_publish_worker.job_params(folder, cfg.cloud, what), project=str(folder))
+            return back()
         return with_project(request, name, work)
 
     @app.post("/p/{name}/export/start")

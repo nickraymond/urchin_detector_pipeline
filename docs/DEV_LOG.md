@@ -25,6 +25,15 @@ merged as `e0dd9b8` after QC PASS on `c96f2df`.
 **Broke/surprised us:** nothing.
 **Next:** SI: bring the client, stand-in and request doc in line with the dashboard team's conversion calls.
 
+## 2026-12-14 — Sprint SI — bite 4b: Publish to Nereus on the Export page
+**Branch:** claude/project-thread-kcwm36.
+**Done:** `app/stages/nereus_publish_worker.py`, the Export page section and 3 page tests (D175). Self-test in headless
+Chromium against the stand-in: imported six synthetic stills, wrote SAM results for them, pressed Publish auto-labels;
+the panel ended "Published as rs_…: 6 frames, 6 objects" and the set is listed as ready; no console errors.
+PR 307 (bite 2e) merged as `13498ad`.
+**Broke/surprised us:** nothing.
+**Next:** bite 5, the dashboard's staging (needs Nick's Render details and the staff key file).
+
 ## 2026-12-14 — Sprint SI — bite 2e: waiting uploads convert as jobs
 **Branch:** claude/project-thread-kcwm36.
 **Done:** `app/stages/nereus_convert_worker.py` (job + once-a-minute poller, D174), the waiting list on Media Ingest,

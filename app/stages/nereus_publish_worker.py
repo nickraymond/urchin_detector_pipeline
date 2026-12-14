@@ -1,0 +1,133 @@
+"""Build 4, SI bite 4b: Publish a project's labels to Nereus as one result set, as a job (D175).
+
+`what` is "auto" (every kept frame with SAM results, as unreviewed auto-labels: `app/export/rawlabels.py`) or
+"reviewed" (the project's dataset export of accepted frames: `resultset.from_export`). Frames are matched to the
+dashboard's media through Import's records in the folders the frames came from (D170). The set is first written
+under `<project>/published/` and then sent over signed links (`app/cloud/publish.py`, D172); a stopped publish
+carries on with the same set, and unchanged labels are never sent twice. The job file names the staff key file,
+never the key.
+"""
+
+from __future__ import annotations
+
+import getpass
+import json
+import socket
+from importlib import metadata
+from pathlib import Path
+
+from app import db
+from app.cloud import publish, resultset, settings
+from app.cloud.client import Client, CloudError
+from app.jobctl import worker as jw
+
+WHAT = {"auto": ("auto_label", "none"),         # nobody accepted these frames
+        # Accept on the Review page marks every class of the frame as checked (Nick, 2026-12-08)
+        "reviewed": ("auto_label", "full")}
+DIR = "published"
+
+
+def job_params(folder: Path, cloud: settings.Cloud, what: str) -> dict:
+    if what not in WHAT:
+        raise ValueError(f"{what!r} is not something Publish sends")
+    return {"folder": str(folder), "what": what, "dashboard_url": cloud.dashboard_url,
+            "staff_key_file": str(cloud.staff_key_file)}
+
+
+def import_folders(conn) -> list[Path]:
+    """The folders this project's frames came from that hold an Import record."""
+    parents = {Path(r[0]).parent for r in conn.execute("SELECT DISTINCT video FROM frames WHERE video IS NOT NULL "
+                                                       "AND video != ''")}
+    return sorted(p for p in parents if (p / resultset.RECORD).is_file())
+
+
+def generator(sam_model: str) -> dict:
+    from app.screen import index        # the OWL model's id; needs numpy only
+    try:
+        version = metadata.version("urchin-detector-pipeline")
+    except metadata.PackageNotFoundError:
+        version = "version unknown"
+    return {"owl": index.MODEL_ID, "sam": sam_model, "rules": f"urchin-detector-pipeline {version}"}
+
+
+def labels_for(folder: Path, conn, what: str) -> tuple[dict, str]:
+    """(labels for resultset.build, the SAM model's name)."""
+    from app.sam import classes
+    data = classes.read(folder)["data"]
+    if data is None:
+        raise resultset.ResultSetError("The project's classes file has errors. Fix it on the Classes page first.")
+    if what == "reviewed":
+        if not (folder / "export" / "detector_coco.json").is_file():
+            raise resultset.ResultSetError("No dataset export yet. Press Export on this page first.")
+        return resultset.from_export(folder / "export"), data["settings"]["model"]
+    from app.export import rawlabels
+    return rawlabels.from_project(folder, conn, data["classes"]), data["settings"]["model"]
+
+
+def count(n: int, thing: str) -> str:
+    return f"{n} {thing}" + ("" if n == 1 else "s")
+
+
+def history(folder: Path) -> list[dict]:
+    """The sets under published/, newest first, as the page lists them."""
+    out = []
+    for state_file in (folder / DIR).glob(f"*/{publish.STATE}"):
+        try:
+            state = json.loads(state_file.read_text())
+            manifest = json.loads((state_file.parent / publish.MANIFEST).read_text())
+            out.append({"result_set_id": state.get("result_set_id"), "state": state.get("state"),
+                        "review": manifest.get("review"), "produced_at": manifest.get("produced_at", ""),
+                        "media": len(manifest.get("media_ids") or []), "folder": str(state_file.parent)})
+        except (OSError, ValueError, AttributeError):
+            continue
+    return sorted(out, key=lambda r: r["produced_at"], reverse=True)
+
+
+def main() -> None:
+    job = jw.load_job()
+    folder, what = Path(job["folder"]), job["what"]
+    source, review = WHAT[what]
+    key, problem = settings.read_key(Path(job["staff_key_file"]))
+    if problem:
+        raise RuntimeError(problem)
+    client = Client(job["dashboard_url"], key)
+    jw.emit("loaded", seconds=0.0)
+    conn = db.connect(folder / "state.sqlite")
+    try:
+        folders = import_folders(conn)
+        if not folders:
+            raise RuntimeError("None of this project's frames came from Nereus, so there is nothing to publish. "
+                               "Import media on Media Ingest first.")
+        labels, sam_model = labels_for(folder, conn, what)
+        doc, manifest, left_out = resultset.build(
+            labels, resultset.load_records(folders), source=source, review=review, generator=generator(sam_model),
+            produced_by=f"{getpass.getuser()}@{socket.gethostname()}")
+    except resultset.ResultSetError as e:
+        raise RuntimeError(str(e)) from None
+    finally:
+        conn.close()
+    jw.emit("item", i=1, n=2, name="result set written", seconds=0.0)
+    try:
+        prepared = publish.prepare(folder / DIR, doc, manifest, doc["info"]["org_id"])
+        before = json.loads((prepared / publish.STATE).read_text()).get("state")
+        state = publish.publish(client, prepared)
+    except CloudError as e:
+        raise RuntimeError(f"{e} Press Publish again: it carries on with the same result set.") from None
+    jw.emit("item", i=2, n=2, name="sent", seconds=0.0)
+    notes = [f"{count(len(doc['images']), 'frame')}, {count(len(doc['annotations']), 'object')}"]
+    if left_out:
+        notes.append(f"{count(len(left_out), 'frame')} left out (not imported from Nereus)")
+    if labels.get("untagged"):
+        notes.append(f"{count(labels['untagged'], 'object')} with no class left out")
+    head = (f"Already published as {state['result_set_id']}; nothing was sent" if before == "ready"
+            else f"Published as {state['result_set_id']}")
+    jw.emit("done", message=f"{head}: " + "; ".join(notes))
+
+
+def publish_kind():
+    from app.jobctl import Kind
+    return Kind("nereus_publish", module="app.stages.nereus_publish_worker", item="step", pausable=False)
+
+
+if __name__ == "__main__":
+    jw.run(main)
