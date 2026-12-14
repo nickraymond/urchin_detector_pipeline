@@ -40,5 +40,27 @@
 {% else %}
 <p>No export yet.</p>
 {% endif %}
+<h2 id="publish">Publish to Nereus</h2>
+{% if not publish.configured %}<p class="hint">Not connected. Set <code>[cloud]</code> in config.local.toml.</p>
+{% else %}
+{% if publish.error %}<p class="error">{{ publish.error }}</p>{% endif %}
+{% if not publish.imported %}<p class="hint">Nothing in this project came from Nereus. <a href="/p/{{ info.name }}/ingest#nereus">Import media</a> first.</p>
+{% else %}
+<div class="band left">
+  <form method="post" action="/p/{{ info.name }}/export/publish" class="run"><input type="hidden" name="what" value="auto">
+    <button data-job-lock="queued running pausing"{% if not publish.sam_frames %} disabled data-off-anyway{% endif %}{% if publish.job.active %} disabled{% endif %}>Publish auto-labels</button>
+    <span class="est"><b>{{ publish.sam_frames }}</b> frames with SAM results · not reviewed</span></form>
+  <form method="post" action="/p/{{ info.name }}/export/publish" class="run"><input type="hidden" name="what" value="reviewed">
+    <button data-job-lock="queued running pausing"{% if not publish.export_frames %} disabled data-off-anyway{% endif %}{% if publish.job.active %} disabled{% endif %}>Publish reviewed labels</button>
+    <span class="est"><b>{{ publish.export_frames }}</b> frames in the last export · spot-checked</span>
+    <label class="est"><input type="checkbox" name="full" value="1"> I checked every class on every frame</label></form>
+</div>
+{% endif %}
+<div data-live="/p/{{ info.name }}/live/nereus_publish?back={{ ('/p/' ~ info.name ~ '/export') | urlencode }}" data-reload-on="done error cancelled">{{ job_panel(publish.job, "/p/" ~ info.name ~ "/export") }}</div>
+{% if publish.history %}
+<table class="stages" id="published"><thead><tr><th>Result set</th><th>Made</th><th>Review</th><th>Media</th><th>State</th></tr></thead><tbody>
+  {% for h in publish.history %}<tr><td><code>{{ h.result_set_id or "not sent yet" }}</code></td><td>{{ h.produced_at | replace('T', ' ') | replace('Z', ' UTC') }}</td><td>{{ h.review }}</td><td>{{ h.media }}</td><td>{{ h.state }}</td></tr>{% endfor %}</tbody></table>
+{% endif %}
+{% endif %}
 <script src="{{ static('live.js') }}"></script>
 {% endblock %}
