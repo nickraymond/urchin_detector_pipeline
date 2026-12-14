@@ -177,7 +177,8 @@ def wrap_h264(src: Path, dest: Path, fps: float | None = None, timeout_s: float 
     part = dest.with_name(dest.name + ".part")
     made, how = None, ""
     for how, codec in (("copied", ["-c:v", "copy"]),
-                       ("re-encoded", ["-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p"])):
+                       ("re-encoded", ["-vf", "scale=out_range=tv", "-c:v", "libx264", "-preset", "fast", "-crf", "18",
+                                       "-pix_fmt", "yuv420p", "-color_range", "tv"])):     # limited range, as D171
         try:
             r = subprocess.run(["ffmpeg", "-v", "error", "-y", *LOCAL_ONLY, "-fflags", "+genpts", "-r", rate, "-f", "h264",
                                 "-i", str(src), "-an", *codec, "-movflags", "+faststart", "-f", "mp4", str(part)],
@@ -192,7 +193,10 @@ def wrap_h264(src: Path, dest: Path, fps: float | None = None, timeout_s: float 
         part.unlink(missing_ok=True)
         raise ConvertError("frame_count", f"{src.name} holds {want} frames, and no MP4 of it kept them all.")
     os.replace(part, dest)
-    return {**made, "fps_assumed": assumed, "how": how}
+    # The rate the frames were timed at, not ffprobe's average over the file (29.94 for a 30-a-second copy on the
+    # Mac): frame n sits at n / fps exactly, and Publish works a frame's number out from that.
+    used = float(rate)
+    return {**made, "fps": used, "duration_s": round(want / used, 6), "fps_assumed": assumed, "how": how}
 
 
 def encode(src: Path, dest: Path, source: dict, check: Callable[[], None] = lambda: None, preset: str = PRESET,
@@ -317,7 +321,8 @@ def convert_one(client: Client, row: dict, workdir: Path, preset: str = PRESET, 
         with Renewer(lambda: client.claim_conversion(media_id, lease_id), renew_s) as claim:
             try:
                 kind = fetch.KINDS.get(row.get("content_type"))
-                if kind is None or not row.get("content_type", "").startswith("video/"):
+                # a raw H.264 stream is a camera's file (Import wraps it, D176), never an upload to convert
+                if kind is None or not row.get("content_type", "").startswith("video/") or kind[0] == ".h264":
                     raise ConvertError("unsupported_type", f"{row.get('content_type')!r} is not a video type this app converts.")
                 item = {**row, "url": lease.get("original_url")}
                 if problem := fetch.row_problem(item):

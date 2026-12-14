@@ -1217,11 +1217,14 @@ stand-in for the dashboard's data API, then against its staging.
       overwritten (D162) and unchanged labels are not sent twice (D172). Self-tested in a browser against the stand-in
       in the cloud container on a synthetic project; a real project waits for staging (bite 5)
       (PR 308 merged as `a6ab29a` after QC PASS on `ac08675`)
-- [~] bite 4c (in PR): the dashboard lead's answers of 2026-12-14 (D176): a camera's video is imported from its
+- [x] bite 4c: the dashboard lead's answers of 2026-12-14 (D176): a camera's video is imported from its
       original raw H.264 stream and put in an MP4 frame for frame (2b no longer leaves camera video out); a result
       set's files go to their links with exactly the content type given in call 5; the stand-in follows (call 9's
       `parts_expire_at`, `playback_url`, a 403 for another content type). Tested on ffmpeg's test pattern only; a
       real camera stream waits for staging (bite 5)
+      (PR 309 merged as `56716e1` after QC PASS on `560b534`; the Mac's ffmpeg 8.0.1 check of both paths passed)
+- [~] bite 4d (in PR): QC notes on PR 309: a wrapped stream reports the rate it was timed at; the re-encode
+      path writes limited range (D171); an uploaded raw H.264 stream is refused, not converted
 - [ ] bite 5: connect to the dashboard's staging once its data API is up; real SF Bay stills
 - [ ] bite 6: Reef Check: import a held-back video's web copy (Nick uploads it with the dashboard's upload tool
       and the Mac converts it, D166, D168); RF-DETR-Seg Large as a train

@@ -159,3 +159,5 @@ Boxes are `[x, y, width, height]` in pixels of the original image. Masks are COC
 - Camera video frame rate: a raw H.264 stream carries no dependable frame rate. Please list `fps` and
   `frame_count` on camera video rows if the dashboard knows them. Until then the laptop numbers frames from 0 in
   stream order and sends `frame_index` without `time_s` for camera video.
+- Does the `playback_url` copy of a camera video keep every frame of the original, in the same order? The
+  laptop's `frame_index` counts the original's frames; the player draws on the copy.

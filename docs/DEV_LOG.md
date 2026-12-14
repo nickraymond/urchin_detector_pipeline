@@ -25,6 +25,14 @@ merged as `e0dd9b8` after QC PASS on `c96f2df`.
 **Broke/surprised us:** nothing.
 **Next:** SI: bring the client, stand-in and request doc in line with the dashboard team's conversion calls.
 
+## 2026-12-14 — Sprint SI — bite 4d: QC notes on the camera video wrap
+**Branch:** claude/project-thread-kcwm36.
+**Done:** `wrap_h264` reports the rate it timed the frames at; limited range on its re-encode path; an uploaded raw
+stream is refused; one more open point in the request doc. PR 309 (bite 4c) merged as `56716e1`.
+**Broke/surprised us:** the Mac's ffmpeg 8 measured a 30-a-second copy as 29.94; a frame number worked out from that
+would drift on a long video.
+**Next:** bite 5, the dashboard's staging, once the staff key is accepted there.
+
 ## 2026-12-14 — Sprint SI — bite 4c: the dashboard lead's answers
 **Branch:** claude/project-thread-kcwm36.
 **Done:** camera video imported from its raw H.264 original and wrapped in an MP4 (D176); the stand-in signs upload
