@@ -178,3 +178,27 @@ def test_upload_links_must_cover_the_file_and_pass_the_link_check(tmp_path):
     with pytest.raises(convert.CloudError) as e:
         convert.upload_parts(f, links)          # plain http off this laptop is never opened
     assert e.value.code == "bad_link"
+
+
+def test_a_full_range_camera_clip_becomes_limited_range_8_bit(tmp_path):
+    """Bite 2e on the Mac: every real GoPro and rig clip is full range (yuvj420p) and failed before this."""
+    clip(tmp_path / "full.mp4", codec=("-c:v", "libx264", "-pix_fmt", "yuvj420p", "-color_range", "pc"))
+    source = convert.facts(tmp_path / "full.mp4")
+    assert source["pix_fmt"] == "yuvj420p"
+    made = convert.encode(tmp_path / "full.mp4", tmp_path / "out.mp4", source, preset="ultrafast")
+    assert made["pix_fmt"] == "yuv420p" and made["color_range"] in ("tv", "") and made["frame_count"] == source["frame_count"]
+    assert ":out_range=tv" in convert.SCALE
+
+
+def test_an_hdr_original_is_refused_before_any_encode(server, client, tmp_path):
+    x265 = "libx265" in subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
+    if not x265:
+        pytest.skip("needs libx265 to make a ten-bit PQ clip")
+    data = clip(tmp_path / "hdr.mp4", codec=("-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020",
+                                              "-color_trc", "smpte2084", "-colorspace", "bt2020nc", "-x265-params", "log-level=error"))
+    assert convert.facts(tmp_path / "hdr.mp4")["color_transfer"] == "smpte2084"
+    org = server.state.add_org("Reef Check")
+    media_id = server.state.add_upload(org, data, content_type="video/mp4")
+    (result,) = convert.run_waiting(client, tmp_path / "work")
+    assert result["state"] == "failed" and "HDR" in result["message"]
+    assert server.state.media[org][media_id]["error"]["code"] == "hdr_not_supported"

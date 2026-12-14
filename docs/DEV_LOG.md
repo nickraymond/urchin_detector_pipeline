@@ -25,6 +25,14 @@ merged as `e0dd9b8` after QC PASS on `c96f2df`.
 **Broke/surprised us:** nothing.
 **Next:** SI: bring the client, stand-in and request doc in line with the dashboard team's conversion calls.
 
+## 2026-12-14 — Sprint SI — bite 2e: the converter on real clips
+**Branch:** claude/project-thread-kcwm36.
+**Done:** real 4K HEVC, varying-frame-rate and 5.3K clips converted on the Mac with matching frame counts (D171).
+**Broke/surprised us:** every real clip failed with the code as merged: camera video is full range (`yuvj420p`) and
+ffmpeg 8 keeps it; the cloud container's ffmpeg 6 and its test pattern never showed that. Fixed with `out_range=tv`.
+A plain 8-bit conversion of HDR is washed out, so HDR is refused for now.
+**Next:** wire the converter into the app (once a minute, not while a job runs); bite 4 Publish.
+
 ## 2026-12-14 — Sprint SI — bite 3: the result-set writer
 **Branch:** claude/project-thread-kcwm36.
 **Done:** `app/cloud/resultset.py` (D170): the export's COCO file plus Import's records become
