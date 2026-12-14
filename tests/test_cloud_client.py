@@ -41,6 +41,11 @@ def put(url, data):
         return r.status
 
 
+def put_etag(url, data):
+    with urllib.request.urlopen(urllib.request.Request(url, data=data, method="PUT")) as r:
+        return r.headers["ETag"]
+
+
 def get(url):
     with urllib.request.urlopen(url) as r:
         return r.read()
@@ -250,3 +255,87 @@ def test_cloud_imports_nothing_else_from_the_app():
                 [node.module or ""] if isinstance(node, ast.ImportFrom) else []
             for name in names:
                 assert not name.startswith("app") or name.startswith("app.cloud"), f"{f.name} imports {name}"
+
+
+# -- calls 7 to 11: an uploaded video gets its web copy from this laptop (D168) -------------------------------
+MEASURED = {"width": 1920, "height": 1080, "fps": 30.0, "frame_count": 90, "duration_s": 3.0,
+            "converter": {"ffmpeg": "7.1", "settings": "libx264 crf 18 yuv420p cfr faststart"}}
+
+
+def _send_web_copy(client, media_id, lease_id, web):
+    import hashlib
+    links = client.web_copy_links(media_id, lease_id, len(web), hashlib.sha256(web).hexdigest())
+    size = links["part_bytes"]
+    return [{"part_number": p["part_number"], "etag": put_etag(p["url"], web[(p["part_number"] - 1) * size:][:size])}
+            for p in links["parts"]]
+
+
+def test_uploaded_video_goes_from_waiting_to_ready(server, client):
+    server.state.part_bytes = 4
+    org = server.state.add_org("Reef Check")
+    media_id = server.state.add_upload(org, b"ORIGINAL-HEVC", captured_at="2026-12-01T10:00:00Z", lat=36.6, lon=-121.9)
+    assert list(client.media(org)) == []                       # only ready items are listed
+    with pytest.raises(CloudError) as e:
+        client.media_item(org, media_id)
+    assert e.value.status == 404
+    (waiting,) = client.conversions()
+    assert waiting["media_id"] == media_id and waiting["org_id"] == org and waiting["bytes"] == 13
+    lease = client.claim_conversion(media_id)
+    assert get(lease["original_url"]) == b"ORIGINAL-HEVC"
+    assert list(client.conversions()) == []                    # claimed: no longer offered
+    web = b"WEB-COPY-H264"                                     # 13 bytes = 4 parts of 4
+    parts = _send_web_copy(client, media_id, lease["lease_id"], web)
+    assert len(parts) == 4
+    item = client.complete_conversion(media_id, lease["lease_id"], parts, MEASURED)
+    assert item["media_id"] == media_id and item["source"] == "upload" and item["camera_id"] is None
+    assert (item["frame_count"], item["fps"], item["bytes"]) == (90, 30.0, len(web))
+    assert get(item["url"]) == web and get(item["original_url"]) == b"ORIGINAL-HEVC"
+    assert client.complete_conversion(media_id, lease["lease_id"], parts, MEASURED)["media_id"] == media_id   # repeat is safe
+    (listed,) = client.media(org, kind="video")
+    assert listed["media_id"] == media_id and listed["lat"] == 36.6
+
+
+def test_claims_renew_expire_and_refuse_a_second_run(server, client):
+    org = server.state.add_org("Reef Check")
+    media_id = server.state.add_upload(org, b"ORIGINAL")
+    first = client.claim_conversion(media_id)
+    assert client.claim_conversion(media_id, first["lease_id"])["lease_id"] == first["lease_id"]     # renew
+    with pytest.raises(CloudError) as e:
+        client.claim_conversion(media_id)                      # another run
+    assert e.value.status == 409 and e.value.hint
+    server.state.expire_leases()
+    assert [w["media_id"] for w in client.conversions()] == [media_id]      # offered again
+    with pytest.raises(CloudError) as e:
+        client.web_copy_links(media_id, first["lease_id"], 5, "0" * 64)     # the stale lease is refused
+    assert e.value.status == 409
+    second = client.claim_conversion(media_id)
+    assert second["lease_id"] != first["lease_id"]
+
+
+def test_complete_refuses_a_missing_part_and_fail_is_recorded(server, client):
+    server.state.part_bytes = 4
+    org = server.state.add_org("Reef Check")
+    media_id = server.state.add_upload(org, b"ORIGINAL")
+    lease = client.claim_conversion(media_id)
+    parts = _send_web_copy(client, media_id, lease["lease_id"], b"12345678")
+    with pytest.raises(CloudError) as e:
+        client.complete_conversion(media_id, lease["lease_id"], parts[:1], MEASURED)
+    assert e.value.status == 409 and e.value.code == "part_missing"
+    with pytest.raises(CloudError) as e:
+        client.complete_conversion(media_id, lease["lease_id"], parts, {**MEASURED, "frame_count": None})
+    assert e.value.status == 422
+    client.fail_conversion(media_id, lease["lease_id"], "ffmpeg_failed", "ffmpeg could not read the file")
+    assert server.state.media[org][media_id]["error"]["code"] == "ffmpeg_failed"
+    assert list(client.conversions()) == [] and list(client.media(org)) == []
+
+
+def test_sixth_claim_fails_the_video(server, client):
+    org = server.state.add_org("Reef Check")
+    media_id = server.state.add_upload(org, b"ORIGINAL")
+    for _ in range(5):
+        client.claim_conversion(media_id)
+        server.state.expire_leases()
+    with pytest.raises(CloudError) as e:
+        client.claim_conversion(media_id)
+    assert e.value.code == "too_many_attempts"
+    assert server.state.media[org][media_id]["state"] == "conversion_failed"

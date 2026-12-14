@@ -36,7 +36,7 @@ KINDS = {
 }
 HEX64 = re.compile(r"[0-9a-fA-F]{64}")
 MAX_REDIRECTS = 3
-KEPT = ("media_id", "camera_id", "kind", "content_type", "bytes", "sha256", "captured_at", "lat", "lon", "width",
+KEPT = ("media_id", "source", "camera_id", "kind", "content_type", "bytes", "sha256", "captured_at", "lat", "lon", "width",
         "height", "fps", "frame_count", "duration_s")
 
 
@@ -102,6 +102,10 @@ def download(url: str, dest: Path, size: int, sha256: str | None, head_ok, timeo
                 out.write(chunk)
     except urllib.error.HTTPError as e:
         part.unlink(missing_ok=True)
+        if 300 <= e.code < 400:     # not an expired link: asking for a fresh one would not help (QC PR 299 re-check)
+            raise CloudError("redirect_refused", f"The download link for {dest.name} redirects ({e.code}) too often or "
+                             "to an address the app will not open.", "It was not followed. Tell the dashboard's "
+                             "owner which media item it is.", e.code) from None
         raise CloudError("link_refused", f"The download link for {dest.name} answered {e.code}.",
                          "Links last an hour; a fresh one is asked for once.", e.code) from None
     except (urllib.error.URLError, TimeoutError, OSError) as e:

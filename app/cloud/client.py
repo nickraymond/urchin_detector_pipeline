@@ -5,6 +5,8 @@
     for item in client.media(org_id, camera_id=..., time_from=..., time_to=..., kind="image"): ...
     made = client.create_result_set(org_id, manifest, files, idempotency_key=...)
     client.complete_result_set(org_id, made["result_set_id"])
+    for waiting in client.conversions(): ...                  # uploaded videos that need their web copy
+    lease = client.claim_conversion(media_id)                 # then web_copy_links, complete_conversion / fail_conversion
 
 Standard library only. Every failure is a CloudError with a code, a message and a recovery hint; none of them
 ever carries the staff key. Files themselves move over the signed links these calls return (bites 2 and 4),
@@ -29,6 +31,7 @@ HINTS = {
     401: "The dashboard refused the staff key. Fix: check the key in the staff key file, or ask for a new one.",
     403: "This staff key may not do that. Fix: it needs the data:read scope to read and ml:write to publish.",
     404: "The dashboard does not know that id, or it belongs to another customer.",
+    409: "The dashboard says this is in the wrong state for that step, or another run holds it.",
     429: "The dashboard asked to slow down. Wait a minute and try again.",
 }
 
@@ -148,3 +151,27 @@ class Client:
     def complete_result_set(self, org_id: str, result_set_id: str) -> dict:                      # 6
         return self._request("POST", f"/orgs/{_id(org_id, 'Customer')}/result-sets/"
                                      f"{_id(result_set_id, 'Result set')}/complete", body={})
+
+    # -- uploaded videos waiting for their web copy (dashboard doc "ML_worker_local", 2026-12-14; D168) -----
+    def conversions(self) -> Iterator[dict]:                                                     # 7
+        return self._pages("/conversions")
+
+    def claim_conversion(self, media_id: str, lease_id: str | None = None) -> dict:              # 8
+        """Claim a waiting video for 30 minutes, or renew the claim when `lease_id` is given."""
+        return self._request("POST", f"/conversions/{_id(media_id, 'Media')}/claim",
+                             body={} if lease_id is None else {"lease_id": lease_id})
+
+    def web_copy_links(self, media_id: str, lease_id: str, size: int, sha256: str) -> dict:      # 9
+        """Upload links for the finished web copy, one per part. Asking again gives fresh links."""
+        return self._request("POST", f"/conversions/{_id(media_id, 'Media')}/web-copy",
+                             body={"lease_id": lease_id, "bytes": size, "sha256": sha256})
+
+    def complete_conversion(self, media_id: str, lease_id: str, parts: list[dict], measured: dict) -> dict:   # 10
+        """`parts` = [{part_number, etag}]; `measured` = width, height, fps, frame_count, duration_s, converter,
+        all read from the web copy itself."""
+        return self._request("POST", f"/conversions/{_id(media_id, 'Media')}/complete",
+                             body={**measured, "lease_id": lease_id, "parts": parts})
+
+    def fail_conversion(self, media_id: str, lease_id: str, code: str, message: str) -> dict:    # 11
+        return self._request("POST", f"/conversions/{_id(media_id, 'Media')}/fail",
+                             body={"lease_id": lease_id, "code": code, "message": message})
