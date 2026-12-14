@@ -1212,7 +1212,7 @@ stand-in for the dashboard's data API, then against its staging.
       carries on with the same set; a ready set is never sent again
       (PR 305 merged as `f7746c8` after QC PASS on `820ad1f`)
 - [~] bite 4b (in PR): **Publish to Nereus** on the Export page (D175): "Publish auto-labels" (every kept frame with
-      SAM results, review none) and "Publish reviewed labels" (the last dataset export, review full) as a job
+      SAM results, review none) and "Publish reviewed labels" (the last dataset export, review spot_checked, or full when ticked) as a job
       (`app/stages/nereus_publish_worker.py`); the sets made are listed under the buttons; a published set is never
       overwritten (D162) and unchanged labels are not sent twice (D172). Self-tested in a browser against the stand-in
       in the cloud container on a synthetic project; a real project waits for staging (bite 5)

@@ -1722,7 +1722,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "job": job_view(jobctl(cfg).latest("nereus_publish", str(folder)))}
 
     @app.post("/p/{name}/export/publish")
-    def publish_start(request: Request, name: str, what: str = Form("")):
+    def publish_start(request: Request, name: str, what: str = Form(""), full: str = Form("")):
         """Queue a Publish to Nereus job: the unreviewed auto-labels, or the reviewed dataset export."""
         def work(cfg, info, conn):
             def back(code: str = ""):
@@ -1739,7 +1739,8 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 return back("no_import")
             if what == "reviewed" and not (folder / "export" / "detector_coco.json").is_file():
                 return back("no_export")
-            jc.submit("nereus_publish", nereus_publish_worker.job_params(folder, cfg.cloud, what), project=str(folder))
+            jc.submit("nereus_publish", nereus_publish_worker.job_params(folder, cfg.cloud, what, full == "1"),
+                      project=str(folder))
             return back()
         return with_project(request, name, work)
 

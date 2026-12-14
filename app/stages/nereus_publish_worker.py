@@ -1,7 +1,8 @@
 """Build 4, SI bite 4b: Publish a project's labels to Nereus as one result set, as a job (D175).
 
 `what` is "auto" (every kept frame with SAM results, as unreviewed auto-labels: `app/export/rawlabels.py`) or
-"reviewed" (the project's dataset export of accepted frames: `resultset.from_export`). Frames are matched to the
+"reviewed" (the project's dataset export of accepted frames: `resultset.from_export`; review spot_checked, or full
+when the person says they checked every class). Frames are matched to the
 dashboard's media through Import's records in the folders the frames came from (D170). The set is first written
 under `<project>/published/` and then sent over signed links (`app/cloud/publish.py`, D172); a stopped publish
 carries on with the same set, and unchanged labels are never sent twice. The job file names the staff key file,
@@ -13,6 +14,7 @@ from __future__ import annotations
 import getpass
 import json
 import socket
+import subprocess
 from importlib import metadata
 from pathlib import Path
 
@@ -21,16 +23,18 @@ from app.cloud import publish, resultset, settings
 from app.cloud.client import Client, CloudError
 from app.jobctl import worker as jw
 
-WHAT = {"auto": ("auto_label", "none"),         # nobody accepted these frames
-        # Accept on the Review page marks every class of the frame as checked (Nick, 2026-12-08)
-        "reviewed": ("auto_label", "full")}
+WHAT = {"auto": "none",             # nobody accepted these frames
+        # Accept marks every class of a frame as checked by itself, so an accepted frame was not necessarily looked
+        # at class by class (D170): spot_checked, unless the person publishing says they checked every class.
+        "reviewed": "spot_checked"}
 DIR = "published"
 
 
-def job_params(folder: Path, cloud: settings.Cloud, what: str) -> dict:
+def job_params(folder: Path, cloud: settings.Cloud, what: str, full: bool = False) -> dict:
     if what not in WHAT:
         raise ValueError(f"{what!r} is not something Publish sends")
-    return {"folder": str(folder), "what": what, "dashboard_url": cloud.dashboard_url,
+    return {"folder": str(folder), "what": what, "review": "full" if full and what == "reviewed" else WHAT[what],
+            "dashboard_url": cloud.dashboard_url,
             "staff_key_file": str(cloud.staff_key_file)}
 
 
@@ -43,11 +47,23 @@ def import_folders(conn) -> list[Path]:
 
 def generator(sam_model: str) -> dict:
     from app.screen import index        # the OWL model's id; needs numpy only
+    return {"owl": index.MODEL_ID, "sam": sam_model, "rules": rules_version()}
+
+
+def rules_version() -> str:
+    """What tells one version of the app's label rules from another: the repo's commit, else the package version."""
+    repo = Path(__file__).resolve().parents[2]
     try:
-        version = metadata.version("urchin-detector-pipeline")
+        r = subprocess.run(["git", "-C", str(repo), "rev-parse", "--short=12", "HEAD"], capture_output=True, text=True,
+                           timeout=10)
+        if r.returncode == 0 and r.stdout.strip():
+            return f"urchin_detector_pipeline@{r.stdout.strip()}"
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        return f"urchin-detector-pipeline {metadata.version('urchin-detector-pipeline')}"
     except metadata.PackageNotFoundError:
-        version = "version unknown"
-    return {"owl": index.MODEL_ID, "sam": sam_model, "rules": f"urchin-detector-pipeline {version}"}
+        return "urchin-detector-pipeline, version unknown"
 
 
 def labels_for(folder: Path, conn, what: str) -> tuple[dict, str]:
@@ -86,7 +102,7 @@ def history(folder: Path) -> list[dict]:
 def main() -> None:
     job = jw.load_job()
     folder, what = Path(job["folder"]), job["what"]
-    source, review = WHAT[what]
+    source, review = "auto_label", job["review"]
     key, problem = settings.read_key(Path(job["staff_key_file"]))
     if problem:
         raise RuntimeError(problem)

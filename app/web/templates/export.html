@@ -46,13 +46,14 @@
 {% if publish.error %}<p class="error">{{ publish.error }}</p>{% endif %}
 {% if not publish.imported %}<p class="hint">Nothing in this project came from Nereus. <a href="/p/{{ info.name }}/ingest#nereus">Import media</a> first.</p>
 {% else %}
-<div class="band">
-  <form method="post" action="/p/{{ info.name }}/export/publish" class="run" style="margin-left: 0"><input type="hidden" name="what" value="auto">
-    <button class="primary" data-job-lock="queued running pausing"{% if not publish.sam_frames %} disabled data-off-anyway{% endif %}{% if publish.job.active %} disabled{% endif %}>Publish auto-labels</button>
+<div class="band left">
+  <form method="post" action="/p/{{ info.name }}/export/publish" class="run"><input type="hidden" name="what" value="auto">
+    <button data-job-lock="queued running pausing"{% if not publish.sam_frames %} disabled data-off-anyway{% endif %}{% if publish.job.active %} disabled{% endif %}>Publish auto-labels</button>
     <span class="est"><b>{{ publish.sam_frames }}</b> frames with SAM results · not reviewed</span></form>
   <form method="post" action="/p/{{ info.name }}/export/publish" class="run"><input type="hidden" name="what" value="reviewed">
     <button data-job-lock="queued running pausing"{% if not publish.export_frames %} disabled data-off-anyway{% endif %}{% if publish.job.active %} disabled{% endif %}>Publish reviewed labels</button>
-    <span class="est"><b>{{ publish.export_frames }}</b> frames in the last export · reviewed</span></form>
+    <span class="est"><b>{{ publish.export_frames }}</b> frames in the last export · spot-checked</span>
+    <label class="est"><input type="checkbox" name="full" value="1"> I checked every class on every frame</label></form>
 </div>
 {% endif %}
 <div data-live="/p/{{ info.name }}/live/nereus_publish?back={{ ('/p/' ~ info.name ~ '/export') | urlencode }}" data-reload-on="done error cancelled">{{ job_panel(publish.job, "/p/" ~ info.name ~ "/export") }}</div>

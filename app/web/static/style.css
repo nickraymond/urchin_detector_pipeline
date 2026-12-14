@@ -334,6 +334,7 @@ td { border-bottom: 1px solid var(--rule); }
 /* Videos + OWL and other step pages (flow mock v5): a ruled band; Run buttons with their estimate under them */
 .band { display: flex; align-items: flex-start; gap: 28px; padding: 16px 0; border-top: 1px solid var(--rule, #ddd); border-bottom: 1px solid var(--rule, #ddd); margin: 14px 0 18px; }
 .band.end { border-bottom: 0; }
+.band.left .run:first-of-type { margin-left: 0; }   /* a band with no table beside it (Publish to Nereus) */
 .band .run:first-of-type { margin-left: auto; }
 .run { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .run.row { flex-direction: row; align-items: center; gap: 12px; }

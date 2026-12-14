@@ -138,5 +138,13 @@ def test_accepted_frames_publish_as_reviewed_after_an_export(setup):
     client.post("/p/p/export/publish", data={"what": "reviewed"}, follow_redirects=False)
     assert wait_for(lambda: "Published as" in client.get("/p/p/export").text, 60)
     ((rs_id, rs),) = server.state.result_sets.items()
-    assert rs["manifest"]["review"] == "full" and len(rs["manifest"]["media_ids"]) == 1
+    assert rs["manifest"]["review"] == "spot_checked" and len(rs["manifest"]["media_ids"]) == 1     # D170
+    assert rs["manifest"]["generator"]["rules"].startswith("urchin_detector_pipeline@")
     assert "1 frame, 1 object" in client.get("/p/p/export").text
+    client.post("/p/p/export/publish", data={"what": "reviewed", "full": "1"}, follow_redirects=False)
+    assert wait_for(lambda: len(server.state.result_sets) == 2, 60)                # the person said every class
+    assert sorted(r["manifest"]["review"] for r in server.state.result_sets.values()) == ["full", "spot_checked"]
+    client.post("/p/p/export/publish", data={"what": "auto", "full": "1"}, follow_redirects=False)
+    assert wait_for(lambda: len(server.state.result_sets) == 3, 60)                # full is never taken for auto
+    assert sorted(r["manifest"]["review"] for r in server.state.result_sets.values())[1] == "none"
+    assert 'class="primary"' not in client.get("/p/p/export").text.split("Publish to Nereus")[1]
