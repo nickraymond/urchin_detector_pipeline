@@ -31,13 +31,18 @@ any older step in this repo's docs, skills or prompts.
    sprint may add at most one mid-sprint check, only when how a page looks needs
    his eye. His feedback becomes TRACKER items. Builders test each bite
    themselves in the browser and say in the PR what they saw.
-3. **The planning lead merges** any PR with a QE PASS on its exact head
-   (squash, `--match-head-commit`) and checks `main` afterwards. This standing
-   grant replaces the per-session merge grant of the team rules and holds for
-   successor lead sessions. Nick merges these himself: changes to `CLAUDE.md`,
-   TRACKER's Rules for Agents, anything
-   under `.claude/`, `docs/PROMPTS.md`; changes to SPEC's hard constraints; and
-   changes to the spec's goal or scope.
+3. **A PR merges once QC passes it (Nick, 2026-12-13).** Nick no longer reads or
+   merges PRs. A QC session (called QE in older text) reviews every PR; the coordinator decides which of
+   its findings are fixed before the merge. When QC gives a PASS on the PR's
+   exact head, the session that opened the PR (or the lead) merges it at once
+   (squash, pinned to that head commit) and checks `main` afterwards. A new
+   commit after the PASS needs a new PASS. This standing grant holds for every
+   later session. These changes also need Nick's own words asking for them,
+   quoted in the PR, and then merge the same way: changes to `CLAUDE.md`,
+   TRACKER's Rules for Agents, anything under `.claude/`, `docs/PROMPTS.md`;
+   changes to SPEC's hard constraints; and changes to the spec's goal or scope.
+   Nick is flagged about a PR only for a question that is not obvious and is
+   about security, a significant delay, or a change of build direction.
 4. **Gaps in the spec are Lead calls.** The lead decides within the spec's
    intent, logs each call in DESIGN's decision log as "Lead call", and lists
    them in the next test build's note. Nick can reverse any of them.

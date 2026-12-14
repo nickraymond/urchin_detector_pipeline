@@ -17,6 +17,14 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-13 — Rules — a PR merges once QC passes it
+**Branch:** claude/project-thread-kcwm36.
+**Done:** Nick, 2026-12-13 10:37 PM PT: "You should merge once it passes QC, do this moving forward and update our
+docs to say this." CLAUDE.md "How this team works" 3 and TRACKER rule 3.4 now say so. PR 299 (SI bites 1 and 2a)
+merged as `e0dd9b8` after QC PASS on `c96f2df`.
+**Broke/surprised us:** nothing.
+**Next:** SI: bring the client, stand-in and request doc in line with the dashboard team's conversion calls.
+
 ## 2026-12-13 — Sprint SI — bite 1: dashboard client and stand-in server
 **Branch:** claude/project-thread-kcwm36.
 **Done:** `app/cloud/` (settings, client, stand-in), `[cloud]` in config, 11 tests; request doc now six calls under
