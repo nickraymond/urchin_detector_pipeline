@@ -68,7 +68,7 @@ def test_an_uploaded_clip_becomes_a_ready_web_copy(server, client, tmp_path):
 def test_odd_sides_are_made_even_and_nothing_is_upscaled(tmp_path):
     clip(tmp_path / "odd.mov", size="321x181", fps="25", codec=("-c:v", "libx264", "-pix_fmt", "yuv444p"))
     source = convert.facts(tmp_path / "odd.mov")
-    made = convert.encode(tmp_path / "odd.mov", tmp_path / "out.mp4", source, renew=lambda: None, preset="ultrafast")
+    made = convert.encode(tmp_path / "odd.mov", tmp_path / "out.mp4", source, preset="ultrafast")
     assert made["width"] % 2 == 0 and made["height"] % 2 == 0 and made["width"] <= 321 and made["height"] <= 181
     assert made["frame_count"] == source["frame_count"] == 25 and made["audio"] is False
 
@@ -94,7 +94,7 @@ def test_nothing_starts_while_the_mac_is_busy_and_a_held_video_is_left_alone(ser
     assert result["state"] == "lost_claim" and server.state.media[org][media_id]["state"] == "converting"
 
 
-def test_the_claim_is_renewed_while_ffmpeg_runs_and_a_lost_claim_stops_it(server, client, tmp_path):
+def test_the_claim_is_renewed_in_the_background_and_a_lost_claim_stops_ffmpeg(server, client, tmp_path):
     org = server.state.add_org("Reef Check")
     media_id = server.state.add_upload(org, clip(tmp_path / "in.mov", size="1280x720", seconds=4))
     (row,) = client.conversions()
@@ -103,16 +103,69 @@ def test_the_claim_is_renewed_while_ffmpeg_runs_and_a_lost_claim_stops_it(server
 
     def claim(mid, lease_id=None):
         calls.append(lease_id)
-        if len(calls) == 4:                     # a renewal while ffmpeg runs: the claim has run out
+        if len(calls) == 3:                     # the second renewal: the claim has run out
             server.state.expire_leases()
         return real(mid, lease_id)
     client.claim_conversion = claim
     result = convert.convert_one(client, row, tmp_path / "work", preset="veryslow", renew_s=0.05)
     assert result["state"] == "lost_claim", result
-    assert calls[0] is None and len(calls) == 4 and all(calls[1:])
+    assert calls[0] is None and len(calls) == 3 and all(calls[1:])
     assert server.state.media[org][media_id]["state"] == "converting"     # not failed: it is offered again
     assert list((tmp_path / "work").iterdir()) == []
     assert [w["media_id"] for w in client.conversions()] == [media_id]
+
+
+def test_ffmpeg_is_stopped_at_the_time_limit_and_the_dashboard_is_told(server, client, tmp_path):
+    org = server.state.add_org("Reef Check")
+    media_id = server.state.add_upload(org, clip(tmp_path / "in.mov", size="1280x720", seconds=4))
+    (row,) = client.conversions()
+    result = convert.convert_one(client, row, tmp_path / "work", preset="veryslow", timeout_s=0.3)
+    assert result["state"] == "failed" and server.state.media[org][media_id]["error"]["code"] == "ffmpeg_timeout"
+    assert list((tmp_path / "work").iterdir()) == []
+
+
+def test_a_noisy_ffmpeg_does_not_stall_and_its_last_line_is_reported(tmp_path, monkeypatch):
+    """QC PR 302 finding 1: more stderr than a pipe holds must not block ffmpeg."""
+    clip(tmp_path / "in.mov")
+    source = convert.facts(tmp_path / "in.mov")
+    noisy = ["python3", "-c", "import sys; sys.stderr.write('x' * 2_000_000 + '\\nlast words\\n'); sys.exit(3)"]
+    monkeypatch.setattr(convert, "ffmpeg_args", lambda *a, **k: noisy)
+    with pytest.raises(convert.ConvertError) as e:
+        convert.encode(tmp_path / "in.mov", tmp_path / "out.mp4", source, timeout_s=30)
+    assert e.value.code == "ffmpeg_failed" and "last words" in str(e.value)
+
+
+def test_a_portrait_picture_keeps_its_resolution_and_only_local_files_are_opened(tmp_path):
+    clip(tmp_path / "tall.mov", size="180x322", fps="25")
+    source = convert.facts(tmp_path / "tall.mov")
+    made = convert.encode(tmp_path / "tall.mov", tmp_path / "out.mp4", source, preset="ultrafast")
+    assert (made["width"], made["height"]) == (180, 322)
+    w = "if(gte(iw,ih),min(3840,iw),min(2160,iw))"        # a 2160 x 3840 portrait picture is not scaled down
+    assert w in convert.SCALE and "if(gte(iw,ih),min(2160,ih),min(3840,ih))" in convert.SCALE
+    args = convert.ffmpeg_args(tmp_path / "a.mov", tmp_path / "b.mp4", "25/1", 25.0, False)
+    assert args[args.index("-i") - 2:args.index("-i")] == ["-protocol_whitelist", "file"]
+    playlist = tmp_path / "list.mov"                      # an "upload" that points ffmpeg at an address
+    playlist.write_text("#EXTM3U\n#EXTINF:1,\nhttp://127.0.0.1:9/x.ts\n")
+    with pytest.raises(convert.ConvertError):
+        convert.facts(playlist)
+
+
+def test_frame_counts_far_apart_are_flagged():
+    assert convert.frame_note({"frame_count": 900}, {"frame_count": 901}) == ""
+    assert "more than 1 %" in convert.frame_note({"frame_count": 900}, {"frame_count": 950})
+
+
+def test_no_work_inside_the_repo_and_none_without_disk_room(server, client, tmp_path, monkeypatch):
+    org = server.state.add_org("Reef Check")
+    media_id = server.state.add_upload(org, clip(tmp_path / "in.mov"))
+    (row,) = client.conversions()
+    inside = convert.settings.REPO / "tmp_convert_test_never_made"
+    result = convert.convert_one(client, row, inside)
+    assert result["state"] == "stopped" and "data folder" in result["message"] and not inside.exists()
+    monkeypatch.setattr(convert.shutil, "disk_usage", lambda p: type("U", (), {"free": 10})())
+    result = convert.convert_one(client, row, tmp_path / "work")
+    assert result["state"] == "stopped" and "GiB free" in result["message"]
+    assert server.state.media[org][media_id]["state"] == "awaiting_conversion"       # never claimed
 
 
 def test_upload_links_must_cover_the_file_and_pass_the_link_check(tmp_path):

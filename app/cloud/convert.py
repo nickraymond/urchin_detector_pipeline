@@ -14,22 +14,31 @@ Standard library plus the ffmpeg and ffprobe the app already needs. The staff ke
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
+import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Callable, Iterator
 
-from app.cloud import fetch
+from app.cloud import fetch, settings
 from app.cloud.client import ID, Client, CloudError
 
 RENEW_S = 600            # a claim lasts 30 minutes; it is renewed every 10 while ffmpeg runs
 PRESET = "slow"
-MAX_W, MAX_H = 3840, 2160
-# Never wider or taller than 3840 x 2160, never upscaled, and even sides (yuv420p needs them).
-SCALE = (f"scale=w='min({MAX_W},iw)':h='min({MAX_H},ih)':force_original_aspect_ratio=decrease:force_divisible_by=2")
+LONG, SHORT = 3840, 2160
+# The original's resolution, up to 3840 x 2160 for a landscape picture and 2160 x 3840 for a portrait one (iw and
+# ih are the picture after ffmpeg has applied its rotation). Never upscaled; even sides (yuv420p needs them).
+SCALE = (f"scale=w='if(gte(iw,ih),min({LONG},iw),min({SHORT},iw))':h='if(gte(iw,ih),min({SHORT},ih),min({LONG},ih))'"
+         ":force_original_aspect_ratio=decrease:force_divisible_by=2")
 PROBE_TIMEOUT_S = 3600   # counting frames decodes the whole file
+ENCODE_MIN_S, ENCODE_PER_S = 3600, 120      # ffmpeg is stopped after an hour, or 2 minutes per second of video
+LOCAL_ONLY = ("-protocol_whitelist", "file")    # a crafted upload cannot make ffmpeg or ffprobe open an address
+FREE_FACTOR, FREE_EXTRA = 4, 1 << 30        # room for the original and its web copy, and 1 GiB to spare
+MISMATCH = 0.01                             # frame counts more than 1 % apart are flagged
 
 
 class ConvertError(Exception):
@@ -49,7 +58,7 @@ def facts(path: Path) -> dict:
     rate as ffprobe's own fraction), fps, frame_count, duration_s, codec, pix_fmt, audio."""
     def probe(*args: str) -> dict:
         try:
-            r = subprocess.run(["ffprobe", "-v", "error", "-print_format", "json", *args, str(path)],
+            r = subprocess.run(["ffprobe", "-v", "error", "-print_format", "json", *LOCAL_ONLY, *args, str(path)],
                                capture_output=True, text=True, timeout=PROBE_TIMEOUT_S)
         except (OSError, subprocess.TimeoutExpired) as e:
             raise ConvertError("ffprobe_failed", f"ffprobe could not run on {path.name}: {e}") from None
@@ -87,7 +96,7 @@ def ffmpeg_version() -> str:
 def ffmpeg_args(src: Path, dest: Path, rate: str, fps: float, audio: bool, preset: str = PRESET) -> list[str]:
     """The agreed web copy (dashboard doc 2026-12-14): software x264 CRF 18, 8-bit 4:2:0, the original's frame
     rate made constant, a keyframe at least every second, the index at the front, AAC when there is sound."""
-    return ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(src), "-map", "0:v:0",
+    return ["ffmpeg", "-nostdin", "-v", "error", "-y", *LOCAL_ONLY, "-i", str(src), "-map", "0:v:0",
             *(["-map", "0:a:0", "-c:a", "aac", "-b:a", "128k"] if audio else ["-an"]),
             "-vf", SCALE, "-c:v", "libx264", "-preset", preset, "-crf", "18", "-pix_fmt", "yuv420p",
             "-fps_mode", "cfr", "-r", rate, "-g", str(max(1, int(fps))), "-movflags", "+faststart", str(dest)]
@@ -95,40 +104,99 @@ def ffmpeg_args(src: Path, dest: Path, rate: str, fps: float, audio: bool, prese
 
 def settings_text(rate: str, fps: float, audio: bool, preset: str = PRESET) -> str:
     return (f"libx264 preset {preset} crf 18 yuv420p cfr {rate} g {max(1, int(fps))} "
-            f"max {MAX_W}x{MAX_H} faststart {'aac 128k' if audio else 'no audio'}")
+            f"max {LONG}x{SHORT} faststart {'aac 128k' if audio else 'no audio'}")
 
 
-def encode(src: Path, dest: Path, source: dict, renew: Callable[[], None], preset: str = PRESET,
-           renew_s: float = RENEW_S) -> dict:
-    """Run ffmpeg, calling `renew` every `renew_s` seconds. Returns facts(dest) after checking it is what was asked."""
+class Renewer:
+    """Keeps one claim alive from a background thread for the whole of convert_one: the download, counting frames
+    and the upload can each outlast a 30-minute claim, as ffmpeg can. `lost` holds the error once a renewal is
+    refused; the work then stops at its next check."""
+
+    def __init__(self, renew: Callable[[], object], every_s: float = RENEW_S):
+        self._renew, self._every, self._stop, self.lost = renew, every_s, threading.Event(), None
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def _run(self) -> None:
+        while not self._stop.wait(self._every):
+            try:
+                self._renew()
+            except CloudError as e:
+                if e.status == 409:         # the claim is gone; a network blip is tried again next round
+                    self.lost = e
+                    return
+
+    def check(self) -> None:
+        if self.lost is not None:
+            raise self.lost
+
+    def __enter__(self) -> "Renewer":
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_) -> None:
+        self._stop.set()
+        self._thread.join(timeout=60)
+
+
+def encode(src: Path, dest: Path, source: dict, check: Callable[[], None] = lambda: None, preset: str = PRESET,
+           timeout_s: float | None = None) -> dict:
+    """Run ffmpeg; `check` is called a few times a second and stops it by raising (a lost claim). ffmpeg is also
+    stopped after `timeout_s`. Returns facts(dest) after checking it is what was asked."""
     cmd = ffmpeg_args(src, dest, source["rate"], source["fps"], source["audio"], preset)
-    try:
-        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-    except OSError as e:
-        raise ConvertError("ffmpeg_failed", f"ffmpeg could not start: {e}") from None
-    due = time.monotonic() + renew_s
-    try:
-        while proc.poll() is None:
-            time.sleep(0.2)
-            if time.monotonic() >= due:
-                renew()
-                due = time.monotonic() + renew_s
-    except BaseException:       # a lost claim, Ctrl-C: ffmpeg must not run on
-        proc.kill()
-        proc.wait()
-        dest.unlink(missing_ok=True)
-        raise
-    err = proc.stderr.read() if proc.stderr else ""
+    limit = timeout_s if timeout_s is not None else max(ENCODE_MIN_S, ENCODE_PER_S * source["duration_s"])
+    with tempfile.TemporaryFile(mode="w+", errors="replace") as log:    # a file, not a pipe: a pipe fills and stalls ffmpeg
+        try:
+            proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=log)
+        except OSError as e:
+            raise ConvertError("ffmpeg_failed", f"ffmpeg could not start: {e}") from None
+        started = time.monotonic()
+        try:
+            while proc.poll() is None:
+                time.sleep(0.2)
+                check()
+                if time.monotonic() - started > limit:
+                    raise ConvertError("ffmpeg_timeout", f"ffmpeg was stopped after {int(limit)} s on {src.name}.")
+        except BaseException:       # a lost claim, the time limit, Ctrl-C: ffmpeg must not run on
+            proc.kill()
+            proc.wait()
+            dest.unlink(missing_ok=True)
+            raise
+        log.seek(0)
+        err = log.read()[-4000:]
     if proc.returncode != 0 or not dest.exists():
         dest.unlink(missing_ok=True)
         raise ConvertError("ffmpeg_failed", f"ffmpeg stopped on {src.name}: {_last_line(err)}")
     made = facts(dest)
     wrong = ("is not H.264" if made["codec"] != "h264" else "is not 8-bit 4:2:0" if made["pix_fmt"] != "yuv420p" else
-             "is larger than 3840 x 2160" if made["width"] > MAX_W or made["height"] > MAX_H else "")
+             "is larger than 3840 x 2160" if max(made["width"], made["height"]) > LONG
+             or min(made["width"], made["height"]) > SHORT else "")
     if wrong:
         dest.unlink(missing_ok=True)
         raise ConvertError("bad_web_copy", f"The web copy of {src.name} {wrong}.")
     return made
+
+
+def frame_note(source: dict, made: dict) -> str:
+    """Empty when the web copy has about as many frames as the original; else a sentence for the log and the
+    dashboard. A varying-frame-rate original may differ honestly; the web copy's count is the reference either way."""
+    a, b = source["frame_count"], made["frame_count"]
+    if abs(a - b) <= max(2, MISMATCH * a):
+        return ""
+    return f"The web copy has {b} frames and the original {a}: more than 1 % apart."
+
+
+def workdir_problem(workdir: Path, need: int, repo: Path = settings.REPO) -> str | None:
+    """Why this video cannot be converted in `workdir` now, or None. Video never goes into the repo (SPEC hard
+    constraints), and the disk must hold the original and its web copy."""
+    workdir = Path(workdir).resolve()
+    if workdir == repo.resolve() or repo.resolve() in workdir.parents:
+        return f"the work folder {workdir} is inside the code folder; it must be in the data folder"
+    workdir.mkdir(parents=True, exist_ok=True)
+    free, wanted = shutil.disk_usage(workdir).free, need * FREE_FACTOR + FREE_EXTRA
+    if free < wanted:
+        return (f"{workdir} has {free / 2**30:.1f} GiB free and this video needs about {wanted / 2**30:.1f} GiB. "
+                "Free some space; the video stays waiting")
+    return None
 
 
 def upload_parts(path: Path, links: dict, timeout: float = 600.0) -> list[dict]:
@@ -162,52 +230,61 @@ def upload_parts(path: Path, links: dict, timeout: float = 600.0) -> list[dict]:
     return done
 
 
-def convert_one(client: Client, row: dict, workdir: Path, preset: str = PRESET, renew_s: float = RENEW_S) -> dict:
+def convert_one(client: Client, row: dict, workdir: Path, preset: str = PRESET, renew_s: float = RENEW_S,
+                timeout_s: float | None = None) -> dict:
     """One waiting video (a row of call 7) from claim to ready. Returns {"media_id", "state", "message"} with state
-    ready, failed (told to the dashboard), lost_claim, or stopped (the claim is left to run out and the video
-    is offered again)."""
+    ready, failed (told to the dashboard), lost_claim, or stopped (nothing told: the video stays waiting, or its
+    claim runs out and it is offered again)."""
     media_id = row.get("media_id") if isinstance(row, dict) else None
     if not isinstance(media_id, str) or not ID.fullmatch(media_id):
         return {"media_id": str(media_id), "state": "stopped", "message": "The dashboard listed a video with no usable id."}
+    size = row.get("bytes")
+    if not isinstance(size, int) or isinstance(size, bool) or size < 0:
+        return {"media_id": media_id, "state": "stopped", "message": "The dashboard listed this video with no size."}
+    if problem := workdir_problem(workdir, size):
+        return {"media_id": media_id, "state": "stopped", "message": f"Not started: {problem}."}
     workdir = Path(workdir)
-    workdir.mkdir(parents=True, exist_ok=True)
     original, web = None, workdir / f"{media_id}.web.mp4"
-    lease_id = None
     try:
         lease = client.claim_conversion(media_id)
         lease_id = lease.get("lease_id")
         if not isinstance(lease_id, str) or not lease_id:
             raise CloudError("bad_answer", "The dashboard's claim answer has no lease_id.")
-        renew = lambda: client.claim_conversion(media_id, lease_id)     # noqa: E731
-        try:
-            kind = fetch.KINDS.get(row.get("content_type"))
-            if kind is None or not row.get("content_type", "").startswith("video/"):
-                raise ConvertError("unsupported_type", f"{row.get('content_type')!r} is not a video type this app converts.")
-            item = {**row, "url": lease.get("original_url")}
-            if problem := fetch.row_problem(item):
-                raise CloudError("bad_row", f"The dashboard's row for {media_id} cannot be fetched: {problem}.")
-            original = workdir / f"{media_id}.original{kind[0]}"
-            fetch.download(item["url"], original, row["bytes"], row.get("sha256"), kind[1], timeout=600.0)
-            renew()
-            source = facts(original)
-            made = encode(original, web, source, renew, preset, renew_s)
-            renew()
-            links = client.web_copy_links(media_id, lease_id, web.stat().st_size, fetch.file_sha256(web))
+        with Renewer(lambda: client.claim_conversion(media_id, lease_id), renew_s) as claim:
             try:
-                parts = upload_parts(web, links)
-            except CloudError as e:
-                if e.code != "link_refused":
-                    raise
-                links = client.web_copy_links(media_id, lease_id, web.stat().st_size, fetch.file_sha256(web))
-                parts = upload_parts(web, links)        # the links may have run out: one fresh set
-            measured = {k: made[k] for k in ("width", "height", "fps", "frame_count", "duration_s")}
-            measured["converter"] = {"ffmpeg": ffmpeg_version(),
-                                     "settings": settings_text(source["rate"], source["fps"], source["audio"], preset)}
-            client.complete_conversion(media_id, lease_id, parts, measured)
-            return {"media_id": media_id, "state": "ready", "message": "", **measured}
-        except ConvertError as e:
-            client.fail_conversion(media_id, lease_id, e.code, str(e))
-            return {"media_id": media_id, "state": "failed", "message": str(e)}
+                kind = fetch.KINDS.get(row.get("content_type"))
+                if kind is None or not row.get("content_type", "").startswith("video/"):
+                    raise ConvertError("unsupported_type", f"{row.get('content_type')!r} is not a video type this app converts.")
+                item = {**row, "url": lease.get("original_url")}
+                if problem := fetch.row_problem(item):
+                    raise CloudError("bad_row", f"The dashboard's row for {media_id} cannot be fetched: {problem}.")
+                original = workdir / f"{media_id}.original{kind[0]}"
+                fetch.download(item["url"], original, size, row.get("sha256"), kind[1], timeout=600.0)
+                claim.check()
+                source = facts(original)
+                claim.check()
+                made = encode(original, web, source, claim.check, preset, timeout_s)
+                note = frame_note(source, made)
+                web_size, web_sha = web.stat().st_size, fetch.file_sha256(web)
+                claim.check()
+                try:
+                    parts = upload_parts(web, client.web_copy_links(media_id, lease_id, web_size, web_sha))
+                except CloudError as e:
+                    if e.code != "link_refused":
+                        raise
+                    claim.check()       # the links may have run out: one fresh set
+                    parts = upload_parts(web, client.web_copy_links(media_id, lease_id, web_size, web_sha))
+                claim.check()
+                measured = {k: made[k] for k in ("width", "height", "fps", "frame_count", "duration_s")}
+                measured["converter"] = {"ffmpeg": ffmpeg_version(), "source_frame_count": source["frame_count"],
+                                         "settings": settings_text(source["rate"], source["fps"], source["audio"], preset)}
+                client.complete_conversion(media_id, lease_id, parts, measured)
+                return {"media_id": media_id, "state": "ready", "message": note,
+                        "source_frame_count": source["frame_count"], **measured}
+            except ConvertError as e:
+                claim.check()
+                client.fail_conversion(media_id, lease_id, e.code, str(e))
+                return {"media_id": media_id, "state": "failed", "message": str(e)}
     except CloudError as e:
         state = "lost_claim" if e.status == 409 else "stopped"
         return {"media_id": media_id, "state": state, "message": str(e)}

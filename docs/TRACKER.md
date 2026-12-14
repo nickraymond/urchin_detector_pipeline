@@ -1188,12 +1188,12 @@ stand-in for the dashboard's data API, then against its staging.
       (PR 301 merged as `3e9f935` after QC PASS on `e0d27a3`)
 - [~] bite 2d: `app/cloud/convert.py`: convert a waiting upload: claim, download the original, ffmpeg to the web
       copy with the agreed settings, measure it with ffprobe, upload in parts, complete or fail; the claim is renewed
-      while ffmpeg runs; nothing starts while a job holds the Mac (D169). Tested on ffmpeg's test pattern only
+      in the background throughout; nothing starts while a job holds the Mac (D169). Tested on ffmpeg's test pattern only
 - [ ] bite 2e (needs the Mac): run 2d on a real 4K HEVC clip, a varying-frame-rate phone clip and a ten-bit HDR
-      clip against the stand-in: frame counts, time taken, how the HDR copy looks; then wire `run_waiting` into the
+      clip against the stand-in: frame counts, time taken; **must check: how the HDR copy looks, and add tone mapping
+      here if it is washed out (QC PR 302)**; then wire `run_waiting` into the
       app (once a minute while open, `busy` = a job is running) and show waiting videos on Media Ingest
-- [ ] bite 2f: a 20 GB original: resume the download with range requests and renew the claim while it downloads
-      (today the download starts over and the claim is renewed only after it)
+- [ ] bite 2f: a 20 GB original: resume the download with range requests (today it starts over)
 - [ ] bite 2b: **Import from Nereus** on Media Ingest: customer, camera, dates; a camera video is marked as the
       dashboard's small browser copy (about 480 x 270) and is not imported by default (QC PR 301); runs 2a as a job, then the ordinary
       add-from-folder for stills and videos; self-test in the browser with the stand-in (needs the app's full environment)
