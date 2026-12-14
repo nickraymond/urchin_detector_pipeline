@@ -55,3 +55,10 @@ data_dir = "/Volumes/Nick_R_SSD/NereusData/urchin_detector_pipeline"
 # [evaluate]
 # bench_data_dirs = ["<your data_dir>", "~/NereusData/urchin_detector_pipeline/bench_app",
 #                    "~/NereusData/urchin_detector_pipeline/bench_app_2"]
+
+# Build 4 only, optional (DESIGN D160, D165): Import from and Publish to the Nereus dashboard. Leave it out and both
+# are off. The staff API key is NOT written here: it sits alone on one line of its own file, outside the repo,
+# readable by you only (`chmod 600`). Plain http is taken for 127.0.0.1 only (the stand-in: python -m app.cloud.standin).
+# [cloud]
+# dashboard_url = "https://<the dashboard's host>"
+# staff_key_file = "~/.nereus/staff_key"

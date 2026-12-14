@@ -1175,8 +1175,9 @@ Every page follows `docs/STYLE_GUIDE.md`. Reuse first: Media Ingest, the OWL and
 ### SI — Import and Publish  `[ ]`
 **Goal:** a customer's media comes into a project from the dashboard, and result sets go back, first against a
 stand-in for the dashboard's data API, then against its staging.
-- [ ] bite 1: `app/cloud/client.py`: the seven calls of the data API request under `/api/v1/ml/local`, a staff key read from
-      `config.local.toml` (never git), errors with a recovery hint; a stand-in server for tests (D161)
+- [~] bite 1: `app/cloud/client.py`: the six calls of the data API request under `/api/v1/ml/local`; the staff key in
+      its own file outside the repo, named in `config.local.toml` (D165); errors with a recovery hint; a stand-in
+      server for tests and for building ahead of the dashboard (`python -m app.cloud.standin`)
 - [ ] bite 2: **Import from Nereus** on Media Ingest: customer, camera, dates; stills and short video clips are
       downloaded over signed links, size and SHA-256 checked, and land as ordinary project media; tests cover a clip
 - [ ] bite 3: result set writer: manifest and `annotations.coco.json` (media_id, score; frame_index, time_s and
@@ -1184,7 +1185,8 @@ stand-in for the dashboard's data API, then against its staging.
 - [ ] bite 4: **Publish** for a labeled project: create the result set, upload over signed links, complete; a
       published set is never overwritten (D162)
 - [ ] bite 5: connect to the dashboard's staging once its data API is up; real SF Bay stills
-- [ ] bite 6: Reef Check: upload a held-back video as a media item (time stamp, GPS); RF-DETR-Seg Large as a train
+- [ ] bite 6: Reef Check: import a held-back video's web copy (Nick uploads it with the dashboard's upload tool,
+      D166); RF-DETR-Seg Large as a train
       kind with resume; a short tracking test on every frame of one video, then per-frame result sets (D163)
 - [ ] bite 7: SF Bay ships, once the deployment has about 200 clips: train the YOLOX detector, run it over a stored
       time span, publish the detections (D164)

@@ -17,6 +17,14 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-13 — Sprint SI — bite 1: dashboard client and stand-in server
+**Branch:** claude/project-thread-kcwm36.
+**Done:** `app/cloud/` (settings, client, stand-in), `[cloud]` in config, 11 tests; request doc now six calls under
+`/api/v1/ml/local` plus the dashboard's media upload tool (D165, D166).
+**Broke/surprised us:** config.example.toml forbids secrets in config.local.toml, so the key moved to its own file
+(D165). The cloud container cannot install the app's full environment; only the new tests ran there.
+**Next:** SI bite 2 (Import from Nereus on Media Ingest).
+
 ## 2026-12-13 — Build 4 plan — Import and Publish (project thread "Plan ML service from API contract")
 **Branch:** claude/project-thread-kcwm36 (docs only).
 **Done:** SPEC Build 4 goal; hard constraint 1 reworded for Nick's own dashboard and R2 (his approval, 2026-12-13);

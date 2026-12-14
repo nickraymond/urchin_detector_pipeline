@@ -5,8 +5,9 @@
 It is a request, not yet an agreed contract: the dashboard project may change paths and names, and this
 file is then updated to match.*
 
-The ML app runs only on Nick's laptop. It needs seven staff-only calls on the Nereus dashboard service to
-read a customer's media and to publish results to R2. The dashboard project's "Nereus ML job API contract
+The ML app runs only on Nick's laptop. It needs six staff-only calls on the Nereus dashboard service to
+read a customer's media and to publish results to R2, and a media upload tool in the dashboard that prepares
+video for both the web player and the laptop. The dashboard project's "Nereus ML job API contract
 v1" stays as written, for the later move to a remote GPU; these calls are added beside it, and the laptop
 app is the caller.
 
@@ -19,11 +20,35 @@ Base path: `/api/v1/ml/local` (Nick, 2026-12-13). `/api/v1/ml` itself stays free
 |---|---|---|---|
 | 1 | `GET /orgs` | `limit`, `cursor` | Page of `{org_id, name}` |
 | 2 | `GET /orgs/{org_id}/cameras` | `limit`, `cursor` | Page of `{camera_id, name, owned_from, owned_to, lat, lon}` |
-| 3 | `GET /orgs/{org_id}/media` | Optional `camera_id`, `from`, `to`, `kind` (`image`, `video`); `limit`, `cursor` | Page of `{media_id, camera_id, kind, content_type, bytes, sha256, captured_at, lat, lon, url, url_expires_at}`. `url` is a signed GET valid 1 hour. Camera items are capped to the ownership window |
-| 4 | `GET /orgs/{org_id}/media/{media_id}` | | The same item with a fresh signed link |
+| 3 | `GET /orgs/{org_id}/media` | Optional `camera_id`, `from`, `to`, `kind` (`image`, `video`); `limit`, `cursor` | Page of ready media items, each `{media_id, camera_id, kind, content_type, bytes, sha256, captured_at, lat, lon, width, height, url, url_expires_at}`, and for a video also `fps`, `frame_count`, `duration_s` and `original_url`. `url` is a signed GET valid 1 hour; for a video it is the web copy. Camera items are capped to the ownership window |
+| 4 | `GET /orgs/{org_id}/media/{media_id}` | | The same item with fresh signed links |
 | 5 | `POST /orgs/{org_id}/result-sets` | Header `Idempotency-Key`; body = the manifest below plus `files`, a list of `{name, bytes, sha256, content_type}` | 201: `result_set_id`, state `uploading`, one signed PUT link per file, valid 1 hour |
 | 6 | `POST /orgs/{org_id}/result-sets/{result_set_id}/complete` | | The dashboard checks each object's size with a HEAD and marks the set `ready`. A ready set never changes |
-| 7 | `POST /orgs/{org_id}/media` | `kind`, `filename`, `bytes`, `sha256`, `content_type`, `captured_at`, `lat`, `lon` | A new media item and multipart upload links, in the shape of contract v1's upload calls (parts, then complete) |
+
+The laptop uploads no media. Media reaches an account from a camera or through the upload tool below.
+
+## Media upload tool (Nick, 2026-12-13)
+
+A simple page in the dashboard where a signed-in user uploads stills and video to their own account. Each upload
+becomes a media item beside the account's camera media, and the laptop then sees it through calls 3 and 4.
+
+- The user gives the file and, where the file does not hold them, capture time and GPS position (a site position
+  may stand in for GPS).
+- Stills (JPEG, PNG) are stored as uploaded.
+- Video is converted once on the server into a web copy every browser plays: H.264 in an MP4, constant frame rate.
+  The item is listed as ready only when the web copy exists.
+- The web copy is what the laptop works on, so frame N of a result set is frame N in the dashboard's player.
+- The original file is also kept in R2 and offered as `original_url` (Nick's decision, 2026-12-13): a conversion
+  cannot be undone, and a later model can be run on the untouched pixels. One extra copy per video, not per model.
+- Uploads up to 20 GB, in parts, as in contract v1's upload calls.
+
+Conversion settings the ML project asks for, because they decide how well small animals can be detected:
+
+| Setting | Asked for | Why |
+|---|---|---|
+| Frame rate and frame count | Same as the original, constant frame rate | Keeps result-set frames in step with the player |
+| Resolution | The original's, up to 3840 x 2160 | Small urchins cover few pixels; halving the picture removes them |
+| Quality | Visually lossless (x264 CRF 18 or better) | Compression smears the fine texture OWL and SAM rely on |
 
 ## Result sets
 
@@ -66,4 +91,4 @@ Boxes are `[x, y, width, height]` in pixels of the original image. Masks are COC
 - Whether a staff API key with these scopes already exists.
 - Whether `sha256` and `captured_at` are known for camera media (if `sha256` is not stored it may be null
   and the laptop checks size only).
-- Whether 4K HEVC source video plays in the dashboard's player, or a web-playable copy is needed.
+- What the conversion service can do: resolution and quality limits, and how long a 3-minute 4K clip takes.
