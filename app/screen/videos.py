@@ -11,6 +11,7 @@ import re
 from pathlib import Path
 
 from app.screen import box_review, index, jsonfile
+from app.stages import nereus_media
 
 NAME = re.compile(r"^(?P<site>.+?)-(?P<date>\d{2}-\d{2}-\d{2})-(?P<hh>\d{2})(?P<mm>\d{2})-(?P<diver>[^-]+?)"
                   r"(?:-c\d+)?(?:_[0-9a-f]{6})?\.[A-Za-z0-9]+$")
@@ -21,6 +22,9 @@ SPEED = 0.2            # screen time / footage time with boxes on MPS (research:
 def meta(path: str) -> dict:
     m = NAME.match(Path(path).name)
     if not m:
+        got = nereus_media.facts(path)      # a file Import fetched: its camera and capture time (UTC)
+        if got:
+            return {"site": got["camera"], "date": got["date"][2:], "time": got["time"], "diver": ""}
         return {"site": "", "date": "", "time": "", "diver": ""}
     return {"site": m["site"].replace("-", " "), "date": m["date"], "time": f"{m['hh']}:{m['mm']}",
             "diver": m["diver"]}

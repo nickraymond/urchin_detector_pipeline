@@ -6,6 +6,7 @@ Nick's first SF Bay deliverable is the raw boxes, masks and scores for the dashb
 accepted a frame. This reads every kept frame that has SAM results, whether accepted or not, through the same
 functions the Review page and the dataset export use (state.final, the export's outlines), so a published
 outline is the one the app shows. Objects with no class yet (untagged urchins) are left out and counted.
+Area classes (kelp, rock) are sent as outlines too, one per region.
 It lives beside the exporter, not in app/cloud, which imports nothing else from the app. Needs numpy.
 """
 
@@ -19,12 +20,12 @@ from app.sam import results
 
 
 def from_project(folder: Path, conn, class_list: list[dict]) -> dict:
-    by_id = {c["id"]: c for c in class_list if c["kind"] == "object"}
+    by_id = {c["id"]: c for c in class_list if c["kind"] in ("object", "area")}
     rows = conn.execute("SELECT file, video, timestamp_ms FROM frames WHERE status IN ('kept', 'kept_hand') "
                         "ORDER BY file").fetchall()
     coco = {"images": [], "annotations": [],
             "categories": [{"id": c["id"], "name": c["name"]} for c in by_id.values()]}
-    sources, untagged = {}, 0
+    sources, untagged, areas = {}, 0, 0
     for file, video, timestamp_ms in rows:
         if results.read(folder, file) is None:      # no SAM run on it yet: nothing to publish for this frame
             continue
@@ -44,4 +45,16 @@ def from_project(folder: Path, conn, class_list: list[dict]) -> dict:
                 "bbox": [x0, y0, x1 - x0, y1 - y0], "area": int(o["area"]),
                 "segmentation": writers.polygons(crop, x0, y0), "iscrowd": 0, "score": o["score"],
                 "added_by_hand": o["added"]})
-    return {"coco": coco, "sources": sources, "reviewed": False, "untagged": untagged}
+        # Area classes (kelp, rock): each region SAM found is one outline too, with its class and no score of its
+        # own (Nick's Mac test, 2026-12-14: they were dropped without a word).
+        for a in fin["areas"]:
+            x0, y0, x1, y1 = a["box"]
+            m = rles[a["mask_id"]]
+            crop = results.decode_box(m["rle"], a["box"])
+            coco["annotations"].append({
+                "id": len(coco["annotations"]) + 1, "image_id": img_id, "category_id": a["class_id"],
+                "bbox": [x0, y0, x1 - x0, y1 - y0], "area": int(a["area"]),
+                "segmentation": writers.polygons(crop, x0, y0), "iscrowd": 0, "score": m.get("score"),
+                "added_by_hand": False})
+            areas += 1
+    return {"coco": coco, "sources": sources, "reviewed": False, "untagged": untagged, "areas": areas}

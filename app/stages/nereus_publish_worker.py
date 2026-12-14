@@ -80,6 +80,12 @@ def labels_for(folder: Path, conn, what: str) -> tuple[dict, str]:
     return rawlabels.from_project(folder, conn, data["classes"]), data["settings"]["model"]
 
 
+def area_classes(folder: Path) -> list[str]:
+    from app.sam import classes
+    data = classes.read(folder)["data"] or {"classes": []}
+    return [c["name"] for c in data["classes"] if c["kind"] == "area"]
+
+
 def count(n: int, thing: str) -> str:
     return f"{n} {thing}" + ("" if n == 1 else "s")
 
@@ -105,21 +111,21 @@ def main() -> None:
     source, review = "auto_label", job["review"]
     key, problem = settings.read_key(Path(job["staff_key_file"]))
     if problem:
-        raise RuntimeError(problem)
+        jw.fail(problem)
     client = Client(job["dashboard_url"], key)
     jw.emit("loaded", seconds=0.0)
     conn = db.connect(folder / "state.sqlite")
     try:
         folders = import_folders(conn)
         if not folders:
-            raise RuntimeError("None of this project's frames came from Nereus, so there is nothing to publish. "
-                               "Import media on Media Ingest first.")
+            jw.fail("None of this project's frames came from Nereus, so there is nothing to publish. "
+                    "Import media on Media Ingest first.")
         labels, sam_model = labels_for(folder, conn, what)
         doc, manifest, left_out = resultset.build(
             labels, resultset.load_records(folders), source=source, review=review, generator=generator(sam_model),
             produced_by=f"{getpass.getuser()}@{socket.gethostname()}")
     except resultset.ResultSetError as e:
-        raise RuntimeError(str(e)) from None
+        jw.fail(str(e))
     finally:
         conn.close()
     jw.emit("item", i=1, n=2, name="result set written", seconds=0.0)
@@ -128,11 +134,15 @@ def main() -> None:
         before = json.loads((prepared / publish.STATE).read_text()).get("state")
         state = publish.publish(client, prepared)
     except CloudError as e:
-        raise RuntimeError(f"{e} Press Publish again: it carries on with the same result set.") from None
+        jw.fail(f"{e} Press Publish again: it carries on with the same result set.")
     jw.emit("item", i=2, n=2, name="sent", seconds=0.0)
     notes = [f"{count(len(doc['images']), 'frame')}, {count(len(doc['annotations']), 'object')}"]
     if left_out:
         notes.append(f"{count(len(left_out), 'frame')} left out (not imported from Nereus)")
+    if what == "reviewed" and area_classes(folder):
+        # the dataset's label file holds objects only; its areas live in the mask PNGs, which are not sent
+        notes.append("area classes (" + ", ".join(area_classes(folder)) + ") are not in the reviewed label file "
+                     "and were not sent; Publish auto-labels sends them")
     if labels.get("untagged"):
         notes.append(f"{count(labels['untagged'], 'object')} with no class left out")
     head = (f"Already published as {state['result_set_id']}; nothing was sent" if before == "ready"

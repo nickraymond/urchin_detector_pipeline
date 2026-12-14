@@ -31,6 +31,7 @@ def job_params(folder: Path, data_dir: Path, cloud: settings.Cloud, org_id: str,
                time_from: str = "", time_to: str = "") -> dict:
     return {"folder": str(folder), "import_dir": str(import_dir(data_dir, org_id)), "org_id": org_id,
             "camera_id": camera_id or None, "from": time_from or None, "to": time_to or None,
+            "thumbs_dir": str(Path(data_dir) / "thumbs"),
             "dashboard_url": cloud.dashboard_url, "staff_key_file": str(cloud.staff_key_file)}
 
 
@@ -55,7 +56,9 @@ def wrap_camera_videos(dest: Path, record: dict, ids: set) -> int:
         except convert.ConvertError as e:
             record["failed"][raw.stem] = str(e)
             continue
-        record["files"][mp4.name] = {**row, "content_type": "video/mp4", "made_from": name, "how": got["how"],
+        # the MP4's own size and SHA-256; the raw stream's stay on its own row (Nick's Mac test, 2026-12-14)
+        record["files"][mp4.name] = {**row, "content_type": "video/mp4", "bytes": mp4.stat().st_size,
+                                     "sha256": fetch.file_sha256(mp4), "made_from": name, "how": got["how"],
                                      "fps_assumed": got["fps_assumed"],
                                      **{k: got[k] for k in ("width", "height", "fps", "frame_count", "duration_s")}}
         made += 1
@@ -68,14 +71,14 @@ def main() -> None:
     ctl = jw.listen()
     key, problem = settings.read_key(Path(job["staff_key_file"]))
     if problem:
-        raise RuntimeError(problem)
+        jw.fail(problem)
     client = Client(job["dashboard_url"], key)
     jw.emit("loaded", seconds=0.0)
     try:
         items = list(client.media(job["org_id"], camera_id=job.get("camera_id"),
                                   time_from=job.get("from"), time_to=job.get("to")))
     except CloudError as e:
-        raise RuntimeError(str(e)) from None
+        jw.fail(str(e))
     last = [time.perf_counter()]
 
     class Paused(Exception):
@@ -96,10 +99,16 @@ def main() -> None:
         jw.emit("paused")       # files fetched so far are kept; Resume fetches the rest
         return
     except CloudError as e:
-        raise RuntimeError(str(e)) from None
+        jw.fail(str(e))
     if items:
         jw.emit("item", i=len(items), n=len(items), name="adding to the project", seconds=0.0)
     ids = {m.get("media_id") for m in items if isinstance(m, dict)}
+    try:        # camera names, so pages can say "Pier camera" beside a file named by its media id
+        record["cameras"] = {**(record.get("cameras") or {}),
+                             **{str(c["camera_id"]): str(c.get("name") or c["camera_id"])
+                                for c in client.cameras(job["org_id"]) if isinstance(c, dict) and "camera_id" in c}}
+    except CloudError:
+        pass    # the names are a nicety; the import does not fail for them
     wrap_camera_videos(dest, record, ids)
     conn = db.connect(folder / "state.sqlite")
     try:
@@ -107,7 +116,11 @@ def main() -> None:
         # camera's or another week's files must not ride along (QC PR 306).
         mine = {dest / name for name in record["files"] if Path(name).stem in ids}
         stills = ingest.add_stills(conn, dest, extract.frames_dir(folder), only=mine) if mine else {"added": 0}
-        videos = ingest.add(conn, [v for v in ingest.scan(dest) if v.path in mine]) if mine else 0
+        found = [v for v in ingest.scan(dest) if v.path in mine] if mine else []
+        videos = ingest.add(conn, found)
+        if job.get("thumbs_dir"):       # the picture the pages show beside a video; the folder picker makes it
+            for v in found:             # for videos it lists, and these never pass through it
+                ingest.thumbnail(v, Path(job["thumbs_dir"]))
         conn.commit()
     finally:
         conn.close()

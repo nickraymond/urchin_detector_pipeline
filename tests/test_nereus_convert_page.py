@@ -52,6 +52,7 @@ def test_a_waiting_upload_is_listed_converted_and_gone(setup):
     assert "waiting for conversion (0)" in page and "322 x 180" in page and KEY not in page
     assert "Convert an uploaded video" in client.get("/jobs").text
     assert "web copy ready" in client.get("/p/p/live/nereus_convert").text
+    assert "/pause" not in client.get("/p/p/live/nereus_convert").text         # it cannot pause: no button
 
 
 def test_nothing_starts_while_another_job_has_the_mac(setup):
@@ -72,6 +73,8 @@ def test_a_video_that_fails_is_not_tried_again_at_once_and_a_dead_dashboard_is_s
     jc = client.app.state.jobctl(cfg)
     assert wait_for(lambda: jc.latest("nereus_convert")["state"] == "error", 60)
     assert media_id in (jc.latest("nereus_convert")["message"] or "") + json.dumps(jc.latest("nereus_convert"))
+    logs = "".join(p.read_text() for p in (cfg.data_dir / "jobs").rglob("*.log"))
+    assert "Traceback" not in logs                                             # a refusal, not a crash
     server.state.media[org][media_id]["state"] = "awaiting_conversion"         # offered again by the dashboard
     assert poller.tick() is None                                               # not for another 30 minutes
     poller.retry_s = 0

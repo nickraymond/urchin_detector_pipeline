@@ -21,6 +21,8 @@
 </table>
 {# a SAM run shows here too, live (bite 6b item 8) #}
 <div data-live="/p/{{ info.name }}/live/sam?compact=1&back={{ ('/p/' ~ info.name) | urlencode }}">{{ job_panel(jobs["sam"], "/p/" ~ info.name, true) }}</div>
+{% if nereus %}<p id="nereus-links"><a class="button" href="/p/{{ info.name }}/ingest#nereus">Import from Nereus</a>
+  <a class="button" href="/p/{{ info.name }}/export#publish">Publish to Nereus</a></p>{% endif %}
 <details class="more" id="older-steps"><summary>Older steps · Ingest, Pick clips, Extract, Review frames</summary>
 <table class="data">
   <thead><tr><th>#</th><th>Stage</th><th>Status</th><th>Counts</th><th>Last change</th></tr></thead>

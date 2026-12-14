@@ -1,8 +1,10 @@
 """Build 4, SI bite 2b: Import from Nereus on the Media Ingest page, against the stand-in dashboard. The stills are
 tiny synthetic images; nothing leaves 127.0.0.1."""
 
+import hashlib
 import io
 import json
+import re
 import sqlite3
 import subprocess
 from pathlib import Path
@@ -81,6 +83,18 @@ def test_pick_a_customer_import_a_span_and_the_stills_are_in_the_project(setup):
     wrapped = json.loads((folder / "nereus_import.json").read_text())["files"][f"{ids[3]}.mp4"]
     assert (wrapped["media_id"], wrapped["frame_count"], wrapped["width"], wrapped["how"]) == (ids[3], 20, 160, "copied")
     assert wrapped["fps_assumed"] is True and wrapped["made_from"] == f"{ids[3]}.h264"
+    mp4 = folder / f"{ids[3]}.mp4"       # the MP4's own size and checksum, not the raw stream's
+    assert wrapped["bytes"] == mp4.stat().st_size and wrapped["sha256"] == hashlib.sha256(mp4.read_bytes()).hexdigest()
+    assert wrapped["bytes"] != (folder / f"{ids[3]}.h264").stat().st_size
+    # a person sees which camera and when, and the video has its picture
+    page = client.get(f"/p/p/ingest?org={org}").text
+    assert "Pier camera · 2026-12-02 11:00 UTC" in page
+    code = re.search(r'/thumbs/([0-9a-f]+)\.jpg', page.split("In this project")[1]).group(1)
+    assert client.get(f"/thumbs/{code}.jpg").status_code == 200
+    from app.screen import videos
+    assert videos.meta(str(mp4)) == {"site": "Pier camera", "date": "26-12-02", "time": "11:00", "diver": ""}
+    overview = client.get("/p/p").text
+    assert "Import from Nereus" in overview.split('id="older-steps"')[0]       # not folded away
     conn = sqlite3.connect(data / "projects" / "p" / "state.sqlite")
     rows = conn.execute("SELECT video FROM frames WHERE status = 'kept' ORDER BY video").fetchall()
     videos = [r[0] for r in conn.execute("SELECT path FROM videos")]

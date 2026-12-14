@@ -190,19 +190,48 @@ def test_a_full_range_camera_clip_becomes_limited_range_8_bit(tmp_path):
     assert ":out_range=tv" in convert.SCALE
 
 
-def test_an_hdr_original_is_refused_before_any_encode(server, client, tmp_path):
+def hdr_clip(path, transfer):
+    """A ten-bit BT.2020 clip tagged PQ or HLG, as a phone records by default."""
+    return clip(path, codec=("-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020",
+                             "-color_trc", transfer, "-colorspace", "bt2020nc",
+                             # ffmpeg 8 drops the -color_trc tag on this path; x265 writes it itself
+                             "-x265-params", f"log-level=error:colorprim=bt2020:transfer={transfer}:colormatrix=bt2020nc"))
+
+
+def mean_luma(path):
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-frames:v", "1", "-vf", "scale=32:18,format=gray",
+                        "-f", "rawvideo", "-"], capture_output=True, check=True)
+    return sum(r.stdout) / len(r.stdout)
+
+
+@pytest.mark.parametrize("transfer", ["smpte2084", "arib-std-b67"])
+def test_an_hdr_original_is_tone_mapped_to_a_standard_web_copy(server, client, tmp_path, transfer):
     x265 = "libx265" in subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout
-    if not x265:
-        pytest.skip("needs libx265 to make a ten-bit PQ clip")
-    data = clip(tmp_path / "hdr.mp4", codec=("-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020",
-                                              "-color_trc", "smpte2084", "-colorspace", "bt2020nc",
-                                              # ffmpeg 8 drops the -color_trc tag on this path; x265 writes it itself
-                                              "-x265-params", "log-level=error:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc"))
-    assert convert.facts(tmp_path / "hdr.mp4")["color_transfer"] == "smpte2084"
+    if not x265 or not convert.can_tonemap():
+        pytest.skip("needs libx265 to make a ten-bit HDR clip and ffmpeg's zscale filter")
+    data = hdr_clip(tmp_path / "hdr.mp4", transfer)
+    assert convert.facts(tmp_path / "hdr.mp4")["color_transfer"] == transfer
     org = server.state.add_org("Reef Check")
     media_id = server.state.add_upload(org, data, content_type="video/mp4")
+    (result,) = convert.run_waiting(client, tmp_path / "work", preset="ultrafast")
+    assert result["state"] == "ready", result
+    assert "tone-mapped" in result["converter"]["settings"]
+    web = tmp_path / "web.mp4"
+    web.write_bytes(server.state.media[org][media_id]["data"])
+    made = convert.facts(web)
+    assert (made["codec"], made["pix_fmt"], made["color_transfer"]) == ("h264", "yuv420p", "bt709")
+    assert made["frame_count"] == convert.facts(tmp_path / "hdr.mp4")["frame_count"]
+    assert 40 < mean_luma(web) < 215            # a picture, not black, not blown out
+
+
+def test_hdr_is_refused_with_the_fix_when_ffmpeg_cannot_tone_map(server, client, tmp_path, monkeypatch):
+    if "libx265" not in subprocess.run(["ffmpeg", "-hide_banner", "-encoders"], capture_output=True, text=True).stdout:
+        pytest.skip("needs libx265 to make a ten-bit HDR clip")
+    monkeypatch.setattr(convert, "can_tonemap", lambda: False)
+    org = server.state.add_org("Reef Check")
+    media_id = server.state.add_upload(org, hdr_clip(tmp_path / "hdr.mp4", "smpte2084"), content_type="video/mp4")
     (result,) = convert.run_waiting(client, tmp_path / "work")
-    assert result["state"] == "failed" and "HDR" in result["message"]
+    assert result["state"] == "failed" and "HDR" in result["message"] and "zscale" in result["message"]
     assert server.state.media[org][media_id]["error"]["code"] == "hdr_not_supported"
 
 
