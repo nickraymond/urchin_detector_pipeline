@@ -25,6 +25,12 @@ merged as `e0dd9b8` after QC PASS on `c96f2df`.
 **Broke/surprised us:** nothing.
 **Next:** SI: bring the client, stand-in and request doc in line with the dashboard team's conversion calls.
 
+## 2026-12-14 — Sprint SI — bite 4a: Publish as a module
+**Branch:** claude/project-thread-kcwm36.
+**Done:** `app/cloud/publish.py` (D172), 4 tests against the stand-in. PR 304 (bite 2e fix) merged as `67005df`.
+**Broke/surprised us:** nothing.
+**Next:** the three pages that need the browser on the Mac: Import (2b), waiting videos (2e), Publish (4b).
+
 ## 2026-12-14 — Sprint SI — bite 2e: the converter on real clips
 **Branch:** claude/project-thread-kcwm36.
 **Done:** real 4K HEVC, varying-frame-rate and 5.3K clips converted on the Mac with matching frame counts (D171).

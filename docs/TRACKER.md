@@ -1190,7 +1190,7 @@ stand-in for the dashboard's data API, then against its staging.
       copy with the agreed settings, measure it with ffprobe, upload in parts, complete or fail; the claim is renewed
       in the background throughout; nothing starts while a job holds the Mac (D169). Tested on ffmpeg's test pattern only
       (PR 302 merged as `3399b1a` after QC PASS on `b3ad7bd`)
-- [~] bite 2e (needs the Mac; clips run and full-range fix made 2026-12-14, D171; the wiring into the app is open): run 2d on a real 4K HEVC clip, a varying-frame-rate phone clip and a ten-bit HDR
+- [~] bite 2e (needs the Mac; clips run and full-range fix made 2026-12-14, D171, PR 304 merged as `67005df`; the wiring into the app is open): run 2d on a real 4K HEVC clip, a varying-frame-rate phone clip and a ten-bit HDR
       clip against the stand-in: frame counts, time taken; **must check: how the HDR copy looks, and add tone mapping
       here if it is washed out (QC PR 302)**; then wire `run_waiting` into the
       app (once a minute while open, `busy` = a job is running) and show waiting videos on Media Ingest
@@ -1199,11 +1199,14 @@ stand-in for the dashboard's data API, then against its staging.
 - [ ] bite 2b: **Import from Nereus** on Media Ingest: customer, camera, dates; a camera video is marked as the
       dashboard's small browser copy (about 480 x 270) and is not imported by default (QC PR 301); runs 2a as a job, then the ordinary
       add-from-folder for stills and videos; self-test in the browser with the stand-in (needs the app's full environment)
-- [~] bite 3: `app/cloud/resultset.py` and `app/export/rawlabels.py` (D170): reviewed labels from the project's
+- [x] bite 3: `app/cloud/resultset.py` and `app/export/rawlabels.py` (D170): reviewed labels from the project's
       export, unreviewed OWL and SAM labels straight from the project, matched to media by Import's records; tested on
       synthetic projects only, a real project is checked with bite 4 on the Mac. Result set writer: manifest and `annotations.coco.json` (media_id, score; frame_index, time_s and
       track_id for video) from a labeled project (D162)
-- [ ] bite 4: **Publish** for a labeled project (a camera item's position comes from its camera's row of call 2): create the result set, upload over signed links, complete; a
+      (PR 303 merged as `3b00686` after QC PASS on `422c8e2`)
+- [~] bite 4a: `app/cloud/publish.py` (D172): prepare a set on disk, create, upload, complete; a stopped publish
+      carries on with the same set; a ready set is never sent again
+- [ ] bite 4b: **Publish** for a labeled project (a camera item's position comes from its camera's row of call 2): create the result set, upload over signed links, complete; a
       published set is never overwritten (D162)
 - [ ] bite 5: connect to the dashboard's staging once its data API is up; real SF Bay stills
 - [ ] bite 6: Reef Check: import a held-back video's web copy (Nick uploads it with the dashboard's upload tool
