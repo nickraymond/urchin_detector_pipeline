@@ -25,6 +25,14 @@ merged as `e0dd9b8` after QC PASS on `c96f2df`.
 **Broke/surprised us:** nothing.
 **Next:** SI: bring the client, stand-in and request doc in line with the dashboard team's conversion calls.
 
+## 2026-12-14 — Sprint SI — bite 2d: the converter
+**Branch:** claude/project-thread-kcwm36.
+**Done:** `app/cloud/convert.py` (claim, download, ffmpeg, measure, part upload, complete or fail, claim renewal,
+busy rule; D169), 6 tests on ffmpeg's test pattern; stand-in: a repeated fail is safe, call 9 checks the SHA-256
+form. PR 301 (bite 2c) merged as `3e9f935`.
+**Broke/surprised us:** nothing; the cloud container has ffmpeg with libx264, so the whole path ran there.
+**Next:** bite 2e on the Mac: real 4K HEVC, varying-frame-rate and HDR clips.
+
 ## 2026-12-14 — Sprint SI — bite 2c: the dashboard's conversion calls
 **Branch:** claude/project-thread-kcwm36.
 **Done:** the dashboard project put calls 1 to 6 and five conversion calls on its staging and moved video conversion

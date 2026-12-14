@@ -326,6 +326,12 @@ def test_complete_refuses_a_missing_part_and_fail_is_recorded(server, client):
     assert e.value.status == 422
     client.fail_conversion(media_id, lease["lease_id"], "ffmpeg_failed", "ffmpeg could not read the file")
     assert server.state.media[org][media_id]["error"]["code"] == "ffmpeg_failed"
+    assert client.fail_conversion(media_id, lease["lease_id"], "ffmpeg_failed", "again")["state"] == "conversion_failed"
+    other = server.state.add_upload(org, b"ORIGINAL-2")
+    other_lease = client.claim_conversion(other)["lease_id"]
+    with pytest.raises(CloudError) as e:
+        client.web_copy_links(other, other_lease, 5, "nothex")      # a SHA-256 must be 64 hex characters
+    assert e.value.status == 422
     assert list(client.conversions()) == [] and list(client.media(org)) == []
 
 

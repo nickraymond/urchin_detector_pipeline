@@ -268,12 +268,14 @@ class Handler(BaseHTTPRequestHandler):
                          "lease_expires_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(c["lease_until"]))}
         if step == "complete" and m["state"] == "ready" and lease == c["lease_id"]:
             return 200, self._media_out(m)                             # a repeated complete answers the same item
+        if step == "fail" and m["state"] == "conversion_failed" and lease == c["lease_id"]:
+            return 200, {"media_id": media_id, "state": "conversion_failed"}      # a repeated fail is safe too
         if not (live and lease == c["lease_id"]) or m["state"] != "converting":
             raise Refused(409, "stale_lease", "This claim has run out or is not the current one.")
         if step == "web-copy":                                                                        # 9
             size, sha = body.get("bytes"), body.get("sha256")
-            if not isinstance(size, int) or isinstance(size, bool) or size < 1 or not isinstance(sha, str):
-                raise Refused(422, "invalid_params", "bytes and sha256 of the finished web copy are required.")
+            if not isinstance(size, int) or isinstance(size, bool) or size < 1 or not isinstance(sha, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", sha):
+                raise Refused(422, "invalid_params", "bytes and sha256 (64 hex characters) of the finished web copy are required.")
             up = c["upload"]
             if up is None or (up["bytes"], up["sha256"]) != (size, sha):
                 up = c["upload"] = {"bytes": size, "sha256": sha,

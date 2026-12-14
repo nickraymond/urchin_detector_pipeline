@@ -1183,16 +1183,23 @@ stand-in for the dashboard's data API, then against its staging.
       folder, named by media id; size, SHA-256 and first-bytes checks; a bad file is not kept; a second run resumes;
       `nereus_import.json` records each file's media id, capture time and position (needed again at Publish)
       (bites 1 and 2a: PR 299 merged as `e0dd9b8` after QC PASS on `c96f2df`)
-- [~] bite 2c: the dashboard's conversion calls 7 to 11 in the client and the stand-in (D168); camera media rows
+- [x] bite 2c: the dashboard's conversion calls 7 to 11 in the client and the stand-in (D168); camera media rows
       with no SHA-256 or picture size; a refused redirect on a signed link has its own error code (QC PR 299 nit)
-- [ ] bite 2d: convert a waiting upload on the Mac: claim, download the original (resumable), ffmpeg to the web
+      (PR 301 merged as `3e9f935` after QC PASS on `e0d27a3`)
+- [~] bite 2d: `app/cloud/convert.py`: convert a waiting upload: claim, download the original, ffmpeg to the web
       copy with the agreed settings, measure it with ffprobe, upload in parts, complete or fail; the claim is renewed
-      while ffmpeg runs; checked on a real 4K HEVC clip and a varying-frame-rate phone clip (needs the Mac)
-- [ ] bite 2b: **Import from Nereus** on Media Ingest: customer, camera, dates; runs 2a as a job, then the ordinary
+      in the background throughout; nothing starts while a job holds the Mac (D169). Tested on ffmpeg's test pattern only
+- [ ] bite 2e (needs the Mac): run 2d on a real 4K HEVC clip, a varying-frame-rate phone clip and a ten-bit HDR
+      clip against the stand-in: frame counts, time taken; **must check: how the HDR copy looks, and add tone mapping
+      here if it is washed out (QC PR 302)**; then wire `run_waiting` into the
+      app (once a minute while open, `busy` = a job is running) and show waiting videos on Media Ingest
+- [ ] bite 2f: a 20 GB original: resume the download with range requests (today it starts over)
+- [ ] bite 2b: **Import from Nereus** on Media Ingest: customer, camera, dates; a camera video is marked as the
+      dashboard's small browser copy (about 480 x 270) and is not imported by default (QC PR 301); runs 2a as a job, then the ordinary
       add-from-folder for stills and videos; self-test in the browser with the stand-in (needs the app's full environment)
 - [ ] bite 3: result set writer: manifest and `annotations.coco.json` (media_id, score; frame_index, time_s and
       track_id for video) from a labeled project (D162)
-- [ ] bite 4: **Publish** for a labeled project: create the result set, upload over signed links, complete; a
+- [ ] bite 4: **Publish** for a labeled project (a camera item's position comes from its camera's row of call 2): create the result set, upload over signed links, complete; a
       published set is never overwritten (D162)
 - [ ] bite 5: connect to the dashboard's staging once its data API is up; real SF Bay stills
 - [ ] bite 6: Reef Check: import a held-back video's web copy (Nick uploads it with the dashboard's upload tool
