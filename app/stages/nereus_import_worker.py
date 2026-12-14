@@ -81,8 +81,12 @@ def main() -> None:
         jw.emit("item", i=len(items), n=len(items), name="adding to the project", seconds=0.0)
     conn = db.connect(folder / "state.sqlite")
     try:
-        stills = ingest.add_stills(conn, dest, extract.frames_dir(folder)) if ingest.find_stills(dest) else {"added": 0}
-        videos = ingest.add(conn, ingest.scan(dest))
+        # Only what this run asked for: the folder is shared by every import of this customer (D173), and another
+        # camera's or another week's files must not ride along (QC PR 306).
+        ids = {m.get("media_id") for m in items if isinstance(m, dict)}
+        mine = {dest / name for name in record["files"] if Path(name).stem in ids}
+        stills = ingest.add_stills(conn, dest, extract.frames_dir(folder), only=mine) if mine else {"added": 0}
+        videos = ingest.add(conn, [v for v in ingest.scan(dest) if v.path in mine]) if mine else 0
         conn.commit()
     finally:
         conn.close()

@@ -4,6 +4,7 @@ tiny synthetic images; nothing leaves 127.0.0.1."""
 import io
 import json
 import sqlite3
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -51,10 +52,13 @@ def setup(tmp_path):
 def test_pick_a_customer_import_a_span_and_the_stills_are_in_the_project(setup):
     client, server, org, ids, data = setup
     page = client.get("/p/p/ingest").text
-    assert "Import from Nereus" in page and "Bay team" in page and "Reef Check" in page
-    assert KEY not in page and "Pier camera" not in page           # no camera list before a customer is chosen
-    page = client.get(f"/p/p/ingest?org={org}").text
-    assert "Pier camera" in page and 'name="date_from"' in page and KEY not in page
+    assert "Import from Nereus" in page and "/p/p/ingest/nereus?" in page
+    assert "Bay team" not in page and KEY not in page             # the page itself never asks the dashboard
+    form = client.get("/p/p/ingest/nereus").text
+    assert "Bay team" in form and "Reef Check" in form and KEY not in form
+    assert "Pier camera" not in form                              # no camera list before a customer is chosen
+    form = client.get(f"/p/p/ingest/nereus?org={org}").text
+    assert "Pier camera" in form and 'name="date_from"' in form and 'class="est"' in form and KEY not in form
     r = client.post("/p/p/ingest/nereus", data={"org": org, "camera": "cam-7", "date_from": "2026-12-01",
                                                  "date_to": "2026-12-02"}, follow_redirects=False)
     assert r.status_code == 303 and "nereus_error" not in r.headers["location"]
@@ -72,15 +76,59 @@ def test_pick_a_customer_import_a_span_and_the_stills_are_in_the_project(setup):
     assert "Import from Nereus" in client.get("/jobs").text
 
 
+def test_a_second_import_adds_only_what_it_asked_for_and_the_page_opens_with_the_dashboard_down(setup):
+    client, server, org, ids, data = setup
+    client.post("/projects", data={"name": "q"})
+
+    def run(project, day):
+        r = client.post(f"/p/{project}/ingest/nereus", data={"org": org, "date_from": day, "date_to": day},
+                        follow_redirects=False)
+        assert "nereus_error" not in r.headers["location"]
+        assert wait_for(lambda: "imported" in client.get(f"/p/{project}/ingest").text, 60)
+
+    def sources(project):
+        conn = sqlite3.connect(data / "projects" / project / "state.sqlite")
+        rows = conn.execute("SELECT video FROM frames WHERE status = 'kept' ORDER BY video").fetchall()
+        conn.close()
+        return [Path(r[0]).name for r in rows]
+
+    run("p", "2026-12-01")
+    run("q", "2026-12-09")                                         # same customer folder, another day
+    assert sources("p") == [f"{ids[0]}.jpg"] and sources("q") == [f"{ids[2]}.jpg"]
+    run("q", "2026-12-01")                                         # already in the folder: added, not fetched again
+    assert sources("q") == sorted([f"{ids[0]}.jpg", f"{ids[2]}.jpg"])
+    server.stop()
+    page = client.get("/p/q/ingest")
+    assert page.status_code == 200 and "Import from Nereus" in page.text
+    assert "No answer from the dashboard" in client.get("/p/q/ingest/nereus").text
+
+
 def test_refusals_are_said_on_the_page(setup):
     client, server, org, ids, data = setup
-    r = client.post("/p/p/ingest/nereus", data={"org": "", "camera": ""}, follow_redirects=False)
-    assert "Choose+a+customer" in r.headers["location"]
-    r = client.post("/p/p/ingest/nereus", data={"org": org, "date_from": "last week"}, follow_redirects=False)
-    assert "must+be+a+date" in r.headers["location"]
+
+    def refused(code, **form):
+        r = client.post("/p/p/ingest/nereus", data=form, follow_redirects=False)
+        assert f"nereus_error={code}" in r.headers["location"]
+        return client.get(r.headers["location"].split("#")[0]).text
+
+    assert "Choose a customer first." in refused("no_customer", org="", camera="")
+    assert "From must be a date" in refused("date_from", org=org, date_from="last week")
+    assert "To is earlier than From." in refused("date_order", org=org, date_from="2026-12-05", date_to="2026-12-01")
+    assert "<script>" not in client.get("/p/p/ingest?nereus_error=<script>x</script>").text.split("Import from Nereus")[1].split("data-load")[0]
     server.state.key = "another-key"                               # the dashboard no longer takes this key
-    page = client.get("/p/p/ingest").text
-    assert "staff key" in page and KEY not in page
+    form = client.get("/p/p/ingest/nereus").text
+    assert "staff key" in form and KEY not in form
+
+
+def test_one_import_per_customer_across_projects(setup):
+    client, server, org, ids, data = setup
+    client.post("/projects", data={"name": "q"})
+    jc = client.app.state.jobctl(__import__("app.config", fromlist=["load"]).load(data.parent / "config.local.toml"))
+    jc.runner.stop(join_s=5)                                       # jobs stay queued
+    r = client.post("/p/p/ingest/nereus", data={"org": org}, follow_redirects=False)
+    assert "nereus_error" not in r.headers["location"]
+    r = client.post("/p/q/ingest/nereus", data={"org": org}, follow_redirects=False)
+    assert "nereus_error=busy" in r.headers["location"]
 
 
 def test_a_project_without_cloud_settings_says_not_connected(tmp_path):
@@ -93,4 +141,4 @@ def test_a_project_without_cloud_settings_says_not_connected(tmp_path):
     page = client.get("/p/p/ingest").text
     assert "Import from Nereus" in page and "Not connected" in page
     r = client.post("/p/p/ingest/nereus", data={"org": "org_x"}, follow_redirects=False)
-    assert "not+connected" in r.headers["location"]
+    assert "nereus_error=not_connected" in r.headers["location"]

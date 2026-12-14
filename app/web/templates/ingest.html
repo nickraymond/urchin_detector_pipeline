@@ -75,29 +75,7 @@ in two folders count as one video.</p>
 {% if not nereus.configured %}<p class="hint">Not connected. Set <code>[cloud]</code> in config.local.toml.</p>
 {% else %}
 {% if nereus.error %}<p class="error">{{ nereus.error }}</p>{% endif %}
-{% if nereus.orgs %}
-<form method="get" action="/p/{{ info.name }}/ingest#nereus" class="folder">
-  <input type="hidden" name="folder" value="{{ here or '' }}">
-  <label>Customer <select name="org" onchange="this.form.submit()">
-    <option value="">Choose…</option>{% for o in nereus.orgs %}
-    <option value="{{ o.org_id }}"{% if o.org_id == nereus.org %} selected{% endif %}>{{ o.name }}</option>{% endfor %}
-  </select></label>
-  <noscript><button type="submit">Open</button></noscript>
-</form>
-{% endif %}
-{% if nereus.org %}
-<form method="post" action="/p/{{ info.name }}/ingest/nereus" class="run">
-  <input type="hidden" name="folder" value="{{ here or '' }}">
-  <input type="hidden" name="org" value="{{ nereus.org }}">
-  <label>Camera <select name="camera">
-    <option value="">All media</option>{% for c in nereus.cameras %}
-    <option value="{{ c.camera_id }}">{{ c.name }}</option>{% endfor %}
-  </select></label>
-  <label>From <input type="date" name="date_from"></label>
-  <label>To <input type="date" name="date_to"></label>
-  <button class="primary" data-job-lock="queued running pausing"{% if nereus.job.active %} disabled{% endif %}>Import</button>
-</form>
-{% endif %}
+<div data-load="/p/{{ info.name }}/ingest/nereus?{{ {'folder': here or '', 'org': nereus.org} | urlencode }}"><p class="hint">Asking Nereus…</p></div>
 <div data-live="/p/{{ info.name }}/live/nereus_import?back={{ ('/p/' ~ info.name ~ '/ingest') | urlencode }}" data-reload-on="done error cancelled">{{ job_panel(nereus.job, "/p/" ~ info.name ~ "/ingest") }}</div>
 {% endif %}
 
@@ -118,4 +96,5 @@ in two folders count as one video.</p>
 {% else %}<p class="hint">No videos added yet.</p>{% endif %}
 {% if stills_added %}<p class="totals">{{ stills_added }} still images in this project
   (<a href="/p/{{ info.name }}/review">Review frames</a>).</p>{% endif %}
+<script src="{{ static('load.js') }}"></script>
 {% endblock %}

@@ -18,7 +18,7 @@ import sqlite3
 import sys
 import threading
 import webbrowser
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
@@ -543,24 +543,49 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "added_elsewhere": {str(v.path): keys[(v.path.name, v.size)] for v in videos
                                     if (v.path.name, v.size) in keys and keys[(v.path.name, v.size)] != str(v.path)}}
 
+    NEREUS_ERRORS = {      # fixed text by code: nothing from the address bar is shown (QC PR 306)
+        "not_connected": "The app is not connected to Nereus: set [cloud] in config.local.toml.",
+        "busy": "An import for this customer is already queued or running.",
+        "date_from": "From must be a date like 2026-12-01.",
+        "date_to": "To must be a date like 2026-12-01.",
+        "date_order": "To is earlier than From.",
+        "no_customer": "Choose a customer first."}
+
     def nereus_view(cfg, info, org: str, error: str) -> dict:
-        """Import from Nereus (SI bite 2b) as the Media Ingest page shows it. The dashboard is asked only when the
-        app is connected to it: the customers, and the chosen customer's cameras. The key never reaches a page."""
-        view = {"configured": cfg.cloud.configured, "error": error, "orgs": [], "cameras": [], "org": "",
+        """Import from Nereus (SI bite 2b) as the Media Ingest page shows it at once: nothing here asks the
+        dashboard, so the page opens the same with the laptop offline (QC PR 306). The customers and cameras come
+        in a second request (`nereus_form`)."""
+        return {"configured": cfg.cloud.configured, "error": NEREUS_ERRORS.get(error, ""), "org": org,
                 "job": job_view(jobctl(cfg).latest("nereus_import", str(info["folder"])))}
-        if not view["configured"]:
-            return view
+
+    def nereus_lists(cfg, org: str) -> dict:
+        """The customers, and the chosen customer's cameras, asked from the dashboard with a short wait. The key
+        never reaches a page."""
+        view = {"error": "", "orgs": [], "cameras": [], "org": ""}
         key, problem = cloud_settings.read_key(cfg.cloud.staff_key_file)
         if problem:
-            return {**view, "error": error or problem}
+            return {**view, "error": problem}
         try:
-            client = CloudClient(cfg.cloud.dashboard_url, key, timeout=15)
+            client = CloudClient(cfg.cloud.dashboard_url, key, timeout=5)
             view["orgs"] = sorted(client.orgs(), key=lambda o: str(o.get("name", "")).lower())
             if org in {o.get("org_id") for o in view["orgs"]}:
                 view["org"], view["cameras"] = org, list(client.cameras(org))
         except CloudError as e:
-            view["error"] = error or str(e)
+            view["error"] = str(e)
         return view
+
+    @app.get("/p/{name}/ingest/nereus", response_class=HTMLResponse)
+    def nereus_form(request: Request, name: str, folder: str = "", org: str = ""):
+        """The Import form, loaded by the page after it is shown."""
+        def work(cfg, info, conn):
+            if not cfg.cloud.configured:
+                return live_html("")
+            return templates.TemplateResponse(request, "_nereus.html", {
+                "info": info, "here": folder, "nereus": {
+                    **nereus_lists(cfg, org),
+                    "job": job_view(jobctl(cfg).latest("nereus_import", str(info["folder"])))}},
+                headers={"Cache-Control": "no-store"})
+        return with_project(request, name, work)
 
     @app.post("/p/{name}/ingest/nereus")
     def ingest_nereus(request: Request, name: str, folder: str = Form(""), org: str = Form(""),
@@ -572,18 +597,24 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                                         status_code=303)
             jc = jobctl(cfg)
             if not cfg.cloud.configured:
-                return back(nereus_error="The app is not connected to Nereus: set [cloud] in config.local.toml.")
-            if job_view(jc.latest("nereus_import", str(info["folder"]))).get("active"):
-                return back(nereus_error="An import is already queued or running.")
+                return back(nereus_error="not_connected")
+            if any(j["kind"] == "nereus_import" and j["state"] in ("queued", "running", "pausing")
+                   and (j.get("params") or {}).get("org_id") == org for j in jc.list()):
+                return back(nereus_error="busy")    # in any project: they share the customer's folder (D173)
             days = []
-            for label_, day, end in (("From", date_from, "T00:00:00Z"), ("To", date_to, "T23:59:59Z")):
-                if day and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
-                    return back(nereus_error=f"{label_} must be a date like 2026-12-01.")
+            for code, day, end in (("date_from", date_from, "T00:00:00Z"), ("date_to", date_to, "T23:59:59Z")):
+                if day:
+                    try:
+                        date.fromisoformat(day)
+                    except ValueError:
+                        return back(nereus_error=code)
                 days.append(day + end if day else "")
+            if date_from and date_to and date_to < date_from:
+                return back(nereus_error="date_order")
             try:
                 params = nereus_import_worker.job_params(info["folder"], cfg.data_dir, cfg.cloud, org, camera, *days)
             except ValueError:
-                return back(nereus_error="Choose a customer first.")
+                return back(nereus_error="no_customer")
             jc.submit("nereus_import", params, project=str(info["folder"]))
             return back()
         return with_project(request, name, work)

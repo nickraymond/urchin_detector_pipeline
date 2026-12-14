@@ -30,7 +30,8 @@ merged as `e0dd9b8` after QC PASS on `c96f2df`.
 **Done:** the Import section, its job and 3 page tests (D173). Self-test in headless Chromium against the stand-in:
 chose a customer, a camera and four days; the job panel ended "4 new still images and 0 new videos imported; 1 camera
 video left out"; "4 still images in this project"; no console errors. PR 305 (bite 4a) merged as `f7746c8`.
-**Broke/surprised us:** nothing.
+**Broke/surprised us:** QC PR 306: the first version added the whole shared customer folder, so a second import's
+filters meant nothing; fixed (only this run's files), with the form loaded after the page and one import per customer.
 **Next:** waiting videos on Media Ingest (rest of 2e), then the Publish page (4b).
 
 ## 2026-12-14 — Sprint SI — bite 4a: Publish as a module

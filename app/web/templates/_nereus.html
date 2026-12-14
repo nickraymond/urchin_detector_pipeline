@@ -1,0 +1,26 @@
+{# The Import from Nereus form (SI bite 2b). Loaded after the page is shown, so Media Ingest never waits on the
+   dashboard (QC PR 306). #}
+{% if nereus.error %}<p class="error">{{ nereus.error }}</p>{% endif %}
+{% if nereus.orgs %}
+<form method="get" action="/p/{{ info.name }}/ingest#nereus" class="folder">
+  <input type="hidden" name="folder" value="{{ here or '' }}">
+  <label>Customer <select name="org" onchange="this.form.submit()">
+    <option value="">Choose…</option>{% for o in nereus.orgs %}
+    <option value="{{ o.org_id }}"{% if o.org_id == nereus.org %} selected{% endif %}>{{ o.name }}</option>{% endfor %}
+  </select></label>
+  <noscript><button type="submit">Open</button></noscript>
+</form>
+{% endif %}
+{% if nereus.org %}
+<form method="post" action="/p/{{ info.name }}/ingest/nereus">
+  <input type="hidden" name="folder" value="{{ here or '' }}">
+  <input type="hidden" name="org" value="{{ nereus.org }}">
+  <label>Camera <select name="camera">
+    <option value="">All media</option>{% for c in nereus.cameras %}
+    <option value="{{ c.camera_id }}">{{ c.name }}</option>{% endfor %}
+  </select></label>
+  <label>From <input type="date" name="date_from"></label>
+  <label>To <input type="date" name="date_to"></label>
+  <div class="run"><button class="primary"{% if nereus.job.active %} disabled{% endif %}>Import</button><span class="est">to the data folder · files already there are skipped</span></div>
+</form>
+{% endif %}

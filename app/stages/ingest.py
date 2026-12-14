@@ -257,14 +257,15 @@ def added_stills(conn: sqlite3.Connection) -> dict[tuple[str, int], str]:
     return {(r[0], r[1]): r[2] for r in conn.execute("SELECT name, size_bytes, path FROM stills")}
 
 
-def add_stills(conn: sqlite3.Connection, folder: Path, frames_dir: Path) -> dict:
+def add_stills(conn: sqlite3.Connection, folder: Path, frames_dir: Path, only: set[Path] | None = None) -> dict:
     """Copy every still image under `folder` into frames/ (byte for byte; the source is only
     read) and add it as a kept frame with no timestamp. A still whose name and size are already
     in the project is skipped; one that Pillow cannot fully decode is skipped and counted, and
     its temporary copy removed. File first, then its rows, so a stop in between leaves at most
     a copy that the next add replaces.
+    `only`: add just these files of the folder (Import from Nereus adds what one run fetched, D173).
     Returns {added, skipped, unreadable}."""
-    found = find_stills(folder)
+    found = [p for p in find_stills(folder) if only is None or p in only]
     if len(found) > MAX_STILLS:
         raise IngestError(f"{folder} holds {len(found)} still images, more than {MAX_STILLS} "
                           "at once. Open one of its subfolders instead.")
