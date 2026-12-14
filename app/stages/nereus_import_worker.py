@@ -2,8 +2,9 @@
 
 Lists a customer's media on the dashboard, downloads the files over their signed links into the customer's
 import folder in the data folder (app/cloud/fetch.py: checked, resumable), then adds them to the project through
-the ordinary add-from-folder steps, so nothing after this knows they came from the cloud. A camera video is not
-imported: its link is the dashboard's small browser copy (about 480 x 270), too small to label (D168, QC PR 301).
+the ordinary add-from-folder steps, so nothing after this knows they came from the cloud. A camera's video
+arrives as its original raw H.264 stream; the job puts it in an MP4 beside it, frame for frame, and the project
+works on that MP4 (D176).
 The job file names the staff key's file, never the key.
 """
 
@@ -13,7 +14,7 @@ import time
 from pathlib import Path
 
 from app import db
-from app.cloud import fetch, settings
+from app.cloud import convert, fetch, settings
 from app.cloud.client import ID, Client, CloudError
 from app.jobctl import worker as jw
 from app.stages import extract, ingest
@@ -37,10 +38,29 @@ def count(n: int, thing: str) -> str:
     return f"{n} {thing}" + ("" if n == 1 else "s")
 
 
-def wanted(items: list[dict]) -> tuple[list[dict], int]:
-    """(the rows to fetch, how many camera videos were left out)."""
-    keep = [m for m in items if not (isinstance(m, dict) and m.get("kind") == "video" and m.get("source") != "upload")]
-    return keep, len(items) - len(keep)
+def wrap_camera_videos(dest: Path, record: dict, ids: set) -> int:
+    """Each raw H.264 stream this run fetched gets an MP4 beside it (`convert.wrap_h264`), listed in the record
+    under the MP4's name with what was measured, so Publish can place its frames (D170). Returns how many were
+    made now; one that cannot be wrapped is recorded as failed and the rest go on."""
+    made = 0
+    for name in sorted(record["files"]):
+        raw = dest / name
+        if raw.suffix != ".h264" or raw.stem not in ids:
+            continue
+        mp4, row = raw.with_suffix(".mp4"), record["files"][name]
+        if mp4.name in record["files"] and mp4.is_file():
+            continue
+        try:
+            got = convert.wrap_h264(raw, mp4, row.get("fps"))
+        except convert.ConvertError as e:
+            record["failed"][raw.stem] = str(e)
+            continue
+        record["files"][mp4.name] = {**row, "content_type": "video/mp4", "made_from": name, "how": got["how"],
+                                     "fps_assumed": got["fps_assumed"],
+                                     **{k: got[k] for k in ("width", "height", "fps", "frame_count", "duration_s")}}
+        made += 1
+    fetch._write(dest / fetch.RECORD, record)
+    return made
 
 
 def main() -> None:
@@ -52,8 +72,8 @@ def main() -> None:
     client = Client(job["dashboard_url"], key)
     jw.emit("loaded", seconds=0.0)
     try:
-        items, small = wanted(list(client.media(job["org_id"], camera_id=job.get("camera_id"),
-                                                time_from=job.get("from"), time_to=job.get("to"))))
+        items = list(client.media(job["org_id"], camera_id=job.get("camera_id"),
+                                  time_from=job.get("from"), time_to=job.get("to")))
     except CloudError as e:
         raise RuntimeError(str(e)) from None
     last = [time.perf_counter()]
@@ -79,11 +99,12 @@ def main() -> None:
         raise RuntimeError(str(e)) from None
     if items:
         jw.emit("item", i=len(items), n=len(items), name="adding to the project", seconds=0.0)
+    ids = {m.get("media_id") for m in items if isinstance(m, dict)}
+    wrap_camera_videos(dest, record, ids)
     conn = db.connect(folder / "state.sqlite")
     try:
         # Only what this run asked for: the folder is shared by every import of this customer (D173), and another
         # camera's or another week's files must not ride along (QC PR 306).
-        ids = {m.get("media_id") for m in items if isinstance(m, dict)}
         mine = {dest / name for name in record["files"] if Path(name).stem in ids}
         stills = ingest.add_stills(conn, dest, extract.frames_dir(folder), only=mine) if mine else {"added": 0}
         videos = ingest.add(conn, [v for v in ingest.scan(dest) if v.path in mine]) if mine else 0
@@ -92,9 +113,7 @@ def main() -> None:
         conn.close()
     failed = len(record["failed"])
     jw.emit("done", message=(f"{count(stills['added'], 'new still image')} and {count(videos, 'new video')} imported"
-                             + (f"; {failed} could not be fetched (see {dest / fetch.RECORD})" if failed else "")
-                             + (f"; {count(small, 'camera video')} left out (only a small browser copy exists)"
-                                if small else "")))
+                             + (f"; {failed} could not be fetched or read (see {dest / fetch.RECORD})" if failed else "")))
 
 
 def import_kind():

@@ -14,6 +14,7 @@ Standard library plus the ffmpeg and ffprobe the app already needs. The staff ke
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -145,6 +146,53 @@ class Renewer:
     def __exit__(self, *_) -> None:
         self._stop.set()
         self._thread.join(timeout=60)
+
+
+NOMINAL_FPS = 30        # a raw H.264 stream carries no dependable frame rate; see wrap_h264
+
+
+def count_frames(path: Path, *input_args: str) -> int:
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", *LOCAL_ONLY, *input_args, "-select_streams", "v:0", "-count_frames",
+                            "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(path)],
+                           capture_output=True, text=True, timeout=PROBE_TIMEOUT_S)
+        return int(r.stdout.strip().split(",")[0]) if r.returncode == 0 else 0
+    except (OSError, subprocess.TimeoutExpired, ValueError, IndexError):
+        return 0
+
+
+def wrap_h264(src: Path, dest: Path, fps: float | None = None, timeout_s: float = 3600.0) -> dict:
+    """Put a camera's raw H.264 stream (no container, so no times and no seeking) into an MP4 the app can work
+    with, frame for frame. Returns facts(dest) plus "fps_assumed" and "how" (copied or re-encoded).
+
+    A raw stream has no dependable frame rate, so the MP4 is timed at `fps` when the dashboard lists one and at a
+    nominal 30 otherwise ("fps_assumed"). A frame's number is right either way: frame n of the MP4 is frame n of
+    the stream. The stream is copied untouched when that keeps every frame; a stream with reordered frames loses
+    some in a copy, so it is decoded and encoded again (x264, CRF 18) instead."""
+    assumed = not (isinstance(fps, (int, float)) and not isinstance(fps, bool) and 1 <= fps <= 240)
+    rate = str(NOMINAL_FPS if assumed else fps)
+    want = count_frames(src, "-f", "h264")
+    if want < 1:
+        raise ConvertError("unreadable_video", f"{src.name} is not a readable H.264 stream.")
+    part = dest.with_name(dest.name + ".part")
+    made, how = None, ""
+    for how, codec in (("copied", ["-c:v", "copy"]),
+                       ("re-encoded", ["-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p"])):
+        try:
+            r = subprocess.run(["ffmpeg", "-v", "error", "-y", *LOCAL_ONLY, "-fflags", "+genpts", "-r", rate, "-f", "h264",
+                                "-i", str(src), "-an", *codec, "-movflags", "+faststart", "-f", "mp4", str(part)],
+                               capture_output=True, text=True, timeout=timeout_s)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            part.unlink(missing_ok=True)
+            raise ConvertError("ffmpeg_failed", f"ffmpeg could not wrap {src.name}: {e}") from None
+        if r.returncode == 0 and part.is_file() and count_frames(part) == want:
+            made = facts(part)
+            break
+    if made is None:
+        part.unlink(missing_ok=True)
+        raise ConvertError("frame_count", f"{src.name} holds {want} frames, and no MP4 of it kept them all.")
+    os.replace(part, dest)
+    return {**made, "fps_assumed": assumed, "how": how}
 
 
 def encode(src: Path, dest: Path, source: dict, check: Callable[[], None] = lambda: None, preset: str = PRESET,

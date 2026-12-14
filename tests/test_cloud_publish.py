@@ -86,3 +86,16 @@ def test_new_labels_make_a_new_set_and_a_changed_file_is_refused(server, setup):
     assert e.value.code == "bad_record" and len(server.state.result_sets) == 2
     with pytest.raises(CloudError):
         publish.prepare(root, doc, manifest, "not an id")
+
+
+def test_an_upload_link_takes_only_the_content_type_it_was_signed_with(server, setup):
+    client, org, doc, manifest, root = setup
+    folder = publish.prepare(root, doc, manifest, org)
+    state = json.loads((folder / "publish.json").read_text())
+    made = client.create_result_set(org, manifest, state["files"], state["idempotency_key"])
+    with pytest.raises(CloudError) as e:            # as R2 does: another header is a 403 (dashboard lead, 2026-12-14)
+        publish._put(made["uploads"][0]["url"], folder / "annotations.coco.json", "Application/JSON")
+    assert e.value.code == "link_refused" and e.value.status == 403
+    assert publish.publish(client, folder)["state"] == "ready"
+    with pytest.raises(CloudError):                 # call 5 refuses a content type that is not lowercase
+        client.create_result_set(org, manifest, [{**state["files"][0], "content_type": "Application/JSON"}], "k2")

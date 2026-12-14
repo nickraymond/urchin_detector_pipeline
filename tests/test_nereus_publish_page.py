@@ -142,9 +142,11 @@ def test_accepted_frames_publish_as_reviewed_after_an_export(setup):
     assert rs["manifest"]["generator"]["rules"].startswith("urchin_detector_pipeline@")
     assert "1 frame, 1 object" in client.get("/p/p/export").text
     client.post("/p/p/export/publish", data={"what": "reviewed", "full": "1"}, follow_redirects=False)
-    assert wait_for(lambda: len(server.state.result_sets) == 2, 60)                # the person said every class
+    jc = client.app.state.jobctl(cfg)
+    idle = lambda: jc.latest("nereus_publish")["state"] == "done"      # noqa: E731  a press during a job is refused
+    assert wait_for(lambda: len(server.state.result_sets) == 2 and idle(), 60)     # the person said every class
     assert sorted(r["manifest"]["review"] for r in server.state.result_sets.values()) == ["full", "spot_checked"]
     client.post("/p/p/export/publish", data={"what": "auto", "full": "1"}, follow_redirects=False)
-    assert wait_for(lambda: len(server.state.result_sets) == 3, 60)                # full is never taken for auto
+    assert wait_for(lambda: len(server.state.result_sets) == 3 and idle(), 60)     # full is never taken for auto
     assert sorted(r["manifest"]["review"] for r in server.state.result_sets.values())[1] == "none"
     assert 'class="primary"' not in client.get("/p/p/export").text.split("Publish to Nereus")[1]

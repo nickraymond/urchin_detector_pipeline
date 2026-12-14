@@ -167,6 +167,10 @@ class Handler(BaseHTTPRequestHandler):
         if kind == "get" and method == "GET":
             return self._send(200, target, "application/octet-stream")
         if kind == "put" and method == "PUT":
+            # a result-set link is signed with the content type call 5 was told; any other header is R2's 403
+            if "content_type" in target and self.headers.get("Content-Type") != target["content_type"]:
+                self._body()
+                raise Refused(403, "forbidden", "SignatureDoesNotMatch: the Content-Type is not the signed one.")
             target["data"] = self._body()
             target["content_type_sent"] = self.headers.get("Content-Type")
             self.send_response(200)
@@ -187,7 +191,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _media_out(self, row: dict) -> dict:
         out = {k: v for k, v in row.items() if k not in ("data", "original", "original_type", "uploaded_at", "error", "state")}
-        if row["kind"] == "video":      # `url` is the web copy; the original, where kept, has its own link
+        if row["kind"] == "video" and row.get("source") == "camera":
+            # `url` is the camera's original file (raw H.264); the small browser copy is `playback_url`
+            out["playback_url"] = self._link("get", row["original"]) if row["original"] is not None else None
+        elif row["kind"] == "video":    # `url` is the web copy; the original, where kept, has its own link
             out["original_url"] = self._link("get", row["original"]) if row["original"] is not None else None
         return {**out, "url": self._link("get", row["data"]), "url_expires_at": None}
 
@@ -282,7 +289,8 @@ class Handler(BaseHTTPRequestHandler):
                 up = c["upload"] = {"bytes": size, "sha256": sha,
                                     "parts": [{"data": None} for _ in range(-(-size // s.part_bytes))]}
             return 200, {"part_bytes": s.part_bytes, "parts": [{"part_number": i + 1, "url": self._link("put", part)}
-                                                               for i, part in enumerate(up["parts"])]}
+                                                               for i, part in enumerate(up["parts"])],
+                         "parts_expire_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now + 3600))}
         if step == "complete":                                                                        # 10
             up = c["upload"]
             if missing := [k for k in MEASURED if body.get(k) in (None, "")]:
@@ -329,6 +337,9 @@ class Handler(BaseHTTPRequestHandler):
         ids = body["media_ids"]
         if not isinstance(ids, list) or not all(isinstance(m, str) and m in self.state.media[org_id] for m in ids):
             raise no("media_ids must list media items of this customer.")
+        if not all(isinstance(f.get("content_type"), str) and f["content_type"] and f["content_type"] == f["content_type"].lower()
+                   for f in files):
+            raise no("Every file needs a lowercase content_type.")
         return body, files
 
     def _create_result_set(self, org_id: str) -> tuple[int, dict]:

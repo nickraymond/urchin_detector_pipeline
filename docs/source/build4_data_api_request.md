@@ -39,7 +39,7 @@ Media item fields differ by source (dashboard project, 2026-12-14):
 | `lat`, `lon` | null (not stored per item); the camera's position from call 2 stands in | As given at upload, or the site position |
 | `width`, `height` | Stills: from the file. Video: null | Stills: from the file. Video: as the laptop measured |
 | `fps`, `frame_count`, `duration_s` | null today; the laptop measures them itself before it publishes on a camera video | As the laptop measured |
-| `url` | Signed GET, 1 hour. Video: the browser copy the dashboard made at ingest (about 480 x 270) | Signed GET, 1 hour. Video: the web copy |
+| `url` | Signed GET, 1 hour. Video: the camera's original file, a raw H.264 stream (`video/h264`); the small browser copy is `playback_url` | Signed GET, 1 hour. Video: the web copy |
 | `original_url` | Absent | Video only |
 
 ## Conversion calls (dashboard project, 2026-12-14; Nick chose the Mac as the place for conversion)
@@ -144,11 +144,18 @@ Boxes are `[x, y, width, height]` in pixels of the original image. Masks are COC
   staff key. A signed link may redirect, to https only.
 - The dashboard has no class controls for now; it reads class names from the manifest.
 
+## Answered by the dashboard lead (2026-12-14)
+
+- Call 9's answer is `part_bytes`, `parts: [{part_number, url}]` and `parts_expire_at`; call 10 takes
+  `parts: [{part_number, etag}]`.
+- A refused or expired signed link is R2's own 403; one fresh link per 4xx is right.
+- A camera video's `url` is the camera's original file (raw H.264, `video/h264`); the small browser MP4 is
+  `playback_url`. The laptop imports camera video from `url` (D176).
+- Call 5's upload links are signed with the `content_type` sent in call 5, which must be lowercase; the laptop
+  sends exactly that `Content-Type` header.
+
 ## Open points for the dashboard project
 
-- The exact shape of call 9's answer (see "Assumed" above).
-- Whether the signed PUT links of call 5 are signed with a content type. The laptop sends each file with the
-  `content_type` it gave in call 5; if the link is signed with another, R2 answers 403.
-- A full-resolution link for camera video. Today a camera video's `url` is the small browser copy (about
-  480 x 270), too small to detect on; the laptop does not import camera video by default until there is one.
-- Whether a refused or expired signed link answers 403, as R2 does; the laptop asks for one fresh link on a 4xx.
+- Camera video frame rate: a raw H.264 stream carries no dependable frame rate. Please list `fps` and
+  `frame_count` on camera video rows if the dashboard knows them. Until then the laptop numbers frames from 0 in
+  stream order and sends `frame_index` without `time_s` for camera video.

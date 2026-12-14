@@ -1199,8 +1199,8 @@ stand-in for the dashboard's data API, then against its staging.
 - [ ] bite 2g: HDR originals (refused today, D171): choose tone mapping on a real HDR clip, then convert them
 - [ ] bite 2f: a 20 GB original: resume the download with range requests (today it starts over)
 - [x] bite 2b: **Import from Nereus** on Media Ingest (D173): customer, camera, dates; runs 2a as a job
-      (`app/stages/nereus_import_worker.py`), then the ordinary add-from-folder for stills and videos; a camera video
-      (the dashboard's small browser copy, about 480 x 270) is left out and counted in the job's last line (QC PR 301).
+      (`app/stages/nereus_import_worker.py`), then the ordinary add-from-folder for stills and videos (a camera video was
+      left out at first; bite 4c imports it).
       Self-tested in a browser against the stand-in in the cloud container; not yet clicked on the Mac
       (PR 306 merged as `b555143` after QC PASS on `c259824`)
 - [x] bite 3: `app/cloud/resultset.py` and `app/export/rawlabels.py` (D170): reviewed labels from the project's
@@ -1211,71 +1211,17 @@ stand-in for the dashboard's data API, then against its staging.
 - [x] bite 4a: `app/cloud/publish.py` (D172): prepare a set on disk, create, upload, complete; a stopped publish
       carries on with the same set; a ready set is never sent again
       (PR 305 merged as `f7746c8` after QC PASS on `820ad1f`)
-- [~] bite 4b (in PR): **Publish to Nereus** on the Export page (D175): "Publish auto-labels" (every kept frame with
+- [x] bite 4b: **Publish to Nereus** on the Export page (D175): "Publish auto-labels" (every kept frame with
       SAM results, review none) and "Publish reviewed labels" (the last dataset export, review spot_checked, or full when ticked) as a job
       (`app/stages/nereus_publish_worker.py`); the sets made are listed under the buttons; a published set is never
       overwritten (D162) and unchanged labels are not sent twice (D172). Self-tested in a browser against the stand-in
       in the cloud container on a synthetic project; a real project waits for staging (bite 5)
-- [ ] bite 5: **Laptop vs device**: one table (Hardware, Model, Found, False boxes, Frames matching laptop, ms per tile)
-      and the same test frame side by side, device misses dashed, differences first (D133)
-**Demo (Nick):** train Boxes and Outlines on one version; open a model; deploy it to all three devices; read the
-Laptop vs device page and step through frames.
-
-### S13 — Deploy station (Pi 5)  `[ ]`
-**Goal:** install a built model on a board plugged into the Pi 5, with checks and a green check (D130–D132).
-- [ ] bite 6: station status in the header of the install pages (online / offline, from the bench agent over LAN ssh,
-      D128); **Plug in** page; detection of an OpenMV N6 or AE3 on the station's USB; **Found** page with Has now / Will have
-- [ ] bite 7: install and checks for N6 and AE3 (copy, checksum, same outputs as the laptop's int8 on 10 test frames,
-      one camera picture, inference ms per tile); **Testing** and **Green check** pages
-- [ ] bite 8: Raspberry Pi Zero 2W over USB gadget mode with one-time pairing (D131); same checks
-- [ ] rig test card for each board before Nick's demo (constraint 9; the test session owns the rig)
-**Demo (Nick):** plug each board into the Pi 5 in turn and install the model from S12's demo: three green checks.
-
-### Build 4 — Import and Publish (SI)
-Spec: SPEC §Goal "Build 4" (Nick, 2026-12-13) and `docs/source/build4_data_api_request.md`. Lead calls D160–D164.
-Every page follows `docs/STYLE_GUIDE.md`. Reuse first: Media Ingest, the OWL and SAM jobs, the COCO writers
-(`app/export`), the evaluate jobs.
-
-### SI — Import and Publish  `[ ]`
-**Goal:** a customer's media comes into a project from the dashboard, and result sets go back, first against a
-stand-in for the dashboard's data API, then against its staging.
-- [x] bite 1: `app/cloud/client.py`: the six calls of the data API request under `/api/v1/ml/local`; the staff key in
-      its own file outside the repo, named in `config.local.toml` (D165); errors with a recovery hint; a stand-in
-      server for tests and for building ahead of the dashboard (`python -m app.cloud.standin`)
-- [x] bite 2a: `app/cloud/fetch.py`: download a customer's stills and short clips over signed links into one local
-      folder, named by media id; size, SHA-256 and first-bytes checks; a bad file is not kept; a second run resumes;
-      `nereus_import.json` records each file's media id, capture time and position (needed again at Publish)
-      (bites 1 and 2a: PR 299 merged as `e0dd9b8` after QC PASS on `c96f2df`)
-- [x] bite 2c: the dashboard's conversion calls 7 to 11 in the client and the stand-in (D168); camera media rows
-      with no SHA-256 or picture size; a refused redirect on a signed link has its own error code (QC PR 299 nit)
-      (PR 301 merged as `3e9f935` after QC PASS on `e0d27a3`)
-- [x] bite 2d: `app/cloud/convert.py`: convert a waiting upload: claim, download the original, ffmpeg to the web
-      copy with the agreed settings, measure it with ffprobe, upload in parts, complete or fail; the claim is renewed
-      in the background throughout; nothing starts while a job holds the Mac (D169). Tested on ffmpeg's test pattern only
-      (PR 302 merged as `3399b1a` after QC PASS on `b3ad7bd`)
-- [x] bite 2e: the converter on real clips (run on the Mac 2026-12-14: full-range fix, D171, PR 304
-      merged as `67005df`); wired into the app (D174): the app asks the dashboard for waiting uploads once a minute
-      while it is open, queues one `nereus_convert` job per video when no other job is queued or running, and Media
-      Ingest lists the waiting videos and shows the job. Self-tested in a browser against the stand-in in the cloud
-      container on a test pattern; a real upload waits for staging (bite 5)
-      (PR 307 merged as `13498ad` after QC PASS on `23672ea`)
-- [ ] bite 2g: HDR originals (refused today, D171): choose tone mapping on a real HDR clip, then convert them
-- [ ] bite 2f: a 20 GB original: resume the download with range requests (today it starts over)
-- [x] bite 2b: **Import from Nereus** on Media Ingest (D173): customer, camera, dates; runs 2a as a job
-      (`app/stages/nereus_import_worker.py`), then the ordinary add-from-folder for stills and videos; a camera video
-      (the dashboard's small browser copy, about 480 x 270) is left out and counted in the job's last line (QC PR 301).
-      Self-tested in a browser against the stand-in in the cloud container; not yet clicked on the Mac
-      (PR 306 merged as `b555143` after QC PASS on `c259824`)
-- [x] bite 3: `app/cloud/resultset.py` and `app/export/rawlabels.py` (D170): reviewed labels from the project's
-      export, unreviewed OWL and SAM labels straight from the project, matched to media by Import's records; tested on
-      synthetic projects only, a real project is checked with bite 4 on the Mac. Result set writer: manifest and `annotations.coco.json` (media_id, score; frame_index, time_s and
-      track_id for video) from a labeled project (D162)
-      (PR 303 merged as `3b00686` after QC PASS on `422c8e2`)
-- [x] bite 4a: `app/cloud/publish.py` (D172): prepare a set on disk, create, upload, complete; a stopped publish
-      carries on with the same set; a ready set is never sent again
-      (PR 305 merged as `f7746c8` after QC PASS on `820ad1f`)
-- [ ] bite 4b: **Publish** for a labeled project (a camera item's position comes from its camera's row of call 2): create the result set, upload over signed links, complete; a
-      published set is never overwritten (D162)
+      (PR 308 merged as `a6ab29a` after QC PASS on `ac08675`)
+- [~] bite 4c (in PR): the dashboard lead's answers of 2026-12-14 (D176): a camera's video is imported from its
+      original raw H.264 stream and put in an MP4 frame for frame (2b no longer leaves camera video out); a result
+      set's files go to their links with exactly the content type given in call 5; the stand-in follows (call 9's
+      `parts_expire_at`, `playback_url`, a 403 for another content type). Tested on ffmpeg's test pattern only; a
+      real camera stream waits for staging (bite 5)
 - [ ] bite 5: connect to the dashboard's staging once its data API is up; real SF Bay stills
 - [ ] bite 6: Reef Check: import a held-back video's web copy (Nick uploads it with the dashboard's upload tool
       and the Mac converts it, D166, D168); RF-DETR-Seg Large as a train
