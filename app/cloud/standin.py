@@ -19,6 +19,7 @@ import re
 import secrets
 import string
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -27,6 +28,8 @@ from app.cloud.client import PREFIX
 
 ALPHABET = string.ascii_letters + string.digits
 NAME = re.compile(r"[A-Za-z0-9._-]{1,128}")
+MEASURED = ("width", "height", "fps", "frame_count", "duration_s", "converter")
+LEASE_S, MAX_CLAIMS = 30 * 60, 5        # a claim lasts 30 minutes; the sixth claim of one video fails it
 MANIFEST = ("source", "generator", "model_version", "classes", "produced_at", "produced_by", "review", "media_ids")
 
 
@@ -51,10 +54,30 @@ class State:
         self.links: dict[str, tuple] = {}          # token -> ("get", bytes) | ("put", row whose "data" it fills)
         self.links_dead = False                    # tests: True = every signed link answers 403, new ones too
         self.idempotency: dict[tuple, tuple] = {}  # (org_id, key) -> (body sha256, result_set_id)
+        self.part_bytes = 64 * 1024 * 1024         # web-copy part size (tests make it small)
+        self.conversions: dict[str, dict] = {}     # media_id -> {"org_id", "lease_id", "lease_until", "claims", "upload"}
 
     def expire_links(self) -> None:
         """Every link handed out so far stops working, as an R2 link does after its hour; later ones work."""
         self.links.clear()
+
+    def expire_leases(self) -> None:
+        """Every claim so far has run out, as after 30 minutes of a stopped Mac."""
+        for c in self.conversions.values():
+            c["lease_until"] = 0.0
+
+    def add_upload(self, org_id: str, original: bytes, *, content_type: str = "video/quicktime",
+                   captured_at: str | None = None, lat=None, lon=None) -> str:
+        """A video a person uploaded on the dashboard: the original is stored, the web copy is still to come."""
+        media_id = new_id("med")
+        self.media[org_id][media_id] = {
+            "media_id": media_id, "source": "upload", "state": "awaiting_conversion", "camera_id": None,
+            "kind": "video", "content_type": "video/mp4", "bytes": None, "sha256": None, "captured_at": captured_at,
+            "lat": lat, "lon": lon, "width": None, "height": None, "fps": None, "frame_count": None,
+            "duration_s": None, "data": None, "original": original, "original_type": content_type,
+            "uploaded_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "error": None}
+        self.conversions[media_id] = {"org_id": org_id, "lease_id": None, "lease_until": 0.0, "claims": 0, "upload": None}
+        return media_id
 
     def add_org(self, name: str) -> str:
         org_id = new_id("org")
@@ -75,7 +98,8 @@ class State:
         """`data` is what `url` serves: the file itself, or a video's web copy (`original` = the upload, if kept)."""
         media_id = new_id("med")
         self.media[org_id][media_id] = {
-            "media_id": media_id, "camera_id": camera_id, "kind": kind, "content_type": content_type,
+            "media_id": media_id, "source": "camera" if camera_id else "upload", "state": "ready",
+            "camera_id": camera_id, "kind": kind, "content_type": content_type,
             "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(), "captured_at": captured_at,
             "lat": lat, "lon": lon, "width": width, "height": height,
             **({"fps": fps, "frame_count": frame_count, "duration_s": duration_s} if kind == "video" else {}),
@@ -161,7 +185,7 @@ class Handler(BaseHTTPRequestHandler):
         return 200, {"items": rows[start:nxt], "next_cursor": str(nxt) if nxt < len(rows) else None}
 
     def _media_out(self, row: dict) -> dict:
-        out = {k: v for k, v in row.items() if k not in ("data", "original")}
+        out = {k: v for k, v in row.items() if k not in ("data", "original", "original_type", "uploaded_at", "error", "state")}
         if row["kind"] == "video":      # `url` is the web copy; the original, where kept, has its own link
             out["original_url"] = self._link("get", row["original"]) if row["original"] is not None else None
         return {**out, "url": self._link("get", row["data"]), "url_expires_at": None}
@@ -170,6 +194,8 @@ class Handler(BaseHTTPRequestHandler):
         s = self.state
         if seg == ["orgs"] and method == "GET":                                                       # 1
             return self._page(sorted(s.orgs.values(), key=lambda o: o["org_id"]), q)
+        if seg and seg[0] == "conversions":                                                           # 7 to 11
+            return self._conversions(method, seg[1:], q)
         if len(seg) < 3 or seg[0] != "orgs":
             raise Refused(404, "not_found", "No such call.")
         org_id, what, rest = seg[1], seg[2], seg[3:]
@@ -178,7 +204,7 @@ class Handler(BaseHTTPRequestHandler):
         if what == "cameras" and not rest and method == "GET":                                        # 2
             return self._page(s.cameras[org_id], q)
         if what == "media" and not rest and method == "GET":                                          # 3
-            rows = [m for m in s.media[org_id].values() if q.get("camera_id") in (None, m["camera_id"]) and q.get("kind") in (None, m["kind"])
+            rows = [m for m in s.media[org_id].values() if m["state"] == "ready" and q.get("camera_id") in (None, m["camera_id"]) and q.get("kind") in (None, m["kind"])
                     and (not q.get("from") or (m["captured_at"] or "") >= q["from"])
                     and (not q.get("to") or (m["captured_at"] or "") <= q["to"])]
             rows.sort(key=lambda m: (m["captured_at"] or "", m["media_id"]))
@@ -186,7 +212,7 @@ class Handler(BaseHTTPRequestHandler):
             return status, {**page, "items": [self._media_out(m) for m in page["items"]]}
         if what == "media" and rest:
             row = s.media[org_id].get(rest[0])
-            if row is None:
+            if row is None or row["state"] != "ready":
                 raise Refused(404, "media_not_found", "Unknown media item.")
             if len(rest) == 1 and method == "GET":                                                    # 4
                 return 200, self._media_out(row)
@@ -204,6 +230,76 @@ class Handler(BaseHTTPRequestHandler):
             rs["state"] = "ready"
             return 200, {"result_set_id": rest[0], "state": "ready"}
         raise Refused(404, "not_found", "No such call.")
+
+    # -- calls 7 to 11: an uploaded video gets its web copy from the Mac ----------------------------------------
+    def _conversions(self, method: str, rest: list[str], q: dict) -> tuple[int, dict]:
+        s, now = self.state, time.time()
+        if not rest and method == "GET":                                                              # 7
+            rows = []
+            for media_id, c in s.conversions.items():
+                m = s.media[c["org_id"]][media_id]
+                if m["state"] == "awaiting_conversion" or (m["state"] == "converting" and c["lease_until"] <= now):
+                    rows.append({"media_id": media_id, "org_id": c["org_id"], "content_type": m["original_type"],
+                                 "bytes": len(m["original"]), "sha256": hashlib.sha256(m["original"]).hexdigest(),
+                                 "uploaded_at": m["uploaded_at"], "original_url": self._link("get", m["original"]),
+                                 "url_expires_at": None})
+            return self._page(sorted(rows, key=lambda r: (r["uploaded_at"], r["media_id"])), q)
+        if len(rest) != 2 or method != "POST" or rest[0] not in s.conversions:
+            raise Refused(404, "media_not_found", "No such conversion call, or no such uploaded video.")
+        media_id, step = rest
+        c, body = s.conversions[media_id], self._json()
+        m, lease = s.media[c["org_id"]][media_id], body.get("lease_id")
+        live = c["lease_id"] is not None and c["lease_until"] > now
+        if step == "claim":                                                                           # 8
+            if m["state"] not in ("awaiting_conversion", "converting"):
+                raise Refused(409, "wrong_state", f"This video is {m['state']}.")
+            if lease is not None and not (live and lease == c["lease_id"]):
+                raise Refused(409, "stale_lease", "This claim has run out or is not the current one.")
+            if lease is None and live:
+                raise Refused(409, "already_claimed", "Another run holds this video.")
+            if lease is None:
+                c["claims"] += 1
+                if c["claims"] > MAX_CLAIMS:
+                    m["state"], m["error"] = "conversion_failed", {"code": "too_many_attempts", "message": "Claimed six times without finishing."}
+                    raise Refused(409, "too_many_attempts", "This video was claimed six times without finishing.")
+                c["lease_id"], c["upload"] = new_id("lease"), None      # a new claim starts clean
+            c["lease_until"], m["state"] = now + LEASE_S, "converting"
+            return 200, {"lease_id": c["lease_id"], "original_url": self._link("get", m["original"]),
+                         "lease_expires_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(c["lease_until"]))}
+        if step == "complete" and m["state"] == "ready" and lease == c["lease_id"]:
+            return 200, self._media_out(m)                             # a repeated complete answers the same item
+        if not (live and lease == c["lease_id"]) or m["state"] != "converting":
+            raise Refused(409, "stale_lease", "This claim has run out or is not the current one.")
+        if step == "web-copy":                                                                        # 9
+            size, sha = body.get("bytes"), body.get("sha256")
+            if not isinstance(size, int) or isinstance(size, bool) or size < 1 or not isinstance(sha, str):
+                raise Refused(422, "invalid_params", "bytes and sha256 of the finished web copy are required.")
+            up = c["upload"]
+            if up is None or (up["bytes"], up["sha256"]) != (size, sha):
+                up = c["upload"] = {"bytes": size, "sha256": sha,
+                                    "parts": [{"data": None} for _ in range(-(-size // s.part_bytes))]}
+            return 200, {"part_bytes": s.part_bytes, "parts": [{"part_number": i + 1, "url": self._link("put", part)}
+                                                               for i, part in enumerate(up["parts"])]}
+        if step == "complete":                                                                        # 10
+            up = c["upload"]
+            if missing := [k for k in MEASURED if body.get(k) in (None, "")]:
+                raise Refused(422, "invalid_params", f"The measured web copy lacks {', '.join(missing)}.")
+            given = body.get("parts")
+            etags = {p.get("part_number"): p.get("etag") for p in given} if isinstance(given, list) and all(
+                isinstance(p, dict) for p in given) else {}
+            if up is None or any(part["data"] is None or etags.get(i + 1) != '"' + hashlib.md5(part["data"]).hexdigest() + '"'
+                                 for i, part in enumerate(up["parts"])):
+                raise Refused(409, "part_missing", "A part of the web copy is missing or its ETag is not the stored one.")
+            data = b"".join(part["data"] for part in up["parts"])
+            if len(data) != up["bytes"]:
+                raise Refused(409, "size_mismatch", f"The stored web copy is {len(data)} bytes, not {up['bytes']}.")
+            m.update({k: body[k] for k in MEASURED if k != "converter"}, state="ready", data=data, bytes=len(data),
+                     sha256=up["sha256"], converter=body["converter"])
+            return 200, self._media_out(m)
+        if step == "fail":                                                                            # 11
+            m["state"], m["error"] = "conversion_failed", {"code": str(body.get("code")), "message": str(body.get("message"))}
+            return 200, {"media_id": media_id, "state": "conversion_failed"}
+        raise Refused(404, "not_found", "No such conversion call.")
 
     def _checked_result_set(self, org_id: str, raw: bytes) -> tuple[dict, list[dict]]:
         """The manifest and files list of call 5, or Refused 422 naming what is wrong."""

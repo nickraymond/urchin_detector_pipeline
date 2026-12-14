@@ -1176,12 +1176,18 @@ Every page follows `docs/STYLE_GUIDE.md`. Reuse first: Media Ingest, the OWL and
 ### SI — Import and Publish  `[ ]`
 **Goal:** a customer's media comes into a project from the dashboard, and result sets go back, first against a
 stand-in for the dashboard's data API, then against its staging.
-- [~] bite 1: `app/cloud/client.py`: the six calls of the data API request under `/api/v1/ml/local`; the staff key in
+- [x] bite 1: `app/cloud/client.py`: the six calls of the data API request under `/api/v1/ml/local`; the staff key in
       its own file outside the repo, named in `config.local.toml` (D165); errors with a recovery hint; a stand-in
       server for tests and for building ahead of the dashboard (`python -m app.cloud.standin`)
-- [~] bite 2a: `app/cloud/fetch.py`: download a customer's stills and short clips over signed links into one local
+- [x] bite 2a: `app/cloud/fetch.py`: download a customer's stills and short clips over signed links into one local
       folder, named by media id; size, SHA-256 and first-bytes checks; a bad file is not kept; a second run resumes;
       `nereus_import.json` records each file's media id, capture time and position (needed again at Publish)
+      (bites 1 and 2a: PR 299 merged as `e0dd9b8` after QC PASS on `c96f2df`)
+- [~] bite 2c: the dashboard's conversion calls 7 to 11 in the client and the stand-in (D168); camera media rows
+      with no SHA-256 or picture size; a refused redirect on a signed link has its own error code (QC PR 299 nit)
+- [ ] bite 2d: convert a waiting upload on the Mac: claim, download the original (resumable), ffmpeg to the web
+      copy with the agreed settings, measure it with ffprobe, upload in parts, complete or fail; the claim is renewed
+      while ffmpeg runs; checked on a real 4K HEVC clip and a varying-frame-rate phone clip (needs the Mac)
 - [ ] bite 2b: **Import from Nereus** on Media Ingest: customer, camera, dates; runs 2a as a job, then the ordinary
       add-from-folder for stills and videos; self-test in the browser with the stand-in (needs the app's full environment)
 - [ ] bite 3: result set writer: manifest and `annotations.coco.json` (media_id, score; frame_index, time_s and
@@ -1189,8 +1195,8 @@ stand-in for the dashboard's data API, then against its staging.
 - [ ] bite 4: **Publish** for a labeled project: create the result set, upload over signed links, complete; a
       published set is never overwritten (D162)
 - [ ] bite 5: connect to the dashboard's staging once its data API is up; real SF Bay stills
-- [ ] bite 6: Reef Check: import a held-back video's web copy (Nick uploads it with the dashboard's upload tool,
-      D166); RF-DETR-Seg Large as a train
+- [ ] bite 6: Reef Check: import a held-back video's web copy (Nick uploads it with the dashboard's upload tool
+      and the Mac converts it, D166, D168); RF-DETR-Seg Large as a train
       kind with resume; a short tracking test on every frame of one video, then per-frame result sets (D163)
 - [ ] bite 7: SF Bay ships, once the deployment has about 200 clips: train the YOLOX detector, run it over a stored
       time span, publish the detections (D164)

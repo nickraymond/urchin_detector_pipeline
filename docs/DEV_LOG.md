@@ -25,6 +25,15 @@ merged as `e0dd9b8` after QC PASS on `c96f2df`.
 **Broke/surprised us:** nothing.
 **Next:** SI: bring the client, stand-in and request doc in line with the dashboard team's conversion calls.
 
+## 2026-12-14 — Sprint SI — bite 2c: the dashboard's conversion calls
+**Branch:** claude/project-thread-kcwm36.
+**Done:** the dashboard project put calls 1 to 6 and five conversion calls on its staging and moved video conversion
+to the Mac (D168). Client methods and stand-in for calls 7 to 11, 4 tests; request doc brought in line; a refused
+redirect on a signed link is now `redirect_refused`, with no fresh-link retry.
+**Broke/surprised us:** D166 said the laptop uploads no media; one day later it uploads web copies. The shape of
+call 9's answer is assumed (`parts: [{part_number, url}]`) until the dashboard project confirms it.
+**Next:** bite 2d, the converter itself, on the Mac with real clips.
+
 ## 2026-12-13 — Sprint SI — bite 1: dashboard client and stand-in server
 **Branch:** claude/project-thread-kcwm36.
 **Done:** `app/cloud/` (settings, client, stand-in), `[cloud]` in config, 11 tests; request doc now six calls under

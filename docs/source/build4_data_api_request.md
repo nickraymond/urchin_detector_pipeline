@@ -2,30 +2,81 @@
 
 *Source for SPEC §Goal "Build 4". Written 2026-12-13 by the ML project for the Nereus dashboard project
 (a separate repo); the same text was handed over as the doc "Data API request for the dashboard project".
-It is a request, not yet an agreed contract: the dashboard project may change paths and names, and this
-file is then updated to match.*
+The dashboard project answered on 2026-12-14 with the doc "ML_worker_local: media upload and conversion on the
+Mac": calls 1 to 6 and the five conversion calls 7 to 11 are live on its staging; the upload page is not built yet
+and nothing has run against real R2 storage. This file follows that answer.*
 
 The ML app runs only on Nick's laptop. It needs six staff-only calls on the Nereus dashboard service to
-read a customer's media and to publish results to R2, and a media upload tool in the dashboard that prepares
-video for both the web player and the laptop. The dashboard project's "Nereus ML job API contract
+read a customer's media and to publish results to R2, a media upload tool in the dashboard, and five calls through
+which the laptop converts an uploaded video into the web copy the player and the laptop both use. The dashboard project's "Nereus ML job API contract
 v1" stays as written, for the later move to a remote GPU; these calls are added beside it, and the laptop
 app is the caller.
 
 ## The calls
 
-Base path: `/api/v1/ml/local` (Nick, 2026-12-13). `/api/v1/ml` itself stays free for the later remote version. Each call needs a staff API key sent as
+Base path: `/api/v1/ml/local` (Nick, 2026-12-13). `/api/v1/ml` itself stays free for the later remote version. Each call needs the `ml_worker_local` staff API key sent as
 `Authorization: Bearer`. Reads need the `data:read` scope, writes need `ml:write`.
 
 | # | Method and path | Request | Answer |
 |---|---|---|---|
 | 1 | `GET /orgs` | `limit`, `cursor` | Page of `{org_id, name}` |
 | 2 | `GET /orgs/{org_id}/cameras` | `limit`, `cursor` | Page of `{camera_id, name, owned_from, owned_to, lat, lon}` |
-| 3 | `GET /orgs/{org_id}/media` | Optional `camera_id`, `from`, `to`, `kind` (`image`, `video`); `limit`, `cursor` | Page of ready media items, each `{media_id, camera_id, kind, content_type, bytes, sha256, captured_at, lat, lon, width, height, url, url_expires_at}`, and for a video also `fps`, `frame_count`, `duration_s` and `original_url`. `url` is a signed GET valid 1 hour; for a video it is the web copy. Camera items are capped to the ownership window |
+| 3 | `GET /orgs/{org_id}/media` | Optional `camera_id`, `from`, `to`, `kind` (`image`, `video`); `limit`, `cursor` | Page of ready media items, each `{media_id, source, camera_id, kind, content_type, bytes, sha256, captured_at, lat, lon, width, height, url, url_expires_at}`, and for a video also `fps`, `frame_count`, `duration_s` and `original_url`. `url` is a signed GET valid 1 hour; for a video it is the web copy. Camera items are capped to the ownership window |
 | 4 | `GET /orgs/{org_id}/media/{media_id}` | | The same item with fresh signed links |
 | 5 | `POST /orgs/{org_id}/result-sets` | Header `Idempotency-Key`; body = the manifest below plus `files`, a list of `{name, bytes, sha256, content_type}` | 201: `result_set_id`, state `uploading`, one signed PUT link per file, valid 1 hour |
 | 6 | `POST /orgs/{org_id}/result-sets/{result_set_id}/complete` | | The dashboard checks each object's size with a HEAD and marks the set `ready`. A ready set never changes |
 
-The laptop uploads no media. Media reaches an account from a camera or through the upload tool below.
+Media reaches an account from a camera or through the upload tool below. The laptop uploads one kind of media
+only: the web copy of a video that a person uploaded first (calls 7 to 11).
+
+Media item fields differ by source (dashboard project, 2026-12-14):
+
+| Field | Camera media | Uploaded media |
+|---|---|---|
+| `media_id` | The row number as text, such as `43291` | `med_` and 22 characters |
+| `source`, `camera_id` | `camera`, the camera | `upload`, null |
+| `sha256` | null (not stored today): the laptop checks size and first bytes only | Stills: as given at upload. Video: the web copy's, as the laptop reported it |
+| `lat`, `lon` | null (not stored per item); the camera's position from call 2 stands in | As given at upload, or the site position |
+| `width`, `height` | Stills: from the file. Video: null | Stills: from the file. Video: as the laptop measured |
+| `fps`, `frame_count`, `duration_s` | null today; the laptop measures them itself before it publishes on a camera video | As the laptop measured |
+| `url` | Signed GET, 1 hour. Video: the browser copy the dashboard made at ingest (about 480 x 270) | Signed GET, 1 hour. Video: the web copy |
+| `original_url` | Absent | Video only |
+
+## Conversion calls (dashboard project, 2026-12-14; Nick chose the Mac as the place for conversion)
+
+The dashboard's staging server cannot convert 4K video, so the laptop does it. An uploaded video waits in state
+`awaiting_conversion` until the app next runs; nothing is lost while the Mac is off.
+
+| # | Method and path | Request | Answer |
+|---|---|---|---|
+| 7 | `GET /conversions` | `limit`, `cursor` | Page of videos waiting or with an expired claim, oldest first: `{media_id, org_id, content_type, bytes, sha256, uploaded_at, original_url, url_expires_at}` |
+| 8 | `POST /conversions/{media_id}/claim` | Optional `lease_id` to renew | `lease_id`, `lease_expires_at` (30 minutes ahead), a fresh `original_url`. 409 when another live claim holds it |
+| 9 | `POST /conversions/{media_id}/web-copy` | `lease_id`, `bytes`, `sha256` of the finished web copy | `part_bytes` and one signed PUT link per part, valid 1 hour |
+| 10 | `POST /conversions/{media_id}/complete` | `lease_id`, `parts` as `[{part_number, etag}]`, `width`, `height`, `fps`, `frame_count`, `duration_s`, `converter` | The media item, now `ready`. 409 when a part is missing or the stored size differs |
+| 11 | `POST /conversions/{media_id}/fail` | `lease_id`, `code`, `message` | State `conversion_failed`; a staff retry puts it back |
+
+- Call 7 needs `data:read`, the rest `ml:write`. Calls 8 to 11 are safe to repeat with the same `lease_id`.
+- A claim is renewed by calling 8 with its `lease_id`. A stale `lease_id` answers 409. The sixth claim of a video
+  that never finished marks it `conversion_failed` (`too_many_attempts`).
+- A new claim drops the web-copy upload of an earlier one: call 9 again after every new claim.
+- Parts are 64 MiB except the last; the `ETag` response header of each PUT goes into call 10.
+- `original_url` supports range requests, so a 20 GB download can resume.
+- **Assumed, to be confirmed by the dashboard project:** call 9's links come as `parts: [{part_number, url}]`.
+  The laptop's stand-in answers that shape.
+
+Web copy settings (the dashboard project's table; the first three rows were this project's asks): the original's
+frame rate made constant; the original's resolution up to 3840 x 2160; x264 CRF 18 or better, software encoder
+only; `yuv420p` 8-bit; MP4 with `+faststart`; at least one keyframe a second; AAC audio if the original has sound.
+The frame count is measured on the web copy after conversion and is the reference for result sets.
+
+This project's answers to the dashboard project's open points (Lead calls, D168):
+
+- **Audio:** keep it as AAC. Detection ignores it and a reviewer may want it.
+- **Ten-bit and HDR originals:** detection runs on the 8-bit web copy, like every other video, so a result set's
+  frames and pixels are the ones the player shows. The original stays available for a later model.
+- **Polling:** the app asks call 7 once a minute while it is open, and at once when Import is opened.
+- **A second, smaller player copy:** Nick's decision. If he wants one, it must keep the web copy's frame rate and
+  frame count.
 
 ## Media upload tool (Nick, 2026-12-13)
 
@@ -35,8 +86,8 @@ becomes a media item beside the account's camera media, and the laptop then sees
 - The user gives the file and, where the file does not hold them, capture time and GPS position (a site position
   may stand in for GPS).
 - Stills (JPEG, PNG) are stored as uploaded.
-- Video is converted once on the server into a web copy every browser plays: H.264 in an MP4, constant frame rate.
-  The item is listed as ready only when the web copy exists.
+- Video is converted once, by the laptop (calls 7 to 11), into a web copy every browser plays: H.264 in an MP4,
+  constant frame rate. The item is listed as ready only when the web copy exists.
 - The web copy is what the laptop works on, so frame N of a result set is frame N in the dashboard's player.
 - For a video, every field of the media item describes the web copy: `content_type` is `video/mp4`, and `url`,
   `bytes`, `sha256`, `width`, `height`, `fps`, `frame_count` and `duration_s` are the H.264 MP4's. The original
@@ -44,7 +95,8 @@ becomes a media item beside the account's camera media, and the laptop then sees
   never from the uploaded file's name or extension.
 - The original file is also kept in R2 and offered as `original_url` (Nick's decision, 2026-12-13): a conversion
   cannot be undone, and a later model can be run on the untouched pixels. One extra copy per video, not per model.
-- Uploads up to 20 GB, in parts, as in contract v1's upload calls.
+- Uploads up to 20 GB, in parts. Staff only until login is built. Stored as
+  `orgs/{org_id}/media/{media_id}/original.{ext}` and `.../web.mp4` in the `nereus-ml` bucket.
 
 Conversion settings the ML project asks for, because they decide how well small animals can be detected:
 
@@ -94,7 +146,5 @@ Boxes are `[x, y, width, height]` in pixels of the original image. Masks are COC
 
 ## Open points for the dashboard project
 
-- Whether a staff API key with these scopes already exists.
-- Whether `sha256` and `captured_at` are known for camera media (if `sha256` is not stored it may be null
-  and the laptop checks size only).
-- What the conversion service can do: resolution and quality limits, and how long a 3-minute 4K clip takes.
+- The exact shape of call 9's answer (see "Assumed" above).
+- Whether a refused or expired signed link answers 403, as R2 does; the laptop asks for one fresh link on a 4xx.

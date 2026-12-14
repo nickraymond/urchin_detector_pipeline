@@ -169,7 +169,7 @@ def test_a_signed_link_may_redirect_only_to_an_address_the_app_would_open(setup,
         hop.target = "http://example.org/elsewhere.jpg"       # plain http off this laptop: refused, never opened
         with pytest.raises(fetch.CloudError) as e:
             fetch.download(hop_url, tmp_path / "b.jpg", item["bytes"], item["sha256"], lambda h: True)
-        assert e.value.code == "link_refused" and not (tmp_path / "b.jpg").exists()
+        assert e.value.code == "redirect_refused" and not (tmp_path / "b.jpg").exists()
         hop.target = hop_url                                  # a loop: stops after a few hops
         with pytest.raises(fetch.CloudError):
             fetch.download(hop_url, tmp_path / "c.jpg", item["bytes"], item["sha256"], lambda h: True)
