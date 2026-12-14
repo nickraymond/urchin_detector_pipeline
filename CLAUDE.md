@@ -36,8 +36,8 @@ any older step in this repo's docs, skills or prompts.
    its findings are fixed before the merge. When QC gives a PASS on the PR's
    exact head, the session that opened the PR (or the lead) merges it at once
    (squash, pinned to that head commit) and checks `main` afterwards. A new
-   commit after the PASS needs a new PASS. This standing grant holds for every
-   later session. These changes also need Nick's own words asking for them,
+   commit after the PASS needs a new PASS. This standing grant replaces the
+   per-session merge grant of the team rules and holds for every later session. These changes also need Nick's own words asking for them,
    quoted in the PR, and then merge the same way: changes to `CLAUDE.md`,
    TRACKER's Rules for Agents, anything under `.claude/`, `docs/PROMPTS.md`;
    changes to SPEC's hard constraints; and changes to the spec's goal or scope.
