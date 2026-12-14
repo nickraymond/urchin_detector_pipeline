@@ -33,6 +33,14 @@ HINTS = {
 }
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """API calls never follow a redirect: urllib would resend the Authorization header to wherever it points,
+    another host or plain http included (QC PR 299, finding 1). The 3xx then surfaces as an HTTPError."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 class CloudError(Exception):
     """A call that did not work: `code` (the API's, or one of ours), `status` (0 when no answer came)."""
 
@@ -56,6 +64,7 @@ class Client:
             raise CloudError("bad_key", "The staff key is empty or has spaces in it.",
                              "Fix: put the key alone on one line of the staff key file.")
         self.base, self._key, self.timeout = base_url.rstrip("/") + PREFIX, key, timeout
+        self._opener = urllib.request.build_opener(_NoRedirect)
 
     # -- one request --------------------------------------------------------------------------------------
     def _request(self, method: str, path: str, query: dict | None = None, body: dict | None = None,
@@ -68,9 +77,14 @@ class Client:
             "Authorization": f"Bearer {self._key}", "Accept": "application/json",
             **({"Content-Type": "application/json"} if data is not None else {}), **(headers or {})})
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with self._opener.open(req, timeout=self.timeout) as resp:
                 raw = resp.read()
         except urllib.error.HTTPError as e:
+            if 300 <= e.code < 400:
+                raise CloudError("redirected", f"The dashboard answered {method} {path} with a redirect ({e.code}). "
+                                 "The app does not follow it, so the staff key is never sent to another address.",
+                                 "Fix: set dashboard_url in config.local.toml to the dashboard's final https address.",
+                                 e.code) from None
             raise self._api_error(e.code, e.read()) from None
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             reason = getattr(e, "reason", e)

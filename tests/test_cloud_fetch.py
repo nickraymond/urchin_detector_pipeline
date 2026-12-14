@@ -2,6 +2,8 @@
 synthetic bytes with a real file signature; nothing is decoded."""
 
 import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
@@ -86,3 +88,91 @@ def test_a_link_to_plain_http_elsewhere_is_refused(setup, tmp_path):
     item = dict(list(client.media(org))[0], url="http://example.org/x.jpg")
     record = fetch.fetch_media(client, org, [item], tmp_path)
     assert "will not open" in record["failed"][ids[0]]
+
+
+def test_malformed_rows_fail_one_by_one_and_never_crash(setup, tmp_path):
+    """QC PR 299 finding 2: a row from the dashboard is data, and may be wrong in any field."""
+    server, client, org, ids = setup
+    good = list(client.media(org))
+    rows = [{k: v for k, v in good[0].items() if k != "url"}, dict(good[1], sha256=12345),
+            dict(good[2], bytes=True), dict(good[0], bytes=-1, media_id="med_neg"), dict(good[0], url=None,
+            media_id="med_nourl"), "not a row", dict(good[0], media_id="../x"), dict(good[1], sha256="zz")]
+    record = fetch.fetch_media(client, org, rows, tmp_path)
+    assert record["files"] == {} and [p.name for p in tmp_path.iterdir()] == [fetch.RECORD]
+    assert "link" in record["failed"][ids[0]] and "SHA-256" in record["failed"][ids[1]]
+    assert "size" in record["failed"][ids[2]] and "size" in record["failed"]["med_neg"]
+    assert "link" in record["failed"]["med_nourl"] and "row 6" in record["failed"] and "row 7" in record["failed"]
+
+
+def test_resume_fetches_again_a_file_that_no_longer_matches_its_checksum(setup, tmp_path):
+    """QC PR 299 finding 3: same size, other bytes."""
+    server, client, org, ids = setup
+    items = list(client.media(org))
+    fetch.fetch_media(client, org, items, tmp_path)
+    still = tmp_path / (ids[0] + ".jpg")
+    still.write_bytes(b"\xff\xd8\xff\xe0" + b"X" * 40)          # damaged on disk, size unchanged
+    fetch.fetch_media(client, org, list(client.media(org)), tmp_path)
+    assert still.read_bytes() == JPEG
+
+
+def test_an_expired_link_gets_one_fresh_one(setup, tmp_path):
+    """QC PR 299 finding 4: the list is an hour old, the links are dead; call 4 gives fresh ones."""
+    server, client, org, ids = setup
+    items = list(client.media(org))
+    server.state.expire_links()
+    record = fetch.fetch_media(client, org, items, tmp_path)
+    assert not record["failed"] and len(record["files"]) == 3
+    assert (tmp_path / (ids[2] + ".mp4")).read_bytes() == MP4
+
+
+def test_a_second_refusal_is_a_failed_file_not_a_crash(setup, tmp_path):
+    server, client, org, ids = setup
+    items = list(client.media(org))
+    server.state.links_dead = True                    # the fresh links are refused too
+    record = fetch.fetch_media(client, org, items, tmp_path)
+    assert set(record["failed"]) == set(ids) and all("answered 403" in why for why in record["failed"].values())
+    assert record["files"] == {} and not list(tmp_path.glob("*.part"))
+    server.state.links_dead = False                   # and a later run recovers
+    assert not fetch.fetch_media(client, org, items, tmp_path)["failed"]
+
+
+def test_a_corrupt_record_stops_with_a_fix(setup, tmp_path):
+    server, client, org, ids = setup
+    for text in ("{not json", "[]", '{"org_id": "x"}'):
+        (tmp_path / fetch.RECORD).write_text(text)
+        with pytest.raises(fetch.CloudError) as e:
+            fetch.fetch_media(client, org, [], tmp_path)
+        assert e.value.code == "bad_record" and "move" in e.value.hint
+
+
+def test_a_signed_link_may_redirect_only_to_an_address_the_app_would_open(setup, tmp_path):
+    """QC PR 299 finding 6: no key travels with a signed link, but a redirect to plain http elsewhere is refused."""
+    server, client, org, ids = setup
+    item = list(client.media(org))[0]
+
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", self.server.target)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *_):
+            pass
+    hop = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=hop.serve_forever, daemon=True).start()
+    hop_url = f"http://127.0.0.1:{hop.server_address[1]}/x"
+    try:
+        hop.target = item["url"]                              # to the stand-in's own link: allowed
+        fetch.download(hop_url, tmp_path / "a.jpg", item["bytes"], item["sha256"], lambda h: True)
+        assert (tmp_path / "a.jpg").read_bytes() == JPEG
+        hop.target = "http://example.org/elsewhere.jpg"       # plain http off this laptop: refused, never opened
+        with pytest.raises(fetch.CloudError) as e:
+            fetch.download(hop_url, tmp_path / "b.jpg", item["bytes"], item["sha256"], lambda h: True)
+        assert e.value.code == "link_refused" and not (tmp_path / "b.jpg").exists()
+        hop.target = hop_url                                  # a loop: stops after a few hops
+        with pytest.raises(fetch.CloudError):
+            fetch.download(hop_url, tmp_path / "c.jpg", item["bytes"], item["sha256"], lambda h: True)
+    finally:
+        hop.shutdown()
+        hop.server_close()

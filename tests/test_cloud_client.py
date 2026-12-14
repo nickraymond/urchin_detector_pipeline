@@ -3,7 +3,9 @@ leaves 127.0.0.1."""
 
 import ast
 import json
+import threading
 import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -134,6 +136,53 @@ def test_errors_carry_a_hint_and_never_the_key(server):
     server.httpd = type("Stopped", (), {"shutdown": lambda self: None, "server_close": lambda self: None})()
 
 
+def redirector(target: str):
+    """A server on 127.0.0.1 that answers every GET with a 302 to `target` and counts what it saw."""
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.server.seen.append(dict(self.headers))
+            self.send_response(302)
+            self.send_header("Location", target + self.path)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *_):
+            pass
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    httpd.seen = []
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd
+
+
+def test_a_redirect_is_refused_and_the_key_goes_nowhere_else(server):
+    """QC PR 299 finding 1: urllib would follow the 302 and resend Authorization to the other host."""
+    catcher = redirector("http://127.0.0.1:1")            # where the "dashboard" points: must never be asked
+    front = redirector(f"http://127.0.0.1:{catcher.server_address[1]}")
+    try:
+        client = Client(f"http://127.0.0.1:{front.server_address[1]}", KEY, timeout=5)
+        with pytest.raises(CloudError) as e:
+            list(client.orgs())
+        assert (e.value.code, e.value.status) == ("redirected", 302) and "dashboard_url" in e.value.hint
+        assert len(front.seen) == 1 and catcher.seen == [] and KEY not in str(e.value)
+    finally:
+        for h in (front, catcher):
+            h.shutdown()
+            h.server_close()
+
+
+def test_the_stand_in_names_what_is_wrong_with_a_result_set(server, client):
+    org = server.state.add_org("Bay team")
+    good = [{"name": "a.json", "bytes": 1}]
+    for man, files, word in ((dict(manifest([]), source="guess"), good, "source"),
+                             ({k: v for k, v in manifest([]).items() if k != "review"}, good, "review"),
+                             (manifest([]), [], "files"), (manifest([]), [{"name": "../a", "bytes": 1}], "name"),
+                             (manifest([]), [{"name": "a", "bytes": True}], "bytes"),
+                             (manifest("med_x"), good, "media_ids")):
+        with pytest.raises(CloudError) as e:
+            client.create_result_set(org, man, files, idempotency_key=word)
+        assert e.value.status == 422 and word in e.value.message
+
+
 def test_an_id_cannot_change_the_path(client):
     for bad in ("../orgs", "a/b", "", "x?y=1", "a b"):
         with pytest.raises(CloudError) as e:
@@ -165,6 +214,21 @@ def test_settings_table_and_key_file(tmp_path):
     assert "chmod 600" in settings.read_key(key_file)[1]
     key_file.chmod(0o600)
     assert settings.read_key(key_file) == (KEY, None)
+
+
+def test_key_file_inside_the_repo_is_refused_and_windows_skips_the_mode_check(tmp_path, monkeypatch):
+    repo = tmp_path / "repo"
+    (repo / "sub").mkdir(parents=True)
+    inside = repo / "sub" / "staff_key"
+    inside.write_text(KEY)
+    inside.chmod(0o600)
+    assert "inside the repo" in settings.read_key(inside, repo=repo)[1]
+    assert "inside the repo" in settings.read_key(settings.REPO / "config.local.toml")[1]     # the real repo too
+    outside = tmp_path / "k"
+    outside.write_text(KEY)
+    outside.chmod(0o644)
+    monkeypatch.setattr(settings, "OWNER_MODES", False)         # as on Windows, where st_mode carries no such bits
+    assert settings.read_key(outside, repo=repo) == (KEY, None)
 
 
 def test_config_reads_the_cloud_table(tmp_path):

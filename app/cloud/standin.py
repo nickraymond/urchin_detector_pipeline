@@ -49,7 +49,12 @@ class State:
         self.media: dict[str, dict[str, dict]] = {}       # org_id -> media_id -> row (with "data": bytes)
         self.result_sets: dict[str, dict] = {}     # result_set_id -> {"org_id", "state", "manifest", "files": {name: row}}
         self.links: dict[str, tuple] = {}          # token -> ("get", bytes) | ("put", row whose "data" it fills)
+        self.links_dead = False                    # tests: True = every signed link answers 403, new ones too
         self.idempotency: dict[tuple, tuple] = {}  # (org_id, key) -> (body sha256, result_set_id)
+
+    def expire_links(self) -> None:
+        """Every link handed out so far stops working, as an R2 link does after its hour; later ones work."""
+        self.links.clear()
 
     def add_org(self, name: str) -> str:
         org_id = new_id("org")
@@ -134,7 +139,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- signed links (no key: the token is the permission, as with R2) -----------------------------------------
     def _signed(self, method: str, token: str):
-        kind, target = self.state.links.get(token, (None, None))
+        kind, target = (None, None) if self.state.links_dead else self.state.links.get(token, (None, None))
         if kind == "get" and method == "GET":
             return self._send(200, target, "application/octet-stream")
         if kind == "put" and method == "PUT":
@@ -200,6 +205,33 @@ class Handler(BaseHTTPRequestHandler):
             return 200, {"result_set_id": rest[0], "state": "ready"}
         raise Refused(404, "not_found", "No such call.")
 
+    def _checked_result_set(self, org_id: str, raw: bytes) -> tuple[dict, list[dict]]:
+        """The manifest and files list of call 5, or Refused 422 naming what is wrong."""
+        def no(why: str):
+            return Refused(422, "invalid_params", why, "See docs/source/build4_data_api_request.md, Result sets.")
+        try:
+            body = json.loads(raw)
+        except ValueError:
+            raise Refused(400, "invalid_request", "The body is not JSON.") from None
+        if not isinstance(body, dict):
+            raise Refused(400, "invalid_request", "The body is not a JSON object.")
+        files = body.pop("files", None)
+        if missing := [k for k in MANIFEST if k not in body]:
+            raise no(f"The manifest lacks {', '.join(missing)}.")
+        if body["source"] not in ("auto_label", "model", "edge"):
+            raise no("source must be auto_label, model or edge.")
+        if not isinstance(files, list) or not files or not all(isinstance(f, dict) for f in files):
+            raise no("files must be a list of at least one {name, bytes, sha256, content_type}.")
+        names = [f.get("name") for f in files]
+        if not all(isinstance(n, str) and NAME.fullmatch(n) for n in names) or len(set(names)) != len(names):
+            raise no("Every file needs its own name of letters, digits, dot, _ and - (1 to 128).")
+        if not all(isinstance(f.get("bytes"), int) and not isinstance(f["bytes"], bool) and f["bytes"] >= 0 for f in files):
+            raise no("Every file needs bytes, a whole number.")
+        ids = body["media_ids"]
+        if not isinstance(ids, list) or not all(isinstance(m, str) and m in self.state.media[org_id] for m in ids):
+            raise no("media_ids must list media items of this customer.")
+        return body, files
+
     def _create_result_set(self, org_id: str) -> tuple[int, dict]:
         s, raw = self.state, self._body()
         key = self.headers.get("Idempotency-Key")
@@ -212,17 +244,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise Refused(422, "idempotency_mismatch", "This Idempotency-Key was used with another body.")
             status = 200
         else:
-            try:
-                body = json.loads(raw)
-                files = body.pop("files")
-                names = [f["name"] for f in files]
-                assert all(k in body for k in MANIFEST) and body["source"] in ("auto_label", "model", "edge")
-                assert names and len(set(names)) == len(names) and all(NAME.fullmatch(n) for n in names)
-                assert all(isinstance(f["bytes"], int) for f in files)
-                assert all(m in s.media[org_id] for m in body["media_ids"])
-            except (ValueError, KeyError, TypeError, AssertionError):
-                raise Refused(422, "invalid_params", "The manifest or files list is not as the request doc "
-                                                     "describes, or names media of another customer.") from None
+            body, files = self._checked_result_set(org_id, raw)
             rs_id, status = new_id("rs"), 201
             s.result_sets[rs_id] = {"org_id": org_id, "state": "uploading", "manifest": body,
                                     "files": {f["name"]: {**f, "data": None} for f in files}}

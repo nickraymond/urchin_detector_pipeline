@@ -11,12 +11,15 @@ messages with a fix, as in app/config.py.
 
 from __future__ import annotations
 
+import os
 import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
+REPO = Path(__file__).resolve().parents[2]
+OWNER_MODES = os.name != "nt"      # Windows has no owner / group / other bits: st_mode says nothing there
 
 
 @dataclass
@@ -70,16 +73,24 @@ def parse(raw) -> Cloud:
     return cloud
 
 
-def read_key(path: Path) -> tuple[str | None, str | None]:
-    """(key, None) or (None, problem with a fix). Refuses a key file other users can read."""
+def read_key(path: Path, repo: Path = REPO) -> tuple[str | None, str | None]:
+    """(key, None) or (None, problem with a fix). Refuses a key file inside the repo (it could be committed) and,
+    where the system has owner / group / other permissions, one that other users can read."""
     path = Path(path).expanduser()
+    try:
+        inside = path.resolve().is_relative_to(Path(repo).resolve())
+    except OSError:
+        inside = False
+    if inside:
+        return None, (f"The staff key file {path} is inside the repo folder. Fix: move it outside the repo, for "
+                      "example to ~/.nereus/staff_key, and name it there as staff_key_file.")
     try:
         mode = path.stat().st_mode
         text = path.read_text().strip()
-    except OSError as e:
-        return None, (f"Cannot read the staff key file {path}: {e.strerror or e}. Fix: create it with the staff "
-                      "API key on one line, then `chmod 600` it.")
-    if mode & (stat.S_IRWXG | stat.S_IRWXO):
+    except (OSError, UnicodeDecodeError) as e:
+        return None, (f"Cannot read the staff key file {path}: {getattr(e, 'strerror', None) or e}. Fix: create it "
+                      "with the staff API key on one line, then `chmod 600` it.")
+    if OWNER_MODES and mode & (stat.S_IRWXG | stat.S_IRWXO):
         return None, f"The staff key file {path} can be read by other users. Fix: run `chmod 600 {path}`."
     if not text or len(text.split()) != 1:
         return None, f"The staff key file {path} must hold the key alone, on one line."

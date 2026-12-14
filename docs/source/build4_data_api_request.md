@@ -38,6 +38,10 @@ becomes a media item beside the account's camera media, and the laptop then sees
 - Video is converted once on the server into a web copy every browser plays: H.264 in an MP4, constant frame rate.
   The item is listed as ready only when the web copy exists.
 - The web copy is what the laptop works on, so frame N of a result set is frame N in the dashboard's player.
+- For a video, every field of the media item describes the web copy: `content_type` is `video/mp4`, and `url`,
+  `bytes`, `sha256`, `width`, `height`, `fps`, `frame_count` and `duration_s` are the H.264 MP4's. The original
+  has its own field, `original_url`, and nothing else. The laptop names the file it saves from `content_type`,
+  never from the uploaded file's name or extension.
 - The original file is also kept in R2 and offered as `original_url` (Nick's decision, 2026-12-13): a conversion
   cannot be undone, and a later model can be run on the untouched pixels. One extra copy per video, not per model.
 - Uploads up to 20 GB, in parts, as in contract v1's upload calls.
@@ -84,6 +88,8 @@ Boxes are `[x, y, width, height]` in pixels of the original image. Masks are COC
   `result_set_id` answers 404.
 - File names match `[A-Za-z0-9._-]{1,128}`. Storage keys are built from ids, never from user text.
 - The laptop holds no R2 keys; every download and upload uses a signed link from these calls.
+- API calls answer directly, never with a redirect: the laptop refuses a redirect on a call that carries the
+  staff key. A signed link may redirect, to https only.
 - The dashboard has no class controls for now; it reads class names from the manifest.
 
 ## Open points for the dashboard project
