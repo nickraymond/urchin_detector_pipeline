@@ -1,0 +1,195 @@
+"""Import's file side (Build 4, SI bite 2a): download a customer's media over the signed links the data API
+returned, check every file, and leave them in one local folder with a record of where each came from.
+
+    record = fetch_media(client, org_id, items, folder, progress=lambda done, total, name: ...)
+
+The folder then goes through the app's ordinary ingest (stills or videos from a folder), so nothing after this
+knows the files came from the cloud. Files are named by media id, never by any text a user typed. A file is kept
+only when its size, its SHA-256 (when the dashboard gave one) and its first bytes all fit; a bad download is
+removed and reported, and the files already fetched stay. Running it again fetches only what is missing.
+
+Standard library only. The staff key is never sent to a signed link.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Callable
+
+from app.cloud import settings
+from app.cloud.client import ID, Client, CloudError
+
+RECORD = "nereus_import.json"
+CHUNK = 1 << 20
+# content type -> (suffix, the check its first 12 bytes must pass)
+KINDS = {
+    "image/jpeg": (".jpg", lambda h: h[:3] == b"\xff\xd8\xff"),
+    "image/png": (".png", lambda h: h[:8] == b"\x89PNG\r\n\x1a\n"),
+    "video/mp4": (".mp4", lambda h: h[4:8] == b"ftyp"),
+    "video/quicktime": (".mov", lambda h: h[4:8] in (b"ftyp", b"moov", b"wide", b"free", b"mdat")),
+}
+HEX64 = re.compile(r"[0-9a-fA-F]{64}")
+MAX_REDIRECTS = 3
+KEPT = ("media_id", "camera_id", "kind", "content_type", "bytes", "sha256", "captured_at", "lat", "lon", "width",
+        "height", "fps", "frame_count", "duration_s")
+
+
+class _SafeRedirect(urllib.request.HTTPRedirectHandler):
+    """A signed link may redirect (no key travels with it), but only a few times and only to an address the app
+    would open in the first place: https, or this laptop for the stand-in (QC PR 299, finding 6)."""
+
+    max_redirections = MAX_REDIRECTS
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if link_problem(newurl):
+            raise urllib.error.HTTPError(newurl, code, "redirect to an address the app will not open", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_opener = urllib.request.build_opener(_SafeRedirect)
+
+
+def link_problem(url) -> str | None:
+    """Why a signed link is refused, or None. Its query (the signature) is not part of the address check."""
+    if not isinstance(url, str) or not url:
+        return "it is not a web address"
+    return settings.url_problem(url.split("#")[0].split("?")[0])
+
+
+def row_problem(item: dict) -> str | None:
+    """Why a media row from the dashboard cannot be fetched, or None. Checked before anything is opened, so a
+    malformed row is one failed file, never a crashed import (QC PR 299, finding 2)."""
+    if item.get("content_type") not in KINDS:
+        return f"not a file the app takes (content type {item.get('content_type')!r})"
+    size, sha = item.get("bytes"), item.get("sha256")
+    if not isinstance(size, int) or isinstance(size, bool) or size < 0:
+        return f"its listed size is not a whole number of bytes ({size!r})"
+    if sha is not None and not (isinstance(sha, str) and HEX64.fullmatch(sha)):
+        return "its listed SHA-256 is not 64 hex characters"
+    if problem := link_problem(item.get("url")):
+        return f"the dashboard gave a download link the app will not open: {problem}"
+    return None
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        while chunk := f.read(CHUNK):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def download(url: str, dest: Path, size: int, sha256: str | None, head_ok, timeout: float = 60.0) -> None:
+    """One signed link into `dest`, through `dest`.part. Raises CloudError and leaves no file when anything is off."""
+    if problem := link_problem(url):
+        raise CloudError("bad_link", f"The dashboard gave a download link the app will not open: {problem}")
+    part = dest.with_name(dest.name + ".part")
+    digest, got, head = hashlib.sha256(), 0, b""
+    try:
+        with _opener.open(urllib.request.Request(url), timeout=timeout) as resp, open(part, "wb") as out:
+            while chunk := resp.read(CHUNK):
+                got += len(chunk)
+                if got > size:
+                    break
+                head = head if len(head) >= 12 else (head + chunk)[:12]
+                digest.update(chunk)
+                out.write(chunk)
+    except urllib.error.HTTPError as e:
+        part.unlink(missing_ok=True)
+        raise CloudError("link_refused", f"The download link for {dest.name} answered {e.code}.",
+                         "Links last an hour; a fresh one is asked for once.", e.code) from None
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        part.unlink(missing_ok=True)
+        raise CloudError("download_failed", f"Downloading {dest.name} stopped: {getattr(e, 'reason', e)}.",
+                         "Check the connection and the free space, then run the import again; it resumes.") from None
+    problem = (f"is {got} bytes, not the {size} the dashboard listed" if got != size else
+               "does not match the SHA-256 the dashboard listed" if sha256 and digest.hexdigest() != sha256.lower() else
+               "does not start like the kind of file it is listed as" if not head_ok(head) else "")
+    if problem:
+        part.unlink(missing_ok=True)
+        raise CloudError("bad_file", f"{dest.name} {problem}.", "It was not kept. Tell the dashboard's owner which "
+                                                                "media item it is; the rest of the import is unaffected.")
+    os.replace(part, dest)
+
+
+def fetch_media(client: Client, org_id: str, items: list[dict], folder: Path,
+                progress: Callable[[int, int, str], None] | None = None) -> dict:
+    """Fetch `items` (rows from client.media) into `folder`. Returns the record it also writes there:
+    {"org_id", "files": {file name: the item's facts}, "failed": {media_id: why}}."""
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    record_path = folder / RECORD
+    record = _read_record(record_path, org_id)
+    record["failed"] = {}
+    for n, item in enumerate(items):
+        item = item if isinstance(item, dict) else {}
+        media_id = item.get("media_id")
+        if progress:
+            progress(n, len(items), str(media_id))
+        if not isinstance(media_id, str) or not ID.fullmatch(media_id):
+            record["failed"][f"row {n + 1}"] = "its media id is missing or not an id"
+            continue
+        if problem := row_problem(item):
+            record["failed"][media_id] = problem
+            continue
+        suffix, head_ok = KINDS[item["content_type"]]      # by content type, never by the upload's own name
+        dest = folder / (media_id + suffix)
+        if not _already_here(dest, item, record):
+            try:
+                try:
+                    download(item["url"], dest, item["bytes"], item.get("sha256"), head_ok)
+                except CloudError as e:
+                    if e.code != "link_refused":
+                        raise
+                    fresh = client.media_item(org_id, media_id)      # the link may have run out: one fresh one
+                    if problem := link_problem(fresh.get("url")):
+                        raise CloudError("bad_link", f"The fresh download link for {dest.name} will not be opened: "
+                                                     f"{problem}.") from None
+                    download(fresh["url"], dest, item["bytes"], item.get("sha256"), head_ok)
+            except CloudError as e:
+                record["failed"][media_id] = str(e)
+                continue
+        record["files"][dest.name] = {k: item.get(k) for k in KEPT if k in item}
+        _write(record_path, record)        # after every file: a stopped import loses nothing it fetched
+    _write(record_path, record)
+    if progress:
+        progress(len(items), len(items), "")
+    return record
+
+
+def _already_here(dest: Path, item: dict, record: dict) -> bool:
+    """A file from an earlier run is taken as fetched only if it is still the listed size and, when the dashboard
+    lists a SHA-256, still hashes to it (QC PR 299, finding 3). Otherwise it is fetched again."""
+    if not (dest.name in record["files"] and dest.is_file() and dest.stat().st_size == item["bytes"]):
+        return False
+    return not item.get("sha256") or file_sha256(dest) == item["sha256"].lower()
+
+
+def _read_record(path: Path, org_id: str) -> dict:
+    if not path.is_file():
+        return {"org_id": org_id, "files": {}}
+    try:
+        record = json.loads(path.read_text())
+        ok = isinstance(record, dict) and isinstance(record.get("files"), dict)
+    except (ValueError, OSError):
+        ok = False
+    if not ok:
+        raise CloudError("bad_record", f"{path} cannot be read as an import record.",
+                         f"Fix: move {path.name} aside (keep it for a look) and run the import again; files already "
+                         "there are checked and fetched again only if they do not match.")
+    if record.get("org_id") != org_id:
+        raise CloudError("wrong_folder", f"{path.parent} already holds another customer's import.",
+                         "Each import folder belongs to one customer; use a new folder.")
+    return record
+
+
+def _write(path: Path, data: dict) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=1, sort_keys=True))
+    os.replace(tmp, path)
