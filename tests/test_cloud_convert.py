@@ -204,3 +204,21 @@ def test_an_hdr_original_is_refused_before_any_encode(server, client, tmp_path):
     (result,) = convert.run_waiting(client, tmp_path / "work")
     assert result["state"] == "failed" and "HDR" in result["message"]
     assert server.state.media[org][media_id]["error"]["code"] == "hdr_not_supported"
+
+
+def test_a_raw_camera_stream_is_wrapped_frame_for_frame(tmp_path):
+    def raw(name, rate, bframes):
+        out = tmp_path / name
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc=size=160x120:rate={rate}:duration=2",
+                        "-c:v", "libx264", "-bf", str(bframes), "-pix_fmt", "yuv420p", "-f", "h264", str(out)], check=True)
+        return out
+    plain = convert.wrap_h264(raw("a.h264", 15, 0), tmp_path / "a.mp4", fps=15)
+    assert (plain["frame_count"], plain["fps"], plain["how"], plain["fps_assumed"]) == (30, 15.0, "copied", False)
+    # reordered frames: a copy would lose some, so the stream is encoded again; no rate listed: a nominal one
+    reordered = convert.wrap_h264(raw("b.h264", 30, 2), tmp_path / "b.mp4")
+    assert (reordered["frame_count"], reordered["how"], reordered["fps_assumed"]) == (60, "re-encoded", True)
+    assert reordered["fps"] == convert.NOMINAL_FPS and not (tmp_path / "b.mp4.part").exists()
+    (tmp_path / "junk.h264").write_bytes(b"\x00\x00\x00\x01" + b"not a stream" * 20)
+    with pytest.raises(convert.ConvertError):
+        convert.wrap_h264(tmp_path / "junk.h264", tmp_path / "junk.mp4")
+    assert not (tmp_path / "junk.mp4").exists()

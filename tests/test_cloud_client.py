@@ -36,8 +36,9 @@ def manifest(media_ids, source="auto_label"):
             "produced_by": "tester@laptop", "review": "none", "media_ids": media_ids}
 
 
-def put(url, data):
-    with urllib.request.urlopen(urllib.request.Request(url, data=data, method="PUT")) as r:
+def put(url, data, content_type="application/json"):
+    with urllib.request.urlopen(urllib.request.Request(url, data=data, method="PUT",
+                                                       headers={"Content-Type": content_type})) as r:
         return r.status
 
 
@@ -74,15 +75,20 @@ def test_media_filters_and_a_video_item(server, client):
     org = st.add_org("Reef team")
     st.add_media(org, b"a", camera_id="c1", captured_at="2026-12-01T10:00:00Z")
     st.add_media(org, b"b", camera_id="c2", captured_at="2026-12-02T10:00:00Z")
-    clip = st.add_media(org, b"web copy", kind="video", content_type="video/mp4", camera_id="c1",
+    clip = st.add_media(org, b"web copy", kind="video", content_type="video/mp4",      # a person's upload
                         captured_at="2026-12-03T10:00:00Z", width=3840, height=2160, fps=29.97, frame_count=90,
                         duration_s=3.0, original=b"the hevc upload")
-    assert len(list(client.media(org, camera_id="c1"))) == 2
+    assert len(list(client.media(org, camera_id="c1"))) == 1
     assert len(list(client.media(org, kind="image"))) == 2
     assert len(list(client.media(org, time_from="2026-12-02T00:00:00Z", time_to="2026-12-02T23:59:59Z"))) == 1
     item = client.media_item(org, clip)
     assert (item["kind"], item["frame_count"], item["width"]) == ("video", 90, 3840)
     assert get(item["url"]) == b"web copy" and get(item["original_url"]) == b"the hevc upload"
+    cam = st.add_media(org, b"\x00\x00\x00\x01raw stream", kind="video", content_type="video/h264", camera_id="c1",
+                       captured_at="2026-12-04T10:00:00Z", original=b"small browser copy")
+    item = client.media_item(org, cam)      # a camera video: url is the original, playback_url the small copy
+    assert get(item["url"]) == b"\x00\x00\x00\x01raw stream" and get(item["playback_url"]) == b"small browser copy"
+    assert "original_url" not in item
     with pytest.raises(CloudError) as e:
         list(client.media(org, kind="audio"))
     assert e.value.code == "bad_kind"

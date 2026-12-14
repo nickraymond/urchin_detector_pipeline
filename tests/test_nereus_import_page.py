@@ -4,6 +4,7 @@ tiny synthetic images; nothing leaves 127.0.0.1."""
 import io
 import json
 import sqlite3
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,14 @@ from tests.test_app_skeleton import client_for
 from tests.test_clips import wait_for
 
 KEY = "nrk_test_key_123"
+
+
+def h264(tmp):
+    """A camera's original video as the dashboard serves it: a raw H.264 stream, no container."""
+    out = tmp / "cam.h264"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x120:rate=10:duration=2",
+                    "-c:v", "libx264", "-bf", "0", "-pix_fmt", "yuv420p", "-f", "h264", str(out)], check=True)
+    return out.read_bytes()
 
 
 def jpeg(colour):
@@ -33,8 +42,8 @@ def setup(tmp_path):
     ids = [st.add_media(org, jpeg((200, 30, 30)), camera_id="cam-7", captured_at="2026-12-01T10:00:00Z"),
            st.add_media(org, jpeg((30, 200, 30)), camera_id="cam-7", captured_at="2026-12-02T10:00:00Z"),
            st.add_media(org, jpeg((30, 30, 200)), camera_id="cam-7", captured_at="2026-12-09T10:00:00Z"),
-           st.add_media(org, b"\x00\x00\x00\x18ftypmp42" + b"v" * 40, kind="video", content_type="video/mp4",
-                        camera_id="cam-7", captured_at="2026-12-02T11:00:00Z")]      # a camera's small browser copy
+           st.add_media(org, h264(tmp_path), kind="video", content_type="video/h264", camera_id="cam-7",
+                        captured_at="2026-12-02T11:00:00Z", original=b"\x00\x00\x00\x18ftypmp42small")]
     data = tmp_path / "data"
     data.mkdir()
     key_file = tmp_path / "staff_key"
@@ -64,13 +73,20 @@ def test_pick_a_customer_import_a_span_and_the_stills_are_in_the_project(setup):
     assert r.status_code == 303 and "nereus_error" not in r.headers["location"]
     assert wait_for(lambda: "imported"  in client.get(f"/p/p/ingest?org={org}").text, 60)
     page = client.get(f"/p/p/ingest?org={org}").text
-    assert "2 new still images and 0 new videos imported" in page and "1 camera video left out" in page
+    assert "2 new still images and 1 new video imported" in page and "left out" not in page
     folder = nereus_import_worker.import_dir(data, org)
-    assert sorted(p.name for p in folder.iterdir()) == sorted([f"{ids[0]}.jpg", f"{ids[1]}.jpg", "nereus_import.json"])
+    assert sorted(p.name for p in folder.iterdir()) == sorted([
+        f"{ids[0]}.jpg", f"{ids[1]}.jpg", f"{ids[3]}.h264", f"{ids[3]}.mp4", "nereus_import.json"])
+    # the camera's raw stream was put in an MP4, frame for frame, and the record says what was measured (D176)
+    wrapped = json.loads((folder / "nereus_import.json").read_text())["files"][f"{ids[3]}.mp4"]
+    assert (wrapped["media_id"], wrapped["frame_count"], wrapped["width"], wrapped["how"]) == (ids[3], 20, 160, "copied")
+    assert wrapped["fps_assumed"] is True and wrapped["made_from"] == f"{ids[3]}.h264"
     conn = sqlite3.connect(data / "projects" / "p" / "state.sqlite")
     rows = conn.execute("SELECT video FROM frames WHERE status = 'kept' ORDER BY video").fetchall()
+    videos = [r[0] for r in conn.execute("SELECT path FROM videos")]
     conn.close()
     assert [r[0] for r in rows] == sorted(str(folder / f"{i}.jpg") for i in ids[:2])    # the source Publish matches on
+    assert videos == [str(folder / f"{ids[3]}.mp4")]
     job = json.loads(next((data / "jobs").rglob("*.json")).read_text()) if list((data / "jobs").rglob("*.json")) else {}
     assert KEY not in json.dumps(job)
     assert "Import from Nereus" in client.get("/jobs").text

@@ -25,6 +25,15 @@ merged as `e0dd9b8` after QC PASS on `c96f2df`.
 **Broke/surprised us:** nothing.
 **Next:** SI: bring the client, stand-in and request doc in line with the dashboard team's conversion calls.
 
+## 2026-12-14 — Sprint SI — bite 4c: the dashboard lead's answers
+**Branch:** claude/project-thread-kcwm36.
+**Done:** camera video imported from its raw H.264 original and wrapped in an MP4 (D176); the stand-in signs upload
+links with the content type; request doc updated. PR 308 (bite 4b) merged as `a6ab29a`.
+**Broke/surprised us:** PR 308 left a doubled block of sprint SI lines in TRACKER (a text replace that matched an
+earlier sprint's "bite 5"); removed here. A publish page test pressed Publish while the job before it was still
+running and passed by luck; it now waits for the job. A copy of a raw stream with B-frames drops frames.
+**Next:** bite 5, the dashboard's staging, once the staff key is accepted there.
+
 ## 2026-12-14 — Sprint SI — bite 4b: Publish to Nereus on the Export page
 **Branch:** claude/project-thread-kcwm36.
 **Done:** `app/stages/nereus_publish_worker.py`, the Export page section and 3 page tests (D175). Self-test in headless

@@ -183,3 +183,13 @@ def test_a_crash_in_a_renewal_is_seen_not_swallowed():
         with pytest.raises(CloudError) as e:
             claim.check()
     assert e.value.code == "renew_failed"
+
+
+def test_a_camera_stream_timed_at_a_nominal_rate_gets_a_frame_number_and_no_time(tmp_path):
+    imp = tmp_path / "imp"
+    files = {"88.mp4": {"media_id": "88", "kind": "video", "fps": 30.0, "frame_count": 90, "fps_assumed": True,
+                        "made_from": "88.h264"}}
+    d = export(tmp_path, [("c.jpg", imp / "88.mp4", "1500")], [img(1, "c.jpg")], [ann(1, 1)])
+    doc, manifest, left_out = build(d, records(tmp_path, files))
+    assert doc["images"][0]["media_id"] == "88" and doc["images"][0]["frame_index"] == 45
+    assert "time_s" not in doc["images"][0]         # the real frame rate is not known: no time is claimed (D176)

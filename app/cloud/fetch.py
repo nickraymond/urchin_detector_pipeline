@@ -33,6 +33,8 @@ KINDS = {
     "image/png": (".png", lambda h: h[:8] == b"\x89PNG\r\n\x1a\n"),
     "video/mp4": (".mp4", lambda h: h[4:8] == b"ftyp"),
     "video/quicktime": (".mov", lambda h: h[4:8] in (b"ftyp", b"moov", b"wide", b"free", b"mdat")),
+    # a camera's original video: a raw H.264 stream, which begins with a start code (dashboard lead, 2026-12-14; D176)
+    "video/h264": (".h264", lambda h: h[:4] == b"\x00\x00\x00\x01" or h[:3] == b"\x00\x00\x01"),
 }
 HEX64 = re.compile(r"[0-9a-fA-F]{64}")
 MAX_REDIRECTS = 3

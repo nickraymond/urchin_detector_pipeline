@@ -120,6 +120,8 @@ def _frame_place(facts: dict, timestamp_ms: int, frame: str) -> dict:
     if not 0 <= index < count:
         raise ResultSetError(f"{frame} is at {timestamp_ms} ms, outside video {facts['media_id']} "
                              f"({count} frames at {fps} per second). Was the video replaced after the import?")
+    if facts.get("fps_assumed"):        # a camera's raw stream, timed at a nominal rate (D176): the frame number
+        return {"frame_index": index}   # is exact, a time in seconds would be a guess, so none is given
     return {"frame_index": index, "time_s": round(index / fps, 6)}
 
 
