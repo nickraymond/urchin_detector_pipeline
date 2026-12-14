@@ -147,4 +147,6 @@ Boxes are `[x, y, width, height]` in pixels of the original image. Masks are COC
 ## Open points for the dashboard project
 
 - The exact shape of call 9's answer (see "Assumed" above).
+- A full-resolution link for camera video. Today a camera video's `url` is the small browser copy (about
+  480 x 270), too small to detect on; the laptop does not import camera video by default until there is one.
 - Whether a refused or expired signed link answers 403, as R2 does; the laptop asks for one fresh link on a 4xx.
