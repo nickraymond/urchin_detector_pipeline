@@ -32,26 +32,38 @@ def img(i, name, checked=(1, 2)):
             "checked_classes": list(checked)}
 
 
-RECORD = {"org_id": "org_A", "files": {
+FILES = {
     "med_still.jpg": {"media_id": "med_still", "kind": "image"},
     "43291.jpg": {"media_id": "43291", "kind": "image"},
-    "med_clip.mp4": {"media_id": "med_clip", "kind": "video", "fps": 30.0, "frame_count": 90}}, "failed": {}}
+    "med_clip.mp4": {"media_id": "med_clip", "kind": "video", "fps": 30.0, "frame_count": 90}}
+
+
+def records(tmp_path, files=FILES, org="org_A", name="imp"):
+    folder = tmp_path / name
+    folder.mkdir(exist_ok=True)
+    (folder / "nereus_import.json").write_text(json.dumps({"org_id": org, "files": files, "failed": {}}))
+    return resultset.load_records([folder])
+
+
+def build(d, recs, **kw):
+    kw = {"source": "auto_label", "review": "spot_checked", "generator": GEN, "produced_by": "tester@laptop", **kw}
+    return resultset.build(resultset.from_export(d), recs, **kw)
 
 
 def test_stills_and_video_frames_get_media_ids_and_frame_places(tmp_path):
+    imp = tmp_path / "imp"
     d = export(tmp_path,
-               [("a.jpg", "/imports/x/med_still.jpg", ""), ("b.jpg", "/imports/x/43291.jpg", ""),
-                ("c.jpg", "/imports/x/med_clip.mp4", "1500"), ("local.jpg", "/Volumes/SSD/GX010001.MP4", "2000")],
+               [("a.jpg", imp / "med_still.jpg", ""), ("b.jpg", imp / "43291.jpg", ""),
+                ("c.jpg", imp / "med_clip.mp4", "1500"), ("local.jpg", "/Volumes/SSD/GX010001.MP4", "2000")],
                [img(1, "a.jpg"), img(2, "b.jpg"), img(3, "c.jpg"), img(4, "local.jpg")],
                [ann(1, 1), ann(2, 3, score=None, added_by_hand=True), ann(3, 4), ann(4, 2, score=1.7)])
-    doc, manifest, left_out = resultset.build(d, [RECORD], source="auto_label", generator=GEN,
-                                              produced_by="tester@laptop", produced_at="2026-12-14T07:00:00Z")
+    doc, manifest, left_out = build(d, records(tmp_path), produced_at="2026-12-14T07:00:00Z")
     assert left_out == ["local.jpg"]
     assert [(i["media_id"], i.get("frame_index"), i.get("time_s")) for i in doc["images"]] == [
         ("med_still", None, None), ("43291", None, None), ("med_clip", 45, 1.5)]
     assert [(a["image_id"], a["score"], a["added_by_hand"]) for a in doc["annotations"]] == [
         (1, 0.8, False), (3, 1.0, True), (2, 1.0, False)]
-    assert manifest["media_ids"] == ["43291", "med_clip", "med_still"] and manifest["review"] == "full"
+    assert manifest["media_ids"] == ["43291", "med_clip", "med_still"] and manifest["review"] == "spot_checked"
     assert manifest["classes"] == [{"id": 1, "name": "ship"}, {"id": 2, "name": "ferry"}]
     assert doc["info"]["source"] == "auto_label" and doc["info"]["org_id"] == "org_A"
     files = resultset.write(tmp_path / "out", doc)
@@ -60,31 +72,90 @@ def test_stills_and_video_frames_get_media_ids_and_frame_places(tmp_path):
         tmp_path / "out" / "annotations.coco.json"), "content_type": "application/json"}]
 
 
-def test_review_is_spot_checked_when_a_class_was_not_checked_everywhere(tmp_path):
-    d = export(tmp_path, [("a.jpg", "/i/med_still.jpg", "")], [img(1, "a.jpg", checked=(1,))], [ann(1, 1)])
-    assert resultset.build(d, [RECORD], source="model", generator={}, produced_by="t")[1]["review"] == "spot_checked"
-    assert resultset.build(d, [RECORD], source="model", generator={}, produced_by="t", review="none")[1]["review"] == "none"
+def test_the_whole_path_decides_which_media_item_a_frame_is(tmp_path):
+    """QC PR 303 finding 1: two cameras' row numbers can give the same file name in two Import folders, and a
+    local file of that name is no import at all."""
+    one = records(tmp_path, {"43291.jpg": {"media_id": "43291", "kind": "image"}}, name="one")
+    two = records(tmp_path, {"43291.jpg": {"media_id": "med_other", "kind": "image"}}, name="two")
+    (tmp_path / "mine").mkdir()
+    d = export(tmp_path, [("a.jpg", tmp_path / "one" / "43291.jpg", ""), ("b.jpg", tmp_path / "two" / "43291.jpg", ""),
+                          ("c.jpg", tmp_path / "mine" / "43291.jpg", "")],
+               [img(1, "a.jpg"), img(2, "b.jpg"), img(3, "c.jpg")], [ann(1, 1)])
+    doc, _, left_out = build(d, one + two)
+    assert [i["media_id"] for i in doc["images"]] == ["43291", "med_other"] and left_out == ["c.jpg"]
 
 
-@pytest.mark.parametrize("rows,records,words", [
-    ([("a.jpg", "/local/x.jpg", "")], [RECORD], "Import media from Nereus first"),
-    ([("a.jpg", "/i/med_clip.mp4", "9000")], [RECORD], "outside video"),
-    ([("a.jpg", "/i/med_clip.mp4", "100")], [{"org_id": "org_A", "files": {"med_clip.mp4": {"media_id": "med_clip", "kind": "video", "fps": None}}}], "frame rate and frame count"),
-    ([("a.jpg", "/i/med_still.jpg", "")], [RECORD, {"org_id": "org_B", "files": {}}], "one customer"),
-])
-def test_what_cannot_be_published_says_why(tmp_path, rows, records, words):
-    d = export(tmp_path, rows, [img(1, "a.jpg")], [ann(1, 1)])
+def test_review_is_never_guessed_upward_and_the_generator_must_be_filled(tmp_path):
+    d = export(tmp_path, [("a.jpg", tmp_path / "imp" / "med_still.jpg", "")], [img(1, "a.jpg")], [ann(1, 1)])
+    recs = records(tmp_path)
+    assert build(d, recs, review="full")[1]["review"] == "full"          # only because the caller said so
+    model = {"id": "d-003", "architecture": "yolox-nano", "quantized": False}
+    assert build(d, recs, source="model", generator=model, model_version="d-003 2026-12-10")[1]["source"] == "model"
+    for kw, words in [({"generator": {}}, "missing: owl, sam, rules"),
+                      ({"generator": {"owl": "owlv2", "sam": "", "rules": "v2"}}, "missing: sam"),
+                      ({"source": "model", "generator": model}, "needs model_version"),
+                      ({"source": "edge", "generator": model, "model_version": "d-003"}, "device_type, device_id, firmware"),
+                      ({"review": "checked"}, "review must be"), ({"source": "owl"}, "source must be"),
+                      ({"produced_by": " "}, "produced_by")]:
+        with pytest.raises(resultset.ResultSetError) as e:
+            build(d, recs, **kw)
+        assert words in str(e.value), kw
+    unreviewed = {**resultset.from_export(d), "reviewed": False}
     with pytest.raises(resultset.ResultSetError) as e:
-        resultset.build(d, records, source="auto_label", generator=GEN, produced_by="t")
-    assert words in str(e.value)
+        resultset.build(unreviewed, recs, source="auto_label", review="spot_checked", generator=GEN, produced_by="t")
+    assert "nobody accepted" in str(e.value)
+    assert resultset.build(unreviewed, recs, source="auto_label", review="none", generator=GEN,
+                           produced_by="t")[1]["review"] == "none"
 
 
-def test_a_missing_export_and_a_wrong_source_are_refused(tmp_path):
+def test_what_cannot_be_published_says_why(tmp_path):
+    imp = tmp_path / "imp"
+    cases = [
+        ([("a.jpg", "/local/x.jpg", "")], FILES, "Import media from Nereus first"),
+        ([("a.jpg", imp / "med_clip.mp4", "9000")], FILES, "outside video"),
+        ([("a.jpg", imp / "med_clip.mp4", "")], FILES, "has no time"),
+        ([("a.jpg", imp / "med_clip.mp4", "100")], {"med_clip.mp4": {"media_id": "med_clip", "kind": "video", "fps": None}},
+         "frame rate and frame count")]
+    for n, (rows, files, words) in enumerate(cases):
+        sub = tmp_path / f"case{n}"
+        sub.mkdir()
+        d = export(sub, rows, [img(1, "a.jpg")], [ann(1, 1)])
+        with pytest.raises(resultset.ResultSetError) as e:
+            build(d, records(tmp_path, files))
+        assert words in str(e.value)
+    d = export(tmp_path, [("a.jpg", imp / "med_still.jpg", "")], [img(1, "a.jpg")], [ann(1, 1)])
     with pytest.raises(resultset.ResultSetError) as e:
-        resultset.build(tmp_path / "export", [RECORD], source="auto_label", generator=GEN, produced_by="t")
+        build(d, records(tmp_path) + records(tmp_path, {}, org="org_B", name="other"))
+    assert "one customer" in str(e.value)
+
+
+def test_damaged_files_are_refused_with_what_to_do_never_a_bare_error(tmp_path):
+    """QC PR 303 finding 6."""
+    with pytest.raises(resultset.ResultSetError) as e:
+        resultset.from_export(tmp_path / "export")
     assert "Create the dataset first" in str(e.value)
+    recs = records(tmp_path)
+    src = [("a.jpg", tmp_path / "imp" / "med_still.jpg", "")]
+    for n, (images, annotations) in enumerate([
+            ([{"id": 1, "file_name": "a.jpg"}], [ann(1, 1)]),                     # no size
+            ([img(1, "a.jpg")], [{"id": 1, "image_id": 1}]),                       # no class or box
+            ([img(1, "a.jpg")], [ann(1, 1, category_id=9)]),                       # a class the export does not list
+            ([img(1, "a.jpg")], [ann(1, 1, score="high")])]):
+        sub = tmp_path / f"bad{n}"
+        sub.mkdir()
+        with pytest.raises(resultset.ResultSetError) as e:
+            build(export(sub, src, images, annotations), recs)
+        assert "Create the dataset again" in str(e.value)
+    sub = tmp_path / "bad_csv"
+    (sub / "export").mkdir(parents=True)
+    (sub / "export" / "frame_metrics.csv").write_text("frame,source,timestamp_ms\na.jpg,x,soon\n")
+    (sub / "export" / "detector_coco.json").write_text("{}")
     with pytest.raises(resultset.ResultSetError):
-        resultset.build(tmp_path, [RECORD], source="owl", generator=GEN, produced_by="t")
+        resultset.from_export(sub / "export")
+    (tmp_path / "imp" / "nereus_import.json").write_text("[1, 2]")
+    with pytest.raises(resultset.ResultSetError) as e:
+        resultset.load_records([tmp_path / "imp"])
+    assert "Run the import again" in str(e.value)
 
 
 def test_the_stand_in_takes_the_set_the_writer_makes(tmp_path):
@@ -92,9 +163,9 @@ def test_the_stand_in_takes_the_set_the_writer_makes(tmp_path):
     try:
         org = server.state.add_org("Bay team")
         media_id = server.state.add_media(org, b"\xff\xd8\xffjpeg", camera_id="c1")
-        record = {"org_id": org, "files": {media_id + ".jpg": {"media_id": media_id, "kind": "image"}}}
-        d = export(tmp_path, [("a.jpg", f"/i/{media_id}.jpg", "")], [img(1, "a.jpg")], [ann(1, 1)])
-        doc, manifest, _ = resultset.build(d, [record], source="auto_label", generator=GEN, produced_by="t")
+        recs = records(tmp_path, {media_id + ".jpg": {"media_id": media_id, "kind": "image"}}, org=org)
+        d = export(tmp_path, [("a.jpg", tmp_path / "imp" / f"{media_id}.jpg", "")], [img(1, "a.jpg")], [ann(1, 1)])
+        doc, manifest, _ = build(d, recs)
         files = resultset.write(tmp_path / "out", doc)
         client = Client(server.url, "k", timeout=5)
         made = client.create_result_set(org, manifest, files, idempotency_key="run-1")

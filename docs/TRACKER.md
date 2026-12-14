@@ -1198,8 +1198,9 @@ stand-in for the dashboard's data API, then against its staging.
 - [ ] bite 2b: **Import from Nereus** on Media Ingest: customer, camera, dates; a camera video is marked as the
       dashboard's small browser copy (about 480 x 270) and is not imported by default (QC PR 301); runs 2a as a job, then the ordinary
       add-from-folder for stills and videos; self-test in the browser with the stand-in (needs the app's full environment)
-- [~] bite 3: `app/cloud/resultset.py` (D170), from the project's export and Import's records; tested on a
-      hand-made export only, a real project's export is checked with bite 4 on the Mac. Result set writer: manifest and `annotations.coco.json` (media_id, score; frame_index, time_s and
+- [~] bite 3: `app/cloud/resultset.py` and `app/export/rawlabels.py` (D170): reviewed labels from the project's
+      export, unreviewed OWL and SAM labels straight from the project, matched to media by Import's records; tested on
+      synthetic projects only, a real project is checked with bite 4 on the Mac. Result set writer: manifest and `annotations.coco.json` (media_id, score; frame_index, time_s and
       track_id for video) from a labeled project (D162)
 - [ ] bite 4: **Publish** for a labeled project (a camera item's position comes from its camera's row of call 2): create the result set, upload over signed links, complete; a
       published set is never overwritten (D162)
