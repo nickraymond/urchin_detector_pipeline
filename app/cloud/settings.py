@@ -26,6 +26,7 @@ OWNER_MODES = os.name != "nt"      # Windows has no owner / group / other bits: 
 class Cloud:
     dashboard_url: str | None = None
     staff_key_file: Path | None = None
+    auto_convert: bool = True      # D174: convert waiting uploads while the app is open
     problems: list[str] = field(default_factory=list)
 
     @property
@@ -70,6 +71,10 @@ def parse(raw) -> Cloud:
                               "the staff API key on one line.")
     else:
         cloud.staff_key_file = Path(key_file).expanduser()
+    if not isinstance(raw.get("auto_convert", True), bool):
+        cloud.problems.append("[cloud] auto_convert must be true or false.")
+    else:
+        cloud.auto_convert = raw.get("auto_convert", True)
     return cloud
 
 

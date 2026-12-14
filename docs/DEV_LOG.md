@@ -25,6 +25,15 @@ merged as `e0dd9b8` after QC PASS on `c96f2df`.
 **Broke/surprised us:** nothing.
 **Next:** SI: bring the client, stand-in and request doc in line with the dashboard team's conversion calls.
 
+## 2026-12-14 — Sprint SI — bite 2e: waiting uploads convert as jobs
+**Branch:** claude/project-thread-kcwm36.
+**Done:** `app/stages/nereus_convert_worker.py` (job + once-a-minute poller, D174), the waiting list on Media Ingest,
+3 tests. Self-test in headless Chromium against the stand-in with two 20-second test-pattern uploads: the page listed
+both, the job panel ended "web copy ready, 1280 x 720, 600 frames"; no console errors. PR 306 (bite 2b) merged as
+`b555143`.
+**Broke/surprised us:** nothing.
+**Next:** the Publish page (4b).
+
 ## 2026-12-14 — Sprint SI — bite 2b: Import from Nereus on Media Ingest
 **Branch:** claude/project-thread-kcwm36.
 **Done:** the Import section, its job and 3 page tests (D173). Self-test in headless Chromium against the stand-in:
