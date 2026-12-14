@@ -571,9 +571,9 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         in a second request (`nereus_form`)."""
         view = {"configured": cfg.cloud.configured, "error": NEREUS_ERRORS.get(error, ""), "org": org,
                 "job": job_view(jobctl(cfg).latest("nereus_import", str(info["folder"]))),
-                "waiting": [], "convert_error": "", "convert_job": job_view(jobctl(cfg).latest("nereus_convert"))}
+                "waiting": [], "convert_error": "", "convert_held": "", "convert_job": job_view(jobctl(cfg).latest("nereus_convert"))}
         if poller := pollers.get(str(cfg.data_dir)):    # SI bite 2e: what the last round saw; no call from here
-            view.update(waiting=poller.waiting, convert_error=poller.error)
+            view.update(waiting=poller.waiting, convert_error=poller.error, convert_held=poller.held)
         return view
 
     def nereus_lists(cfg, org: str) -> dict:

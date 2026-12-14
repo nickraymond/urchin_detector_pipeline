@@ -62,3 +62,6 @@ data_dir = "/Volumes/Nick_R_SSD/NereusData/urchin_detector_pipeline"
 # [cloud]
 # dashboard_url = "https://<the dashboard's host>"
 # staff_key_file = "~/.nereus/staff_key"
+# auto_convert = true    # false: uploaded videos are listed but never converted by this Mac. To hold conversions
+#                         # for a while without restarting (a long run outside the app), create the empty file
+#                         # <data_dir>/nereus_convert/PAUSE and delete it afterwards.

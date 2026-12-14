@@ -1,12 +1,14 @@
 """Build 4, SI bite 2e: uploads waiting for their web copy, converted as jobs while the app is open (D174). Against
 the stand-in dashboard, on ffmpeg's test pattern; nothing leaves 127.0.0.1."""
 
+import dataclasses
 import json
 
 import pytest
 
 from app import config
 from app.cloud.standin import StandIn
+from app.stages import nereus_convert_worker
 from tests.test_app_skeleton import client_for
 from tests.test_clips import wait_for
 from tests.test_cloud_convert import clip
@@ -76,3 +78,28 @@ def test_a_video_that_fails_is_not_tried_again_at_once_and_a_dead_dashboard_is_s
     assert poller.tick()
     server.state.key = "another-key"
     assert poller.tick() is None and "staff key" in poller.error
+
+
+def test_a_pause_file_or_the_switch_holds_conversions_and_the_page_says_why(setup):
+    client, server, org, poller, cfg, tmp = setup
+    media_id = server.state.add_upload(org, clip(tmp / "in.mov"))
+    pause = nereus_convert_worker.pause_file(cfg.data_dir)
+    pause.parent.mkdir(parents=True, exist_ok=True)
+    pause.touch()                                                              # a run outside the app has the Mac
+    assert poller.tick() is None and [w["media_id"] for w in poller.waiting] == [media_id]
+    page = client.get("/p/p/ingest").text
+    assert "Conversion is held while" in page and "PAUSE" in page
+    pause.unlink()
+    poller.cloud = dataclasses.replace(poller.cloud, auto_convert=False)
+    assert poller.tick() is None and "auto_convert = false" in client.get("/p/p/ingest").text
+    assert not [j for j in client.app.state.jobctl(cfg).list() if j["kind"] == "nereus_convert"]
+    poller.cloud = dataclasses.replace(poller.cloud, auto_convert=True)
+    assert poller.tick()
+
+
+def test_auto_convert_is_read_from_the_settings_file():
+    from app.cloud import settings
+    base = {"dashboard_url": "https://example.org", "staff_key_file": "~/k"}
+    assert settings.parse(base).auto_convert is True
+    assert settings.parse({**base, "auto_convert": False}).auto_convert is False
+    assert "auto_convert must be true or false" in settings.parse({**base, "auto_convert": "no"}).problems[0]

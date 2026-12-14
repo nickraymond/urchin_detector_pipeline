@@ -80,6 +80,7 @@ in two folders count as one video.</p>
 {% if nereus.waiting or nereus.convert_job %}
 <h2 id="uploads">Uploaded videos waiting for conversion ({{ nereus.waiting | length }})</h2>
 {% if nereus.convert_error %}<p class="error">{{ nereus.convert_error }}</p>{% endif %}
+{% if nereus.convert_held and nereus.waiting %}<p class="hint">{{ nereus.convert_held }}</p>{% endif %}
 {% if nereus.waiting %}<ul>{% for w in nereus.waiting %}
   <li><code>{{ w.media_id }}</code>{% if w.bytes %} · {{ "%.0f" | format(w.bytes / 1000000) }} MB{% endif %}{% if w.uploaded_at %} · uploaded {{ w.uploaded_at }}{% endif %}</li>{% endfor %}
 </ul>{% endif %}

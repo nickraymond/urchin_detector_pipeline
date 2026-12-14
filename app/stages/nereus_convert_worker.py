@@ -3,7 +3,8 @@
 A person uploads a video on the Nereus dashboard; the Mac makes the web copy (D168, `app/cloud/convert.py`). The app
 asks the dashboard once a minute for waiting videos (`Poller`) and, when no other job is queued or running, queues
 one job for the oldest. One video per job: a training or labeling job queued meanwhile starts as soon as that video
-is done. The job file names the staff key file, never the key.
+is done. Runs the app cannot see are respected through a PAUSE file or the `auto_convert` switch. The job file
+names the staff key file, never the key.
 """
 
 from __future__ import annotations
@@ -19,10 +20,17 @@ from app.jobctl import worker as jw
 POLL_S = 60.0          # D168: once a minute while the app is open
 RETRY_S = 1800.0       # a video that did not end ready is not tried again for 30 minutes (one claim's length)
 BUSY = ("queued", "running", "pausing")
+PAUSE = "PAUSE"        # an empty file of this name in the work folder holds conversions (QC PR 307)
 
 
 def workdir(data_dir: Path) -> Path:
     return Path(data_dir) / "nereus_convert"
+
+
+def pause_file(data_dir: Path) -> Path:
+    """A run outside the app's queue (a detached training or labeling script) creates this file to keep the Mac,
+    and removes it when done: the same convention as the training chain's PAUSE file."""
+    return workdir(data_dir) / PAUSE
 
 
 def job_params(data_dir: Path, cloud: settings.Cloud, media_id: str) -> dict:
@@ -69,6 +77,7 @@ class Poller:
         self.every_s, self.retry_s = every_s, retry_s
         self.waiting: list[dict] = []        # what the page shows: media_id, org_id, bytes, uploaded_at
         self.error = ""
+        self.held = ""                       # why nothing is queued although videos wait; shown on the page
         self.checked = False
         self._tried: dict[str, float] = {}
         self._stop = threading.Event()
@@ -101,8 +110,13 @@ class Poller:
             return None
         self.error, self.checked = "", True
         self.waiting = [{k: r.get(k) for k in ("media_id", "org_id", "bytes", "uploaded_at")} for r in rows]
-        if any(j["state"] in BUSY for j in self.jc.list()):
-            return None                 # a job has the Mac (D168); the next round looks again
+        self.held = ""
+        if not self.cloud.auto_convert:
+            self.held = "Conversion is off: auto_convert = false in config.local.toml."
+        elif pause_file(self.data_dir).exists():
+            self.held = f"Conversion is held while {pause_file(self.data_dir)} exists."
+        if self.held or any(j["state"] in BUSY for j in self.jc.list()):
+            return None                 # something has the Mac (D168); the next round looks again
         now = time.monotonic()
         for r in rows:
             if now - self._tried.get(r["media_id"], -self.retry_s) >= self.retry_s:
