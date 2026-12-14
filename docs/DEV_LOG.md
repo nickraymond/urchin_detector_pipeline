@@ -23,7 +23,8 @@ what broke, what's next.*
 `/api/v1/ml/local` plus the dashboard's media upload tool (D165, D166).
 **Broke/surprised us:** config.example.toml forbids secrets in config.local.toml, so the key moved to its own file
 (D165). The cloud container cannot install the app's full environment; only the new tests ran there.
-**Next:** SI bite 2 (Import from Nereus on Media Ingest).
+**Also:** bite 2a, `app/cloud/fetch.py` (downloads with checks and resume), 5 tests.
+**Next:** SI bite 2b (the Import page on Media Ingest; needs a Mac session for the browser self-test).
 
 ## 2026-12-13 — Build 4 plan — Import and Publish (project thread "Plan ML service from API contract")
 **Branch:** claude/project-thread-kcwm36 (docs only).

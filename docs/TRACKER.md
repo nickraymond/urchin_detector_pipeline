@@ -1178,8 +1178,11 @@ stand-in for the dashboard's data API, then against its staging.
 - [~] bite 1: `app/cloud/client.py`: the six calls of the data API request under `/api/v1/ml/local`; the staff key in
       its own file outside the repo, named in `config.local.toml` (D165); errors with a recovery hint; a stand-in
       server for tests and for building ahead of the dashboard (`python -m app.cloud.standin`)
-- [ ] bite 2: **Import from Nereus** on Media Ingest: customer, camera, dates; stills and short video clips are
-      downloaded over signed links, size and SHA-256 checked, and land as ordinary project media; tests cover a clip
+- [~] bite 2a: `app/cloud/fetch.py`: download a customer's stills and short clips over signed links into one local
+      folder, named by media id; size, SHA-256 and first-bytes checks; a bad file is not kept; a second run resumes;
+      `nereus_import.json` records each file's media id, capture time and position (needed again at Publish)
+- [ ] bite 2b: **Import from Nereus** on Media Ingest: customer, camera, dates; runs 2a as a job, then the ordinary
+      add-from-folder for stills and videos; self-test in the browser with the stand-in (needs the app's full environment)
 - [ ] bite 3: result set writer: manifest and `annotations.coco.json` (media_id, score; frame_index, time_s and
       track_id for video) from a labeled project (D162)
 - [ ] bite 4: **Publish** for a labeled project: create the result set, upload over signed links, complete; a
