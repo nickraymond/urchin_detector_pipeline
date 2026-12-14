@@ -37,10 +37,13 @@ def test_a_set_is_prepared_sent_completed_and_never_sent_twice(server, setup):
     (rs_id, rs), = server.state.result_sets.items()
     assert done["state"] == "ready" and done["result_set_id"] == rs_id and rs["state"] == "ready"
     assert rs["files"]["annotations.coco.json"]["data"] == (folder / "annotations.coco.json").read_bytes()
+    assert rs["files"]["annotations.coco.json"]["content_type_sent"] == "application/json"
     assert rs["manifest"]["review"] == "none"
     server.stop()                                   # a ready set needs no dashboard: nothing is sent again
     assert publish.publish(client, folder)["result_set_id"] == rs_id
-    assert publish.prepare(root, doc, manifest, org) == folder          # the same labels: the same folder
+    later = {**manifest, "produced_at": "2026-12-15T09:30:00Z"}       # built again later, nothing else changed
+    assert publish.prepare(root, {**doc, "info": later}, later, org) == folder      # the same labels: the same folder
+    assert publish.prepare(root, doc, {**manifest, "review": "full"}, org) != folder
 
 
 def test_a_publish_that_stopped_carries_on_with_the_same_set(server, setup):

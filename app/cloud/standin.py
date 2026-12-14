@@ -168,6 +168,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, target, "application/octet-stream")
         if kind == "put" and method == "PUT":
             target["data"] = self._body()
+            target["content_type_sent"] = self.headers.get("Content-Type")
             self.send_response(200)
             self.send_header("ETag", '"' + hashlib.md5(target["data"]).hexdigest() + '"')
             self.send_header("Content-Length", "0")

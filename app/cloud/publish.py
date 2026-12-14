@@ -37,8 +37,12 @@ def prepare(root: Path, annotations: dict, manifest: dict, org_id: str) -> Path:
     """Write one result set under `root`, in a folder named by the content's hash. Returns that folder."""
     if not isinstance(org_id, str) or not ID.fullmatch(org_id):
         raise CloudError("bad_id", f"Customer {org_id!r} is not an id.")
-    raw = json.dumps(annotations, separators=(",", ":")).encode()
-    key = hashlib.sha256(raw).hexdigest()[:32]
+    # The name is the hash of the labels themselves, without the time the set was built: two clicks on Publish
+    # with nothing changed give one set, not two (QC PR 305).
+    same = {"images": annotations.get("images"), "annotations": annotations.get("annotations"),
+            "categories": annotations.get("categories"), "org_id": org_id,
+            "manifest": {k: v for k, v in manifest.items() if k != "produced_at"}}
+    key = hashlib.sha256(json.dumps(same, separators=(",", ":"), sort_keys=True).encode()).hexdigest()[:32]
     folder = Path(root) / key
     if (folder / STATE).exists():
         return folder                   # the same labels were prepared before: publish() finishes or reports them
@@ -49,13 +53,16 @@ def prepare(root: Path, annotations: dict, manifest: dict, org_id: str) -> Path:
     return folder
 
 
-def _put(url: str, path: Path, timeout: float = 600.0) -> None:
+def _put(url: str, path: Path, content_type: str, timeout: float = 600.0) -> None:
+    """Stream the file to its signed link, with the content type call 5 was told (a signed link may require it)."""
     if problem := fetch.link_problem(url):
         raise CloudError("bad_link", f"The dashboard gave an upload link the app will not open: {problem}")
-    req = urllib.request.Request(url, data=path.read_bytes(), method="PUT")
     try:
-        with fetch._opener.open(req, timeout=timeout):
-            pass
+        with open(path, "rb") as body:
+            req = urllib.request.Request(url, data=body, method="PUT", headers={
+                "Content-Type": content_type, "Content-Length": str(path.stat().st_size)})
+            with fetch._opener.open(req, timeout=timeout):
+                pass
     except urllib.error.HTTPError as e:
         raise CloudError("link_refused", f"The upload link for {path.name} answered {e.code}.",
                          "Links last an hour; fresh ones are asked for once.", e.code) from None
@@ -71,7 +78,9 @@ def _send(client: Client, folder: Path, state: dict, manifest: dict) -> dict:
         raise CloudError("bad_answer", "The dashboard's answer has no result_set_id.")
     if state["result_set_id"] not in (None, rs_id):
         raise CloudError("bad_answer", "The dashboard gave this set a different id than before.",
-                         "Nothing more was sent. Tell the dashboard's owner; the set on disk is unchanged.")
+                         "Nothing more was sent and the set on disk is unchanged. If the first try was long ago, "
+                         "the dashboard may have forgotten it: change nothing and tell its owner, or publish the "
+                         "project again after any change to the labels, which prepares a new set.")
     state.update(result_set_id=rs_id, state="uploading")
     _write(folder / STATE, state)       # before any upload: a stop from here on carries on with this id
     if made.get("state") == "ready":       # completed on an earlier try whose answer never arrived
@@ -81,7 +90,7 @@ def _send(client: Client, folder: Path, state: dict, manifest: dict) -> dict:
     for f in state["files"]:
         if f["name"] not in links:
             raise CloudError("bad_answer", f"The dashboard gave no upload link for {f['name']}.")
-        _put(links[f["name"]], folder / f["name"])
+        _put(links[f["name"]], folder / f["name"], f["content_type"])
     return state
 
 
