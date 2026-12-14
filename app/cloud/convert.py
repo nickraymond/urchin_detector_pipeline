@@ -100,18 +100,38 @@ def ffmpeg_version() -> str:
         return ""
 
 
-def ffmpeg_args(src: Path, dest: Path, rate: str, fps: float, audio: bool, preset: str = PRESET) -> list[str]:
+# HDR (PQ or HLG, as phones record by default) to standard video: to linear light, to BT.709 primaries, tone-mapped
+# (hable), then BT.709 limited range (D177). Needs ffmpeg built with zimg (the zscale filter).
+TONEMAP = ("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,"
+           "zscale=t=bt709:m=bt709:r=tv,format=yuv420p")
+SDR_TAGS = ("-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709")
+
+
+def can_tonemap() -> bool:
+    try:
+        r = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    names = {line.split()[1] for line in r.stdout.splitlines() if len(line.split()) > 2}
+    return {"zscale", "tonemap"} <= names
+
+
+def ffmpeg_args(src: Path, dest: Path, rate: str, fps: float, audio: bool, preset: str = PRESET,
+                hdr: bool = False) -> list[str]:
     """The agreed web copy (dashboard doc 2026-12-14): software x264 CRF 18, 8-bit 4:2:0, the original's frame
-    rate made constant, a keyframe at least every second, the index at the front, AAC when there is sound."""
+    rate made constant, a keyframe at least every second, the index at the front, AAC when there is sound.
+    `hdr`: the original is PQ or HLG and is tone-mapped to standard BT.709 first."""
     return ["ffmpeg", "-nostdin", "-v", "error", "-y", *LOCAL_ONLY, "-i", str(src), "-map", "0:v:0",
             *(["-map", "0:a:0", "-c:a", "aac", "-b:a", "128k"] if audio else ["-an"]),
-            "-vf", SCALE, "-c:v", "libx264", "-preset", preset, "-crf", "18", "-pix_fmt", "yuv420p",
-            "-color_range", "tv", "-fps_mode", "cfr", "-r", rate, "-g", str(max(1, int(fps))), "-movflags", "+faststart", str(dest)]
+            "-vf", (TONEMAP + "," if hdr else "") + SCALE, "-c:v", "libx264", "-preset", preset, "-crf", "18",
+            "-pix_fmt", "yuv420p", "-color_range", "tv", *(SDR_TAGS if hdr else ()),
+            "-fps_mode", "cfr", "-r", rate, "-g", str(max(1, int(fps))), "-movflags", "+faststart", str(dest)]
 
 
-def settings_text(rate: str, fps: float, audio: bool, preset: str = PRESET) -> str:
+def settings_text(rate: str, fps: float, audio: bool, preset: str = PRESET, hdr: bool = False) -> str:
     return (f"libx264 preset {preset} crf 18 yuv420p cfr {rate} g {max(1, int(fps))} "
-            f"tv range max {LONG}x{SHORT} faststart {'aac 128k' if audio else 'no audio'}")
+            f"tv range max {LONG}x{SHORT} faststart {'aac 128k' if audio else 'no audio'}"
+            + (" hdr tone-mapped (zscale, hable) to bt709" if hdr else ""))
 
 
 class Renewer:
@@ -178,7 +198,7 @@ def wrap_h264(src: Path, dest: Path, fps: float | None = None, timeout_s: float 
     made, how = None, ""
     for how, codec in (("copied", ["-c:v", "copy"]),
                        ("re-encoded", ["-vf", "scale=out_range=tv", "-c:v", "libx264", "-preset", "fast", "-crf", "18",
-                                       "-pix_fmt", "yuv420p", "-color_range", "tv"])):     # limited range, as D171
+                                       "-pix_fmt", "yuv420p", "-color_range", "tv", "-x264-params", "range=tv"])):   # limited range, as D171
         try:
             r = subprocess.run(["ffmpeg", "-v", "error", "-y", *LOCAL_ONLY, "-fflags", "+genpts", "-r", rate, "-f", "h264",
                                 "-i", str(src), "-an", *codec, "-movflags", "+faststart", "-f", "mp4", str(part)],
@@ -203,12 +223,14 @@ def encode(src: Path, dest: Path, source: dict, check: Callable[[], None] = lamb
            timeout_s: float | None = None) -> dict:
     """Run ffmpeg; `check` is called a few times a second and stops it by raising (a lost claim). ffmpeg is also
     stopped after `timeout_s`. Returns facts(dest) after checking it is what was asked."""
-    if source.get("color_transfer") in HDR_TRANSFERS:
-        # Checked on the Mac (bite 2e): a plain 8-bit conversion of HDR comes out washed out and off in colour.
-        # Refused before the encode until tone mapping is chosen on a real HDR clip.
-        raise ConvertError("hdr_not_supported", f"{src.name} is HDR video ({source['color_transfer']}). The app cannot "
-                           "convert HDR yet without spoiling its colours; upload a standard (SDR) version.")
-    cmd = ffmpeg_args(src, dest, source["rate"], source["fps"], source["audio"], preset)
+    hdr = source.get("color_transfer") in HDR_TRANSFERS
+    if hdr and not can_tonemap():
+        # A plain 8-bit conversion of HDR comes out washed out and off in colour (bite 2e on the Mac), so without
+        # the tone-mapping filters the video is refused rather than spoiled.
+        raise ConvertError("hdr_not_supported", f"{src.name} is HDR video ({source['color_transfer']}) and this "
+                           "Mac's ffmpeg has no zscale filter to convert it. Fix: brew reinstall ffmpeg (it "
+                           "includes zimg), or upload a standard (SDR) version.")
+    cmd = ffmpeg_args(src, dest, source["rate"], source["fps"], source["audio"], preset, hdr)
     limit = timeout_s if timeout_s is not None else max(ENCODE_MIN_S, ENCODE_PER_S * source["duration_s"])
     with tempfile.TemporaryFile(mode="w+", errors="replace") as log:    # a file, not a pipe: a pipe fills and stalls ffmpeg
         try:
@@ -237,7 +259,8 @@ def encode(src: Path, dest: Path, source: dict, check: Callable[[], None] = lamb
              f"is {made['pix_fmt']} ({made['color_range'] or 'no range tag'}), not 8-bit 4:2:0 limited range"
              if made["pix_fmt"] != "yuv420p" or made["color_range"] not in ("tv", "") else
              "is larger than 3840 x 2160" if max(made["width"], made["height"]) > LONG
-             or min(made["width"], made["height"]) > SHORT else "")
+             or min(made["width"], made["height"]) > SHORT else
+             f"is still HDR ({made['color_transfer']})" if made["color_transfer"] in HDR_TRANSFERS else "")
     if wrong:
         dest.unlink(missing_ok=True)
         raise ConvertError("bad_web_copy", f"The web copy of {src.name} {wrong}.")
@@ -346,7 +369,8 @@ def convert_one(client: Client, row: dict, workdir: Path, preset: str = PRESET, 
                 claim.check()
                 measured = {k: made[k] for k in ("width", "height", "fps", "frame_count", "duration_s")}
                 measured["converter"] = {"ffmpeg": ffmpeg_version(), "source_frame_count": source["frame_count"],
-                                         "settings": settings_text(source["rate"], source["fps"], source["audio"], preset)}
+                                         "settings": settings_text(source["rate"], source["fps"], source["audio"], preset,
+                                                                   source["color_transfer"] in HDR_TRANSFERS)}
                 client.complete_conversion(media_id, lease_id, parts, measured)
                 return {"media_id": media_id, "state": "ready", "message": note,
                         "source_frame_count": source["frame_count"], **measured}

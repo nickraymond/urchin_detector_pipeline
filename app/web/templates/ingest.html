@@ -93,7 +93,8 @@ in two folders count as one video.</p>
 <table class="videos">
   <thead><tr><th></th><th>Video</th><th>Length</th><th>Resolution</th><th>Code</th><th></th></tr></thead>
   <tbody>{% for a in added %}
-  <tr><td class="thumb"><img src="/thumbs/{{ a.path_code }}.jpg" alt="" loading="lazy"></td><td>{{ a.path }}</td>
+  <tr><td class="thumb"><img src="/thumbs/{{ a.path_code }}.jpg" alt="" loading="lazy"></td><td>{{ a.path }}{% set from_nereus = nereus_note(a.path) %}{% if from_nereus %}
+      <br><span class="hint">{{ from_nereus }}</span>{% endif %}</td>
     <td>{{ "%d:%02d" | format(a.duration_s // 60, a.duration_s % 60) }}</td>
     <td>{{ a.width }}×{{ a.height }}</td><td>{{ a.path_code }}</td>
     <td><form method="post" action="/p/{{ info.name }}/ingest/remove">

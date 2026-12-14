@@ -150,3 +150,26 @@ def test_accepted_frames_publish_as_reviewed_after_an_export(setup):
     assert wait_for(lambda: len(server.state.result_sets) == 3 and idle(), 60)     # full is never taken for auto
     assert sorted(r["manifest"]["review"] for r in server.state.result_sets.values())[1] == "none"
     assert 'class="primary"' not in client.get("/p/p/export").text.split("Publish to Nereus")[1]
+
+
+def test_a_frame_from_the_middle_of_a_camera_video_keeps_its_frame_number(setup, tmp_path):
+    from app import db
+    from tests.test_nereus_import_page import h264
+    client, server, org, ids, folder, cfg = setup
+    cam = server.state.add_media(org, h264(tmp_path), kind="video", content_type="video/h264", camera_id="cam-7",
+                                 captured_at="2026-12-03T10:00:00Z")           # 20 frames, timed at 30 a second
+    import_all(client, org)
+    conn = db.connect(folder / "state.sqlite")
+    (video,) = [r[0] for r in conn.execute("SELECT path FROM videos")]
+    assert video.endswith(f"{cam}.mp4")
+    conn.execute("INSERT INTO frames (file, video, timestamp_ms, status) VALUES ('mid.jpg', ?, 400, 'kept')", (video,))
+    conn.commit()
+    conn.close()
+    add_sam_results(folder)
+    client.post("/p/p/export/publish", data={"what": "auto"}, follow_redirects=False)
+    assert wait_for(lambda: "Published as" in client.get("/p/p/export").text, 60)
+    ((rs_id, rs),) = server.state.result_sets.items()
+    doc = json.loads(rs["files"]["annotations.coco.json"]["data"])
+    (frame,) = [i for i in doc["images"] if i["media_id"] == cam]
+    assert frame["frame_index"] == 12 and "time_s" not in frame               # 0.4 s at 30 a second; no time claimed
+    assert cam in rs["manifest"]["media_ids"]

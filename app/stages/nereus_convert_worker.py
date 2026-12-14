@@ -42,13 +42,13 @@ def main() -> None:
     job = jw.load_job()
     key, problem = settings.read_key(Path(job["staff_key_file"]))
     if problem:
-        raise RuntimeError(problem)
+        jw.fail(problem)
     client = Client(job["dashboard_url"], key)
     jw.emit("loaded", seconds=0.0)
     try:
         row = next((r for r in client.conversions() if isinstance(r, dict) and r.get("media_id") == job["media_id"]), None)
     except CloudError as e:
-        raise RuntimeError(str(e)) from None
+        jw.fail(str(e))
     if row is None:
         jw.emit("done", message=f"{job['media_id']} is no longer waiting; nothing to do")
         return
@@ -57,7 +57,7 @@ def main() -> None:
     started = time.perf_counter()
     result = convert.convert_one(client, row, folder)
     if result["state"] != "ready":
-        raise RuntimeError(f"{job['media_id']}: {result['state']}. {result['message']}")
+        jw.fail(f"{job['media_id']}: {result['state']}. {result['message']}")
     jw.emit("item", i=1, n=1, name=job["media_id"], seconds=round(time.perf_counter() - started, 2))
     jw.emit("done", message=(f"{job['media_id']}: web copy ready, {result['width']} x {result['height']}, "
                              f"{result['frame_count']} frames" + (f"; {result['message']}" if result["message"] else "")))

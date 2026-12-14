@@ -1196,7 +1196,7 @@ stand-in for the dashboard's data API, then against its staging.
       Ingest lists the waiting videos and shows the job. Self-tested in a browser against the stand-in in the cloud
       container on a test pattern; a real upload waits for staging (bite 5)
       (PR 307 merged as `13498ad` after QC PASS on `23672ea`)
-- [ ] bite 2g: HDR originals (refused today, D171): choose tone mapping on a real HDR clip, then convert them
+- [~] bite 2g: HDR originals: tone-mapped since bite 4e (D177); look at a real phone clip's web copy on the Mac
 - [ ] bite 2f: a 20 GB original: resume the download with range requests (today it starts over)
 - [x] bite 2b: **Import from Nereus** on Media Ingest (D173): customer, camera, dates; runs 2a as a job
       (`app/stages/nereus_import_worker.py`), then the ordinary add-from-folder for stills and videos (a camera video was
@@ -1223,8 +1223,15 @@ stand-in for the dashboard's data API, then against its staging.
       `parts_expire_at`, `playback_url`, a 403 for another content type). Tested on ffmpeg's test pattern only; a
       real camera stream waits for staging (bite 5)
       (PR 309 merged as `56716e1` after QC PASS on `560b534`; the Mac's ffmpeg 8.0.1 check of both paths passed)
-- [~] bite 4d (in PR): QC notes on PR 309: a wrapped stream reports the rate it was timed at; the re-encode
+- [x] bite 4d: QC notes on PR 309: a wrapped stream reports the rate it was timed at; the re-encode
       path writes limited range (D171); an uploaded raw H.264 stream is refused, not converted
+      (PR 310 merged as `62f5e8d` after QC PASS on `70c9b14`)
+- [~] bite 4e (in PR): fixes from the Mac's end-to-end test against the stand-in (2026-12-14; D177): HDR uploads
+      (HLG, PQ) are tone-mapped to a standard web copy; an expected refusal ends a job with its reason and no
+      traceback; imported videos get their thumbnail; a wrapped camera MP4's record holds its own size and SHA-256;
+      area classes go out with the auto-labels; imported media show camera and capture time on Media Ingest and
+      Videos + OWL; Import and Publish are linked on the Overview; a job that cannot pause shows no Pause button.
+      Tone mapping is checked on ffmpeg's test pattern only: a look at a real phone clip on the Mac is still owed
 - [ ] bite 5: connect to the dashboard's staging once its data API is up; real SF Bay stills
 - [ ] bite 6: Reef Check: import a held-back video's web copy (Nick uploads it with the dashboard's upload tool
       and the Mac converts it, D166, D168); RF-DETR-Seg Large as a train

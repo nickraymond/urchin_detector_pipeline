@@ -66,3 +66,17 @@ def test_unreviewed_labels_publish_as_auto_labels_with_review_none(proj):
     assert {c["name"] for c in doc["categories"]} >= {"sea star"}
     with pytest.raises(resultset.ResultSetError):                  # nobody accepted these frames
         resultset.build(labels, records, source="auto_label", review="full", generator=GEN, produced_by="t")
+
+
+def test_area_classes_are_sent_as_outlines_too(proj):
+    folder, conn, records = proj
+    results.write_frame(folder, "f1.jpg", W, H, SETTINGS, {
+        "kelp": {"unit": UNITS["kelp"], "seconds": 0.1, "dets": [det((0, 0, 40, 30), 0.6)]}})
+    labels = rawlabels.from_project(folder, conn, CLASSES)
+    assert labels["areas"] == 1
+    doc, manifest, left_out = resultset.build(labels, records, source="auto_label", review="none", generator=GEN,
+                                              produced_by="tester@laptop")
+    kelp = next(c["id"] for c in doc["categories"] if c["name"] == "kelp")
+    (area,) = [a for a in doc["annotations"] if a["category_id"] == kelp]
+    assert area["bbox"] == [0.0, 0.0, 40.0, 30.0] and area["segmentation"] and area["score"] == 0.6
+    assert {"id": kelp, "name": "kelp"} in manifest["classes"]

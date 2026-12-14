@@ -47,6 +47,14 @@ def run(main) -> None:
         sys.exit(1)
 
 
+def fail(message: str) -> None:
+    """End the job with a reason the person can act on: an expected refusal, not a crash. The page shows the
+    message; no traceback goes to the job's log (Nick's Mac test, 2026-12-14)."""
+    print(message, file=sys.stderr)
+    emit("error", message=message)
+    sys.exit(1)
+
+
 def load_job(argv: list[str] | None = None) -> dict:
     argv = sys.argv if argv is None else argv
     return json.loads(Path(argv[1]).read_text())

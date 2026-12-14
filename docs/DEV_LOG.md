@@ -25,6 +25,14 @@ merged as `e0dd9b8` after QC PASS on `c96f2df`.
 **Broke/surprised us:** nothing.
 **Next:** SI: bring the client, stand-in and request doc in line with the dashboard team's conversion calls.
 
+## 2026-12-14 — Sprint SI — bite 4e: fixes from the Mac's end-to-end test
+**Branch:** claude/project-thread-kcwm36.
+**Done:** HDR tone mapping (D177), clean job refusals, thumbnails, the MP4's own size and SHA-256, area classes in
+auto-labels, camera and time shown for imported media, Overview links, no Pause on a job that cannot pause, and a
+test with a frame from the middle of a camera video through Publish. PR 310 (bite 4d) merged as `62f5e8d`.
+**Broke/surprised us:** nothing new; all seven came from the Mac run, none from the cloud tests.
+**Next:** a look at a real phone clip's tone-mapped web copy on the Mac; bite 5 once staging takes the key.
+
 ## 2026-12-14 — Sprint SI — bite 4d: QC notes on the camera video wrap
 **Branch:** claude/project-thread-kcwm36.
 **Done:** `wrap_h264` reports the rate it timed the frames at; limited range on its re-encode path; an uploaded raw

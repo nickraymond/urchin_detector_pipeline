@@ -59,7 +59,7 @@ from app.review import state as review_state
 from app.review import tagging as review_tagging
 from app.cloud import settings as cloud_settings
 from app.cloud.client import Client as CloudClient, CloudError
-from app.stages import (clips, extract, ingest, label, nereus_convert_worker, nereus_import_worker,
+from app.stages import (clips, extract, ingest, label, nereus_convert_worker, nereus_import_worker, nereus_media,
                         nereus_publish_worker, review, review_labels)
 
 HOST = "127.0.0.1"  # never 0.0.0.0: images never leave the laptop (SPEC constraint 1)
@@ -90,6 +90,7 @@ def _job_bar(ctx) -> str:
 
 
 templates.env.globals["job_bar"] = _job_bar
+templates.env.globals["nereus_note"] = nereus_media.note     # camera and capture time of an imported file
 JOB_NAMES = {"sam": "SAM labeling", "extract": "Extraction", "playback": "Playback copy",
              "export": "Export", "sam_add": "Add a missed object",
              "freeze": "Freeze a dataset version", "train": "Training",
@@ -207,6 +208,9 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "item": ("frame" if job["kind"] in ("sam", "extract", "export", "freeze")
                          else "epoch" if job["kind"] == "train"
                          else "window" if job["kind"] == "screen" else "item"),
+                # False for a kind that cannot pause (a conversion): the Pause button is not shown for it
+                "pausable": next((jc.kinds[job["kind"]].pausable for jc in controls.values() if job["kind"] in jc.kinds),
+                                 True),
                 "guard_paused": guard,   # D36c: resumes by itself at twice the limit
                 "guard_resume_gb": f"{2 * float((job.get('limits') or {}).get('memory_guard_gb') or 0):g}",
                 "percent": round(100 * job["done"] / total, 1) if total else 0.0,
@@ -526,7 +530,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "cfg": cfg, "info": info, "stages": stages_with_labels(info, conn), "o": overview(cfg, info, conn),
                 "class_names": [c["name"] for c in (review_classes(info) or [])],
                 "classes_saved": classes.file_path(info["folder"]).is_file(),
-                "waiting": waiting_jobs(cfg, info["name"]),
+                "waiting": waiting_jobs(cfg, info["name"]), "nereus": cfg.cloud.configured,
                 # bite 6b item 8: each job stage row shows its latest job, live
                 "jobs": {k: job_view(jobctl(cfg).latest(k, str(info["folder"])))
                          for k in ("sam", "extract")}}))
