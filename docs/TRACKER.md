@@ -1190,16 +1190,18 @@ stand-in for the dashboard's data API, then against its staging.
       copy with the agreed settings, measure it with ffprobe, upload in parts, complete or fail; the claim is renewed
       in the background throughout; nothing starts while a job holds the Mac (D169). Tested on ffmpeg's test pattern only
       (PR 302 merged as `3399b1a` after QC PASS on `b3ad7bd`)
-- [~] bite 2e (needs the Mac; clips run and full-range fix made 2026-12-14, D171, PR 304 merged as `67005df`; the wiring into the app is open): run 2d on a real 4K HEVC clip, a varying-frame-rate phone clip and a ten-bit HDR
-      clip against the stand-in: frame counts, time taken; **must check: how the HDR copy looks, and add tone mapping
-      here if it is washed out (QC PR 302)**; then wire `run_waiting` into the
-      app (once a minute while open, `busy` = a job is running) and show waiting videos on Media Ingest
+- [~] bite 2e (in PR for the wiring): the converter on real clips (run on the Mac 2026-12-14: full-range fix, D171, PR 304
+      merged as `67005df`); wired into the app (D174): the app asks the dashboard for waiting uploads once a minute
+      while it is open, queues one `nereus_convert` job per video when no other job is queued or running, and Media
+      Ingest lists the waiting videos and shows the job. Self-tested in a browser against the stand-in in the cloud
+      container on a test pattern; a real upload waits for staging (bite 5)
 - [ ] bite 2g: HDR originals (refused today, D171): choose tone mapping on a real HDR clip, then convert them
 - [ ] bite 2f: a 20 GB original: resume the download with range requests (today it starts over)
-- [~] bite 2b (in PR): **Import from Nereus** on Media Ingest (D173): customer, camera, dates; runs 2a as a job
+- [x] bite 2b: **Import from Nereus** on Media Ingest (D173): customer, camera, dates; runs 2a as a job
       (`app/stages/nereus_import_worker.py`), then the ordinary add-from-folder for stills and videos; a camera video
       (the dashboard's small browser copy, about 480 x 270) is left out and counted in the job's last line (QC PR 301).
       Self-tested in a browser against the stand-in in the cloud container; not yet clicked on the Mac
+      (PR 306 merged as `b555143` after QC PASS on `c259824`)
 - [x] bite 3: `app/cloud/resultset.py` and `app/export/rawlabels.py` (D170): reviewed labels from the project's
       export, unreviewed OWL and SAM labels straight from the project, matched to media by Import's records; tested on
       synthetic projects only, a real project is checked with bite 4 on the Mac. Result set writer: manifest and `annotations.coco.json` (media_id, score; frame_index, time_s and

@@ -59,7 +59,8 @@ from app.review import state as review_state
 from app.review import tagging as review_tagging
 from app.cloud import settings as cloud_settings
 from app.cloud.client import Client as CloudClient, CloudError
-from app.stages import clips, extract, ingest, label, nereus_import_worker, review, review_labels
+from app.stages import (clips, extract, ingest, label, nereus_convert_worker, nereus_import_worker, review,
+                        review_labels)
 
 HOST = "127.0.0.1"  # never 0.0.0.0: images never leave the laptop (SPEC constraint 1)
 # Host and origin rule (DESIGN D14): pages answer only to these host names, and a POST is
@@ -92,7 +93,8 @@ templates.env.globals["job_bar"] = _job_bar
 JOB_NAMES = {"sam": "SAM labeling", "extract": "Extraction", "playback": "Playback copy",
              "export": "Export", "sam_add": "Add a missed object",
              "freeze": "Freeze a dataset version", "train": "Training",
-             "screen": "OWL screen", "rescreen": "Re-screen (Suggest clips)", "nereus_import": "Import from Nereus"}
+             "screen": "OWL screen", "rescreen": "Re-screen (Suggest clips)", "nereus_import": "Import from Nereus",
+             "nereus_convert": "Convert an uploaded video"}
 AWAKE_CMD: list[str] | None = None   # tests: a fake keep-awake command (D38); None = the real one
 # A duration as the pages show it: "7 min", or "2.5 h" from 90 min on.
 templates.env.globals["minutes"] = lambda s: (
@@ -143,6 +145,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             jc.register(extract.extract_kind())
             jc.register(clips.playback_kind())
             jc.register(nereus_import_worker.import_kind())   # Build 4 (SI bite 2b): Import from Nereus
+            jc.register(nereus_convert_worker.convert_kind())  # Build 4 (SI bite 2e): one waiting upload
             jc.register(screen_job.screen_kind())     # sprint SC: Suggest clips (D100)
             jc.register(screen_job.rescreen_kind())   # sprint SC bite 4: re-score from the index (D101)
             jc.register(fit_convert.convert_kind())   # Build 2 (S6): one model x one camera
@@ -152,13 +155,23 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             jc.register(fit_setup.setup_kind())       # Build 2 (S6): the tool environments
             jc.start()
             controls[key] = jc
+            if cfg.cloud.configured:    # SI bite 2e (D174): waiting uploads, asked once a minute while the app is open
+                pollers[key] = nereus_convert_worker.Poller(jc, cfg.data_dir, cfg.cloud)
+                pollers[key].start()
         return controls[key]
+
+    pollers: dict[str, nereus_convert_worker.Poller] = {}
 
     def close_jobs() -> None:
         """Release the job module (tests that start a second app in the same process)."""
+        for poller in pollers.values():
+            poller.stop()
+        pollers.clear()
         for jc in controls.values():
             jc.close()
         controls.clear()
+
+    app.state.nereus_pollers = pollers
 
     app.state.jobctl = jobctl
     app.state.close_jobs = close_jobs
@@ -319,10 +332,11 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
     def live_panel(request: Request, name: str, kind: str, back: str = "", compact: str = ""):
         """The latest job of this kind in this project, as the pages show it."""
         if kind not in ("sam", "extract", "export", "freeze", "train", "evaluate", "screen", "rescreen",
-                        "nereus_import"):
+                        "nereus_import", "nereus_convert"):
             return PlainTextResponse(f"No job kind {kind!r}.", status_code=404)
         return with_project(request, name, lambda cfg, info, conn: live_html(
-            LIVE["panel"].render(j=job_view(jobctl(cfg).latest(kind, str(info["folder"]))),
+            LIVE["panel"].render(j=job_view(jobctl(cfg).latest(     # a conversion belongs to no project (D174)
+                kind, None if kind == "nereus_convert" else str(info["folder"]))),
                                  back=safe_back(back or f"/p/{name}"), compact=bool(compact))))
 
     @app.get("/jobs", response_class=HTMLResponse)
@@ -555,8 +569,12 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         """Import from Nereus (SI bite 2b) as the Media Ingest page shows it at once: nothing here asks the
         dashboard, so the page opens the same with the laptop offline (QC PR 306). The customers and cameras come
         in a second request (`nereus_form`)."""
-        return {"configured": cfg.cloud.configured, "error": NEREUS_ERRORS.get(error, ""), "org": org,
-                "job": job_view(jobctl(cfg).latest("nereus_import", str(info["folder"])))}
+        view = {"configured": cfg.cloud.configured, "error": NEREUS_ERRORS.get(error, ""), "org": org,
+                "job": job_view(jobctl(cfg).latest("nereus_import", str(info["folder"]))),
+                "waiting": [], "convert_error": "", "convert_job": job_view(jobctl(cfg).latest("nereus_convert"))}
+        if poller := pollers.get(str(cfg.data_dir)):    # SI bite 2e: what the last round saw; no call from here
+            view.update(waiting=poller.waiting, convert_error=poller.error)
+        return view
 
     def nereus_lists(cfg, org: str) -> dict:
         """The customers, and the chosen customer's cameras, asked from the dashboard with a short wait. The key
