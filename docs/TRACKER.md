@@ -1,7 +1,7 @@
 # TRACKER.md — Sprint Ladder & Rules
 
 *The agent entry point. Newest state lives here.*
-*Last updated: 2026-12-07 · Owner/gate: **Nick***
+*Last updated: 2026-12-13 · Owner/gate: **Nick***
 
 ---
 
@@ -1166,6 +1166,30 @@ Laptop vs device page and step through frames.
 - [ ] bite 8: Raspberry Pi Zero 2W over USB gadget mode with one-time pairing (D131); same checks
 - [ ] rig test card for each board before Nick's demo (constraint 9; the test session owns the rig)
 **Demo (Nick):** plug each board into the Pi 5 in turn and install the model from S12's demo: three green checks.
+
+### Build 4 — Import and Publish (SI)
+Spec: SPEC §Goal "Build 4" (Nick, 2026-12-13) and `docs/source/build4_data_api_request.md`. Lead calls D160–D164.
+Every page follows `docs/STYLE_GUIDE.md`. Reuse first: Media Ingest, the OWL and SAM jobs, the COCO writers
+(`app/export`), the evaluate jobs.
+
+### SI — Import and Publish  `[ ]`
+**Goal:** a customer's media comes into a project from the dashboard, and result sets go back, first against a
+stand-in for the dashboard's data API, then against its staging.
+- [ ] bite 1: `app/cloud/client.py`: the seven calls of the data API request, a staff key read from
+      `config.local.toml` (never git), errors with a recovery hint; a stand-in server for tests (D161)
+- [ ] bite 2: **Import from Nereus** on Media Ingest: customer, camera, dates; stills and short video clips are
+      downloaded over signed links, size and SHA-256 checked, and land as ordinary project media; tests cover a clip
+- [ ] bite 3: result set writer: manifest and `annotations.coco.json` (media_id, score; frame_index, time_s and
+      track_id for video) from a labeled project (D162)
+- [ ] bite 4: **Publish** for a labeled project: create the result set, upload over signed links, complete; a
+      published set is never overwritten (D162)
+- [ ] bite 5: connect to the dashboard's staging once its data API is up; real SF Bay stills
+- [ ] bite 6: Reef Check: upload a held-back video as a media item (time stamp, GPS); RF-DETR-Seg Large as a train
+      kind with resume; a short tracking test on every frame of one video, then per-frame result sets (D163)
+- [ ] bite 7: SF Bay ships, once the deployment has about 200 clips: train the YOLOX detector, run it over a stored
+      time span, publish the detections (D164)
+**Demo (Nick):** import SF Bay stills and one short clip, run OWL and SAM with his classes, publish, and see the
+result set arrive (stand-in first; the dashboard once bite 5 lands).
 
 ---
 

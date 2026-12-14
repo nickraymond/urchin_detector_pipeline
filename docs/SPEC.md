@@ -2,7 +2,7 @@
 
 *What Nick wants. Stable reference — agents skim this. Changes to the goal, scope or hard constraints
 need Nick's approval and his own merge; recording his answers and verified facts does not (CLAUDE.md, rule 3).*
-*Last updated: 2026-12-07*
+*Last updated: 2026-12-13*
 
 ## Goal
 
@@ -40,6 +40,26 @@ Done when Nick can, in the browser, train both model types on one dataset versio
 boards through the station, and see the green check for each.
 Later, not in this MVP: large models (RF-DETR-Seg), a live video viewer, the large model as a label source,
 over-the-air updates, on-device field logging, settings screens.
+
+**Build 4: Import and Publish (Nick, 2026-12-13; project thread "Plan ML service from API contract"; plan: the doc
+"ML service plan for the Nereus job API contract v1"; request to the dashboard project: `docs/source/build4_data_api_request.md`).**
+The app keeps running only on Nick's laptop. It gains two links to his cloud, both through his Nereus dashboard service:
+- **Import:** pick a customer, a camera and dates; that customer's stills and short video clips land in an ordinary
+  project, so every existing page and job works on them unchanged.
+- **Publish:** upload a **result set** to Nick's R2 storage and register it with the dashboard: OWL and SAM auto-labels,
+  a trained model's detections, or per-frame boxes, masks and track ids for a video. Each result set is a COCO JSON file
+  plus a manifest (source, generator, model version, classes, dates, who ran it, review state) and is never overwritten,
+  so several result sets can cover the same images and the dashboard can let a user pick the source and the model version.
+Nick sets the classes on the laptop for each run; the dashboard has no class controls. Files move only on signed links
+the dashboard issues; the laptop holds no storage keys. Demos, in order: SF Bay stills imported and shown in the
+dashboard with OWL and SAM boxes, masks, class names and scores; a held-back Reef Check video shown in that customer's
+dashboard account as a media item (time stamp, GPS position, estimated from the site when the file has none) with
+layers the dashboard draws from a result set of an RF-DETR-Seg Large model trained in the app; SF Bay ship detections
+from a YOLOX detector once that deployment has about 200 clips to train on.
+Done when Nick can, in the browser, import SF Bay stills and a short clip, label them, publish the labels, and see the
+dashboard receive them.
+Later, not in this build: a hosted job service with a job list and approvals and a remote GPU (the dashboard project's
+"Nereus ML job API contract v1" is kept for that), live alerts, an overnight batch runner for a day's images.
 
 ## Background
 
@@ -99,9 +119,12 @@ over-the-air updates, on-device field logging, settings screens.
 
 ## Safety / hard constraints (non-negotiable)
 
-1. **Images never leave the laptop.** No cloud APIs and no uploads. Exceptions: Claude
-   coding sessions may view frames (Nick, 2026-11-24); Build 2's bench test may send test frames
-   to Nick's own bench units, over USB, the home network or Tailscale (Nick, 2026-11-26).
+1. **Images stay on the laptop and on Nick's own services.** No third-party cloud APIs and no uploads to anyone
+   else's service. Exceptions: Claude coding sessions may view frames (Nick, 2026-11-24); Build 2's bench test may send
+   test frames to Nick's own bench units, over USB, the home network or Tailscale (Nick, 2026-11-26); Build 4 (Nick,
+   2026-12-13): the app may download a customer's media from, and upload media and results to, Nick's own Nereus
+   dashboard service and his own R2 storage, only over signed links that service issues, with no storage keys on the
+   laptop. Reef Check's videos may be stored there (Nick, 2026-12-13). A cloud GPU stays out until Nick approves one.
 2. **No tokens or secrets in git.** Hugging Face access only through `hf auth login`; the
    app never stores the token.
 3. **Videos, frames, datasets and model weights stay out of git**, in the data folder named
@@ -143,7 +166,8 @@ See TRACKER.md — every sprint ends with a live demo Nick can run.
 - Cloud training; automatic search over model settings; pre-labeling new frames with a trained model.
 - Hand-editing mask outlines; colour correction of frames.
 - Panoptic export; tracking individual animals; kelp growth rates in cm/day.
-- Multi-user, cloud, login.
+- Multi-user, login, and anything hosted: those live in the Nereus dashboard project. Build 4 (2026-12-13) only
+  imports from and publishes to it. Track ids inside one video are in Build 4, for the replay layers.
 
 ## Open questions (flag, don't guess)
 
