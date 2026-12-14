@@ -17,7 +17,8 @@
    1. **Plan** — at the top of the draft PR; QE checks it against SPEC / TRACKER / DESIGN.
    2. **Code + unit tests.**
    3. **Self-test** — the builder runs the bite in the browser and writes in the PR what it saw.
-   4. **PR to QE** — the planning lead merges on QE PASS.
+   4. **PR to QC** — it merges as soon as QC passes its exact head (CLAUDE.md, "How this team works" 3;
+      Nick, 2026-12-13). Nick does not read or merge PRs.
 4. **Feature branch for all new work** — `sprint/<n>-<name>`, PR to `main`. Never
    commit to main.
 5. **Every sprint ends with one test build Nick runs** — the sprint's Demo
