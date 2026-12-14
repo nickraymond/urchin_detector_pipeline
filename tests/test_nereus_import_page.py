@@ -1,0 +1,144 @@
+"""Build 4, SI bite 2b: Import from Nereus on the Media Ingest page, against the stand-in dashboard. The stills are
+tiny synthetic images; nothing leaves 127.0.0.1."""
+
+import io
+import json
+import sqlite3
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+from app.cloud.standin import StandIn
+from app.stages import nereus_import_worker
+from tests.test_app_skeleton import client_for
+from tests.test_clips import wait_for
+
+KEY = "nrk_test_key_123"
+
+
+def jpeg(colour):
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 48), colour).save(buf, "JPEG")
+    return buf.getvalue()
+
+
+@pytest.fixture
+def setup(tmp_path):
+    server = StandIn(KEY).start()
+    st = server.state
+    org = st.add_org("Bay team")
+    st.add_org("Reef Check")
+    st.add_camera(org, "cam-7", "Pier camera")
+    ids = [st.add_media(org, jpeg((200, 30, 30)), camera_id="cam-7", captured_at="2026-12-01T10:00:00Z"),
+           st.add_media(org, jpeg((30, 200, 30)), camera_id="cam-7", captured_at="2026-12-02T10:00:00Z"),
+           st.add_media(org, jpeg((30, 30, 200)), camera_id="cam-7", captured_at="2026-12-09T10:00:00Z"),
+           st.add_media(org, b"\x00\x00\x00\x18ftypmp42" + b"v" * 40, kind="video", content_type="video/mp4",
+                        camera_id="cam-7", captured_at="2026-12-02T11:00:00Z")]      # a camera's small browser copy
+    data = tmp_path / "data"
+    data.mkdir()
+    key_file = tmp_path / "staff_key"
+    key_file.write_text(KEY + "\n")
+    key_file.chmod(0o600)
+    cfg = tmp_path / "config.local.toml"
+    cfg.write_text(f'video_roots = {json.dumps([str(tmp_path)])}\ndata_dir = "{data}"\n'
+                   f'[cloud]\ndashboard_url = "{server.url}"\nstaff_key_file = "{key_file}"\n')
+    client = client_for(cfg)
+    client.post("/projects", data={"name": "p"})
+    yield client, server, org, ids, data
+    server.stop()
+
+
+def test_pick_a_customer_import_a_span_and_the_stills_are_in_the_project(setup):
+    client, server, org, ids, data = setup
+    page = client.get("/p/p/ingest").text
+    assert "Import from Nereus" in page and "/p/p/ingest/nereus?" in page
+    assert "Bay team" not in page and KEY not in page             # the page itself never asks the dashboard
+    form = client.get("/p/p/ingest/nereus").text
+    assert "Bay team" in form and "Reef Check" in form and KEY not in form
+    assert "Pier camera" not in form                              # no camera list before a customer is chosen
+    form = client.get(f"/p/p/ingest/nereus?org={org}").text
+    assert "Pier camera" in form and 'name="date_from"' in form and 'class="est"' in form and KEY not in form
+    r = client.post("/p/p/ingest/nereus", data={"org": org, "camera": "cam-7", "date_from": "2026-12-01",
+                                                 "date_to": "2026-12-02"}, follow_redirects=False)
+    assert r.status_code == 303 and "nereus_error" not in r.headers["location"]
+    assert wait_for(lambda: "imported"  in client.get(f"/p/p/ingest?org={org}").text, 60)
+    page = client.get(f"/p/p/ingest?org={org}").text
+    assert "2 new still images and 0 new videos imported" in page and "1 camera video left out" in page
+    folder = nereus_import_worker.import_dir(data, org)
+    assert sorted(p.name for p in folder.iterdir()) == sorted([f"{ids[0]}.jpg", f"{ids[1]}.jpg", "nereus_import.json"])
+    conn = sqlite3.connect(data / "projects" / "p" / "state.sqlite")
+    rows = conn.execute("SELECT video FROM frames WHERE status = 'kept' ORDER BY video").fetchall()
+    conn.close()
+    assert [r[0] for r in rows] == sorted(str(folder / f"{i}.jpg") for i in ids[:2])    # the source Publish matches on
+    job = json.loads(next((data / "jobs").rglob("*.json")).read_text()) if list((data / "jobs").rglob("*.json")) else {}
+    assert KEY not in json.dumps(job)
+    assert "Import from Nereus" in client.get("/jobs").text
+
+
+def test_a_second_import_adds_only_what_it_asked_for_and_the_page_opens_with_the_dashboard_down(setup):
+    client, server, org, ids, data = setup
+    client.post("/projects", data={"name": "q"})
+
+    def run(project, day):
+        r = client.post(f"/p/{project}/ingest/nereus", data={"org": org, "date_from": day, "date_to": day},
+                        follow_redirects=False)
+        assert "nereus_error" not in r.headers["location"]
+        assert wait_for(lambda: "imported" in client.get(f"/p/{project}/ingest").text, 60)
+
+    def sources(project):
+        conn = sqlite3.connect(data / "projects" / project / "state.sqlite")
+        rows = conn.execute("SELECT video FROM frames WHERE status = 'kept' ORDER BY video").fetchall()
+        conn.close()
+        return [Path(r[0]).name for r in rows]
+
+    run("p", "2026-12-01")
+    run("q", "2026-12-09")                                         # same customer folder, another day
+    assert sources("p") == [f"{ids[0]}.jpg"] and sources("q") == [f"{ids[2]}.jpg"]
+    run("q", "2026-12-01")                                         # already in the folder: added, not fetched again
+    assert sources("q") == sorted([f"{ids[0]}.jpg", f"{ids[2]}.jpg"])
+    server.stop()
+    page = client.get("/p/q/ingest")
+    assert page.status_code == 200 and "Import from Nereus" in page.text
+    assert "No answer from the dashboard" in client.get("/p/q/ingest/nereus").text
+
+
+def test_refusals_are_said_on_the_page(setup):
+    client, server, org, ids, data = setup
+
+    def refused(code, **form):
+        r = client.post("/p/p/ingest/nereus", data=form, follow_redirects=False)
+        assert f"nereus_error={code}" in r.headers["location"]
+        return client.get(r.headers["location"].split("#")[0]).text
+
+    assert "Choose a customer first." in refused("no_customer", org="", camera="")
+    assert "From must be a date" in refused("date_from", org=org, date_from="last week")
+    assert "To is earlier than From." in refused("date_order", org=org, date_from="2026-12-05", date_to="2026-12-01")
+    assert "<script>" not in client.get("/p/p/ingest?nereus_error=<script>x</script>").text.split("Import from Nereus")[1].split("data-load")[0]
+    server.state.key = "another-key"                               # the dashboard no longer takes this key
+    form = client.get("/p/p/ingest/nereus").text
+    assert "staff key" in form and KEY not in form
+
+
+def test_one_import_per_customer_across_projects(setup):
+    client, server, org, ids, data = setup
+    client.post("/projects", data={"name": "q"})
+    jc = client.app.state.jobctl(__import__("app.config", fromlist=["load"]).load(data.parent / "config.local.toml"))
+    jc.runner.stop(join_s=5)                                       # jobs stay queued
+    r = client.post("/p/p/ingest/nereus", data={"org": org}, follow_redirects=False)
+    assert "nereus_error" not in r.headers["location"]
+    r = client.post("/p/q/ingest/nereus", data={"org": org}, follow_redirects=False)
+    assert "nereus_error=busy" in r.headers["location"]
+
+
+def test_a_project_without_cloud_settings_says_not_connected(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    cfg = tmp_path / "config.local.toml"
+    cfg.write_text(f'video_roots = {json.dumps([str(tmp_path)])}\ndata_dir = "{data}"\n')
+    client = client_for(cfg)
+    client.post("/projects", data={"name": "p"})
+    page = client.get("/p/p/ingest").text
+    assert "Import from Nereus" in page and "Not connected" in page
+    r = client.post("/p/p/ingest/nereus", data={"org": "org_x"}, follow_redirects=False)
+    assert "nereus_error=not_connected" in r.headers["location"]
