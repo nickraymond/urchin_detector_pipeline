@@ -1175,7 +1175,7 @@ Every page follows `docs/STYLE_GUIDE.md`. Reuse first: Media Ingest, the OWL and
 ### SI — Import and Publish  `[ ]`
 **Goal:** a customer's media comes into a project from the dashboard, and result sets go back, first against a
 stand-in for the dashboard's data API, then against its staging.
-- [ ] bite 1: `app/cloud/client.py`: the seven calls of the data API request, a staff key read from
+- [ ] bite 1: `app/cloud/client.py`: the seven calls of the data API request under `/api/v1/ml/local`, a staff key read from
       `config.local.toml` (never git), errors with a recovery hint; a stand-in server for tests (D161)
 - [ ] bite 2: **Import from Nereus** on Media Ingest: customer, camera, dates; stills and short video clips are
       downloaded over signed links, size and SHA-256 checked, and land as ordinary project media; tests cover a clip

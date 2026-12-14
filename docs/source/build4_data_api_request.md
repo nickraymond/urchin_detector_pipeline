@@ -12,7 +12,7 @@ app is the caller.
 
 ## The calls
 
-Base path assumed: `/api/v1/ml` (the dashboard project picks it). Each call needs a staff API key sent as
+Base path: `/api/v1/ml/local` (Nick, 2026-12-13). `/api/v1/ml` itself stays free for the later remote version. Each call needs a staff API key sent as
 `Authorization: Bearer`. Reads need the `data:read` scope, writes need `ml:write`.
 
 | # | Method and path | Request | Answer |
@@ -63,7 +63,7 @@ Boxes are `[x, y, width, height]` in pixels of the original image. Masks are COC
 
 ## Open points for the dashboard project
 
-- The base path, and whether a staff API key with these scopes already exists.
+- Whether a staff API key with these scopes already exists.
 - Whether `sha256` and `captured_at` are known for camera media (if `sha256` is not stored it may be null
   and the laptop checks size only).
 - Whether 4K HEVC source video plays in the dashboard's player, or a web-playable copy is needed.
