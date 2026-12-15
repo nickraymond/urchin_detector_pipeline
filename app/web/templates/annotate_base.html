@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{# Annotate (sprint AN, D182): the title, the five-step strip, the step, the grey next-step button. Copied from Nick's
+   approved mockup of 2026-12-15: nothing on these pages that the mockup does not show. #}
+{% block title %}Annotate · {{ info.name }}{% endblock %}
+{% block crumb %}<span class="crumb">{{ info.name }} / Annotate</span>{% endblock %}
+{% block footer %}{% endblock %}
+{% block content %}
+<div class="an">
+<h1>Annotate</h1>
+<p class="sub">{{ sub }}</p>
+<nav class="an-steps" aria-label="Annotate steps">{% for s in steps %}
+<a href="{{ s.href }}" class="{% if s.on %}on{% elif s.done %}done{% endif %}"{% if s.on %} aria-current="step"{% endif %}><span class="n">{% if s.done %}<span class="ok">✓ {{ s.n }}</span>{% else %}{{ s.n }}{% endif %}</span><span class="t">{{ s.title }}</span><span class="est">{{ s.line }}</span></a>{% endfor %}
+</nav>
+{% block step %}{% endblock %}
+{% if next %}<div class="an-next"><div><a class="button" href="{{ next.href }}">{{ next.title }} →</a></div></div>{% endif %}
+</div>
+{% endblock %}

@@ -17,6 +17,15 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-15 — Sprint AN — bites 1-2: Annotate, Add media and Review (D182)
+**Branch:** claude/project-thread-e0h7fq.
+**Done:** the rail of the approved mockup, the five-step strip, Add media (Nereus entries + Import, local files and
+folders + Slice), Review (folds per source, filter, Columns picker, leave out / keep, full screen). New job kind `slice`.
+`tools/annotate_demo.py` builds a review copy with made-up media against the stand-in.
+**Broke/surprised us:** the Extract job's plan would move an earlier video's stills to unplanned, hence `slice`.
+Page tests that looked for the old rail links now look on Advanced.
+**Next:** bite 3, Label (OWL on stills).
+
 ## 2026-12-15 — Sprint SI — bite 5d: nothing about Nick goes to the dashboard (D180)
 **Branch:** claude/project-thread-iknw3v-produced-by.
 **Done:** `produced_by` is "Nereus labeling machine"; a failed conversion's message is sent without local folder

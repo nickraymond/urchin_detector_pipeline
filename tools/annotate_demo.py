@@ -1,0 +1,119 @@
+"""A review copy of the Annotate page with made-up media in every state (sprint AN, for the UI review against Nick's
+mockup). Nothing here is real footage and nothing leaves 127.0.0.1: a stand-in dashboard serves synthetic stills.
+
+    uv run python tools/annotate_demo.py /tmp/an_demo [--port 8000]
+
+Then open http://127.0.0.1:8000/p/reefcheck_r2/annotate/media . Stops with Ctrl-C. Needs ffmpeg on PATH.
+"""
+
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import random
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+import httpx
+import uvicorn
+from PIL import Image, ImageDraw, ImageFilter
+
+from app.cloud.standin import StandIn
+from app.web import server
+
+KEY = "nrk_demo_key"
+
+
+def still(seed: int, size=(640, 360)) -> bytes:
+    """A made-up seafloor: blue-green water, grey rocks, a few dark purple urchins."""
+    rnd = random.Random(seed)
+    im = Image.new("RGB", size, (53, 81, 79))
+    d = ImageDraw.Draw(im)
+    w, h = size
+    for _ in range(6):
+        x, y = rnd.randint(0, w), rnd.randint(h // 3, h)
+        g = rnd.randint(70, 110)
+        d.ellipse([x - 120, y - 40, x + 120, y + 40], fill=(g, g + 12, g))
+    for _ in range(rnd.randint(2, 7)):
+        x, y, r = rnd.randint(30, w - 30), rnd.randint(h // 2, h - 20), rnd.randint(8, 18)
+        d.ellipse([x - r, y - r, x + r, y + r], fill=(58, 36, 64))
+    im = im.filter(ImageFilter.GaussianBlur(1))
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=85)
+    return buf.getvalue()
+
+
+def video(path: Path, seconds: int, source: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"{source}=size=640x360:rate=10",
+                    "-t", str(seconds), "-pix_fmt", "yuv420p", str(path)], check=True)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("folder", type=Path)
+    ap.add_argument("--port", type=int, default=8000)
+    a = ap.parse_args()
+    root = a.folder.resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    data, media = root / "data", root / "media"
+    data.mkdir(exist_ok=True)
+
+    dash = StandIn(KEY).start()
+    st = dash.state
+    org = st.add_org("nereus-vision")
+    st.add_org("NOAA-AOML")
+    for cam in ("BMCAM_000", "BMCAM_001", "BMCAM_002"):
+        st.add_camera(org, cam.lower(), cam)
+    for i in range(24):
+        cam = "bmcam_000" if i < 14 else "bmcam_002"
+        st.add_media(org, still(i), camera_id=cam, captured_at=f"2026-12-{1 + i % 12:02d}T10:{i:02d}:00Z")
+
+    video(media / "dive" / "GX010442.MP4", 20, "life")
+    video(media / "dive" / "GX010451.MP4", 30, "mandelbrot")
+    (media / "kelp_transect_04").mkdir(parents=True, exist_ok=True)
+    for i in range(8):
+        (media / "kelp_transect_04" / f"T04_{i:03d}.jpg").write_bytes(still(100 + i))
+
+    key_file = root / "staff_key"
+    key_file.write_text(KEY + "\n")
+    key_file.chmod(0o600)
+    cfg = root / "config.local.toml"
+    cfg.write_text(f'video_roots = {json.dumps([str(media)])}\ndata_dir = "{data}"\n'
+                   f'[cloud]\ndashboard_url = "{dash.url}"\nstaff_key_file = "{key_file}"\n')
+
+    app = server.create_app(cfg)
+    base = f"http://127.0.0.1:{a.port}"
+    srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=a.port, log_level="warning"))
+    threading.Thread(target=srv.run, daemon=True).start()
+    while not srv.started:
+        time.sleep(0.1)
+
+    c = httpx.Client(base_url=base, headers={"Origin": base}, timeout=60)
+    p = "/p/reefcheck_r2/annotate/media"
+    if not (data / "projects" / "reefcheck_r2").is_dir():
+        c.post("/projects", data={"name": "reefcheck_r2", "set_name": "Reef Check simplified"})
+        c.post(p + "/nereus/add", data={"org": org, "camera": "bmcam_000", "date_from": "2026-12-01",
+                                        "date_to": "2026-12-14"})
+        c.post(p + "/nereus/import")
+        c.post(p + "/nereus/add", data={"org": org, "camera": "bmcam_002", "date_from": "2026-12-10",
+                                        "date_to": "2026-12-12"})
+        c.post(p + "/local/add", data={"path": str(media / "dive")})
+        c.post(p + "/local/add", data={"path": str(media / "kelp_transect_04")})
+        entries = json.loads((data / "projects" / "reefcheck_r2" / "annotate" / "sources.json").read_text())["entries"]
+        first = next(e["id"] for e in entries if e.get("name") == "GX010442.MP4")
+        c.post(p + "/slice", data={"entry": first})
+    print(f"Review copy: {base}{p}", flush=True)
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        srv.should_exit = True
+        dash.stop()
+
+
+if __name__ == "__main__":
+    main()

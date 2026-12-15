@@ -1,0 +1,36 @@
+{% extends "annotate_base.html" %}
+{% block step %}
+{% set kept = groups | sum(attribute="kept") %}{% set out = groups | sum(attribute="left_out") %}
+<div class="an-rv-top">
+<div class="an-filter" role="group" aria-label="Source"><button type="button" class="on" data-filter="all">All</button><button type="button" data-filter="cloud">Nereus Vision</button><button type="button" data-filter="local">This computer</button></div>
+<div class="an-rv-right">
+<div class="big"><div class="lbl">Kept</div><div class="n" id="an-kept">{{ kept }}</div></div>
+<div class="big"><div class="lbl">Left out</div><div class="n" id="an-out">{{ out }}</div></div>
+<div class="big cols"><button type="button" id="an-cols-btn" aria-expanded="false">Columns</button>
+<div class="an-cols" id="an-cols" hidden></div></div>
+</div>
+</div>
+<div class="an-row an-head"><span></span>{% for key, label, w, on, r in columns %}<span class="lbl{{ ' r' if r }}" data-col="{{ key }}">{{ label }}</span>{% endfor %}</div>
+{% for g in groups %}
+<details class="an-fold" data-k="{{ g.k }}" data-group="{{ g.id }}"{% if loop.first %} open{% endif %}>
+<summary class="an-row">{% for key, label, w, on, r in columns %}<span data-col="{{ key }}" class="c-{{ key }}{{ ' r' if r }}">{{ g.cells[key] }}</span>{% endfor %}</summary>
+<div class="an-grid">{% for s in g.stills %}
+<div class="an-tile{{ ' out' if s.out }}" data-file="{{ s.file }}" data-i="{{ loop.index0 }}"><div class="pic"><img src="/p/{{ info.name }}/framethumbs/{{ s.file }}" alt="" loading="lazy"></div>
+<div class="bar"><span class="st">left out</span><span></span><button type="button" aria-label="{{ 'Keep' if s.out else 'Leave out' }}">{{ '↺' if s.out else '×' }}</button></div>
+<span class="mono cap">{{ s.caption }}</span></div>{% endfor %}
+</div>
+<script type="application/json" class="an-stills">{{ g.stills | tojson }}</script>
+</details>
+{% endfor %}
+<div class="viewer" id="viewer" hidden>
+  <button class="v-close" data-v="close" title="Close (Esc)">&times; Close</button>
+  <button class="v-prev" data-v="prev" title="Previous (&larr;)">&lsaquo;</button>
+  <img alt="">
+  <button class="v-next" data-v="next" title="Next (&rarr;)">&rsaquo;</button>
+  <p class="v-caption"></p>
+</div>
+<script type="application/json" id="frame-list">{{ {"base": "/p/" ~ info.name ~ "/frames/", "frames": []} | tojson }}</script>
+<script type="application/json" id="an-columns">{{ columns | tojson }}</script>
+<script type="application/json" id="an-act">{{ ("/p/" ~ info.name ~ "/review/act") | tojson }}</script>
+<script src="{{ static('viewer.js') }}"></script><script src="{{ static('annotate_review.js') }}"></script>
+{% endblock %}

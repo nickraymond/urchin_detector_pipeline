@@ -1,0 +1,179 @@
+"""Sprint AN bite 1 (D182): Annotate, step 1 Add media, against the stand-in dashboard and tiny synthetic media. Nothing
+leaves 127.0.0.1."""
+
+import io
+import json
+import re
+import sqlite3
+from html import unescape
+
+import pytest
+from PIL import Image
+
+from app.cloud.standin import StandIn
+from tests.test_app_skeleton import client_for
+from tests.test_clips import wait_for
+from tests.test_ingest import make_video
+from tests.test_nereus_import_page import KEY, h264
+
+
+def jpeg(colour):
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 48), colour).save(buf, "JPEG")
+    return buf.getvalue()
+
+
+@pytest.fixture
+def setup(tmp_path):
+    server = StandIn(KEY).start()
+    st = server.state
+    org = st.add_org("Bay team")
+    st.add_camera(org, "cam-7", "Pier camera")
+    st.add_camera(org, "cam-8", "Kelp camera")
+    ids = [st.add_media(org, jpeg((200, 30, 30)), camera_id="cam-7", captured_at="2026-12-01T10:00:00Z"),
+           st.add_media(org, jpeg((30, 200, 30)), camera_id="cam-7", captured_at="2026-12-02T10:00:00Z"),
+           st.add_media(org, jpeg((30, 30, 200)), camera_id="cam-8", captured_at="2026-12-02T10:00:00Z"),
+           st.add_media(org, h264(tmp_path), kind="video", content_type="video/h264", camera_id="cam-7",
+                        captured_at="2026-12-02T11:00:00Z", duration_s=2.0)]
+    data = tmp_path / "data"
+    data.mkdir()
+    key_file = tmp_path / "staff_key"
+    key_file.write_text(KEY + "\n")
+    key_file.chmod(0o600)
+    cfg = tmp_path / "config.local.toml"
+    cfg.write_text(f'video_roots = {json.dumps([str(tmp_path)])}\ndata_dir = "{data}"\n'
+                   f'[cloud]\ndashboard_url = "{server.url}"\nstaff_key_file = "{key_file}"\n')
+    client = client_for(cfg)
+    client.post("/projects", data={"name": "p"})
+    yield client, org, ids, data, tmp_path
+    server.stop()
+
+
+def text_of(html: str) -> str:
+    """The words a person sees in the page's main area."""
+    main = html.split("<main>", 1)[1].split("</main>", 1)[0]
+    main = re.sub(r"<script.*?</script>|<svg.*?</svg>", " ", main, flags=re.S)
+    return " ".join(unescape(re.sub(r"<[^>]+>", " ", main)).split())
+
+
+def rows(data):
+    conn = sqlite3.connect(data / "projects" / "p" / "state.sqlite")
+    try:
+        return conn.execute("SELECT file, video, status FROM frames ORDER BY file").fetchall()
+    finally:
+        conn.close()
+
+
+def test_the_page_shows_what_the_mockup_shows_and_nothing_more(setup):
+    client = setup[0]
+    page = client.get("/p/p/annotate/media").text
+    # the rail and the header of the mockup
+    assert re.findall(r"<b>(\d\d|·)</b>(\w+)", page.split('aria-label="Project steps"')[1].split("</nav>")[0]) == [
+        ("01", "Annotate"), ("02", "Train"), ("03", "Deploy"), ("·", "Projects"), ("·", "Jobs"), ("·", "Advanced")]
+    assert "Urchin Detector" in page and "p / Annotate" in page
+    words = text_of(page)
+    assert words == ("Annotate 0 stills 01 Add media 0 stills 02 Review 0 kept 03 Label 10 classes 04 Clean up – "
+                     "05 Dataset not made Nereus Vision Entries 0 Media stills, video This computer Files 0 "
+                     "Videos to slice 0 Customer Camera Dates Stills Videos Size Status Import nothing new Review →")
+    local = text_of(client.get("/p/p/annotate/media?src=local").text)
+    assert local.endswith("Add files Add folder images or video Add Name Kind Size Length Stills Status "
+                          "Slice all nothing waiting Review →")
+    form = client.get("/p/p/annotate/media/nereus").text
+    assert "Bay team" in form and "Pier camera" in form and "Kelp camera" in form and KEY not in form
+    assert text_of("<main>" + form + "</main>").startswith("Customer Bay team Camera")
+
+
+def test_a_nereus_entry_is_listed_then_imported_and_its_video_sliced(setup):
+    client, org, ids, data, _ = setup
+    r = client.post("/p/p/annotate/media/nereus/add", data={"org": org, "camera": "cam-7", "date_from": "2026-12-01",
+                                                            "date_to": "2026-12-02"}, follow_redirects=False)
+    assert r.status_code == 303 and "error" not in r.headers["location"]
+    words = text_of(client.get("/p/p/annotate/media?src=nereus").text)
+    assert "Bay team Pier camera 2026-12-01 → 2026-12-02 2 1" in words and " new " in words
+    assert re.search(r"Import ~\d+ min Review →$", words)            # the estimate: the time only
+    client.post("/p/p/annotate/media/nereus/import")
+    assert wait_for(lambda: "imported" in client.get("/p/p/annotate/media?src=nereus").text
+                    and "data-running" not in client.get("/p/p/annotate/media?src=nereus").text, 90)
+    words = text_of(client.get("/p/p/annotate/media?src=nereus").text)
+    found = rows(data)
+    stills = [f for f, v, st in found if v.endswith(".jpg")]
+    sliced = [f for f, v, st in found if v.endswith(f"{ids[3]}.mp4")]
+    assert len(stills) == 2 and len(sliced) == 1                     # a 2 s video, a still every 2 s
+    assert "Bay team Pier camera 2026-12-01 → 2026-12-02 3 1" in words and "imported" in words
+    assert "Import nothing new" in words
+    # × leaves the entry's stills out (never erased) and takes the entry off the list
+    entry = json.loads((data / "projects" / "p" / "annotate" / "sources.json").read_text())["entries"][0]["id"]
+    client.post("/p/p/annotate/media/remove", data={"entry": entry, "src": "nereus"})
+    assert {st for _f, _v, st in rows(data)} == {"rejected"}
+    assert "Bay team" not in text_of(client.get("/p/p/annotate/media?src=nereus").text)
+
+
+def test_local_files_wait_for_slice_and_stills_are_ready_at_once(setup):
+    client, org, ids, data, tmp = setup
+    make_video(tmp / "dive" / "GX010442.MP4", seconds=6, size="320x240")
+    make_video(tmp / "dive" / "GX010451.MP4", seconds=4, size="320x240")
+    (tmp / "transect").mkdir()
+    for i, c in enumerate([(200, 0, 0), (0, 200, 0), (0, 0, 200)]):
+        Image.new("RGB", (64, 48), c).save(tmp / "transect" / f"s{i}.jpg")
+    assert client.post("/p/p/annotate/media/local/add", data={"path": str(tmp / "dive")}, follow_redirects=False
+                       ).headers["location"] == "/p/p/annotate/media?src=local"
+    client.post("/p/p/annotate/media/local/add", data={"path": str(tmp / "transect")})
+    words = text_of(client.get("/p/p/annotate/media?src=local").text)
+    assert "GX010442.MP4 video" in words and "0:06 ~3 waiting Slice" in words
+    assert "GX010451.MP4 video" in words and "0:04 ~2 waiting Slice" in words
+    assert "transect/ stills" in words and "3 ready" in words
+    assert re.search(r"Slice all ~\d+ min Review →$", words)
+    assert rows(data) and all(v.endswith(".jpg") for _f, v, _s in rows(data))    # no video sliced yet
+    entries = json.loads((data / "projects" / "p" / "annotate" / "sources.json").read_text())["entries"]
+    first = next(e["id"] for e in entries if e["name"] == "GX010442.MP4")
+    client.post("/p/p/annotate/media/slice", data={"entry": first})
+    assert wait_for(lambda: "sliced" in client.get("/p/p/annotate/media?src=local").text
+                    and "data-running" not in client.get("/p/p/annotate/media?src=local").text, 60)
+    words = text_of(client.get("/p/p/annotate/media?src=local").text)
+    assert "GX010451.MP4 video" in words and "~2 waiting Slice" in words            # the other one still waits
+    assert len([f for f, v, _s in rows(data) if v.endswith("GX010442.MP4")]) == 3
+    client.post("/p/p/annotate/media/slice", data={"entry": "all"})
+    assert wait_for(lambda: "nothing waiting" in client.get("/p/p/annotate/media?src=local").text
+                    and "data-running" not in client.get("/p/p/annotate/media?src=local").text, 60)
+    assert len([f for f, v, _s in rows(data) if v.endswith("GX010442.MP4")]) == 3      # untouched by the second slice
+    assert "Slice all nothing waiting" in text_of(client.get("/p/p/annotate/media?src=local").text)
+
+
+def test_refusals_are_one_short_line(setup):
+    client, org, *_ = setup
+    r = client.post("/p/p/annotate/media/nereus/add", data={"org": org, "camera": "cam-7", "date_from": "2026-12-09",
+                                                            "date_to": "2026-12-01"})
+    assert "To is before From." in r.text
+    r = client.post("/p/p/annotate/media/local/add", data={"path": "/no/such/place"})
+    assert "Not found: /no/such/place" in r.text
+
+
+def test_review_folds_per_source_and_leave_out_keeps_the_file(setup):
+    client, org, ids, data, tmp = setup
+    make_video(tmp / "dive" / "GX010442.MP4", seconds=6, size="320x240")
+    (tmp / "transect").mkdir()
+    for i, c in enumerate([(200, 0, 0), (0, 200, 0), (0, 0, 200)]):
+        Image.new("RGB", (64, 48), c).save(tmp / "transect" / f"s{i}.jpg")
+    client.post("/p/p/annotate/media/local/add", data={"path": str(tmp / "transect")})
+    client.post("/p/p/annotate/media/local/add", data={"path": str(tmp / "dive")})
+    client.post("/p/p/annotate/media/slice", data={"entry": "all"})
+    assert wait_for(lambda: "nothing waiting" in client.get("/p/p/annotate/media?src=local").text
+                    and "data-running" not in client.get("/p/p/annotate/media?src=local").text, 60)
+    page = client.get("/p/p/annotate/review").text
+    words = text_of(page)
+    n = len([1 for _f, _v, st in rows(data) if st == "kept"])
+    assert words.startswith(f"Annotate {n} stills · {n} kept ")
+    assert (f"All Nereus Vision This computer Kept {n} Left out 0 Columns Source Name Device / diver Date Length Size "
+            "Location Kept Left out LOCAL transect/ – ") in words
+    assert words.endswith("Label →")
+    assert page.count("<details") == 2 and page.count(" open>") == 1          # one fold per entry, the first open
+    assert "s0.jpg" in words and "GX010442 · 0:00" in words
+    still = next(f for f, v, st in rows(data) if v.endswith("s1.jpg"))
+    r = client.post("/p/p/review/act", json={"file": still, "key": "D"})
+    assert r.status_code == 200 and r.json()["status"] == "rejected"
+    assert (data / "projects" / "p" / "rejected" / still).is_file() or any(
+        (data / "projects" / "p").rglob(still))
+    words = text_of(client.get("/p/p/annotate/review").text)
+    assert f"Kept {n - 1} Left out 1" in words and "LOCAL transect/ – " in words
+    client.post("/p/p/review/act", json={"file": still, "key": "K"})
+    assert f"Kept {n} Left out 0" in text_of(client.get("/p/p/annotate/review").text)

@@ -1260,6 +1260,26 @@ stand-in for the dashboard's data API, then against its staging.
 **Demo (Nick):** import SF Bay stills and one short clip, run OWL and SAM with his classes, publish, and see the
 result set arrive (stand-in first; the dashboard once bite 5 lands).
 
+
+### Build 5 — Annotate (AN)
+Spec: Nick's approved mockup of 2026-12-15 (https://claude.ai/artifact/E5A5eetCcjBzS1wTsAeyKo; "Build it please, and
+make care to really follow this layout", "no suprises"). A page shows only what the mockup shows; anything the code
+needs beyond it is asked, not added. A separate UI reviewer compares every page with the mockup before Nick sees it.
+
+### AN — Annotate: Add media → Review → Label → Clean up → Dataset  `[~]`
+**Goal:** one Annotate page makes a cleaned, frozen dataset that Train takes as input; imported stills reach OWL.
+- [~] bite 1: the rail (Annotate, Train, Deploy; older pages under Advanced), the five-step strip, Add media (Nereus
+      entries of customer + camera + days, Import; local files and folders, Slice per video or all) (D182)
+- [~] bite 2: Review: one fold per source entry (the first open), All / Nereus Vision / This computer, Kept and Left
+      out, the Columns picker; × / ↺ on a still, a click opens it full screen (D182)
+- [ ] bite 3: Label: the classes table with prompts, Add, Min score; class sets; Image / All N; Segment with SAM;
+      OWL on stills (the bug: imported stills never reached OWL)
+- [ ] bite 4: Clean up: the auto-sort rules and the Gemma judge (D153, from PR 297), the phone review page with its
+      QR code and link
+- [ ] bite 5: Dataset: ID, Name, Create dataset, the class table with its Total row, the Datasets table
+**Demo (Nick):** add a Nereus entry and a local video, slice, leave stills out, label all, clean up on the phone,
+create the dataset, and see it in Train.
+
 ---
 
 ## Bugs (open and known)

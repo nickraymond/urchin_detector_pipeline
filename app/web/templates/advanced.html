@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Advanced · {{ info.name }}{% endblock %}
+{% block crumb %}<span class="crumb">{{ info.name }} / Advanced</span>{% endblock %}
+{% block content %}
+<div class="an">
+<h1>Advanced</h1>
+<table class="t"><tbody>{% for label, href in [("Overview", ""), ("Classes", "/classes"), ("Videos + OWL", "/owl"),
+    ("Frames + SAM", "/labeling"), ("Review labels", "/labels"), ("Export", "/export"), ("Datasets", "/datasets"),
+    ("Models", "/models")] %}
+<tr><td><a href="/p/{{ info.name }}{{ href }}">{{ label }}</a></td></tr>{% endfor %}
+</tbody></table>
+</div>
+{% endblock %}

@@ -33,7 +33,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import config, db, project, sidecars
 from app.train import job as train_job
-from app.web import datasets_pages, models_pages, train_pages
+from app.web import annotate_pages, datasets_pages, models_pages, train_pages
 from app.jobctl import JobControl, JobError
 from app.jobctl import limits as job_limits
 from app.jobctl import awake, schedule
@@ -96,7 +96,7 @@ JOB_NAMES = {"sam": "SAM labeling", "extract": "Extraction", "playback": "Playba
              "export": "Export", "sam_add": "Add a missed object",
              "freeze": "Freeze a dataset version", "train": "Training",
              "screen": "OWL screen", "rescreen": "Re-screen (Suggest clips)", "nereus_import": "Import from Nereus",
-             "nereus_convert": "Convert an uploaded video", "nereus_publish": "Publish to Nereus"}
+             "nereus_convert": "Convert an uploaded video", "nereus_publish": "Publish to Nereus", "slice": "Slicing"}
 AWAKE_CMD: list[str] | None = None   # tests: a fake keep-awake command (D38); None = the real one
 # A duration as the pages show it: "7 min", or "2.5 h" from 90 min on.
 templates.env.globals["minutes"] = lambda s: (
@@ -146,6 +146,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             jc.register(train_job.train_kind())
             jc.register(extract.extract_kind())
             jc.register(clips.playback_kind())
+            jc.register(annotate_pages.slice_kind())   # AN (D182): slice videos into stills, one video at a time
             jc.register(nereus_import_worker.import_kind())   # Build 4 (SI bite 2b): Import from Nereus
             jc.register(nereus_convert_worker.convert_kind())  # Build 4 (SI bite 2e): one waiting upload
             jc.register(nereus_publish_worker.publish_kind())  # Build 4 (SI bite 4b): one result set
@@ -445,7 +446,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 class_sets.load_set(cfg.data_dir, project.project_path(cfg.data_dir, name), set_name)
             except (class_sets.SetError, classes.ClassesError) as e:
                 return RedirectResponse(f"/p/{name}/classes?" + urlencode({"error": str(e)}), status_code=303)
-        return RedirectResponse(f"/p/{name}", status_code=303)
+        return RedirectResponse(f"/p/{name}/annotate/media", status_code=303)
 
     def with_project(request: Request, name: str, work):
         """Open the project, run work(cfg, info, conn), always close the database.
@@ -2233,6 +2234,13 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
 
     # Build 2 pages live in their own modules (S8: Datasets).
     datasets_pages.register(app, templates, with_project, jobctl, job_view)
+    annotate_pages.register(app, templates, with_project, jobctl, job_view, review_classes)
+
+    @app.get("/p/{name}/advanced", response_class=HTMLResponse)
+    def advanced_page(request: Request, name: str):
+        """AN (D182): the rail shows Annotate, Train, Deploy; every older page of the project is listed here."""
+        return with_project(request, name, lambda cfg, info, conn: templates.TemplateResponse(
+            request, "advanced.html", {"cfg": cfg, "info": info}))
     train_pages.register(app, templates, with_project, jobctl, job_view, read_schedule)
     models_pages.register(app, templates, with_project, jobctl, job_view)
     return app

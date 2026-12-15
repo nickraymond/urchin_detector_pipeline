@@ -1,0 +1,31 @@
+{% extends "annotate_base.html" %}
+{% block step %}
+{% set p = "/p/" ~ info.name ~ "/annotate/media" %}
+<div class="an-tiles">
+<a href="{{ p }}?src=nereus" class="{{ 'on' if src == 'nereus' }}"><span class="name"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#141414" stroke-width="1.5" aria-hidden="true"><path d="M7 18h10a4 4 0 0 0 .5-7.97A6 6 0 0 0 6 9.5 4.25 4.25 0 0 0 7 18z"></path></svg>Nereus Vision</span>
+<dl><dt>Entries</dt><dd>{{ nereus | length }}</dd><dt>Media</dt><dd>stills, video</dd></dl></a>
+<a href="{{ p }}?src=local" class="{{ 'on' if src == 'local' }}"><span class="name"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#141414" stroke-width="1.5" aria-hidden="true"><rect x="4" y="5" width="16" height="11"></rect><path d="M2 19h20"></path></svg>This computer</span>
+<dl><dt>Files</dt><dd>{{ local | length }}</dd><dt>Videos to slice</dt><dd>{{ n_waiting }}</dd></dl></a>
+</div>
+{% if src == "nereus" %}
+<div id="an-nereus" data-load="{{ p }}/nereus"></div>
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+<table class="t" style="margin-top: 18px">
+<thead><tr><th scope="col" style="width: 20%">Customer</th><th scope="col" style="width: 16%">Camera</th><th scope="col" style="width: 22%">Dates</th><th scope="col" class="r" style="width: 8%">Stills</th><th scope="col" class="r" style="width: 8%">Videos</th><th scope="col" class="r" style="width: 8%">Size</th><th scope="col" class="r" style="width: 13%">Status</th><th scope="col" style="width: 5%"></th></tr></thead>
+<tbody>{% for e in nereus %}
+<tr><td>{{ e.org_name }}</td><td class="mono" style="font-size: 13px">{{ e.camera_name }}</td><td class="mono" style="font-size: 13px">{{ e["from"] or "…" }} → {{ e.to or "…" }}</td><td class="mono r">{{ e.stills }}</td><td class="mono r">{{ e.videos }}</td><td class="mono r">{{ e.size }}</td><td class="r"><span class="{{ e.cls }}">{{ e.status }}</span></td><td class="r"><form method="post" action="{{ p }}/remove"><input type="hidden" name="entry" value="{{ e.id }}"><input type="hidden" name="src" value="nereus"><button class="x" aria-label="Remove entry">×</button></form></td></tr>{% endfor %}
+</tbody></table>
+<form method="post" action="{{ p }}/nereus/import" class="act"><div><button class="primary" data-job-lock="queued running pausing"{% if not can_import %} disabled{% endif %}>Import</button><span class="est">{{ import_est }}</span></div></form>
+{% else %}
+<div class="an-form row"><button type="button" data-path="files">Add files</button><button type="button" data-path="folder">Add folder</button><span class="est">images or video</span>
+<form method="post" action="{{ p }}/local/add" class="pathbox" hidden><input name="path" size="60" aria-label="Path"> <button>Add</button></form>{% if error %}<span class="err">{{ error }}</span>{% endif %}</div>
+<table class="t" style="margin-top: 18px">
+<thead><tr><th scope="col" style="width: 26%">Name</th><th scope="col" style="width: 10%">Kind</th><th scope="col" class="r" style="width: 9%">Size</th><th scope="col" class="r" style="width: 11%">Length</th><th scope="col" class="r" style="width: 11%">Stills</th><th scope="col" class="r" style="width: 14%">Status</th><th scope="col" class="r" style="width: 13%"></th><th scope="col" style="width: 6%"></th></tr></thead>
+<tbody>{% for f in local %}
+<tr><td style="font-weight: 500">{{ f.name }}</td><td class="mono" style="font-size: 12px; text-transform: uppercase">{{ f.kind_text }}</td><td class="mono r">{{ f.size }}</td><td class="mono r">{{ f.length }}</td><td class="mono r">{{ f.stills }}</td><td class="r"><span class="{{ f.cls }}">{{ f.status }}</span></td><td class="r">{% if f.can_slice %}<form method="post" action="{{ p }}/slice"><input type="hidden" name="entry" value="{{ f.id }}"><button style="padding: 3px 12px">Slice</button></form>{% endif %}</td><td class="r"><form method="post" action="{{ p }}/remove"><input type="hidden" name="entry" value="{{ f.id }}"><input type="hidden" name="src" value="local"><button class="x" aria-label="Remove file">×</button></form></td></tr>{% endfor %}
+</tbody></table>
+<form method="post" action="{{ p }}/slice" class="act"><input type="hidden" name="entry" value="all"><div><button class="primary"{% if not can_slice_all %} disabled{% endif %}>Slice all</button><span class="est">{{ slice_est }}</span></div></form>
+{% endif %}
+{% if running %}<span data-running hidden></span>{% endif %}
+<script src="{{ static('load.js') }}"></script><script src="{{ static('annotate.js') }}"></script>
+{% endblock %}
