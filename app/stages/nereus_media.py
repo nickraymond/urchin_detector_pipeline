@@ -30,7 +30,7 @@ def _record(folder: Path) -> dict:
 
 
 def facts(path: str | Path) -> dict | None:
-    """{"camera", "date", "time", "place"} (each may be "") for a file Import fetched, else None. Date and time
+    """{"camera", "date", "time", "at" (the full captured_at), "place"} (each may be "") for a file Import fetched, else None. Date and time
     are UTC, as the dashboard lists them."""
     path = Path(path)
     record = _record(path.parent)
@@ -43,7 +43,7 @@ def facts(path: str | Path) -> dict | None:
     numbers = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (lat, lon))
     camera = row.get("camera_id")
     return {"camera": str(cameras.get(str(camera)) or camera or ("upload" if row.get("source") == "upload" else "")),
-            "date": at[:10], "time": at[11:16], "place": f"{lat:.4f}, {lon:.4f}" if numbers else ""}
+            "date": at[:10], "time": at[11:16], "at": at, "place": f"{lat:.4f}, {lon:.4f}" if numbers else ""}
 
 
 def note(path: str | Path) -> str:

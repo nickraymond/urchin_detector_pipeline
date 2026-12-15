@@ -50,7 +50,10 @@ def groups(folder: Path, conn: sqlite3.Connection, every_s: float) -> list[dict]
     out = []
     for e in sources.views(folder, conn, [], every_s):
         files = [f for f in sources.frames_of(conn, e) if rows.get(f, (None, None, ""))[2] in SHOWN]
-        files.sort(key=lambda f: (rows[f][0] or "", rows[f][1] or 0, f))
+        if e["kind"] == "nereus":   # UI review PR 320: by capture time (the file names are random media ids)
+            files.sort(key=lambda f: ((nereus_media.facts(rows[f][0]) or {}).get("at") or "", rows[f][1] or 0, f))
+        else:
+            files.sort(key=lambda f: (rows[f][0] or "", rows[f][1] or 0, f))
         stills = [{"file": f, "out": rows[f][2] == "rejected", "caption": caption(f, rows[f][0], rows[f][1]),
                    "video": Path(rows[f][0] or "").name, "t": None if rows[f][1] is None else rows[f][1] / 1000}
                   for f in files]

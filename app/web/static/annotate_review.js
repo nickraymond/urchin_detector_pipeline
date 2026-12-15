@@ -74,12 +74,17 @@
     });
     document.getElementById("an-kept").textContent = kept;
     document.getElementById("an-out").textContent = out;
-    // UI review PR 320: the subtitle and the Review step say the same kept number as the box, at once
-    const all = document.querySelectorAll(".an-tile").length, keptAll = all - document.querySelectorAll(".an-tile.out").length;
+  }
+  // UI review PR 320: the subtitle and the Review step say the same kept number as the box, at once. They count the
+  // whole project (older frames too, QC nit), so a click moves them by one rather than recounting the tiles.
+  function shift(d) {
     const sub = document.querySelector(".an .sub");
-    if (sub) sub.textContent = all + " stills · " + keptAll + " kept";
+    const m = sub && sub.textContent.match(/^(\d+) stills · (\d+) kept$/);
+    if (!m) return;
+    const kept = Number(m[2]) + d;
+    sub.textContent = m[1] + " stills · " + kept + " kept";
     const step = document.querySelector('.an-steps a[aria-current="step"] .est');
-    if (step) step.textContent = keptAll + " kept";
+    if (step) step.textContent = kept + " kept";
   }
   document.querySelectorAll("[data-filter]").forEach(b => b.addEventListener("click", () => {
     document.querySelectorAll("[data-filter]").forEach(x => x.classList.toggle("on", x === b));
@@ -111,6 +116,7 @@
         fold.querySelector(".c-kept").textContent = n - gone;
         fold.querySelector(".c-out").textContent = gone;
         totals();
+        shift(out ? 1 : -1);
       } finally {
         b.disabled = false;
       }

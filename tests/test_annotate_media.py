@@ -101,6 +101,9 @@ def test_a_nereus_entry_is_listed_then_imported_and_its_video_sliced(setup):
     assert len(stills) == 2 and len(sliced) == 1                     # a 2 s video, a still every 2 s
     assert "Bay team Pier camera 2026-12-01 → 2026-12-02 3 1" in words and "imported" in words
     assert "Import nothing new" in words
+    # the Review fold lists Nereus stills by capture time, never by their random media-id names (UI review PR 320)
+    caps = re.findall(r'"caption": "([^"]+)"', unescape(client.get("/p/p/annotate/review").text))
+    assert caps[:2] == ["2026-12-01 10:00", "2026-12-02 10:00"]
     # × leaves the entry's stills out (never erased) and takes the entry off the list
     entry = json.loads((data / "projects" / "p" / "annotate" / "sources.json").read_text())["entries"][0]["id"]
     client.post("/p/p/annotate/media/remove", data={"entry": entry, "src": "nereus"})
