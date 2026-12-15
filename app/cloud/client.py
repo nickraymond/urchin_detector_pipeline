@@ -152,6 +152,18 @@ class Client:
         return self._request("POST", f"/orgs/{_id(org_id, 'Customer')}/result-sets/"
                                      f"{_id(result_set_id, 'Result set')}/complete", body={})
 
+    def result_set(self, org_id: str, result_set_id: str) -> dict:                               # 12
+        """The set as call 6 answers it; once ready, each `files[]` row has a `download_url` (D181)."""
+        return self._request("GET", f"/orgs/{_id(org_id, 'Customer')}/result-sets/{_id(result_set_id, 'Result set')}")
+
+    def delete_result_set(self, org_id: str, result_set_id: str) -> None:                        # 13
+        """Removes the set, its files and its idempotency key on the dashboard. A set already gone is fine."""
+        try:
+            self._request("DELETE", f"/orgs/{_id(org_id, 'Customer')}/result-sets/{_id(result_set_id, 'Result set')}")
+        except CloudError as e:
+            if e.status != 404 or e.code in ("not_found", "http_404"):      # no such call is not "already gone"
+                raise
+
     # -- uploaded videos waiting for their web copy (dashboard doc "ML_worker_local", 2026-12-14; D168) -----
     def conversions(self) -> Iterator[dict]:                                                     # 7
         return self._pages("/conversions")

@@ -1240,7 +1240,14 @@ stand-in for the dashboard's data API, then against its staging.
       with a stand-in for `sips` in the suite; real HEIC photos checked on the Mac, 2026-12-14: same pixel size, 0.13
       to 0.18 s each; `sips` keeps a turned photo's EXIF orientation tag, so the record holds the upright size (5b)
       (PR 312 merged as `461bc0e` after QC PASS on `95d19c6`)
-- [ ] bite 5: connect to the dashboard's staging (read calls answer since 2026-12-14; nothing written yet); real
+- [x] bites 5b to 5d: a turned HEIC photo's upright size (PR 313, `054042f`); Publish reads staging's upload links
+      (D179, PR 314, `d416da0`); nothing about the person or the Mac is sent (D180, PRs 315 and 316, `37fdddb`).
+      First real Publish to staging done on the Mac, 2026-12-14 PT
+- [~] bite 5e (in PR): the dashboard's two new calls (D181): after each Publish the set is read back over signed
+      links and every file compared; "Delete from Nereus" on the Export page's set list removes a set on the
+      dashboard, and the same labels then publish as a new set. Built against the stand-in from the dashboard lead's
+      written shapes (2026-12-15); on staging once their change is live
+- [ ] bite 5: connect to the dashboard's staging (read calls answer since 2026-12-14; first Publish done); real
       SF Bay stills
 - [ ] bite 6: Reef Check: import a held-back video's web copy (Nick uploads it with the dashboard's upload tool
       and the Mac converts it, D166, D168); RF-DETR-Seg Large as a train
