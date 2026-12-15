@@ -259,3 +259,12 @@ def test_remove_waits_for_the_entrys_job(setup):
     r = client.post("/p/p/annotate/media/remove", data={"entry": entry["id"], "src": "local"})
     assert "Wait for its job to end." in r.text
     assert json.loads((data / "projects" / "p" / "annotate" / "sources.json").read_text())["entries"]
+
+
+def test_adopted_customer_ids_become_names(tmp_path):
+    from app.annotate import sources
+    sources.write(tmp_path, [{"id": "n1", "kind": "nereus", "org": "org_7", "org_name": "org_7", "adopted": True},
+                             {"id": "n2", "kind": "nereus", "org": "org_8", "org_name": "Kept name"}])
+    assert sources.name_orgs(tmp_path, [{"org_id": "org_7", "name": "Reef Check"},
+                                        {"org_id": "org_8", "name": "Other"}]) == 1
+    assert [e["org_name"] for e in sources.read(tmp_path)] == ["Reef Check", "Kept name"]

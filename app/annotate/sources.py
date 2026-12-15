@@ -73,11 +73,28 @@ def _add(folder: Path, entry: dict) -> dict:
 
 
 def update(folder: Path, entry_id: str, **changes) -> None:
-    entries = read(folder)
-    for e in entries:
-        if e["id"] == entry_id:
-            e.update(changes)
-    write(folder, entries)
+    with _ADOPT:      # QC nit PR 321: under the same lock as add / remove / adopt
+        entries = read(folder)
+        for e in entries:
+            if e["id"] == entry_id:
+                e.update(changes)
+        write(folder, entries)
+
+
+def name_orgs(folder: Path, orgs: list[dict]) -> int:
+    """Adopted Nereus entries from imports that never saved the customer's name show its id (Mac check, PR 321):
+    once the dashboard's customer list is at hand, those ids become names. Returns how many entries changed."""
+    names = {str(o.get("org_id")): str(o.get("name")) for o in orgs if o.get("org_id") and o.get("name")}
+    with _ADOPT:
+        entries = read(folder)
+        n = 0
+        for e in entries:
+            if e.get("kind") == "nereus" and e.get("org_name") in ("", e.get("org")) and e.get("org") in names:
+                e["org_name"] = names[e["org"]]
+                n += 1
+        if n:
+            write(folder, entries)
+        return n
 
 
 def remove(folder: Path, entry_id: str) -> dict | None:

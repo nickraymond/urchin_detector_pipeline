@@ -1,0 +1,40 @@
+{% extends "annotate_base.html" %}
+{# Annotate step 4, Clean up (D184): the summary band, the pink Clean up with Pre-check beside it (Nick, 2026-12-15),
+   the class table and the Rules fold, as the approved mockup draws them. #}
+{% block step %}
+{% set p = "/p/" ~ info.name ~ "/annotate/cleanup" %}
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+<form method="post" action="{{ p }}/run" class="an-cu-band" id="an-cu">
+<div class="big"><div class="lbl">Masks</div><div class="n">{{ "{:,}".format(s.masks) }}</div><div class="est">from SAM</div></div>
+<div class="big"><div class="lbl">Rules</div><div class="n">{{ ("−" ~ "{:,}".format(s.removed)) if s.removed else "0" }}</div><div class="est">removed</div></div>
+<div class="big"><div class="lbl">Pre-check</div><div class="n ok">{{ "{:,}".format(s.precheck) }}</div><div class="est">accepted</div></div>
+<div class="big"><div class="lbl">You</div><div class="n you">{{ "{:,}".format(s.to_check) }}</div><div class="est">to check</div></div>
+{% if status %}<span class="st {{ 'done' if status == 'complete' else 'run' }}">{{ status }}</span>{% endif %}
+<div class="go-row">
+<label class="chk"><input type="checkbox" name="precheck" value="1" id="an-pre">Pre-check<span class="model">{{ model }}</span></label>
+<div class="go"><button class="primary" id="an-cu-go"{% if not can_run %} disabled{% endif %}>Clean up</button><span class="est" id="an-cu-est" data-rules="{{ est.rules }}" data-pre="{{ est.pre }}">{{ running or est.rules }}</span></div>
+</div>
+</form>
+<div class="an-cu-body">
+<div class="an-cu-phone"><a href="{{ review_href }}" class="here">Review here instead</a></div>
+<div class="an-cu-right">
+<table class="t">
+<thead><tr><th scope="col" style="width: 34%">Class</th><th scope="col" class="r" style="width: 16%">Masks</th><th scope="col" class="r" style="width: 18%">Accepted</th><th scope="col" class="r" style="width: 16%">To check</th><th scope="col" class="r" style="width: 16%">Checked</th></tr></thead>
+<tbody>{% for c in s.classes %}<tr><td><span class="cls"><span class="sw" style="background: {{ c.colour }}"></span>{{ c.name }}</span></td><td class="mono r">{{ "{:,}".format(c.masks) }}</td><td class="mono r">{{ "{:,}".format(c.accepted) }}</td><td class="mono r">{{ "{:,}".format(c.to_check) }}</td><td class="mono r">{{ "{:,}".format(c.checked) }}</td></tr>{% endfor %}</tbody>
+</table>
+{% if s.rules %}<details><summary class="lbl">Rules · {{ "{:,}".format(s.removed) }} removed</summary>
+<table class="t">
+<thead><tr><th scope="col" style="width: 75%">Rule</th><th scope="col" class="r" style="width: 25%">Removed</th></tr></thead>
+<tbody>{% for name, n in s.rules %}<tr><td>{{ name }}</td><td class="mono r">{{ "{:,}".format(n) }}</td></tr>{% endfor %}</tbody>
+</table></details>{% endif %}
+</div>
+</div>
+<script>
+(function () {
+  var pre = document.getElementById("an-pre"), est = document.getElementById("an-cu-est");
+  var running = {{ running | tojson }};
+  if (!running) pre.addEventListener("change", function () { est.textContent = pre.checked ? est.dataset.pre : est.dataset.rules; });
+  if (running) setTimeout(function () { location.reload(); }, 4000);
+})();
+</script>
+{% endblock %}

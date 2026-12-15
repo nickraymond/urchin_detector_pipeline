@@ -78,6 +78,17 @@ class DemoOwl:
         return ({p: 0.5 for p in self.prompts}, np.zeros((top_k, 768), np.float16), np.zeros(768, np.float32))
 
 
+from tests import fake_sam  # noqa: E402
+
+fake_sam.COLOURS["urchin"] = (58, 36, 64)    # the made-up stills' urchins (the SAM job imports this module)
+DemoSam = fake_sam.FakeBoxPredictor
+
+
+def demo_judge(img, m, name) -> str:
+    """Pre-check's stand-in for the review copy: yes on every other mask."""
+    return "yes" if m["mask_id"] % 2 else "no"
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("folder", type=Path)
@@ -111,10 +122,11 @@ def main() -> None:
     cfg.write_text(f'video_roots = {json.dumps([str(media)])}\ndata_dir = "{data}"\n'
                    f'[cloud]\ndashboard_url = "{dash.url}"\nstaff_key_file = "{key_file}"\n')
 
-    from app.annotate import owl_stills
+    from app.annotate import cleanup, owl_stills
     from app.stages import label
     owl_stills.MODEL_HOOK = "tools.annotate_demo:DemoOwl"
-    label.PREDICTOR = "tests.fake_sam:FakeBoxPredictor"
+    cleanup.JUDGE_HOOK = "tools.annotate_demo:demo_judge"
+    label.PREDICTOR = "tools.annotate_demo:DemoSam"
     app = server.create_app(cfg)
     base = f"http://127.0.0.1:{a.port}"
     srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=a.port, log_level="warning"))

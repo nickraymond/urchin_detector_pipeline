@@ -597,3 +597,26 @@ header .crumb { color: var(--mut); font-size: 14px; margin-left: 2px; }
 .an-lb-strip .th { flex: 0 0 96px; aspect-ratio: 16 / 9; overflow: hidden; opacity: .85; background: #2f4752; }
 .an-lb-strip .th img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .an-lb-strip .th.on { opacity: 1; outline: 2px solid var(--pri); outline-offset: 1px; }
+/* Annotate step 4, Clean up (D184) */
+.an-cu-band { display: flex; flex-wrap: wrap; align-items: flex-start; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 16px 0; margin-bottom: 22px; }
+.an-cu-band .big { flex: 1 1 90px; min-width: 0; border-left: 1px solid var(--rule); padding: 4px 16px; }
+.an-cu-band .big .n { font-size: 28px; font-weight: 600; color: var(--ink); }
+.an-cu-band .big .n.ok { color: var(--ok-ink); }
+.an-cu-band .big .n.you { color: #a21caf; }
+.an-cu-band > .st { margin: 4px 0 0 16px; white-space: nowrap; }
+.an .st.run { background: var(--tint); color: #a21caf; }
+.an-cu-band .go-row { margin-left: auto; flex: 0 0 auto; display: flex; gap: 22px; align-items: flex-start; padding-left: 16px; }
+.an-cu-band .chk { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; padding-top: 7px; }
+.an .an-cu-band .chk input { accent-color: var(--ink); width: 16px; height: 16px; padding: 0; }
+.an-cu-band .chk .model { color: var(--mut); font-size: 13px; }
+.an-cu-band .go { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+.an-cu-band .go button.primary { width: 132px; }
+.an-cu-body { display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start; }
+.an-cu-phone { flex: 0 0 auto; display: flex; gap: 18px; align-items: flex-start; }
+.an-cu-phone .here { font-size: 13px; color: var(--mut); }
+.an-cu-right { flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 22px; }
+.an table.t .r { text-align: right; }
+.an-cu-right .cls { display: inline-flex; align-items: center; gap: 8px; }
+.an-cu-right .sw { width: 10px; height: 10px; display: inline-block; }
+.an-cu-right summary { cursor: pointer; }
+.an-cu-right details .t { margin-top: 8px; }
