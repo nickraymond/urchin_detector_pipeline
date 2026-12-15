@@ -26,8 +26,9 @@ def tool() -> str | None:
 
 
 def to_jpeg(src: Path, dest: Path) -> dict:
-    """Make `dest` (a JPEG) from the HEIC `src`, through `dest`.part. Returns {"width", "height"} of the JPEG as
-    Pillow decodes it. Raises HeicError, leaving no file, when sips is missing, fails or writes no usable image."""
+    """Make `dest` (a JPEG) from the HEIC `src`, through `dest`.part. Returns {"width", "height"} of the JPEG the
+    right way up, as the app shows it: sips keeps a turned photo's EXIF orientation tag and does not turn the
+    pixels (measured on the Mac, 2026-12-14). Raises HeicError, leaving no file, when sips is missing, fails or writes no usable image."""
     sips = tool()
     if not sips:
         raise HeicError(NO_TOOL)
@@ -47,6 +48,8 @@ def to_jpeg(src: Path, dest: Path) -> dict:
                     raise ValueError(f"it is {im.format}")
                 im.load()
                 size = im.size
+                if im.getexif().get(0x0112) in (5, 6, 7, 8):      # shown turned a quarter: width and height swap
+                    size = size[::-1]
         except Exception as e:      # Pillow raises many types for a damaged file
             raise HeicError(f"the JPEG sips made from {src.name} cannot be read: {e}") from None
         part.replace(dest)

@@ -245,3 +245,22 @@ def test_without_sips_a_phone_photo_is_left_out_and_a_failed_conversion_is_one_f
     record["failed"] = {}
     assert nereus_import_worker.convert_heic_photos(tmp_path, record, {"med_a"}) == 0
     assert "cannot be read" in record["failed"]["med_a"] and not list(tmp_path.glob("*.jpg"))
+
+
+def test_a_turned_phone_photo_is_recorded_at_the_size_the_app_shows_it(tmp_path, monkeypatch):
+    """The Mac's check, 2026-12-14: sips keeps the EXIF orientation tag and leaves the pixels as they are."""
+    from app.stages import heic
+    turned = tmp_path / "sips"
+    turned.write_text(f"""#!{__import__("sys").executable}
+import sys
+from PIL import Image
+exif = Image.Exif()
+exif[0x0112] = 6
+Image.new("RGB", (128, 72), (9, 9, 9)).save(sys.argv[sys.argv.index("--out") + 1], "JPEG", exif=exif)
+""")
+    turned.chmod(0o755)
+    monkeypatch.setattr(heic, "tool", lambda: str(turned))
+    (tmp_path / "a.heic").write_bytes(HEIC)
+    assert heic.to_jpeg(tmp_path / "a.heic", tmp_path / "a.jpg") == {"width": 72, "height": 128}
+    with Image.open(tmp_path / "a.jpg") as im:
+        assert im.size == (128, 72)
