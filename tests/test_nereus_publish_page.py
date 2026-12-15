@@ -87,7 +87,7 @@ def test_publish_auto_labels_and_a_second_press_sends_nothing(setup):
     assert rs["state"] == "ready" and rs["org_id"] == org
     m = rs["manifest"]
     assert (m["source"], m["review"]) == ("auto_label", "none") and sorted(m["media_ids"]) == sorted(ids)
-    assert m["generator"]["sam"] in classes.MODELS and "owlv2" in m["generator"]["owl"] and "@" in m["produced_by"]
+    assert m["generator"]["sam"] in classes.MODELS and "owlv2" in m["generator"]["owl"] and m["produced_by"] == "Nereus labeling machine"
     page = client.get("/p/p/export").text
     assert rs_id in page and "2 frames, 2 objects" in page and KEY not in page
     jc = client.app.state.jobctl(cfg)

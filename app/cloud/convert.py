@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -44,6 +45,15 @@ ENCODE_MIN_S, ENCODE_PER_S = 3600, 120      # ffmpeg is stopped after an hour, o
 LOCAL_ONLY = ("-protocol_whitelist", "file")    # a crafted upload cannot make ffmpeg or ffprobe open an address
 FREE_FACTOR, FREE_EXTRA = 4, 1 << 30        # room for the original and its web copy, and 1 GiB to spare
 MISMATCH = 0.01                             # frame counts more than 1 % apart are flagged
+
+
+ABS_PATH = re.compile(r"(?<![\w.])~?/(?:[^\s:'\"/]+/)*([^\s:'\"/]*)")
+
+
+def no_paths(text: str) -> str:
+    """`text` with the home folder taken out and every folder path cut to its last part. A failure's message goes
+    to the dashboard, and a path on this Mac can hold the login name (Nick, 2026-12-14; D180)."""
+    return ABS_PATH.sub(lambda m: m.group(1) or "(folder)", text.replace(str(Path.home()), "~"))
 
 
 class ConvertError(Exception):
@@ -376,7 +386,7 @@ def convert_one(client: Client, row: dict, workdir: Path, preset: str = PRESET, 
                         "source_frame_count": source["frame_count"], **measured}
             except ConvertError as e:
                 claim.check()
-                client.fail_conversion(media_id, lease_id, e.code, str(e))
+                client.fail_conversion(media_id, lease_id, e.code, no_paths(str(e)))
                 return {"media_id": media_id, "state": "failed", "message": str(e)}
     except CloudError as e:
         state = "lost_claim" if e.status == 409 else "stopped"

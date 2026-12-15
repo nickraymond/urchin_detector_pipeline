@@ -17,6 +17,14 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-15 — Sprint SI — bite 5d: nothing about Nick goes to the dashboard (D180)
+**Branch:** claude/project-thread-iknw3v-produced-by.
+**Done:** `produced_by` is "Nereus labeling machine"; a failed conversion's message is sent without local folder
+paths. Checked the headers, the manifest and the label file of the published set for the login and host name.
+**Broke/surprised us:** the first Publish worked on merged main but made a new set, because the manifest's `rules`
+holds the code version; the first try's set stays on staging as `uploading`. The two sets on staging hold the old `produced_by`.
+**Next:** the dashboard side clears `rst_UlDZMsbOFvIS0pfUizlL8B`; reviewed Publish and an HDR upload on staging are untested.
+
 ## 2026-12-15 — Sprint SI — bite 5c: Publish reads staging's upload links (D179)
 **Branch:** claude/project-thread-iknw3v-publish-links.
 **Done:** `publish._links` reads call 5's `files[].upload_url` (and still `uploads[].url`); the stand-in answers in
