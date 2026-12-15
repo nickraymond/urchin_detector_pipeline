@@ -10,12 +10,13 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from fastapi import Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from app import project
-from app.annotate import review_view, slice_worker, sources
+from app.annotate import owl_stills, review_view, slice_worker, sources
 from app.cloud import settings as cloud_settings
 from app.cloud.client import Client as CloudClient, CloudError
+from app.sam import class_sets, classes
 from app.stages import extract, ingest, label, nereus_import_worker, review
 
 STEPS = [("media", "Add media"), ("review", "Review"), ("label", "Label"), ("cleanup", "Clean up"),
@@ -105,8 +106,10 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             last = next((e for e in reversed(sources.read(info["folder"])) if e["kind"] == "nereus"), None)
             today = date.today()   # UI review PR 320: the dates come filled, as in the mockup (the last entry's, else 2 weeks)
             view = {"error": "", "orgs": [], "cameras": [], "org": "",
-                    "from": (last or {}).get("from") or (today - timedelta(days=13)).isoformat(),
-                    "to": (last or {}).get("to") or today.isoformat()}
+                    "from": (today - timedelta(days=13)).isoformat(), "to": today.isoformat()}
+            if last and last.get("to"):   # QC nit on PR 320: start the day after the last entry, so Add is not an overlap
+                nxt = date.fromisoformat(last["to"]) + timedelta(days=1)
+                view.update({"from": nxt.isoformat(), "to": max(nxt, today).isoformat()})
             if not cfg.cloud.configured:
                 view["error"] = "Not connected to Nereus."
             else:
@@ -283,7 +286,151 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                 "columns": review_view.COLUMNS, "next": {"title": "Label", "href": url(name, "label")}})
         return with_project(request, name, work)
 
-    # --- Steps 3-5 (later bites): the strip, so the steps can be walked ------------------------------------------
+    # --- Step 3: Label (D183) -----------------------------------------------------------------------------------------
+
+    def label_stills(info, conn) -> list[dict]:
+        """The kept stills in Review's order, each with "file · source" as the mockup writes it ("37702.jpg ·
+        BMCAM_000"): a Nereus camera, a video's name, or a folder's name."""
+        out, seen = [], set()
+        entries = {e["id"]: e for e in sources.read(info["folder"])}
+        for g in review_view.groups(info["folder"], conn, every_s(info)):
+            e = entries.get(g["id"], {})
+            src = (e.get("camera_name") if e.get("kind") == "nereus" else None)
+            for st in g["stills"]:
+                if st["out"] or st["file"] in seen:
+                    continue
+                seen.add(st["file"])
+                out.append({"file": st["file"], "src": src or (st["video"] if e.get("kind") == "video" else "")
+                            or e.get("name", "").rstrip("/")})
+        for f in label.frames_to_label(conn):      # kept stills from before Annotate (no entry)
+            if f not in seen:
+                out.append({"file": f, "src": ""})
+        return out
+
+    def label_job(cfg, info) -> dict | None:
+        return next((j for j in jobs_of(cfg, info) if j["kind"] in ("owl_stills", "sam") and j["state"] in ACTIVE), None)
+
+    @app.get("/p/{name}/annotate/label", response_class=HTMLResponse)
+    def annotate_label(request: Request, name: str, i: int = 0, error: str = ""):
+        def work(cfg, info, conn):
+            try:
+                cfg_cls = classes.ensure(info["folder"])
+                class_list, problem = cfg_cls["classes"], ""
+            except classes.ClassesError as e:
+                class_list, problem = [], "; ".join(m for _, m in e.errors)
+            stills = label_stills(info, conn)
+            i_ = max(0, min(i, len(stills) - 1)) if stills else 0
+            cur = stills[i_] if stills else None
+            data = owl_stills.read(info["folder"], cur["file"]) if cur else None
+            found = owl_stills.found(data, class_list)
+            rows = [{"id": c["id"], "name": c["name"], "kind": c["kind"], "prompts": c["prompts"],
+                     "colour": classes.colour(c["id"], class_list), "group": c.get("sam_group") or "",
+                     "seg_as": c.get("seg_as") or "",
+                     "min": f"{float(c.get('min_score', classes.MIN_SCORE)):.2f}",
+                     "found": str(found.get(c["id"])) if data and found.get(c["id"]) else "–"} for c in class_list]
+            mins = owl_stills.prompt_min(class_list)
+            owner = {}
+            for c in class_list:
+                for p in c["prompts"]:
+                    owner.setdefault(p, c)
+            boxes = [{"id": owner[b[0]]["id"], "tag": f"{owner[b[0]]['name']} {b[1]:.2f}",
+                      "colour": classes.colour(owner[b[0]]["id"], class_list),
+                      "l": round(b[2][0] * 100, 2), "t": round(b[2][1] * 100, 2),
+                      "w": round((b[2][2] - b[2][0]) * 100, 2), "h": round((b[2][3] - b[2][1]) * 100, 2)}
+                     for b in owl_stills.kept_boxes(data, class_list) if b[0] in owner and b[1] >= mins[b[0]]]
+            masked = bool(cur) and bool(label.labeled_frames(info["folder"], [cur["file"]]))
+            job = label_job(cfg, info)
+            sets = class_sets.list_sets(cfg.data_dir)
+            lo = max(0, min(i_ - 4, len(stills) - 9))
+            return templates.TemplateResponse(request, "annotate_label.html", {
+                "cfg": cfg, "info": info, **strip(info, conn, "label"), "rows": rows, "boxes": boxes,
+                "stills": stills, "i": i_, "cur": cur, "strip_files": [(k, stills[k]) for k in range(lo, min(lo + 9, len(stills)))],
+                "masked": masked, "sets": sets, "set": class_sets.current(info["folder"]),
+                "est": {"one": owl_stills.time_text(owl_stills.seconds(1, False)),
+                        "one_sam": owl_stills.time_text(owl_stills.seconds(1, True)),
+                        "all": owl_stills.time_text(owl_stills.seconds(len(stills), False)),
+                        "all_sam": owl_stills.time_text(owl_stills.seconds(len(stills), True))},
+                "running": progress_text(job) if job else "", "error": error or problem,
+                "next": {"title": "Clean up", "href": url(name, "cleanup")}})
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/annotate/label/classes")
+    async def annotate_label_classes(request: Request, name: str):
+        """The classes table: the whole list as the page now shows it ({"classes": [...]}); a class with no id is new and
+        gets the next id no class or SAM result has used (D6) and the next brand colour not in use. Saved with the
+        usual checks (classes.form_save); the answer is {"error": one line} or {}."""
+        body = await request.json()
+
+        def work(cfg, info, conn):
+            cur = classes.ensure(info["folder"])
+            rows = body.get("classes") if isinstance(body, dict) else None
+            if not isinstance(rows, list):
+                return JSONResponse({"error": "Reload the page."}, status_code=400)
+            used = set(classes.used_ids(info["folder"])) | {c["id"] for c in cur["classes"]}
+            used |= {c.get("id") for c in rows if isinstance(c, dict) and isinstance(c.get("id"), int)}
+            # nor the starting list's ids (urchin types a set leaves out keep theirs: Reef Check simplified's note)
+            used |= {c["id"] for c in classes.parse(classes.DEFAULT_FILE.read_text())["classes"]}
+            taken = {str(c.get("colour", "")).lower() for c in rows if isinstance(c, dict)}
+            out = []
+            for c in rows:
+                if not isinstance(c, dict):
+                    return JSONResponse({"error": "Reload the page."}, status_code=400)
+                c = {k: v for k, v in c.items() if k in classes.CLASS_KEYS and v not in (None, "")}
+                if "id" not in c:
+                    c["id"] = max(used | {0}) + 1
+                    used.add(c["id"])
+                    c.setdefault("kind", "object")
+                    c.setdefault("prompts", [str(c.get("name", "")).strip()])
+                    c["colour"] = next((x for x in classes.BRAND if x.lower() not in taken), classes.BRAND[0])
+                    taken.add(c["colour"].lower())
+                out.append(c)
+            errors = classes.form_save(info["folder"], {"settings": cur["settings"], "classes": out})
+            return JSONResponse({"error": errors[0]["msg"]} if errors else {})
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/annotate/label/set")
+    def annotate_label_set(request: Request, name: str, set_name: str = Form(""), save: str = Form("")):
+        """Class set: choosing one loads it (refused once the project has SAM results, D125a); Save as set saves the
+        project's classes under the name typed (a saved set of that name is replaced)."""
+        def work(cfg, info, conn):
+            try:
+                if save:
+                    class_sets.save_set(cfg.data_dir, info["folder"], set_name.strip())
+                    class_sets.remember(info["folder"], set_name.strip())
+                else:
+                    class_sets.load_set(cfg.data_dir, info["folder"], set_name)
+            except class_sets.SetError as e:
+                return RedirectResponse(url(name, "label", error=str(e)), status_code=303)
+            except classes.ClassesError as e:
+                return RedirectResponse(url(name, "label", error="; ".join(m for _, m in e.errors)), status_code=303)
+            return RedirectResponse(url(name, "label"), status_code=303)
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/annotate/label/run")
+    def annotate_label_run(request: Request, name: str, mode: str = Form("image"), i: int = Form(0),
+                           sam: str = Form("")):
+        """Label image / Label all: OWL on the stills (every class's prompts), then SAM when "Segment with SAM" is
+        ticked (the SAM job, OWL's boxes as its prompts)."""
+        def work(cfg, info, conn):
+            stills = label_stills(info, conn)
+            files = [s["file"] for s in stills] if mode == "all" else [stills[i]["file"]] if 0 <= i < len(stills) else []
+            back = url(name, "label", i=i) if mode != "all" else url(name, "label", i=i)
+            if label_job(cfg, info):
+                return RedirectResponse(back, status_code=303)
+            try:
+                cls = classes.ensure(info["folder"])
+                p = owl_stills.job_params(info["folder"], files, owl_stills.prompts_of(cls["classes"]))
+            except (ValueError, classes.ClassesError) as e:
+                msg = "; ".join(m for _, m in e.errors) if isinstance(e, classes.ClassesError) else str(e)
+                return RedirectResponse(url(name, "label", i=i, error=msg), status_code=303)
+            jc = jobctl(cfg)
+            jc.submit("owl_stills", p, project=str(info["folder"]))
+            if sam:
+                jc.submit("sam", label.job_params(info["folder"], files), project=str(info["folder"]))
+            return RedirectResponse(back, status_code=303)
+        return with_project(request, name, work)
+
+    # --- Steps 4-5 (later bites): the strip, so the steps can be walked ------------------------------------------
 
     def later(step: str, nxt: tuple[str, str] | None):
         @app.get(f"/p/{{name}}/annotate/{step}", response_class=HTMLResponse)
@@ -296,9 +443,13 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             return with_project(request, name, work)
         page.__name__ = f"annotate_{step}"
 
-    for i, (k, _t) in enumerate(STEPS[2:], start=2):
+    for i, (k, _t) in enumerate(STEPS[3:], start=3):
         later(k, STEPS[i + 1] if i + 1 < len(STEPS) else None)
 
 
 def slice_kind():
     return slice_worker.slice_kind()
+
+
+def owl_stills_kind():
+    return owl_stills.kind()

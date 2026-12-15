@@ -114,6 +114,7 @@ def project_rows(conn: sqlite3.Connection) -> tuple[list[tuple], list[tuple]]:
 
 
 KEPT = ("kept", "kept_hand")
+IMPORTED = (*KEPT, "rejected")   # UI review PR 320: Add media counts what came in; Review owns the kept count
 
 
 def views(folder: Path, conn: sqlite3.Connection, jobs: list[dict], every_s: float) -> list[dict]:
@@ -133,7 +134,7 @@ def views(folder: Path, conn: sqlite3.Connection, jobs: list[dict], every_s: flo
         v = dict(e)
         if e["kind"] == "nereus":
             ids = set(e.get("media") or [])
-            stills = sum(st in KEPT for i in ids for st in stem_frames.get(i, []))
+            stills = sum(st in IMPORTED for i in ids for st in stem_frames.get(i, []))
             here = [i for i in ids if i in stem_frames or i in video_by_stem]
             vids = [video_by_stem[i] for i in ids if i in video_by_stem]
             # QC PR 320: this entry's own Import job (jobs come newest first), never another kind's
@@ -159,11 +160,11 @@ def views(folder: Path, conn: sqlite3.Connection, jobs: list[dict], every_s: flo
                           if j["kind"] == "slice")
             status = "slicing" if slicing else "sliced" if sts else "waiting"
             v.update(kind_text="video", size=size_text(b), length=length_text(d),
-                     stills=str(sum(st in KEPT for st in sts)) if sts else f"~{max(1, round((d or 0) / every_s))}",
+                     stills=str(sum(st in IMPORTED for st in sts)) if sts else f"~{max(1, round((d or 0) / every_s))}",
                      status=status, can_slice=status == "waiting", est_s=(d or 0) / every_s * SLICE_S_PER_STILL)
         else:   # a folder of still images, copied in when it was added
             files = set(e.get("files") or [])
-            n = sum(1 for f, _src, st in frames if f in files and st in KEPT)
+            n = sum(1 for f, _src, st in frames if f in files and st in IMPORTED)
             v.update(kind_text="stills", size=size_text(e.get("bytes")), length="", stills=str(n), status="ready",
                      can_slice=False)
         v["cls"] = {"imported": "st done", "sliced": "st done", "ready": "st done", "importing": "st run",

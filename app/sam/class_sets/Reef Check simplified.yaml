@@ -13,8 +13,8 @@ classes:
   - {id: 1, name: urchin, kind: object, prompts: [urchin], colour: '#e0218a'}
   - {id: 3, name: sea star, kind: object, prompts: [sea star], colour: '#7c3aed'}
   - {id: 4, name: sunflower sea star, kind: object, prompts: [sunflower sea star], colour: '#c026d3'}
-  - {id: 5, name: anemone, kind: object, prompts: [anemone], colour: '#1e3a8a'}
-  - {id: 6, name: fish, kind: object, prompts: [fish], colour: '#0f9f8c'}
+  - {id: 5, name: anemone, kind: object, prompts: [anemone], colour: '#0f9f8c'}
+  - {id: 6, name: fish, kind: object, prompts: [fish], colour: '#1e3a8a'}
   - {id: 8, name: kelp shoot, kind: object, prompts: [young kelp], seg_as: kelp, colour: '#f59e0b'}
   - {id: 9, name: kelp, kind: area, prompts: [kelp], colour: '#3b1f6b'}
   - {id: 7, name: rock/substrate, kind: area, prompts: [rock], colour: '#6b6b70'}
