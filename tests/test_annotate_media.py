@@ -268,3 +268,18 @@ def test_adopted_customer_ids_become_names(tmp_path):
     assert sources.name_orgs(tmp_path, [{"org_id": "org_7", "name": "Reef Check"},
                                         {"org_id": "org_8", "name": "Other"}]) == 1
     assert [e["org_name"] for e in sources.read(tmp_path)] == ["Reef Check", "Kept name"]
+
+
+def test_the_rail_lists_annotate_steps_when_annotate_is_open(tmp_path):
+    from tests.test_app_skeleton import client_for
+    data = tmp_path / "data"
+    data.mkdir()
+    cfg = tmp_path / "config.local.toml"
+    cfg.write_text(f'video_roots = []\ndata_dir = "{data}"\n')
+    client = client_for(cfg)
+    client.post("/projects", data={"name": "p"})
+    page = client.get("/p/p/annotate/label").text
+    rail = page.split('class="rail"', 1)[1].split("</nav>", 1)[0]
+    assert [t for t in re.findall(r'class="sub[^"]*">([^<]+)<', rail)] == ["Add media", "Review", "Label", "Clean up", "Dataset"]
+    assert 'class="sub here">Label<' in rail
+    assert 'class="sub' not in client.get("/p/p/train").text.split('class="rail"', 1)[1].split("</nav>", 1)[0]

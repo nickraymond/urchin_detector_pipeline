@@ -121,7 +121,7 @@ def test_extract_page_start_progress_and_frames(tmp_path):
     assert r.status_code == 200 and r.content[:2] == b"\xff\xd8"
     for bad in ("..%2Fproject.json", f"a_{code}_999.jpg", "x.jpg"):
         assert client.get(f"/p/p/frames/{bad}").status_code == 404, bad
-    assert "3 frames" in client.get("/p/p").text
+    assert "3 frames" in client.get("/p/p/overview").text
     assert digest(lib) == before
 
 

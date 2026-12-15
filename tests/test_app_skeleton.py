@@ -110,7 +110,8 @@ def test_create_project_through_page(setup):
     data, client = setup
     r = client.post("/projects", data={"name": "reef_1"}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/p/reef_1/annotate/media"   # AN (D182)
-    page = client.get("/p/reef_1").text
+    assert client.get("/p/reef_1", follow_redirects=False).headers["location"] == "/p/reef_1/annotate"   # Nick, Dec 15
+    page = client.get("/p/reef_1/overview").text
     # D125p: the overview: one row of numbers and the next step (here: Set classes); the steps are in the rail
     assert 'id="overview"' in page and 'id="next-step" href="/p/reef_1/classes">Set classes<' in page
     # AN (D182): the rail is Annotate, Train, Deploy; the older pages are listed under Advanced
@@ -175,7 +176,7 @@ def test_missing_database_is_an_error_not_recreated(setup):
     data, client = setup
     client.post("/projects", data={"name": "p"})
     (data / "projects" / "p" / "state.sqlite").unlink()
-    r = client.get("/p/p")
+    r = client.get("/p/p/overview")
     assert r.status_code == 404 and "Project database missing" in r.text
     assert not (data / "projects" / "p" / "state.sqlite").exists()
 

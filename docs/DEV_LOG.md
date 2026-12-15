@@ -17,6 +17,10 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-15 — Sprint AN — Nick's navigation asks (D187)
+- `/p/{name}` → Annotate; old overview at `/p/{name}/overview`, unlinked. Rail: Annotate's five steps indented under
+  it while Annotate is open. Tests updated to the overview's new path; new rail test.
+
 ## 2026-12-15 — Sprint AN — bite 4b: phone review (D185)
 **Branch:** claude/project-thread-e0h7fq
 - New `app/annotate/phone.py` (token, queue, answers, close-up, QR) and `phone_server.py` (second listener, port

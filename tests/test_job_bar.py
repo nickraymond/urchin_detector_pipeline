@@ -30,7 +30,7 @@ def test_the_bar_shows_the_running_job_and_the_queue(tmp_path):
     bar = client.get("/live/jobbar").text
     assert "SAM labeling" in bar and "40 / 100" in bar and "~5 min" in bar and "queued" not in bar
     assert 'href="/jobs"' in bar
-    assert "40 / 100" in client.get("/p/p").text                         # on a page, at load
+    assert "40 / 100" in client.get("/p/p/overview").text                         # on a page, at load
     jc.store.update(a, state="done")
     jc.store.update(b, state="queued")   # the first in line shows when nothing runs
     c = jc.store.add("sam", {}, project=proj, state="queued")

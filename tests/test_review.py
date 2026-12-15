@@ -159,7 +159,7 @@ def test_review_page_keys_and_stage_through_the_app(tmp_path):
 
     assert client.post("/p/p/review/finish", data={"state": "skipped"}).status_code == 200
     assert dict(conn.execute("SELECT stage, state FROM stage_status"))["review"] == "skipped"
-    assert 'value="skipped"' not in client.get("/p/p").text           # no Skip once skipped
+    assert 'value="skipped"' not in client.get("/p/p/overview").text           # no Skip once skipped
     assert client.post("/p/p/review/finish", data={"state": "done"}).status_code == 200
     assert client.post("/p/p/review/finish", data={"state": "x"}).status_code == 400
     assert digest(lib) == before                                      # SPEC constraint 4

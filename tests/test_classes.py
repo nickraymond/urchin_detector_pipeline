@@ -124,7 +124,7 @@ def test_labeling_page_shows_edits_saves_and_refuses(tmp_path):
     client = client_for(write_config(tmp_path, data))
     client.post("/projects", data={"name": "p"})
     folder = data / "projects" / "p"
-    assert 'href="/p/p/labeling"' in client.get("/p/p").text           # dashboard row
+    assert 'href="/p/p/labeling"' in client.get("/p/p/overview").text           # dashboard row
     page = client.get("/p/p/classes").text            # D125p: the class editor is on the Classes page only
     assert "sunflower sea star" in page and '"next_id": 11' in page
     assert not (folder / "classes.yaml").exists()                        # a GET writes nothing

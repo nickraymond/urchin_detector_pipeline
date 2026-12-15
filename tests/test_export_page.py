@@ -29,7 +29,7 @@ def test_export_page_runs_the_job_and_shows_the_checks(tmp_path):
     assert "fair split" in page                     # one video: the D43 warning
     assert (folder / "export" / "detector_coco.json").is_file()
     assert (folder / "export" / "summary.json").is_file()
-    assert 'href="/p/p/export"' in client.get("/p/p").text
+    assert 'href="/p/p/export"' in client.get("/p/p/overview").text
     assert 'href="/p/p/export"' in client.get("/p/p/advanced").text   # AN (D182): older pages under Advanced
     jobs = client.get("/jobs").text
     assert "Export" in jobs

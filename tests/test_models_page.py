@@ -26,7 +26,7 @@ def page(tmp_path, monkeypatch):
 def test_the_list_shows_every_model_with_its_status_from_the_files(page):
     client, folder, _ = page
     assert "No model yet." in client.get("/p/p/models").text
-    assert 'href="/p/p/models"' in client.get("/p/p").text and 'href="/p/p/models"' in client.get("/p/p/train").text
+    assert 'href="/p/p/models"' in client.get("/p/p/overview").text and 'href="/p/p/models"' in client.get("/p/p/train").text
     model(folder, "a")
     model(folder, "b", best=False)
     model(folder, "c", data="outside")

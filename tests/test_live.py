@@ -27,7 +27,7 @@ def test_a_running_job_shows_bar_sign_and_time_left_everywhere(tmp_path, monkeyp
     assert '<progress max="8"' in panel and "left, done by " in panel
     assert "/pause" in panel and "/cancel" in panel and "Resume" not in panel
     # the project page's SAM labeling row shows the same job, compact and live
-    proj = client.get("/p/p").text
+    proj = client.get("/p/p/overview").text
     assert 'data-live="/p/p/live/sam?compact=1' in proj and 'class="running-sign"' in proj
     assert 'data-live="/p/p/live/extract?compact=1' in proj
     # the Jobs page: the table is a live fragment; buttons sit in the State cell
@@ -55,7 +55,7 @@ def test_a_paused_job_stands_out_with_resume(tmp_path, monkeypatch):
         assert "Resume appears in" in pausing
     assert wait_for(lambda: status(client)["state"] == "paused", 60)
     done = status(client)["done"]
-    for page in ("/p/p/labeling", "/jobs", "/", "/p/p"):
+    for page in ("/p/p/labeling", "/jobs", "/", "/p/p/overview"):
         text = client.get(page).text
         assert f"<b>Job {jid}</b> (SAM labeling," in text, page
         assert f"is <b>paused</b> at frame {done} of 8" in text, page

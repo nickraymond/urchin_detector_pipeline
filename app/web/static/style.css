@@ -634,3 +634,6 @@ header .crumb { color: var(--mut); font-size: 14px; margin-left: 2px; }
 .an-cu-right details .t { margin-top: 8px; }
 /* Nick, 2026-12-15: the top bar (with the running job) stays on screen on every page */
 header { position: sticky; top: 0; z-index: 50; }
+/* Nick, 2026-12-15: the open section's pages under it in the rail */
+.rail a.sub { padding: 5px 18px 5px 46px; font-size: 14px; color: var(--mut); border-left: 3px solid transparent; }
+.rail a.sub.here { color: var(--ink); font-weight: 600; }
