@@ -1,0 +1,66 @@
+"""Annotate, Dataset (sprint AN, D189): the checked stills become one frozen dataset with its own ID, built to Nick's
+approved mockup of 2026-12-15."""
+
+import json
+import sqlite3
+
+from app.annotate import cleanup, dataset
+from app.datasets import versions
+from app.review import state
+from app.sam import classes
+from tests.test_annotate_cleanup import cu  # noqa: F401  (the fixture: a project with 2 stills labeled)
+from tests.test_annotate_label import files
+from tests.test_annotate_media import text_of
+from tests.test_clips import wait_for
+
+
+def test_ids_count_per_letter_across_projects(tmp_path):
+    for proj, n, did in (("a", 1, "s-001"), ("a", 2, "s-003"), ("b", 1, "d-002"), ("b", 2, "")):
+        v = tmp_path / "projects" / proj / "datasets" / f"v{n}"
+        v.mkdir(parents=True)
+        (tmp_path / "projects" / proj / "project.json").write_text("{}")
+        m = {"number": n, "name": "", "created": "2026-12-15T10:00:00", "frames": [{}] * 3,
+             "counts": {"classes": [{"objects": {"train": 2, "valid": 1, "test": 0}},
+                                    {"objects": {"train": 0, "valid": 0, "test": 0}}]}}
+        if did:
+            m["dataset_id"] = did
+        (v / "manifest.json").write_text(json.dumps(m))
+    assert [d["id"] for d in dataset.made(tmp_path)] == ["s-003", "s-001", "d-002"]    # a version without an ID: not listed
+    assert dataset.made(tmp_path)[0] | {} == {"id": "s-003", "name": "", "date": "2026-12-15", "stills": 3,
+                                              "objects": 3, "classes": 1, "project": "a", "number": 2}
+    assert dataset.next_id(tmp_path) == "s-004" and dataset.next_id(tmp_path, "d") == "d-003"
+    assert dataset.next_id(tmp_path / "none") == "s-001"
+
+
+def test_only_checked_stills_and_create_dataset(cu, monkeypatch):
+    client, folder = cu
+    words = text_of(client.get("/p/p/annotate/dataset").text)
+    assert words.startswith("Annotate 0 of 2 stills checked ✓ 01 Add media 2 stills")
+    assert ("05 Dataset not made ID s-001 masks · from SAM Name Create dataset ~1 s Class Objects Total · 0 stills 0 "
+            "Datasets ID Name Date Stills Objects Classes Status Train →") in words
+    r = client.post("/p/p/annotate/dataset/run", data={"ds_name": "x"}, follow_redirects=False)
+    assert "finish+Clean+up" in r.headers["location"]
+    monkeypatch.setattr(cleanup, "JUDGE_HOOK", "tests.test_annotate_cleanup:yes")
+    client.post("/p/p/annotate/cleanup/run", data={"precheck": "1"})      # Pre-check says yes: nothing left to check
+    assert wait_for(lambda: "complete" in client.get("/p/p/annotate/cleanup").text, 30)
+    assert "Total · 0 stills" in text_of(client.get("/p/p/annotate/dataset").text)     # urchins with no type yet
+    data = classes.read(folder)["data"]["classes"]
+    purple = next(c["id"] for c in data if c["name"] == "purple urchin")
+    conn = sqlite3.connect(folder / "state.sqlite")
+    conn.row_factory = sqlite3.Row
+    for f in files(folder):
+        state.set_class(conn, folder, f, state.final(folder, conn, f, data)["untagged"], purple, data)
+    conn.close()
+    words = text_of(client.get("/p/p/annotate/dataset").text)
+    assert words.startswith("Annotate 2 stills · all checked")
+    assert "Class Objects purple urchin 2 Total · 2 stills 2 Datasets" in words
+    client.post("/p/p/annotate/dataset/run", data={"ds_name": "  first   set "})
+    assert wait_for(lambda: dataset.made(folder.parents[1]), 60)
+    m = versions.list_versions(folder)[-1]
+    assert m["dataset_id"] == "s-001" and m["name"] == "first set" and len(m["frames"]) == 2
+    assert wait_for(lambda: "data-running" not in client.get("/p/p/annotate/dataset").text
+                    and "Create dataset ~" in text_of(client.get("/p/p/annotate/dataset").text), 30)
+    words = text_of(client.get("/p/p/annotate/dataset").text)
+    assert "05 Dataset s-001 ID s-002 masks · from SAM" in words
+    assert "Status s-001 first set 20" in words and " 2 2 1 FROZEN Train →" in words
+    assert "✓ 05" in text_of(client.get("/p/p/annotate/media").text)

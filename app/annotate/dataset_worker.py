@@ -1,0 +1,69 @@
+"""Create dataset (D189): `python -m app.annotate.dataset_worker <job.json>`, the "dataset" kind. Accepts the job's
+stills, exports, checks and freezes with the dataset ID. Not pausable: a stopped job leaves the stills accepted (Review
+can reopen them) and at most a `v<N>.new/` that the next freeze removes."""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+from app import db
+from app.datasets import versions
+from app.export import writers
+from app.jobctl import worker as jw
+from app.review import state
+from app.sam import classes
+
+
+def main() -> None:
+    job = jw.load_job()
+    folder = Path(job["folder"])
+    files = job["files"]
+    data = classes.read(folder)["data"]
+    if not data:
+        jw.fail(f"{folder / classes.FILE_NAME} is missing or has problems; fix the classes on Label.")
+        return
+    total = len(files) * 3
+    last = [time.perf_counter()]
+
+    def item(i: int, name: str) -> None:
+        now = time.perf_counter()
+        jw.emit("item", i=i, n=total, name=name, seconds=round(now - last[0], 3))
+        last[0] = now
+
+    conn = db.connect(folder / "state.sqlite")
+    refused = 0
+    try:
+        for i, f in enumerate(files, 1):
+            if not state.frame_state(conn, f).get("accepted"):
+                try:
+                    state.accept(conn, folder, f, data["classes"])
+                except state.ReviewError:
+                    refused += 1
+            item(i, f)
+        n = len(files)
+        res = writers.run(folder, conn, lambda i, _n, name: item(n + min(i, n), name))
+    finally:
+        conn.close()
+    if not res["ok"]:
+        bad = ", ".join(c["name"] for c in res["checks"] if not c["ok"])
+        jw.fail(f"The export did not pass its checks ({bad}); no dataset was made. The failed export is in "
+                f"{res['folder']}.")
+        return
+    try:
+        got = versions.freeze(folder, job.get("name") or "", lambda i, _n, name: item(2 * n + min(i, n), name),
+                              dataset_id=job["dataset_id"])
+    except versions.FreezeError as e:
+        jw.fail(str(e))
+        return
+    m = got["manifest"]
+    left = f"; {refused} still{'s' if refused != 1 else ''} with an untyped urchin left out" if refused else ""
+    if not got["new"]:
+        old = next((v.get("dataset_id") for v in versions.list_versions(folder) if v["number"] == got["number"]), "")
+        jw.emit("done", message=f"Nothing changed since {old or 'version ' + str(got['number'])}: no new dataset{left}")
+        return
+    jw.emit("done", message=f"{m['dataset_id']} frozen: {len(m['frames'])} stills{left}")
+
+
+if __name__ == "__main__":
+    jw.run(main)

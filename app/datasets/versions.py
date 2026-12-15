@@ -115,7 +115,8 @@ def _counts(coco: dict, by_frame: dict[str, str], class_names: dict[int, str]) -
                         for c in coco["categories"]]}
 
 
-def plan(folder: Path, name: str = "", outside_keys=(), outside_dir: Path | None = None) -> dict:
+def plan(folder: Path, name: str = "", outside_keys=(), outside_dir: Path | None = None,
+         dataset_id: str = "") -> dict:
     """Read export/ (and the outside sources asked for) and work out the next version without
     writing anything. Returns {"manifest", "coco" (bytes), "metrics" (bytes), "outside":
     {rows file name: bytes}, "same_as": N | None}."""
@@ -187,6 +188,8 @@ def plan(folder: Path, name: str = "", outside_keys=(), outside_dir: Path | None
                   **{f"seg_masks/{m}": sha256_file(out / "seg_masks" / m) for m in masks}},
         "frames": frames, "groups": groups, "outside": added,
         "counts": _counts(coco, by_frame, {c["id"]: c["name"] for c in classes})}
+    if dataset_id:          # Annotate's Dataset step (D189): "s-004"; not part of the hash
+        manifest["dataset_id"] = dataset_id
     manifest["hash"] = content_hash(manifest)
     same = next((v["number"] for v in reversed(versions) if v.get("hash") == manifest["hash"]), None)
     return {"manifest": manifest, "coco": coco_bytes, "metrics": metrics_bytes,
@@ -206,11 +209,11 @@ def _copy_once(src: Path, dst: Path) -> None:
 
 def freeze(folder: Path, name: str = "",
            progress: Callable[[int, int, str], None] | None = None,
-           outside_keys=(), outside_dir: Path | None = None) -> dict:
+           outside_keys=(), outside_dir: Path | None = None, dataset_id: str = "") -> dict:
     """Freeze the current export as the next version. Returns {"number", "new": bool,
     "manifest"}; new is False when nothing changed since an earlier version (none is written)."""
     folder = Path(folder)
-    p = plan(folder, name, outside_keys, outside_dir)
+    p = plan(folder, name, outside_keys, outside_dir, dataset_id)
     m = p["manifest"]
     if p["same_as"] is not None:
         return {"number": p["same_as"], "new": False, "manifest": m}

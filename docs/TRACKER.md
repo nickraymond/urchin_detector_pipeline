@@ -1280,7 +1280,7 @@ needs beyond it is asked, not added. A separate UI reviewer compares every page 
 - [~] follow-up (style guide v2, PR 319): fish navy #1e3a8a in the built-in sets and BRAND's third slot (D183, bite 3).
       Open: #0f9f8c (now slot six, anemone in Reef Check simplified) is close to done teal #0b949e; replace it once the
       style guide names a colour
-- [ ] bite 5: Dataset: ID, Name, Create dataset, the class table with its Total row, the Datasets table
+- [~] bite 5: Dataset: ID, Name, Create dataset, the class table with its Total row, the Datasets table (D189, in PR)
 **Demo (Nick):** add a Nereus entry and a local video, slice, leave stills out, label all, clean up on the phone,
 create the dataset, and see it in Train.
 
