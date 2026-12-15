@@ -12,7 +12,8 @@ what is running, what is done, and the classes.** Practical tools with style, no
 
 ## 1. Tokens
 
-Paste `docs/style_tokens.css` first (same values as below). Contrast on white: Fuchsia 4.7:1, teal 3.7:1 (use `--ok-ink` for teal text).
+Paste `docs/style_tokens.css` first (same values as below). Contrast: Fuchsia 4.7:1 on white; teal 3.7:1 on white (fills and large marks only); teal text `--ok-ink` 5.8:1 on white, 4.8:1 on `--ok-tint`.
+Class names: copy the ones in `docs/style_tokens.css` (`.pri`, `.btn`, `.next`, `.est`, `.foot`, `.t`, `.st`, `.tile`); the app's older `style.css` uses `.primary` / `.run` for the same parts.
 
 | Token | Value | Use |
 |---|---|---|
@@ -23,11 +24,11 @@ Paste `docs/style_tokens.css` first (same values as below). Contrast on white: F
 | `--rule` | `#dcdce1` | every line |
 | `--field` | `#bdbdc3` | input and grey-button border |
 | `--pri` / `--tint` | `#c026d3` / `#fae5fc` | Fuchsia: action, running, current step |
-| `--ok` / `--ok-tint` | `#0b949e` / `#d8eeef` | abalone teal (sampled from Nick's shell photo, his pick 2026-12-15): done (text on tint `--ok-ink` `#097780`); was `#0f9f8c` in v1 |
+| `--ok` / `--ok-tint` | `#0b949e` / `#d8eeef` | abalone teal (sampled from Nick's shell photo, his pick 2026-12-15): done (text on tint `--ok-ink` `#07717a`); was `#0f9f8c` in v1 |
 | `--sans` | Inter, -apple-system, "SF Pro Text", system-ui | text and buttons |
 | `--mono` | "JetBrains Mono", "SF Mono", ui-monospace, Menlo | labels, numbers, IDs, estimates |
 
-Class colours (unchanged in v2; fish keeps the old green): urchin `#e0218a`, sea star `#7c3aed`, fish `#0f9f8c`, kelp `#f59e0b`. Palette for new classes, in order:
+Class colours (unchanged in v2). Known clash: fish `#0f9f8c` is close to the done teal; open question to Nick. urchin `#e0218a`, sea star `#7c3aed`, fish `#0f9f8c`, kelp `#f59e0b`. Palette for new classes, in order:
 `#e0218a` `#7c3aed` `#0f9f8c` `#f59e0b` `#c026d3` `#1e3a8a` `#3b1f6b` `#6b6b70`. Class colours are only for classes.
 
 Brand mark: `docs/reef-mark.svg` (pink `#e0218a` / violet `#7c3aed` / abalone teal `#0b949e` thirds), 16 px beside the wordmark "Urchin Detector".
@@ -39,7 +40,7 @@ Brand mark: `docs/reef-mark.svg` (pink `#e0218a` / violet `#7c3aed` / abalone te
 3. **No cards.** Separate with 1 px `--rule` lines and space; no boxes with shadows.
 4. **One colour per meaning.** Fuchsia = act / running. Teal = done. Grey = waiting or left out. Never decoration.
 5. **Pink filled button = an action that runs or processes the data on this page** (`Label image`, `Clean up`,
-   `Create dataset`).
+   `Create dataset`). At most one pink button per section (band or step), never two side by side; v1's "one per screen" is relaxed to this.
 6. **Next step = one grey button ending in "→"** (`Label →`, `Train →`): white fill, `--field` border, ink text,
    min-width 132 px. It looks the same on every page and sits at the bottom right, under a rule.
 7. **All action and next-step buttons are right-aligned.** Nothing bottom-left.

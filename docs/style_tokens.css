@@ -13,7 +13,7 @@
   --run-ink: #a21caf;   /* "running" text on --tint */
   --ok: #0b949e;        /* abalone teal: done (v1 was #0f9f8c) */
   --ok-tint: #d8eeef;
-  --ok-ink: #097780;    /* teal text, on white or --ok-tint */
+  --ok-ink: #07717a;    /* teal text, on white or --ok-tint */
   --sans: Inter, -apple-system, "SF Pro Text", system-ui, sans-serif;
   --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace;
 }
