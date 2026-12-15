@@ -140,9 +140,9 @@ def sort_still(raw: dict, mins: dict, owl_boxes: list | None, verdicts: dict[int
         source = m.get("source") or "text"
         row = {"unit": unit, "source": source}
         x0, y0, x1, y1 = m["box"]
-        best = max(((iou(m["box"], m2["box"]), u2) for u2, m2 in masks if u2 != unit), default=(0.0, None))
-        if best[0] >= DUP_IOU and DUP_OF.get(unit) == best[1]:
-            out[m["mask_id"]] = {**row, "action": "reject", "rule": "same_spot", "why": f"on a {best[1]} mask"}
+        twin = DUP_OF.get(unit)       # QC PR 323: any mask of the doubled class at DUP_IOU, not only the best match
+        if twin and any(u2 == twin and iou(m["box"], m2["box"]) >= DUP_IOU for u2, m2 in masks):
+            out[m["mask_id"]] = {**row, "action": "reject", "rule": "same_spot", "why": f"on a {twin} mask"}
             continue
         if min(x1 - x0, y1 - y0) < TINY_PX or m["mask_id"] in clipped:
             out[m["mask_id"]] = {**row, "action": "reject", "rule": "tiny",
@@ -308,12 +308,12 @@ def run_still(folder: Path, conn, file: str, mins: dict, precheck: bool, judge=N
 
 def apply(conn, folder: Path, file: str, got: dict, applied: set[int]) -> set[int]:
     """Write a still's removals and accepts into the review state; returns the mask ids written. Masks a person or an
-    earlier clean-up already touched are left alone, and so is an accepted still."""
+    earlier clean-up already touched (also one whose clean-up was undone) are left alone, and so is an accepted still."""
     from app.review import state
     if state.frame_state(conn, file).get("accepted"):
         return set()
-    have = state.mask_rows(conn, file)
-    dele = [i for i, v in got.items() if v["action"] == "reject" and i not in have]
+    have = set(state.mask_rows(conn, file)) | set(applied)    # QC PR 323: a mask whose clean-up was undone stays
+    dele = [i for i, v in got.items() if v["action"] == "reject" and i not in have]   # the person's
     acc = [i for i, v in got.items() if v["action"] == "accept" and i not in have]
     state.auto_sort(conn, folder, file, dele, acc)
     return set(dele) | set(acc)
@@ -337,7 +337,7 @@ def summary(folder: Path, conn, files: list[str], class_list: list[dict]) -> dic
             continue
         tot["stills"] += 1
         d = read(folder, f)
-        cur = d if d is not None and d.get("rules") == RULES else None
+        cur = d if d is not None and d.get("rules") == RULES and _newer(folder, f) else None
         tot["cleaned"] += cur is not None
         rows = state.mask_rows(conn, f)
         accepted = state.frame_state(conn, f).get("accepted")
@@ -371,6 +371,14 @@ def summary(folder: Path, conn, files: list[str], class_list: list[dict]) -> dic
         r["colour"] = colour.get(r["name"], "#6b6b70")
     return {**tot, "classes": out_rows,
             "rules": sorted(((rule_name(k, mins), n) for k, n in rules.items()), key=lambda x: -x[1])}
+
+
+def _newer(folder: Path, file: str) -> bool:
+    """The still's clean-up is not older than its SAM results (QC PR 323: SAM may add masks after a clean-up)."""
+    try:
+        return path(folder, file).stat().st_mtime_ns >= results.raw_path(folder, file).stat().st_mtime_ns
+    except OSError:
+        return False
 
 
 def seconds(n_masks: int, n_judge: int, precheck: bool) -> float:
@@ -414,7 +422,8 @@ def progress(p: dict) -> tuple[int, int]:
     done = 0
     for f in p["files"]:
         d = read(folder, f)
-        done += d is not None and d.get("rules") == RULES and (d.get("precheck") or not p.get("precheck"))
+        done += d is not None and d.get("rules") == RULES and (d.get("precheck") or not p.get("precheck")) \
+            and _newer(folder, f)
     return done, len(p["files"])
 
 

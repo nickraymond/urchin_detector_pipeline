@@ -11,7 +11,7 @@
 <div class="big"><div class="lbl">You</div><div class="n you">{{ "{:,}".format(s.to_check) }}</div><div class="est">to check</div></div>
 {% if status %}<span class="st {{ 'done' if status == 'complete' else 'run' }}">{{ status }}</span>{% endif %}
 <div class="go-row">
-<label class="chk"><input type="checkbox" name="precheck" value="1" id="an-pre">Pre-check<span class="model">{{ model }}</span></label>
+<label class="chk"><input type="checkbox" name="precheck" value="1" id="an-pre"{% if pre_on %} checked{% endif %}{% if running %} disabled{% endif %}>Pre-check<span class="model">{{ model }}</span></label>
 <div class="go"><button class="primary" id="an-cu-go"{% if not can_run %} disabled{% endif %}>Clean up</button><span class="est" id="an-cu-est" data-rules="{{ est.rules }}" data-pre="{{ est.pre }}">{{ running or est.rules }}</span></div>
 </div>
 </form>

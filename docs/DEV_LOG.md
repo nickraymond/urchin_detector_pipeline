@@ -28,7 +28,9 @@ what broke, what's next.*
   lock (QC nit).
 - Review copy: `tools/annotate_demo.py` now has a fake SAM that finds its made-up urchins and a fake Pre-check.
 - Seen in the browser (demo, 31 stills, 60 masks): Clean up with Pre-check → 37 accepted, 23 to check, complete.
-- Tests: tests/test_annotate_cleanup.py (5), one in test_annotate_media.py.
+- Tests: tests/test_annotate_cleanup.py (9), one in test_annotate_media.py.
+- QC / UI review fixes: an undone clean-up stays undone; SAM newer than the clean-up = not cleaned; waits for Label;
+  same spot vs any urchin; running state keeps the Pre-check tick and shows "n of N · ~time".
 
 ## 2026-12-15 — Sprint AN — bite 3: Label (D183)
 **Branch:** claude/project-thread-e0h7fq.

@@ -2,6 +2,7 @@
 mockup of 2026-12-15 with his Pre-check change of the same day."""
 
 import json
+import re
 import sqlite3
 
 import pytest
@@ -21,6 +22,12 @@ URCHIN = (200, 30, 200)
 
 
 def yes(img, m, name):          # Pre-check's stand-in (cleanup.JUDGE_HOOK)
+    return "yes"
+
+
+def slow_yes(img, m, name):
+    import time
+    time.sleep(1.5)
     return "yes"
 
 
@@ -129,3 +136,51 @@ def test_pre_check_refused_when_its_model_is_not_running(cu, monkeypatch):
     r = client.post("/p/p/annotate/cleanup/run", data={"precheck": "1"}, follow_redirects=False)
     assert "Gemma" in r.headers["location"] and "untick" in r.headers["location"]
     assert not any(cleanup.read(folder, f) for f in files(folder))
+
+
+def test_an_undone_clean_up_stays_undone(cu):
+    client, folder = cu
+    client.post("/p/p/annotate/cleanup/run", data={})
+    assert wait_for(lambda: "complete" in client.get("/p/p/annotate/cleanup").text, 30)
+    conn = sqlite3.connect(folder / "state.sqlite")
+    conn.row_factory = sqlite3.Row
+    f = files(folder)[0]
+    assert state.undo(conn, f)
+    conn.close()
+    client.post("/p/p/annotate/cleanup/run", data={})
+    assert wait_for(lambda: "complete" in client.get("/p/p/annotate/cleanup").text, 30)
+    conn = sqlite3.connect(folder / "state.sqlite")
+    conn.row_factory = sqlite3.Row
+    assert state.mask_rows(conn, f) == {}          # the person's to decide, not removed again
+    conn.close()
+    assert "You 3 to check" in text_of(client.get("/p/p/annotate/cleanup").text)
+
+
+def test_new_sam_masks_make_a_still_unclean(cu):
+    client, folder = cu
+    client.post("/p/p/annotate/cleanup/run", data={})
+    assert wait_for(lambda: "complete" in client.get("/p/p/annotate/cleanup").text, 30)
+    import os
+    import time
+    from app.sam import results
+    p = results.raw_path(folder, files(folder)[0])
+    os.utime(p, ns=(time.time_ns() + 10**9, time.time_ns() + 10**9))
+    assert "complete" not in client.get("/p/p/annotate/cleanup").text
+
+
+def test_an_anemone_on_any_urchin_is_the_same_spot():
+    r = raw(urchin=[mask(1, [10, 10, 60, 60])],
+            anemone=[mask(2, [11, 11, 61, 61], "both"), mask(3, [10, 10, 60, 61], "both")])
+    got = cleanup.sort_still(r, {}, None, {}, False)
+    assert got[2]["rule"] == got[3]["rule"] == "same_spot"
+
+
+def test_while_pre_check_runs_its_tick_shows_and_time_left(cu, monkeypatch):
+    client, folder = cu
+    monkeypatch.setattr(cleanup, "JUDGE_HOOK", "tests.test_annotate_cleanup:slow_yes")
+    client.post("/p/p/annotate/cleanup/run", data={"precheck": "1"})
+    assert wait_for(lambda: "running" in text_of(client.get("/p/p/annotate/cleanup").text), 20)
+    page = client.get("/p/p/annotate/cleanup").text
+    assert 'id="an-pre" checked disabled' in page
+    assert re.search(r"\d of 2 · ~\d+ s", text_of(page))
+    assert wait_for(lambda: "complete" in client.get("/p/p/annotate/cleanup").text, 30)

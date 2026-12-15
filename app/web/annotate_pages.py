@@ -450,6 +450,15 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         return next((j for j in jobs_of(cfg, info) if j["kind"] == "cleanup"
                      and j["state"] in (*ACTIVE, "paused")), None)
 
+    def running_text(job: dict, masks: int, n_judge: int) -> str:
+        """"12 of 46 · ~1 min" (UI review PR 323): the job's own time left, else the estimate for what is left."""
+        if job.get("eta_s"):
+            return progress_text(job)
+        done, total = job.get("done") or 0, job.get("total") or 0
+        left = cleanup.seconds(masks, n_judge, bool((job.get("params") or {}).get("precheck")))
+        left *= (total - done) / total if total else 1
+        return (f"{done} of {total} · " if total else "") + owl_stills.time_text(left)
+
     @app.get("/p/{name}/annotate/cleanup", response_class=HTMLResponse)
     def annotate_cleanup(request: Request, name: str, error: str = ""):
         def work(cfg, info, conn):
@@ -470,10 +479,11 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             return templates.TemplateResponse(request, "annotate_cleanup.html", {
                 "cfg": cfg, "info": info, **page, "s": s, "error": error,
                 "status": "running" if job else ("complete" if complete else ""),
-                "running": progress_text(job) if job else "", "model": cleanup.MODEL_NAME,
+                "running": running_text(job, s["masks"], n_judge) if job else "", "model": cleanup.MODEL_NAME,
+                "pre_on": bool(job and (job.get("params") or {}).get("precheck")),
                 "est": {"rules": owl_stills.time_text(cleanup.seconds(s["masks"], n_judge, False)),
                         "pre": owl_stills.time_text(cleanup.seconds(s["masks"], n_judge, True))},
-                "can_run": bool(s["stills"]) and not job,
+                "can_run": bool(s["stills"]) and not job and not label_job(cfg, info),
                 "review_href": f"/p/{name}/labels",
                 "next": {"title": "Dataset", "href": url(name, "dataset")}})
         return with_project(request, name, work)
@@ -485,6 +495,8 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         def work(cfg, info, conn):
             if cleanup_job(cfg, info):
                 return RedirectResponse(url(name, "cleanup"), status_code=303)
+            if label_job(cfg, info):   # QC PR 323: SAM's later masks would sit unsorted
+                return RedirectResponse(url(name, "cleanup", error="Wait for Label to finish."), status_code=303)
             all_ = cleanup_files(info, conn)
             have = {f for f, _ in label.labeled_frames(info["folder"], all_)}
             files = [f for f in all_ if f in have]
