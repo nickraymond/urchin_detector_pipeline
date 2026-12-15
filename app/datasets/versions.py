@@ -191,7 +191,10 @@ def plan(folder: Path, name: str = "", outside_keys=(), outside_dir: Path | None
     if dataset_id:          # Annotate's Dataset step (D189): "s-004"; not part of the hash
         manifest["dataset_id"] = dataset_id
     manifest["hash"] = content_hash(manifest)
-    same = next((v["number"] for v in reversed(versions) if v.get("hash") == manifest["hash"]), None)
+    # D189 (QC PR 326): with an ID, only a version that has one counts as the same, so an older version without an ID
+    # never swallows a Create dataset (it would not show in the Datasets table)
+    same = next((v["number"] for v in reversed(versions) if v.get("hash") == manifest["hash"]
+                 and (not dataset_id or v.get("dataset_id"))), None)
     return {"manifest": manifest, "coco": coco_bytes, "metrics": metrics_bytes,
             "outside": outside_files, "same_as": same}
 

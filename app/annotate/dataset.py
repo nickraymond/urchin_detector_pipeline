@@ -31,9 +31,15 @@ ACCEPT_S, EXPORT_S, FREEZE_S = 0.05, 0.25, 0.05      # per still; Lead call, to 
 def included(folder: Path, conn, files: list[str], class_list: list[dict]) -> list[str]:
     """The stills of `files` that go into the dataset: SAM results, nothing left to check and no urchin without its
     type (Review refuses to accept such a still, D18; Review here instead can type it)."""
+    from app.export import writers
     from app.review import state
+    # QC PR 326: the export takes every accepted kept still, so those count too (the page's total = the manifest's)
+    done = {r["file"] for r in writers.accepted_frames(conn)}
     out = []
-    for f in files:
+    for f in list(files) + sorted(done - set(files)):
+        if f in done:
+            out.append(f)
+            continue
         if results.read(folder, f) is None:
             continue
         if cleanup.summary(folder, conn, [f], class_list)["to_check"] == 0 \
@@ -85,15 +91,15 @@ def seconds(n: int) -> float:
     return n * (ACCEPT_S + EXPORT_S + FREEZE_S)
 
 
-def job_params(folder: Path, files: list[str], name: str, dataset_id: str) -> dict:
+def job_params(folder: Path, files: list[str], name: str) -> dict:
+    """The ID is not chosen here: the job takes the next one just before it freezes (QC PR 326: two jobs queued
+    from two projects would otherwise get the same one; jobs run one at a time)."""
     name = " ".join((name or "").split())
     if not files:
         raise ValueError("No still is fully checked yet: finish Clean up first.")
     if len(name) > versions.NAME_MAX:
         raise ValueError(f"The name is too long (at most {versions.NAME_MAX} characters).")
-    if not ID_RULE.match(dataset_id):
-        raise ValueError(f"{dataset_id!r} is not a dataset ID.")
-    return {"folder": str(folder), "files": list(files), "name": name, "dataset_id": dataset_id}
+    return {"folder": str(folder), "files": list(files), "name": name, "letter": "s"}
 
 
 def kind() -> Kind:

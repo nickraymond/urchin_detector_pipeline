@@ -254,3 +254,10 @@ def test_a_missing_still_file_is_not_a_500(cu):
 def test_listen_addresses_are_home_and_tailscale_only():
     for a in phone.listen_addresses():
         assert a != "0.0.0.0"
+
+
+def test_the_phone_server_leaves_the_app_log_alone():
+    import logging
+    before = {n: logging.getLogger(n).level for n in ("uvicorn.error", "uvicorn.access")}
+    phone_server.config(phone_server.make_app(lambda: None)).configure_logging()
+    assert {n: logging.getLogger(n).level for n in before} == before

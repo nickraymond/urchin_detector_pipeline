@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 
 from app import db
+from app.annotate import dataset
 from app.datasets import versions
 from app.export import writers
 from app.jobctl import worker as jw
@@ -52,7 +53,7 @@ def main() -> None:
         return
     try:
         got = versions.freeze(folder, job.get("name") or "", lambda i, _n, name: item(2 * n + min(i, n), name),
-                              dataset_id=job["dataset_id"])
+                              dataset_id=dataset.next_id(folder.parents[1], job.get("letter") or "s"))
     except versions.FreezeError as e:
         jw.fail(str(e))
         return

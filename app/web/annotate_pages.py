@@ -59,6 +59,11 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                 "cleanup": False, "dataset": bool(made)}
         line = {"media": f"{c['stills']} stills", "review": f"{c['kept']} kept", "label": f"{n_classes} classes",
                 "cleanup": "–", "dataset": max((d["id"] for d in made), key=lambda x: int(x[2:]), default="not made")}
+        cls = classes.read(info["folder"])["data"]      # UI review PR 326: step 4 everywhere, ticked once nothing is left
+        cu = cleanup.summary(info["folder"], conn, label_stills_files(info, conn), cls["classes"] if cls else [])
+        if cu["stills"]:
+            line["cleanup"] = f"{cu['to_check']:,} to check"
+            done["cleanup"] = cu["to_check"] == 0
         steps = [{"key": k, "n": f"{i + 1:02d}", "title": t, "line": line[k], "done": done[k] and k != current,
                   "on": k == current, "href": url(info["name"], k)} for i, (k, t) in enumerate(STEPS)]
         sub = {"media": f"{c['stills']} stills", "review": f"{c['stills']} stills · {c['kept']} kept",
@@ -291,6 +296,9 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         return with_project(request, name, work)
 
     # --- Step 3: Label (D183) -----------------------------------------------------------------------------------------
+
+    def label_stills_files(info, conn) -> list[str]:
+        return [x["file"] for x in label_stills(info, conn)]
 
     def label_stills(info, conn) -> list[dict]:
         return review_view.label_stills(info["folder"], conn, every_s(info))
@@ -609,7 +617,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                                         status_code=303)
             v = dataset_view(cfg, info, conn)
             try:
-                p = dataset.job_params(info["folder"], v["files"], ds_name, dataset.next_id(cfg.data_dir))
+                p = dataset.job_params(info["folder"], v["files"], ds_name)
             except ValueError as e:
                 return RedirectResponse(url(name, "dataset", error=str(e)), status_code=303)
             jobctl(cfg).submit("dataset", p, project=str(info["folder"]))

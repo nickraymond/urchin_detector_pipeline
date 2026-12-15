@@ -57,10 +57,41 @@ def test_only_checked_stills_and_create_dataset(cu, monkeypatch):
     client.post("/p/p/annotate/dataset/run", data={"ds_name": "  first   set "})
     assert wait_for(lambda: dataset.made(folder.parents[1]), 60)
     m = versions.list_versions(folder)[-1]
-    assert m["dataset_id"] == "s-001" and m["name"] == "first set" and len(m["frames"]) == 2
+    assert m["dataset_id"] == "s-001" and m["name"] == "first set" and len(m["frames"]) == 2   # = the page's Total
     assert wait_for(lambda: "data-running" not in client.get("/p/p/annotate/dataset").text
                     and "Create dataset ~" in text_of(client.get("/p/p/annotate/dataset").text), 30)
     words = text_of(client.get("/p/p/annotate/dataset").text)
     assert "05 Dataset s-001 ID s-002 masks · from SAM" in words
     assert "Status s-001 first set 20" in words and " 2 2 1 FROZEN Train →" in words
     assert "✓ 05" in text_of(client.get("/p/p/annotate/media").text)
+
+
+def test_an_older_version_without_an_id_does_not_swallow_create(cu, monkeypatch):
+    client, folder = cu
+    monkeypatch.setattr(cleanup, "JUDGE_HOOK", "tests.test_annotate_cleanup:yes")
+    client.post("/p/p/annotate/cleanup/run", data={"precheck": "1"})
+    assert wait_for(lambda: "complete" in client.get("/p/p/annotate/cleanup").text, 30)
+    data = classes.read(folder)["data"]["classes"]
+    purple = next(c["id"] for c in data if c["name"] == "purple urchin")
+    conn = sqlite3.connect(folder / "state.sqlite")
+    conn.row_factory = sqlite3.Row
+    for f in files(folder):
+        state.set_class(conn, folder, f, state.final(folder, conn, f, data)["untagged"], purple, data)
+        state.accept(conn, folder, f, data)
+    accepted_first = files(folder)[0]
+    state.reopen(conn, files(folder)[1])
+    from app.export import writers
+    assert writers.run(folder, conn)["ok"]
+    conn.close()
+    assert versions.freeze(folder)["new"]                    # an old-style version, no ID, same content as below
+    words = text_of(client.get("/p/p/annotate/dataset").text)
+    assert "Total · 2 stills 2 Datasets" in words and accepted_first in files(folder)
+    client.post("/p/p/annotate/dataset/run", data={})
+    assert wait_for(lambda: dataset.made(folder.parents[1]), 60)
+    assert [v.get("dataset_id") for v in versions.list_versions(folder)] == [None, "s-001"]
+    assert len(versions.list_versions(folder)[-1]["frames"]) == 2
+
+
+def test_the_id_is_taken_when_the_job_freezes(tmp_path):
+    p = dataset.job_params(tmp_path, ["a.jpg"], " x ")
+    assert p == {"folder": str(tmp_path), "files": ["a.jpg"], "name": "x", "letter": "s"}

@@ -118,6 +118,13 @@ def make_app(data_dir) -> FastAPI:
     return app
 
 
+def config(app):
+    """No log settings of its own: uvicorn applies them process-wide, and log_level="warning" here turned off the main
+    app's request log (Mac check, 2026-12-15). The phone's requests are not logged."""
+    import uvicorn
+    return uvicorn.Config(app, log_config=None, access_log=False)
+
+
 def ensure(data_dir: Path) -> str:
     """Start the phone server once (later calls only point it at `data_dir`); "" when it is running, else why not
     (the page then shows that instead of the QR code and link). QC PR 324 and the lead's call: it listens on this
@@ -150,7 +157,7 @@ def ensure(data_dir: Path) -> str:
                     sk.close()
             if not socks:
                 return f"Port {PORT} is in use."
-            srv = uvicorn.Server(uvicorn.Config(make_app(lambda: _state["data_dir"]), log_level="warning"))
+            srv = uvicorn.Server(config(make_app(lambda: _state["data_dir"])))
             host = socks[0].getsockname()[0]     # the home network when it bound, else Tailscale
             t = threading.Thread(target=srv.run, kwargs={"sockets": socks}, daemon=True, name="phone-review")
             t.start()
