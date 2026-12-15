@@ -270,6 +270,10 @@ def test_a_failure_message_for_the_dashboard_holds_no_folder_of_this_mac():
     home = str(Path.home())
     assert convert.no_paths(f"ffmpeg stopped on med_1.mov: {home}/Data dir/w/med_1.mov: Invalid data found") == \
         "ffmpeg stopped on med_1.mov: Data dir/w/med_1.mov: Invalid data found"
+    work = Path("/Volumes/Nick R SSD/Nereus Data/nereus_convert")      # a drive and a folder with spaces (QC PR 315)
+    assert convert.no_paths(f"ffmpeg stopped on med_3.mov: {work}/med_3/med_3.mov: Invalid data", (work,)) == \
+        "ffmpeg stopped on med_3.mov: med_3/med_3.mov: Invalid data"
+    assert convert.no_paths(f"no room in {work}", (work,)) == "no room in (folder)"
     assert convert.no_paths("ffmpeg could not start: No such file: '/opt/homebrew/bin/ffmpeg'") == \
         "ffmpeg could not start: No such file: 'ffmpeg'"
     assert convert.no_paths("/Volumes/Nick_R_SSD/x/med_2.h264 has no frames") == "med_2.h264 has no frames"
