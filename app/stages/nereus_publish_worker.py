@@ -99,7 +99,8 @@ def history(folder: Path) -> list[dict]:
             manifest = json.loads((state_file.parent / publish.MANIFEST).read_text())
             out.append({"result_set_id": state.get("result_set_id"), "state": state.get("state"),
                         "key": state_file.parent.name, "withdrawn": state.get("withdrawn") or [],
-                        "review": manifest.get("review"), "produced_at": manifest.get("produced_at", ""),
+                        "review": manifest.get("review"),
+                        "produced_at": state.get("sent_at") or manifest.get("produced_at", ""),
                         "media": len(manifest.get("media_ids") or []), "folder": str(state_file.parent)})
         except (OSError, ValueError, AttributeError):
             continue

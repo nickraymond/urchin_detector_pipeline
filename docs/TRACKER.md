@@ -1243,10 +1243,13 @@ stand-in for the dashboard's data API, then against its staging.
 - [x] bites 5b to 5d: a turned HEIC photo's upright size (PR 313, `054042f`); Publish reads staging's upload links
       (D179, PR 314, `d416da0`); nothing about the person or the Mac is sent (D180, PRs 315 and 316, `37fdddb`).
       First real Publish to staging done on the Mac, 2026-12-14 PT
-- [~] bite 5e (in PR): the dashboard's two new calls (D181): after each Publish the set is read back over signed
+- [x] bite 5e: the dashboard's two new calls (D181): after each Publish the set is read back over signed
       links and every file compared; "Delete from Nereus" on the Export page's set list removes a set on the
       dashboard, and the same labels then publish as a new set. Built against the stand-in from the dashboard lead's
       written shapes (2026-12-15); on staging once their change is live
+      (PR 317 merged as `fd13f97` after QC PASS on `53b62d7`; looked at in the Mac's browser against the stand-in.
+      Its three display notes are fixed in 5f: a deleted set keeps its id in the list, the job line says the set
+      was deleted since, and the list shows when each set was sent)
 - [ ] bite 5: connect to the dashboard's staging (read calls answer since 2026-12-14; first Publish done); real
       SF Bay stills
 - [ ] bite 6: Reef Check: import a held-back video's web copy (Nick uploads it with the dashboard's upload tool

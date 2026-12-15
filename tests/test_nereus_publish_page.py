@@ -195,7 +195,18 @@ def test_delete_from_nereus_removes_the_set_and_the_same_labels_publish_again(se
     r = client.post("/p/p/export/publish/delete", data={"key": key}, follow_redirects=False)
     assert "publish_error" not in r.headers["location"] and server.state.result_sets == {}
     page = client.get("/p/p/export").text
-    assert "withdrawn" in page and first not in page.split('id="published"')[1]
+    table = page.split('id="published"')[1]
+    assert "withdrawn" in table and f"<code>{first}</code> deleted" in table and "not sent yet" not in table
+    assert "since deleted from Nereus" in page.split('id="published"')[0]      # the job line names a set now gone
+    assert "since deleted from Nereus" in client.get("/p/p/live/nereus_publish").text      # and stays after a refresh
+    made = json.loads((folder / "published" / key / "publish.json").read_text())
+    made["sent_at"] = "2026-01-01T00:00:00Z"                                    # as if the first publish was long ago
+    (folder / "published" / key / "publish.json").write_text(json.dumps(made))
     client.post("/p/p/export/publish", data={"what": "auto"}, follow_redirects=False)
     assert wait_for(lambda: len(server.state.result_sets) == 1, 60)
     assert first not in server.state.result_sets
+    assert wait_for(lambda: "read back and matched" in client.get("/p/p/export").text
+                    and "since deleted" not in client.get("/p/p/export").text, 60)
+    again = json.loads((folder / "published" / key / "publish.json").read_text())
+    assert again["sent_at"] > "2026-12" and again["withdrawn"] == [first]      # the time of this publish, not the first
+    assert "2026-01-01" not in client.get("/p/p/export").text
