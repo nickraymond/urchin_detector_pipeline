@@ -145,7 +145,7 @@ def views(folder: Path, conn: sqlite3.Connection, jobs: list[dict], every_s: flo
                 status = "importing"
             elif imp and imp.get("state") == "error" and not here:
                 status = "failed"
-            elif here and not unsliced:
+            elif here and (not unsliced or e.get("adopted")):   # an adopted entry has no span to import again
                 status = "imported"
             else:   # not fetched yet, or a video in the project with no stills: Import fetches what is missing, slices
                 status = "new"
@@ -189,3 +189,58 @@ def frames_of(conn: sqlite3.Connection, entry: dict) -> list[str]:
         return [f for (f,) in conn.execute("SELECT file FROM frames WHERE video = ?", (entry["path"],))]
     files = set(entry.get("files") or [])
     return [f for (f,) in conn.execute("SELECT file FROM frames") if f in files]
+
+
+def adopt(folder: Path, conn: sqlite3.Connection) -> int:
+    """Media a project got before Annotate (Media Ingest, the old Import from Nereus, Extract): entries for it, so Add
+    media and Review list it as they list new media (Mac check of main a8ab490 on Nick's projects). A video gets a
+    video entry; still images get one entry per folder; files an Import fetched get one Nereus entry per customer
+    and camera, spanning their capture days. Nothing is copied or moved. Returns the number of entries added."""
+    from app.stages import nereus_media
+    entries = read(folder)
+    covered = {f for e in entries for f in frames_of(conn, e)}
+    have_videos = {e.get("path") for e in entries if e["kind"] == "video"}
+    nereus_ids = {i for e in entries if e["kind"] == "nereus" for i in e.get("media") or []}
+    sizes = {p: b for p, b in conn.execute("SELECT path, size_bytes FROM stills")}
+    new: list[dict] = []
+    clouds: dict[tuple[str, str], dict] = {}
+
+    def cloud(src: str, kind: str, size: int | None) -> bool:
+        f = nereus_media.facts(src)
+        if f is None:
+            return False
+        stem = Path(src).stem
+        if stem in nereus_ids:
+            return True
+        org = Path(src).parent.name
+        g = clouds.setdefault((org, f["camera"]), {"kind": "nereus", "org": org, "org_name": org, "camera": "",
+                                                   "camera_name": f["camera"], "days": set(), "media": [],
+                                                   "listed_stills": 0, "listed_videos": 0, "listed_bytes": 0,
+                                                   "listed_video_s": 0.0, "adopted": True})
+        if stem not in g["media"]:
+            g["media"].append(stem)
+            g["listed_" + kind] += 1
+            g["listed_bytes"] += int(size or 0)
+        if f["date"]:
+            g["days"].add(f["date"])
+        return True
+
+    for p, d, b in conn.execute("SELECT path, duration_s, size_bytes FROM videos ORDER BY path"):
+        if p in have_videos or cloud(p, "videos", b):
+            continue
+        new.append({"kind": "video", "path": p, "name": Path(p).name, "bytes": b, "duration_s": d, "adopted": True})
+    folders: dict[str, list[str]] = {}
+    for f, src in conn.execute("SELECT file, video FROM frames WHERE timestamp_ms IS NULL ORDER BY file"):
+        if f in covered or not src or cloud(src, "stills", sizes.get(src)):
+            continue
+        folders.setdefault(str(Path(src).parent), []).append(f)
+    srcs = dict(conn.execute("SELECT file, video FROM frames WHERE timestamp_ms IS NULL"))
+    for d, files in folders.items():
+        new.append({"kind": "stills", "path": d, "name": Path(d).name + "/", "files": files,
+                    "bytes": sum(int(sizes.get(srcs[f]) or 0) for f in files), "adopted": True})
+    for g in clouds.values():
+        days = sorted(g.pop("days"))
+        new.append({**g, "from": days[0] if days else "", "to": days[-1] if days else ""})
+    for e in new:
+        add(folder, e)
+    return len(new)

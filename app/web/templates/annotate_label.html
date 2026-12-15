@@ -35,7 +35,7 @@
 <div class="go"><button class="primary" id="an-go"{% if running or not cur %} disabled{% endif %}>Label image</button><span class="est" id="an-est">{{ running or est.one_sam }}</span></div>
 </form>
 {% if cur %}
-<div class="an-lb-cap"><span class="mono">{{ cur.file }}{% if cur.src %} · {{ cur.src }}{% endif %}</span><span class="mono" style="color: var(--mut)">{{ i + 1 }} of {{ stills | length }}</span></div>
+<div class="an-lb-cap"><span class="mono">{{ cur.name }}</span><span class="mono" style="color: var(--mut)">{{ i + 1 }} of {{ stills | length }}</span></div>
 <div class="an-lb-pic"><img src="/p/{{ info.name }}/{{ 'labeling/overlay/' if masked else 'frames/' }}{{ cur.file }}" data-plain="/p/{{ info.name }}/frames/{{ cur.file }}"{% if masked %} data-masks="/p/{{ info.name }}/labeling/overlay/{{ cur.file }}"{% endif %} alt="Still {{ cur.file }}">{% for b in boxes %}
 <div class="bx" data-id="{{ b.id }}" style="left: {{ b.l }}%; top: {{ b.t }}%; width: {{ b.w }}%; height: {{ b.h }}%; border-color: {{ b.colour }}"><span style="background: {{ b.colour }}">{{ b.tag }}</span></div>{% endfor %}
 </div>
@@ -43,7 +43,7 @@
 <a href="{{ p }}?i={{ k }}" class="th{% if k == i %} on{% endif %}"><img src="/p/{{ info.name }}/framethumbs/{{ s.file }}" alt="" loading="lazy"></a>{% endfor %}
 {% if i + 1 < stills | length %}<a class="button" href="{{ p }}?i={{ i + 1 }}" aria-label="Next">›</a>{% else %}<button type="button" aria-label="Next" disabled>›</button>{% endif %}</div>
 {% endif %}
-<script type="application/json" id="an-lb">{{ {"rows": rows, "est": est, "running": running, "classes": p ~ "/classes"} | tojson }}</script>
+<script type="application/json" id="an-lb">{{ {"rows": file_rows, "est": est, "running": running, "classes": p ~ "/classes"} | tojson }}</script>
 {% if running %}<span data-running hidden></span>{% endif %}
 <script src="{{ static('annotate_label.js') }}"></script>
 {% endblock %}

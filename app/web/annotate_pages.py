@@ -77,6 +77,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
     def annotate_media(request: Request, name: str, src: str = "", error: str = ""):
         def work(cfg, info, conn):
             jobs = jobs_of(cfg, info)
+            sources.adopt(info["folder"], conn)   # media from before Annotate gets its entries first
             entries = sources.views(info["folder"], conn, jobs, every_s(info))
             nereus = [e for e in entries if e["kind"] == "nereus"]
             local = [e for e in entries if e["kind"] != "nereus"]
@@ -280,6 +281,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         """Stills per source entry, one fold each (the first open); × leaves a still out, ↺ brings it back
         (POST /p/{name}/review/act, the frame review's D / K)."""
         def work(cfg, info, conn):
+            sources.adopt(info["folder"], conn)
             found = review_view.groups(info["folder"], conn, every_s(info))
             return templates.TemplateResponse(request, "annotate_review.html", {
                 "cfg": cfg, "info": info, **strip(info, conn, "review"), "groups": found,
@@ -300,15 +302,18 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                 if st["out"] or st["file"] in seen:
                     continue
                 seen.add(st["file"])
-                out.append({"file": st["file"], "src": src or (st["video"] if e.get("kind") == "video" else "")
-                            or e.get("name", "").rstrip("/")})
-        for f in label.frames_to_label(conn):      # kept stills from before Annotate (no entry)
+                # UI review PR 321: the still's human name as Review shows it (a Nereus capture time, "GX010442 ·
+                # 0:04", a photo's name), never a media id; then its camera or folder
+                where = src or ("" if e.get("kind") == "video" else e.get("name", "").rstrip("/"))
+                out.append({"file": st["file"], "name": st["caption"] + (f" · {where}" if where else "")})
+        for f in label.frames_to_label(conn):      # kept stills outside every entry
             if f not in seen:
-                out.append({"file": f, "src": ""})
+                out.append({"file": f, "name": f})
         return out
 
     def label_job(cfg, info) -> dict | None:
-        return next((j for j in jobs_of(cfg, info) if j["kind"] in ("owl_stills", "sam") and j["state"] in ACTIVE), None)
+        return next((j for j in jobs_of(cfg, info) if j["kind"] in ("owl_stills", "sam")
+                     and j["state"] in (*ACTIVE, "paused")), None)   # QC PR 321: a paused pair is still this page's
 
     @app.get("/p/{name}/annotate/label", response_class=HTMLResponse)
     def annotate_label(request: Request, name: str, i: int = 0, error: str = ""):
@@ -318,6 +323,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                 class_list, problem = cfg_cls["classes"], ""
             except classes.ClassesError as e:
                 class_list, problem = [], "; ".join(m for _, m in e.errors)
+            sources.adopt(info["folder"], conn)
             stills = label_stills(info, conn)
             i_ = max(0, min(i, len(stills) - 1)) if stills else 0
             cur = stills[i_] if stills else None
@@ -343,7 +349,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             sets = class_sets.list_sets(cfg.data_dir)
             lo = max(0, min(i_ - 4, len(stills) - 9))
             return templates.TemplateResponse(request, "annotate_label.html", {
-                "cfg": cfg, "info": info, **strip(info, conn, "label"), "rows": rows, "boxes": boxes,
+                "cfg": cfg, "info": info, **strip(info, conn, "label"), "rows": sorted(rows, key=lambda r: r["id"]), "file_rows": rows, "boxes": boxes,
                 "stills": stills, "i": i_, "cur": cur, "strip_files": [(k, stills[k]) for k in range(lo, min(lo + 9, len(stills)))],
                 "masked": masked, "sets": sets, "set": class_sets.current(info["folder"]),
                 "est": {"one": owl_stills.time_text(owl_stills.seconds(1, False)),
@@ -371,6 +377,8 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             # nor the starting list's ids (urchin types a set leaves out keep theirs: Reef Check simplified's note)
             used |= {c["id"] for c in classes.parse(classes.DEFAULT_FILE.read_text())["classes"]}
             taken = {str(c.get("colour", "")).lower() for c in rows if isinstance(c, dict)}
+            taken |= {classes.colour(c["id"], []).lower() for c in rows    # QC PR 321: palette colours by id too
+                      if isinstance(c, dict) and isinstance(c.get("id"), int) and not c.get("colour")}
             out = []
             for c in rows:
                 if not isinstance(c, dict):
@@ -426,7 +434,9 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             jc = jobctl(cfg)
             jc.submit("owl_stills", p, project=str(info["folder"]))
             if sam:
-                jc.submit("sam", label.job_params(info["folder"], files), project=str(info["folder"]))
+                # QC PR 321: SAM refuses to start on a still OWL has not boxed (a paused or failed OWL job ahead of it)
+                jc.submit("sam", {**label.job_params(info["folder"], files), "owl_first": True},
+                          project=str(info["folder"]))
             return RedirectResponse(back, status_code=303)
         return with_project(request, name, work)
 

@@ -61,8 +61,8 @@ def test_the_page_shows_what_the_mockup_shows(lab):
     assert words.startswith("Annotate 3 stills · 10 classes ✓ 01 Add media 3 stills 02 Review 3 kept 03 Label 10 classes")
     assert ("05 Dataset not made Class set Reef Check simplified Reef Check v10 Save as set "
             "ID Name Kind Prompts Add Min score Found 1 purple urchin object urchin × + – ×") in words
-    assert re.search(r"7 rock/substrate area rock × \+ – × \+ Add Image All 3 Segment with SAM Label image ~15 s "
-                     r"s0_\w+\.jpg · transect 1 of 3 ‹ › Clean up →$", words)
+    assert re.search(r"10 black urchin object urchin × \+ – × \+ Add Image All 3 Segment with SAM Label image ~15 s "
+                     r"s0\.jpg · transect 1 of 3 ‹ › Clean up →$", words)
     assert 'aria-label="Min score" value="0.30"' in client.get("/p/p/annotate/label").text
 
 
@@ -123,3 +123,57 @@ def test_class_sets_load_and_save(lab):
     assert re.search(r"<option selected>Kelp walk</option>", page)
     r = client.post("/p/p/annotate/label/set", data={"set_name": "../x", "save": "1"})
     assert "A set name is 1-60 letters" in r.text
+
+
+# --- QC / UI review PR 321 -----------------------------------------------------------------------------------------
+
+def test_sam_never_runs_ahead_of_a_failed_owl(lab, monkeypatch):
+    """SAM is queued behind OWL; when OWL fails (or pauses) SAM must not label the stills from text prompts alone."""
+    client, folder = lab
+    monkeypatch.setattr(owl_stills, "MODEL_HOOK", "tests.fake_owl:NoSuchOwl")
+    client.post("/p/p/annotate/label/run", data={"mode": "all", "i": "0", "sam": "1"})
+    from app import config
+    jc = client.app.state.jobctl(config.load(folder.parent.parent.parent / "config.local.toml"))
+    assert wait_for(lambda: [j["state"] for j in jc.list()] == ["error", "error"], 60)
+    sam = next(j for j in jc.list() if j["kind"] == "sam")
+    assert "OWL has not run on 3 of these stills" in (sam.get("message") or "")
+    assert not label.labeled_frames(folder, files(folder))
+
+
+def test_class_rows_sort_by_id_and_the_file_keeps_its_order(lab):
+    client, folder = lab
+    page = client.get("/p/p/annotate/label").text
+    ids = [int(i) for i in re.findall(r'<tr data-id="(\d+)"', page)]
+    assert ids == sorted(ids) and ids != [c["id"] for c in classes_of(folder)]
+    rows = json.loads(re.search(r'id="an-lb">(.*?)</script>', page).group(1))["rows"]
+    assert [r["id"] for r in rows] == [c["id"] for c in classes_of(folder)]     # areas keep their file order (D22)
+
+
+def test_media_added_before_annotate_is_listed(tmp_path):
+    """Projects from Media Ingest (photos, videos) show in Add media, Review and Label (Mac check of main a8ab490)."""
+    from tests.test_ingest import make_video
+    data = tmp_path / "data"
+    data.mkdir()
+    cfg = tmp_path / "config.local.toml"
+    cfg.write_text(f'video_roots = {json.dumps([str(tmp_path)])}\ndata_dir = "{data}"\n')
+    client = client_for(cfg)
+    client.post("/projects", data={"name": "old"})
+    folder = data / "projects" / "old"
+    (tmp_path / "photos").mkdir()
+    for i in range(2):
+        Image.new("RGB", (64, 48), (200, 40 * i, 0)).save(tmp_path / "photos" / f"p{i}.jpg")
+    make_video(tmp_path / "dive" / "GX010442.MP4", seconds=4, size="320x240")
+    from app import db
+    from app.stages import extract, ingest
+    conn = db.connect(folder / "state.sqlite")
+    ingest.add_stills(conn, tmp_path / "photos", extract.frames_dir(folder))
+    ingest.add(conn, ingest.scan(tmp_path / "dive"))
+    conn.commit()
+    conn.close()
+    words = text_of(client.get("/p/old/annotate/media?src=local").text)
+    assert "GX010442.MP4 video" in words and "photos/ stills" in words and "2 ready" in words
+    review = text_of(client.get("/p/old/annotate/review").text)
+    assert "photos/" in review and "GX010442.MP4" in review
+    assert "p0.jpg · photos 1 of 2" in text_of(client.get("/p/old/annotate/label").text)
+    client.get("/p/old/annotate/media")
+    assert len(json.loads((folder / "annotate" / "sources.json").read_text())["entries"]) == 2   # adopted once
