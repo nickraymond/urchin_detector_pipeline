@@ -101,7 +101,7 @@ def test_publish_a_result_set_end_to_end(server, client):
     coco = json.dumps({"images": [], "annotations": []}).encode()
     files = [{"name": "annotations.coco.json", "bytes": len(coco), "sha256": "0" * 64, "content_type": "application/json"}]
     made = client.create_result_set(org, manifest(media), files, idempotency_key="run 1")
-    assert made["state"] == "uploading" and [u["name"] for u in made["uploads"]] == ["annotations.coco.json"]
+    assert made["state"] == "uploading" and [u["name"] for u in made["files"]] == ["annotations.coco.json"]
     again = client.create_result_set(org, manifest(media), files, idempotency_key="run 1")
     assert again["result_set_id"] == made["result_set_id"]          # same key, same body: the same set
     with pytest.raises(CloudError) as e:
@@ -110,7 +110,7 @@ def test_publish_a_result_set_end_to_end(server, client):
     with pytest.raises(CloudError) as e:                             # nothing uploaded yet
         client.complete_result_set(org, made["result_set_id"])
     assert e.value.status == 422
-    assert put(made["uploads"][0]["url"], coco) == 200
+    assert put(made["files"][0]["upload_url"], coco) == 200
     assert client.complete_result_set(org, made["result_set_id"])["state"] == "ready"
     stored = st.result_sets[made["result_set_id"]]
     assert stored["files"]["annotations.coco.json"]["data"] == coco and stored["manifest"]["source"] == "auto_label"

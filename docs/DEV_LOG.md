@@ -17,6 +17,14 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-15 — Sprint SI — bite 5c: Publish reads staging's upload links (D179)
+**Branch:** claude/project-thread-iknw3v-publish-links.
+**Done:** `publish._links` reads call 5's `files[].upload_url` (and still `uploads[].url`); the stand-in answers in
+staging's shape; Import lists a camera with no name by its id. Two new tests; 83 cloud and Nereus tests pass on the Mac.
+**Broke/surprised us:** the first Publish to staging made result set `rst_UlDZMsbOFvIS0pfUizlL8B` and then found no
+upload link: the stand-in's answer shape was never checked against the dashboard's.
+**Next:** press Publish again on the same project: upload, ready, SHA-256 compare, and a second Publish that sends nothing.
+
 ## 2026-12-15 — Sprint SI — bite 5a: Import takes staging's rows as they are (D178)
 **Branch:** claude/project-thread-kcwm36.
 **Done:** rows with no SHA-256 kept and marked not verified; `application/octet-stream` rows typed by their first

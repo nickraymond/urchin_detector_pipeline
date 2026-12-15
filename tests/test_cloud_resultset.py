@@ -169,7 +169,7 @@ def test_the_stand_in_takes_the_set_the_writer_makes(tmp_path):
         files = resultset.write(tmp_path / "out", doc)
         client = Client(server.url, "k", timeout=5)
         made = client.create_result_set(org, manifest, files, idempotency_key="run-1")
-        assert made["state"] == "uploading" and [u["name"] for u in made["uploads"]] == ["annotations.coco.json"]
+        assert made["state"] == "uploading" and [u["name"] for u in made["files"]] == ["annotations.coco.json"]
     finally:
         server.stop()
 
