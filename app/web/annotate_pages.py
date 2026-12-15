@@ -543,14 +543,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             except (ValueError, label.LabelError) as e:
                 return RedirectResponse(url(name, "cleanup", error=str(e)), status_code=303)
             jobctl(cfg).submit("cleanup", p, project=str(info["folder"]))
-            return RedirectResponse(url(name, "cleanup"), status_code=303)
-        return with_project(request, name, work)
-
-    @app.post("/p/{name}/annotate/cleanup/newlink")
-    def annotate_cleanup_newlink(request: Request, name: str):
-        """New link (lead's call on QC PR 324): a new token, so a link someone saw stops working."""
-        def work(cfg, info, conn):
-            phone.new_token(info["folder"])
+            phone.new_token(info["folder"])      # UI review PR 324: each clean-up gives a new phone link
             return RedirectResponse(url(name, "cleanup"), status_code=303)
         return with_project(request, name, work)
 

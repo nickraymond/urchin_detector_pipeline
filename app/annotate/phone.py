@@ -93,7 +93,7 @@ def listen_addresses() -> list[str]:
 
 
 def new_token(folder: Path) -> str:
-    """"New link": the old link stops working at once."""
+    """A new link; the old one stops working at once (each Clean up run, and a restart after the idle stop)."""
     (Path(folder) / DIR / "token").unlink(missing_ok=True)
     return token(folder)
 

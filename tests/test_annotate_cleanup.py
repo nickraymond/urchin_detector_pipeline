@@ -195,7 +195,7 @@ def test_the_phone_block_and_the_phone_review(cu):
     tok = phone.token(folder)
     assert len(tok) >= 12 and f":{phone_server.PORT}/m/{tok}" in page and "<svg" in page
     words = text_of(page)
-    assert re.search(r"Review on phone http://[\d.]+:8941/m/\S+ Review Copy link New link 4 of 4 left to check same Wi-Fi as "
+    assert re.search(r"Review on phone http://[\d.]+:8941/m/\S+ Review Copy link 4 of 4 left to check same Wi-Fi as "
                      r"this Mac Review here instead Class", words)
     data_dir = folder.parent.parent
     m = TestClient(phone_server.make_app(data_dir))
@@ -226,9 +226,10 @@ def test_new_link_and_phone_undo_only_its_own_answer(cu):
     client, folder = cu
     client.get("/p/p/annotate/cleanup")
     old = phone.token(folder)
-    client.post("/p/p/annotate/cleanup/newlink")
+    client.post("/p/p/annotate/cleanup/run", data={})      # each clean-up gives a new link
     tok = phone.token(folder)
-    assert tok != old and tok in client.get("/p/p/annotate/cleanup").text
+    assert tok != old and tok in client.get("/p/p/annotate/cleanup").text and "New link" not in client.get("/p/p/annotate/cleanup").text
+    assert wait_for(lambda: "complete" in client.get("/p/p/annotate/cleanup").text, 30)
     m = TestClient(phone_server.make_app(folder.parent.parent))
     assert m.get(f"/m/{old}").status_code == 404
     conn = sqlite3.connect(folder / "state.sqlite")

@@ -32,18 +32,21 @@ def make_app(data_dir) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     where = data_dir if callable(data_dir) else (lambda: Path(data_dir))
 
-    @app.middleware("http")
-    async def seen(request, call_next):
-        _state["last"] = time.monotonic()
-        return await call_next(request)
 
     def opened(tok: str):
         data_dir = where()
-        folder = phone.find_project(data_dir, tok)
+        folder = found(tok)
         if folder is None:
             return None, None, None
         info = project.open_project(data_dir, folder.name)
         return folder, info, db.connect(folder / "state.sqlite")
+
+    def found(tok: str):
+        """The project of a token; only a matching token keeps the listener up (QC PR 324: a scan would not)."""
+        folder = phone.find_project(where(), tok)
+        if folder is not None:
+            _state["last"] = time.monotonic()
+        return folder
 
     def every_s(info) -> float:
         return float({**project.DEFAULT_SETTINGS, **info.get("settings", {})}["seconds_between_samples"])
@@ -77,7 +80,7 @@ def make_app(data_dir) -> FastAPI:
 
     @app.get("/m/{tok}/crop/{file}/{mask}.jpg")
     def crop(tok: str, file: str, mask: int, c: str = "#e0218a"):
-        folder = phone.find_project(where(), tok)
+        folder = found(tok)
         if folder is None:
             return PlainTextResponse("Not found.", status_code=404)
         colour = c if len(c) == 7 and c.startswith("#") and all(x in "0123456789abcdefABCDEF" for x in c[1:]) else "#e0218a"
@@ -119,7 +122,8 @@ def ensure(data_dir: Path) -> str:
     """Start the phone server once (later calls only point it at `data_dir`); "" when it is running, else why not
     (the page then shows that instead of the QR code and link). QC PR 324 and the lead's call: it listens on this
     Mac's home-network address and its Tailscale address only (not every interface), and stops after IDLE_S with no
-    phone request; the next Clean up page starts it again. "New link" on Clean up gives a project a new token."""
+    phone request; the next Clean up page starts it again with a new link for every project. Each Clean up run also
+    gives its project a new link (UI review PR 324: no extra control on the page)."""
     with _lock:
         _state["data_dir"] = Path(data_dir)
         _state["last"] = time.monotonic()
@@ -129,10 +133,16 @@ def ensure(data_dir: Path) -> str:
             import socket
 
             import uvicorn
+
+            from app import project
+            if "host" in _state:      # a start after the idle stop: every project gets a new link (UI review)
+                for name in project.list_projects(Path(data_dir)):
+                    phone.new_token(project.projects_dir(Path(data_dir)) / name)
             addrs = phone.listen_addresses()
             socks = []
             for a in addrs:
                 sk = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                sk.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)    # QC: a restart after TIME_WAIT
                 try:
                     sk.bind((a, PORT))
                     socks.append(sk)
