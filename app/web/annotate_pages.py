@@ -13,7 +13,7 @@ from fastapi import Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from app import project
-from app.annotate import cleanup, owl_stills, review_view, slice_worker, sources
+from app.annotate import cleanup, owl_stills, phone, phone_server, review_view, slice_worker, sources
 from app.cloud import settings as cloud_settings
 from app.cloud.client import Client as CloudClient, CloudError
 from app.sam import class_sets, classes
@@ -292,25 +292,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
     # --- Step 3: Label (D183) -----------------------------------------------------------------------------------------
 
     def label_stills(info, conn) -> list[dict]:
-        """The kept stills in Review's order, each with "file · source" as the mockup writes it ("37702.jpg ·
-        BMCAM_000"): a Nereus camera, a video's name, or a folder's name."""
-        out, seen = [], set()
-        entries = {e["id"]: e for e in sources.read(info["folder"])}
-        for g in review_view.groups(info["folder"], conn, every_s(info)):
-            e = entries.get(g["id"], {})
-            src = (e.get("camera_name") if e.get("kind") == "nereus" else None)
-            for st in g["stills"]:
-                if st["out"] or st["file"] in seen:
-                    continue
-                seen.add(st["file"])
-                # UI review PR 321: the still's human name as Review shows it (a Nereus capture time, "GX010442 ·
-                # 0:04", a photo's name), never a media id; then its camera or folder
-                where = src or ("" if e.get("kind") == "video" else e.get("name", "").rstrip("/"))
-                out.append({"file": st["file"], "name": st["caption"] + (f" · {where}" if where else "")})
-        for f in label.frames_to_label(conn):      # kept stills outside every entry
-            if f not in seen:
-                out.append({"file": f, "name": f})
-        return out
+        return review_view.label_stills(info["folder"], conn, every_s(info))
 
     def label_job(cfg, info) -> dict | None:
         return next((j for j in jobs_of(cfg, info) if j["kind"] in ("owl_stills", "sam")
@@ -476,7 +458,10 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                     st["line"] = f"{s['to_check']:,} to check" if s["stills"] else "–"
                     st["done"] = complete and not s["to_check"] and not st["on"]
             page["sub"] = f"{s['masks']:,} masks · {s['to_check']:,} left to check"
+            problem = phone_server.ensure(cfg.data_dir)      # the phone review's own listener (D185)
+            link = f"http://{phone.lan_address()}:{phone_server.PORT}/m/{phone.token(info['folder'])}"
             return templates.TemplateResponse(request, "annotate_cleanup.html", {
+                "phone": {"link": link, "qr": phone.qr_svg(link), "problem": problem},
                 "cfg": cfg, "info": info, **page, "s": s, "error": error,
                 "status": "running" if job else ("complete" if complete else ""),
                 "running": running_text(job, s["masks"], n_judge) if job else "", "model": cleanup.MODEL_NAME,

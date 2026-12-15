@@ -1276,7 +1276,7 @@ needs beyond it is asked, not added. A separate UI reviewer compares every page 
       OWL on stills (the bug: imported stills never reached OWL) (D183)
 - [~] bite 4a: Clean up: the rules (always, seconds) and the opt-in Pre-check (Gemma 4 26B, Nick 2026-12-15), the
       summary band, the class table, the Rules fold, Review here instead (D184)
-- [ ] bite 4b: Clean up: the phone review page with its QR code and link, Copy link
+- [~] bite 4b: Clean up: the phone review page with its QR code and link, Copy link (D185)
 - [~] follow-up (style guide v2, PR 319): fish navy #1e3a8a in the built-in sets and BRAND's third slot (D183, bite 3).
       Open: #0f9f8c (now slot six, anemone in Reef Check simplified) is close to done teal #0b949e; replace it once the
       style guide names a colour

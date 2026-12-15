@@ -214,6 +214,17 @@ def auto_sort(conn, folder: Path, frame: str, delete_ids: list[int], accept_ids:
     conn.commit()
 
 
+def keep(conn, folder: Path, frame: str, mask_ids: list[int]) -> None:
+    """D185 phone review "Yes": the masks are right as they are, marked reviewed (one action Undo takes back)."""
+    if not mask_ids:
+        return
+    _unit_of(_read(folder, frame), mask_ids)
+    _log(conn, frame, "keep", mask_ids)
+    for mid in mask_ids:
+        _put_mask(conn, frame, mid)
+    conn.commit()
+
+
 def auto_checked(conn, frame: str, class_list: list[dict]) -> list[int]:
     """The classes accepting this frame marks fully checked (Nick, 2026-11-28, D64a): every
     urchin type (a class in a sam_group) and sea star, except one the reviewer unticked on this
