@@ -1,122 +1,127 @@
-# Urchin ML detector style guide
+# Urchin Detector style guide
 
-*Version 1, 2026-12-02. Chosen by Nick (round 2, option 2, "be bold, fusia"; DESIGN D125f).
-Copy this file into any Nereus tool's repo and build its pages from it: same look, same parts, no design from scratch.*
+*Version 2, 2026-12-15. Replaces v1 (2026-12-02). Owner: Nick. v1 look chosen by Nick (round 2, "be bold, fusia";
+DESIGN D125f); v2 adds the rules Nick set in the approved Annotate mockups
+(https://claude.ai/artifact/E5A5eetCcjBzS1wTsAeyKo, 2026-12-15).
+For any Nereus tool, the dashboard included: copy this file and `docs/style_tokens.css`, build pages from them, design nothing from scratch.*
 
-The idea in one line: **a quiet, square, light-grey workspace where colour only marks what matters: the one action,
+The idea in one line: **a quiet, square, light workspace where colour only marks what matters: the action,
 what is running, what is done, and the classes.** Practical tools with style, not a generic AI dashboard.
 
 ---
 
-## 1. Tokens (copy this block first)
+## 1. Tokens
 
-```css
-:root {
-  /* ground and ink */
-  --bg: #f3f3f5;        /* header and rail: light grey */
-  --work: #fff;         /* the working area (Nick, 2026-12-02: white; header and rail stay grey) */
-  --ink: #141414;       /* text */
-  --mut: #6b6b70;       /* secondary text, labels, estimates */
-  --rule: #dcdce1;      /* every line: table rows, bands, header, rail */
-  /* colour, used only with meaning */
-  --pri: #c026d3;       /* Fuchsia: the main action and "running" */
-  --pri-ink: #fff;
-  --tint: #fae5fc;      /* Fuchsia tint: active step, running label */
-  --ok: #0f9f8c;        /* teal: done */
-  --ok-tint: #d6f2ed;
-  /* type: system fonts only, nothing loaded from the internet */
-  --sans: Inter, -apple-system, "SF Pro Text", system-ui, sans-serif;
-  --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace;
-}
-body { background: var(--bg); color: var(--ink); font-family: var(--sans); font-variant-numeric: tabular-nums; }
-```
+Paste `docs/style_tokens.css` first (same values as below). Contrast: Fuchsia 4.7:1 on white; teal 3.7:1 on white (fills and large marks only); teal text `--ok-ink` 5.8:1 on white, 4.8:1 on `--ok-tint`.
+Class names: copy the ones in `docs/style_tokens.css` (`.pri`, `.btn`, `.next`, `.est`, `.foot`, `.t`, `.st`, `.tile`); the app's older `style.css` uses `.primary` / `.run` for the same parts.
 
-Class colours (objects in pictures, legends): urchin `#e0218a`, sea star `#7c3aed`, fish `#0f9f8c`, kelp `#f59e0b`.
-Nick's class palette (D125l): `#e0218a` `#7c3aed` `#0f9f8c` `#f59e0b` `#c026d3` `#1e3a8a` `#3b1f6b` `#6b6b70`. A new class takes
-the next unused one; click a class's colour square to pick any colour (saved in classes.yaml). A class with no colour
-keeps its old one from the app's fixed palette.
+| Token | Value | Use |
+|---|---|---|
+| `--bg` | `#f3f3f5` | header and rail only |
+| `--work` | `#fff` | every working area, work views included |
+| `--ink` | `#141414` | text, links |
+| `--mut` | `#6b6b70` | labels, estimates, secondary text |
+| `--rule` | `#dcdce1` | every line |
+| `--field` | `#bdbdc3` | input and grey-button border |
+| `--pri` / `--tint` | `#c026d3` / `#fae5fc` | Fuchsia: action, running, current step |
+| `--ok` / `--ok-tint` | `#0b949e` / `#d8eeef` | abalone teal (sampled from Nick's shell photo, his pick 2026-12-15): done (text on tint `--ok-ink` `#07717a`); was `#0f9f8c` in v1 |
+| `--sans` | Inter, -apple-system, "SF Pro Text", system-ui | text and buttons |
+| `--mono` | "JetBrains Mono", "SF Mono", ui-monospace, Menlo | labels, numbers, IDs, estimates |
+
+Class colours: urchin `#e0218a`, sea star `#7c3aed`, fish `#1e3a8a` (navy; Nick 2026-12-15, was `#0f9f8c`, too close to done teal), kelp `#f59e0b`.
+The palette's third slot `#0f9f8c` is also close to done teal; the app's class sets still use it (follow-up). Palette for new classes, in order:
+`#e0218a` `#7c3aed` `#0f9f8c` `#f59e0b` `#c026d3` `#1e3a8a` `#3b1f6b` `#6b6b70`. Class colours are only for classes.
+
+Brand mark: `docs/reef-mark.svg` (pink `#e0218a` / violet `#7c3aed` / abalone teal `#0b949e` thirds), 16 px beside the wordmark "Urchin Detector".
 
 ## 2. Rules
 
-1. **Square.** No rounded corners anywhere (buttons, inputs, tables, labels). `border-radius: 0`.
-2. **No cards.** Separate things with 1 px rules (`--rule`) and space, never boxes with shadows.
-3. **One colour per meaning.** Fuchsia = act / running. Teal = done. Grey = waiting or left out. Class colours only for
-   classes. Never use Fuchsia for decoration.
-4. **One main button per screen**, Fuchsia (`.primary`). Every other button is white with a grey rule.
-5. **Every button that starts work shows its cost under it** on its own line, small, grey, mono:
-   `~2 min`, `3 videos · ~2 min`, `complete` when done. Same place and form on every page.
-6. **Review buttons say "Review"** with what is left *beside* them in grey: `43 of 63 stills left to check`.
-7. **Labels and numbers in mono**, uppercase labels with letter spacing (`CLASSES`, `STILLS`, `STATUS`).
-   Text and buttons in the sans.
-8. **Fewest words.** Labels of one or two words; no explanation sentences on screen; a tooltip at most.
-9. **Reviews open on thumbnails first**, a click opens the detailed view. Items can be dropped from the thumbnails.
-10. **Always show what the machine is doing**: the job bar in the header (section 4), and a status label on the item.
+1. **Light only.** White work areas, light grey header and rail. No dark backgrounds, not even in labeling or review views.
+2. **Square.** `border-radius: 0` everywhere.
+3. **No cards.** Separate with 1 px `--rule` lines and space; no boxes with shadows.
+4. **One colour per meaning.** Fuchsia = act / running. Teal = done. Grey = waiting or left out. Never decoration.
+5. **Pink filled button = an action that runs or processes the data on this page** (`Label image`, `Clean up`,
+   `Create dataset`). At most one pink button per section (band or step), never two side by side; v1's "one per screen" is relaxed to this.
+6. **Next step = one grey button ending in "→"** (`Label →`, `Train →`): white fill, `--field` border, ink text,
+   min-width 132 px. It looks the same on every page and sits at the bottom right, under a rule.
+7. **All action and next-step buttons are right-aligned.** Nothing bottom-left.
+8. **No sub-text under buttons**, except a time estimate under a pink button: time only (`~2 min`), never counts
+   already shown elsewhere on the page. 12 px mono `--mut`, right-aligned under the button.
+9. **Short labels.** One or two words: `Label image`, not `Run on this still`; `Image`, not `This image`.
+10. **No filler text, ever.** No explanation sentences, sub-headers or helper lines on screen. A tooltip at most.
+11. **Same width when a label swaps.** If a toggle changes a button's text (`Image` / `All 188`), the button keeps one width.
+12. **Tables carry the words, rows carry the values.** Clear mono column headers (`Kept`, `Left out`); never repeat a
+    word in each row. Uniform, fixed column widths. Numbers right-aligned in mono.
+13. **"Columns" picker** at the far right above a table: check boxes to show optional fields (Date, Length, Size,
+    Location…) and ↑ ↓ to reorder. The default view shows only the essentials.
+14. **Folds per group, first one open.** Long lists group into folds (one per source, model type…); the first is
+    open, the rest closed. The fold's header row is a table row with the group's values.
+15. **Source / target choice = tiles** in the style of Deploy's device tiles (section 4). Clicking a tile shows that
+    choice's own view below.
+16. **IDs.** Datasets and models get incrementing IDs: `d-000` detection, `s-000` segmentation, `p-000` panoptic
+    (future); an optional user name beside it. Tables sort by ID and start ID, Name, Date.
+17. **Detection and segmentation are kept visually apart** (own group or fold each).
+18. **Reviews open on thumbnails first**; a click opens the detail view; drop from the thumbnail (× / ↺).
+19. **Always show what the machine is doing**: job bar in the header, status label on the item.
+20. **One page per step**, few jumps to sub-pages.
 
 ## 3. Layout
 
 ```
-┌───────────────┬──────────────────────────────────────────┬──────────────────────────────┐
-│ ▣ wordmark    │ Project / Page                            │ JOB NAME ▬▬▬▬▱▱ 41/86 · ~1 MIN │  header 52 px, rule under
-├───────────────┼──────────────────────────────────────────────────────────────────────────┤
-│ PROJECT A     │ Page title (30 px, 600)                                                   │
-│ 01 Step one   │ one grey line of counts                                                   │
-│ 02 Step two ◀ │ ─────────────────────────────────────────────────────────────────────── │
-│ 03 Step three │ LABEL           STAT   STAT   STAT                    [ Main action ]   │  a band: rules above and below
-│ 04 Step four  │ chips · Edit    86     63     20                      ~2 min            │
-│               │ ─────────────────────────────────────────────────────────────────────── │
-│ WORKSPACE     │ ☐ ▭  NAME      DATE      …                                   STATUS      │  table, mono headers
-│ · Projects    │ ☑ ▭  Example   25-10-16  …                                   DONE        │
-│ · Jobs        │ ─────────────────────────────────────────────────────────────────────── │
-│               │ [ Review ]  43 of 63 left to check                                         │
-└───────────────┴──────────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────────────────────┐
+│ ▣ Urchin Detector   project / Page                          JOB ▬▬▬▱▱ 41/86 · ~1 MIN   │ header 52 px, --bg
+├──────────────┬───────────────────────────────────────────────────────────────────────────┤
+│ PROJECT      │ Page title (30 px, 600)                                                    │
+│ 01 Annotate◀ │ one grey line of counts                                                    │
+│ 02 Train     │ ▔▔▔▔▔▔▔▔ ▔▔▔▔▔▔▔▔ ▔▔▔▔▔▔▔▔ ▔▔▔▔▔▔▔▔ ▔▔▔▔▔▔▔▔   step strip (when a page has steps)│
+│ 03 Deploy    │ ✓01 Add   02 Review 03 Label 04 Clean  05 Dataset                          │
+│              │ ─────────────────────────────────────────────────────────────────────────  │
+│ WORKSPACE    │ [All][Nereus][Local]          KEPT 188 │ LEFT OUT 26 │ [Columns]           │
+│ · Projects   │ SOURCE   NAME   DEVICE   KEPT   LEFT OUT                                   │
+│ · Jobs       │ ▾ Nereus cam-3 …  (fold open)                                              │
+│ · Advanced   │ ▸ Local IMG_88…   (fold closed)                                            │
+│              │                                                          [ Pink action ]  │
+│              │                                                                  ~2 min   │
+│              │ ─────────────────────────────────────────────────────────────────────────  │
+│              │                                                             [ Label → ]   │
+└──────────────┴───────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Left step rail** (220 px, rule on the right): the tool's steps numbered `01`…`04` in mono, the current one with
-  a 3 px Fuchsia left edge on `--tint`; then `WORKSPACE` links.
-- **Header**: wordmark with the reef mark (a 16 px square in pink / violet / teal thirds), breadcrumb, job bar at
-  the far right behind a vertical rule.
-- **Work views** (review, labelling, a video): picture on the right, never covered; tools in a dark left sidebar
-  that folds to a strip.
+- **Rail** (220 px, `--bg`, rule on the right): steps `01`… in mono; current step on `--tint` with a 3 px Fuchsia left edge.
+- **Step strip** (inside a multi-step page): equal tiles, 3 px top edge: teal + `✓` done, Fuchsia on `--tint` current,
+  `--rule` not yet; name 15 px, one mono count under it.
+- **Main** on `--work`, padding 26 × 28 px, max-width ~1060 px.
 
 ## 4. Parts
 
 | Part | Look |
 |---|---|
-| Main button | Fuchsia fill, white 600 14 px text, 8 × 16 px padding, square |
-| Other button | white, 1 px `#bdbdc3` border, ink text |
-| Button + estimate | button, then a 12 px mono `--mut` line under it (`.run` + `.est`) |
-| Table | no fill; 11 px mono uppercase headers in `--mut`; 1 px rule under every row |
-| Status label | 12 px mono uppercase, 2 × 8 px padding: done = teal on `--ok-tint`, running = Fuchsia on `--tint`, other = `--mut` text only |
-| Check box | 14 px square, 1.5 px ink border; ticked = ink fill with a white tick |
+| Pink button | `--pri` fill, white 600 14 px, padding 8 × 16 px |
+| Grey button / next step | white, 1 px `--field` border, ink 600 14 px; next step ends in " →", min-width 132 px |
+| Estimate | 12 px mono `--mut`, under a pink button, right-aligned, time only |
+| Tile (source / device) | white, 1 px `--rule`, padding 14 px; title 600 15 px; a mono `dl` of key facts (key `--mut` left, value ink right); selected = 2 px Fuchsia border on `--tint`; hover = `--field` border |
+| Filter toggle | row of grey buttons; the selected one ink fill, white text |
+| Table | no fill; 11 px mono uppercase `--mut` headers, letter-spacing .1em; 1 px rule under every row; cells 9 × 10 px |
+| Total row | last table row, 600 weight |
+| Fold | header row = table row with ▸ / ▾ in mono; open body below, rule under the fold |
+| Columns picker | grey `Columns` button; panel 240 px, white, 1 px `--field` border: check box + label + ↑ ↓ per field |
+| Status label | 12 px mono uppercase, 2 × 8 px: done `--ok-ink` on `--ok-tint`; running Fuchsia (`#a21caf`) on `--tint`; other `--mut` only |
+| Big number | 26 px sans 600 under a mono label, rule on its left |
+| Check box | 14 px square, ink border; ticked = ink fill (`accent-color: #141414`) |
 | Class chip | 10 px colour square + name, no border |
-| Job bar | mono 12 px uppercase: name, a 4 px bar (Fuchsia on `--rule`), done / total, time left, "+N queued"; paused shows Resume; click opens Jobs |
-| Big number | 24-30 px sans 600 under a mono label, in a band with a rule on its left |
-| Thumbnail | 64 × 36 px in lists, square corners; grids of 120 px tiles with status and a corner × to drop |
+| Inputs | 14 px sans, 1 px `--field` border, padding 7 × 8 px, square |
+| Thumbnail | 16:9, square corners; grids of 6 across; × top right to leave out, ↺ to bring back; left-out = 30 % opacity |
+| Job bar | 12 px mono uppercase: name, 4 px bar (Fuchsia on `--rule`), done/total, time left |
 
-## 5. Copy-paste starter
+## 5. Words and numbers
 
-```html
-<header><a href="/">tool</a><span id="job-bar" data-live="/live/jobbar"></span></header>
-<div class="shell">
-  <nav class="rail"><div class="grp">Project</div>
-    <a class="on" href="#"><b>01</b>Step one</a><a href="#"><b>02</b>Step two</a></nav>
-  <main>
-    <h1>Step one</h1><p class="hint">3 of 4 included</p>
-    <div class="band">
-      <div><div class="lbl">Classes</div><p class="cls"><span><i style="background:#e0218a"></i>urchin</span></p></div>
-      <form class="run"><button class="primary">Run</button><span class="est">3 videos · ~2 min</span></form>
-    </div>
-    <table>…</table>
-    <div class="run row"><a class="button primary" href="#">Review</a><span class="est">43 of 63 left to check</span></div>
-  </main>
-</div>
-```
+- Counts: `214 stills · 188 kept`. Times: `~2 min`, `1.5 h`; done work says `complete`.
+- Dates `2026-12-15`, mono. IDs mono, 600.
+- Keys as key caps next to their action: `Accept Enter`, `Delete X`.
+- American English. Standard terms (precision, recall, mAP50), no knobs for end users.
 
-The full CSS lives in this repo's `app/web/static/style.css` (the blocks headed "Nereus style" and "Videos + OWL and other step pages"); copy them with this file.
+## 6. Reference
 
-## 6. Words and numbers
-
-- Numbers with units and totals: `3 of 29 videos · about 40 min left`.
-- Times: `~2 min`, `~45 min`, `1.5 h`; done work says `complete`.
-- Keys as key caps next to their action: `Accept Enter`, `Delete X`, `Undo Z`.
-- American English; the product wordmark is a placeholder ("nereus") until Nick names it.
+- Approved mockups: https://claude.ai/artifact/E5A5eetCcjBzS1wTsAeyKo (Annotate, 2026-12-15).
+- Live CSS: `app/web/static/style.css` ("Nereus style" blocks). Tokens: `docs/style_tokens.css`.
+- Older pages in the app may still show v1 habits (dark review sidebar, estimates with counts); v2 wins.
