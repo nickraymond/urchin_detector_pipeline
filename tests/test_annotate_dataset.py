@@ -95,3 +95,16 @@ def test_an_older_version_without_an_id_does_not_swallow_create(cu, monkeypatch)
 def test_the_id_is_taken_when_the_job_freezes(tmp_path):
     p = dataset.job_params(tmp_path, ["a.jpg"], " x ")
     assert p == {"folder": str(tmp_path), "files": ["a.jpg"], "name": "x", "letter": "s"}
+
+
+def test_step_4_counts_follow_review_answers(cu):
+    client, folder = cu
+    assert "04 Clean up 4 to check" in text_of(client.get("/p/p/annotate/media").text)
+    assert "04 Clean up 4 to check" in text_of(client.get("/p/p/annotate/review").text)     # from the cache
+    data = classes.read(folder)["data"]["classes"]
+    conn = sqlite3.connect(folder / "state.sqlite")
+    conn.row_factory = sqlite3.Row
+    f = files(folder)[0]
+    state.keep(conn, folder, f, [m["mask_id"] for m in state.final(folder, conn, f, data)["objects"]][:1])
+    conn.close()
+    assert "04 Clean up 3 to check" in text_of(client.get("/p/p/annotate/media").text)

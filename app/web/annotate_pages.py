@@ -49,6 +49,26 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
     def url(name: str, step: str = "media", **query) -> str:
         return f"/p/{name}/annotate/{step}" + ("?" + urlencode(query) if query else "")
 
+    seen: dict[str, tuple] = {}
+
+    def cleanup_counts(info, conn, class_list) -> dict:
+        """Step 4's counts for the strip, kept until SAM, Clean up, a review answer or the classes change (QC PR 326:
+        every Annotate page reloads while a job runs; summary reads every still's sam_raw)."""
+        folder = Path(info["folder"])
+        key = []
+        for p in (folder / "sam_raw", folder / cleanup.DIR, folder / "state.sqlite", folder / "state.sqlite-wal",
+                  folder / classes.FILE_NAME, folder / "frames"):
+            try:
+                key.append(p.stat().st_mtime_ns)
+            except OSError:
+                key.append(None)
+        got = seen.get(str(folder))
+        if got and got[0] == key:
+            return got[1]
+        cu = cleanup.summary(folder, conn, label_stills_files(info, conn), class_list)
+        seen[str(folder)] = (key, cu)
+        return cu
+
     def strip(info, conn, current: str) -> dict:
         """The title line and the five-step strip, as every step shows them."""
         c = counts(conn)
@@ -60,7 +80,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         line = {"media": f"{c['stills']} stills", "review": f"{c['kept']} kept", "label": f"{n_classes} classes",
                 "cleanup": "–", "dataset": max((d["id"] for d in made), key=lambda x: int(x[2:]), default="not made")}
         cls = classes.read(info["folder"])["data"]      # UI review PR 326: step 4 everywhere, ticked once nothing is left
-        cu = cleanup.summary(info["folder"], conn, label_stills_files(info, conn), cls["classes"] if cls else [])
+        cu = cleanup_counts(info, conn, cls["classes"] if cls else [])
         if cu["stills"]:
             line["cleanup"] = f"{cu['to_check']:,} to check"
             done["cleanup"] = cu["to_check"] == 0
