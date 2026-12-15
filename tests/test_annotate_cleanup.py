@@ -1,0 +1,186 @@
+"""Annotate, Clean up (sprint AN, D184): the rules (always, seconds) and the opt-in Pre-check, built to Nick's approved
+mockup of 2026-12-15 with his Pre-check change of the same day."""
+
+import json
+import re
+import sqlite3
+
+import pytest
+from PIL import Image
+
+from app.annotate import cleanup, owl_stills
+from app.review import state
+from app.stages import label
+from tests.test_annotate_label import files
+from tests.test_annotate_media import text_of
+from tests.test_app_skeleton import client_for
+from tests.test_clips import wait_for
+
+OWL = "tests.fake_owl:FakeOwlBoxes"
+SAM = "tests.fake_sam:FakeBoxPredictor"
+URCHIN = (200, 30, 200)
+
+
+def yes(img, m, name):          # Pre-check's stand-in (cleanup.JUDGE_HOOK)
+    return "yes"
+
+
+def slow_yes(img, m, name):
+    import time
+    time.sleep(1.5)
+    return "yes"
+
+
+def mask(i, box, source="text"):
+    return {"mask_id": i, "box": box, "source": source, "rle": {}}
+
+
+def raw(**units):
+    return {"width": 640, "height": 480,
+            "units": {k: {"kind": "object", "masks": v} for k, v in units.items()}}
+
+
+def test_the_rules_in_order():
+    r = raw(urchin=[mask(1, [10, 10, 60, 60]), mask(2, [100, 100, 104, 140]), mask(3, [200, 10, 260, 60], "box")],
+            anemone=[mask(4, [11, 11, 61, 61], "both"), mask(5, [300, 300, 360, 360], "box")],
+            fish=[mask(6, [400, 10, 480, 60], "text"), mask(7, [400, 100, 480, 160], "box"),
+                  mask(8, [400, 200, 480, 260], "box")],
+            **{"sea star": [mask(9, [10, 300, 60, 350], "both")], "kelp": [mask(10, [500, 300, 560, 360], "box")]})
+    mins = {"fish": (0.6, ["fish"])}
+    boxes = [["fish", 0.7, [400 / 640, 100 / 480, 480 / 640, 160 / 480]],
+             ["fish", 0.4, [400 / 640, 200 / 480, 480 / 640, 260 / 480]]]
+    got = cleanup.sort_still(r, mins, boxes, {}, precheck=False)
+    act = {i: (v["action"], v.get("rule")) for i, v in got.items()}
+    assert act == {1: ("review", None), 2: ("reject", "tiny"), 3: ("review", None), 4: ("reject", "same_spot"),
+                   5: ("reject", "anemone|box"), 6: ("reject", "fish|text"), 7: ("review", None),
+                   8: ("reject", "gate|fish"), 9: ("accept", None), 10: ("review", None)}
+    assert got[1]["why"] == "Pre-check off"
+    on = cleanup.sort_still(r, mins, boxes, {}, precheck=True)
+    assert on[1]["action"] == "pending" and on[3]["action"] == "review"
+    assert cleanup.sort_still(r, mins, boxes, {1: "yes"}, True)[1]["action"] == "accept"
+    assert cleanup.sort_still(r, mins, boxes, {1: "no"}, True)[1]["action"] == "review"
+    assert cleanup.sort_still(r, mins, None, {}, False)[8]["action"] == "review"      # no OWL on the still: no gate
+    names = {k: cleanup.rule_name(k, mins) for k in ("same_spot", "tiny", "fish|text", "gate|fish")}
+    assert names == {"same_spot": "Anemone on urchin (same spot)", "tiny": "Tiny or edge-clipped masks",
+                     "fish|text": "Bad fish groups", "gate|fish": "Fish below OWL 0.60"}
+
+
+def test_pre_check_stays_on_this_laptop():
+    with pytest.raises(ValueError, match="images never leave it"):
+        cleanup.check_local("http://10.0.0.5:8080/v1")
+    assert cleanup.parse_verdict('ok {"verdict": "YES"}') == "yes"
+
+
+@pytest.fixture
+def cu(tmp_path, monkeypatch):
+    monkeypatch.setattr(owl_stills, "MODEL_HOOK", OWL)
+    monkeypatch.setattr(label, "PREDICTOR", SAM)
+    data = tmp_path / "data"
+    data.mkdir()
+    cfg = tmp_path / "config.local.toml"
+    cfg.write_text(f'video_roots = {json.dumps([str(tmp_path)])}\ndata_dir = "{data}"\n')
+    client = client_for(cfg)
+    client.post("/projects", data={"name": "p"})
+    (tmp_path / "transect").mkdir()
+    for i in range(2):
+        im = Image.new("RGB", (320, 240), (90, 110, 100))
+        im.paste(Image.new("RGB", (40, 40), URCHIN), (40 + 60 * i, 60))
+        im.paste(Image.new("RGB", (6, 100), URCHIN), (250, 100))   # tiny: 6 px wide (600 px, over SAM's 500)
+        im.save(tmp_path / "transect" / f"s{i}.jpg", quality=100, subsampling=0)
+    client.post("/p/p/annotate/media/local/add", data={"path": str(tmp_path / "transect")})
+    folder = data / "projects" / "p"
+    client.post("/p/p/annotate/label/run", data={"mode": "all", "i": "0", "sam": "1"})
+    assert wait_for(lambda: len(label.labeled_frames(folder, files(folder))) == 2, 90)
+    assert wait_for(lambda: "data-running" not in client.get("/p/p/annotate/label").text, 30)
+    yield client, folder
+
+
+def test_clean_up_removes_by_rule_and_leaves_the_rest(cu):
+    client, folder = cu
+    words = text_of(client.get("/p/p/annotate/cleanup").text)
+    assert words.startswith("Annotate 4 masks · 4 left to check ✓ 01 Add media 2 stills")
+    assert ("04 Clean up 4 to check 05 Dataset not made Masks 4 from SAM Rules 0 removed Pre-check 0 accepted "
+            "You 4 to check Pre-check Gemma 4 26B Clean up ~1 s Review here instead "
+            "Class Masks Accepted To check Checked urchin 4 0 4 0 Dataset →") in words
+    client.post("/p/p/annotate/cleanup/run", data={})
+    assert wait_for(lambda: all(cleanup.read(folder, f) for f in files(folder)), 30)
+    assert wait_for(lambda: "complete" in client.get("/p/p/annotate/cleanup").text, 30)
+    words = text_of(client.get("/p/p/annotate/cleanup").text)
+    assert ("Masks 4 from SAM Rules −2 removed Pre-check 0 accepted You 2 to check complete Pre-check Gemma 4 26B "
+            "Clean up ~1 s Review here instead Class Masks Accepted To check Checked urchin 4 0 2 0 "
+            "Rules · 2 removed Rule Removed Tiny or edge-clipped masks 2 Dataset →") in words
+    conn = sqlite3.connect(folder / "state.sqlite")
+    conn.row_factory = sqlite3.Row
+    f = files(folder)[0]
+    rows = state.mask_rows(conn, f)
+    assert [r["deleted"] for r in rows.values()] == [1]
+    assert state.undo(conn, f)           # Undo on the label review page takes the clean-up back
+    conn.close()
+    assert "You 3 to check" in text_of(client.get("/p/p/annotate/cleanup").text)
+
+
+def test_pre_check_only_when_ticked(cu, monkeypatch):
+    client, folder = cu
+    monkeypatch.setattr(cleanup, "JUDGE_HOOK", "tests.test_annotate_cleanup:yes")
+    client.post("/p/p/annotate/cleanup/run", data={"precheck": "1"})
+    assert wait_for(lambda: all((cleanup.read(folder, f) or {}).get("precheck") for f in files(folder)), 30)
+    assert wait_for(lambda: "complete" in client.get("/p/p/annotate/cleanup").text, 30)
+    words = text_of(client.get("/p/p/annotate/cleanup").text)
+    assert "Rules −2 removed Pre-check 2 accepted You 0 to check complete" in words
+    assert "urchin 4 2 0 0" in words and "✓ 04" not in words      # the step being shown is not ticked
+
+
+def test_pre_check_refused_when_its_model_is_not_running(cu, monkeypatch):
+    client, folder = cu
+    monkeypatch.setattr(cleanup, "ENDPOINT", "http://127.0.0.1:9/v1")
+    r = client.post("/p/p/annotate/cleanup/run", data={"precheck": "1"}, follow_redirects=False)
+    assert "Gemma" in r.headers["location"] and "untick" in r.headers["location"]
+    assert not any(cleanup.read(folder, f) for f in files(folder))
+
+
+def test_an_undone_clean_up_stays_undone(cu):
+    client, folder = cu
+    client.post("/p/p/annotate/cleanup/run", data={})
+    assert wait_for(lambda: "complete" in client.get("/p/p/annotate/cleanup").text, 30)
+    conn = sqlite3.connect(folder / "state.sqlite")
+    conn.row_factory = sqlite3.Row
+    f = files(folder)[0]
+    assert state.undo(conn, f)
+    conn.close()
+    client.post("/p/p/annotate/cleanup/run", data={})
+    assert wait_for(lambda: "complete" in client.get("/p/p/annotate/cleanup").text, 30)
+    conn = sqlite3.connect(folder / "state.sqlite")
+    conn.row_factory = sqlite3.Row
+    assert state.mask_rows(conn, f) == {}          # the person's to decide, not removed again
+    conn.close()
+    assert "You 3 to check" in text_of(client.get("/p/p/annotate/cleanup").text)
+
+
+def test_new_sam_masks_make_a_still_unclean(cu):
+    client, folder = cu
+    client.post("/p/p/annotate/cleanup/run", data={})
+    assert wait_for(lambda: "complete" in client.get("/p/p/annotate/cleanup").text, 30)
+    import os
+    import time
+    from app.sam import results
+    p = results.raw_path(folder, files(folder)[0])
+    os.utime(p, ns=(time.time_ns() + 10**9, time.time_ns() + 10**9))
+    assert "complete" not in client.get("/p/p/annotate/cleanup").text
+
+
+def test_an_anemone_on_any_urchin_is_the_same_spot():
+    r = raw(urchin=[mask(1, [10, 10, 60, 60])],
+            anemone=[mask(2, [11, 11, 61, 61], "both"), mask(3, [10, 10, 60, 61], "both")])
+    got = cleanup.sort_still(r, {}, None, {}, False)
+    assert got[2]["rule"] == got[3]["rule"] == "same_spot"
+
+
+def test_while_pre_check_runs_its_tick_shows_and_time_left(cu, monkeypatch):
+    client, folder = cu
+    monkeypatch.setattr(cleanup, "JUDGE_HOOK", "tests.test_annotate_cleanup:slow_yes")
+    client.post("/p/p/annotate/cleanup/run", data={"precheck": "1"})
+    assert wait_for(lambda: "running" in text_of(client.get("/p/p/annotate/cleanup").text), 20)
+    page = client.get("/p/p/annotate/cleanup").text
+    assert 'id="an-pre" checked disabled' in page
+    assert re.search(r"\d of 2 · ~\d+ s", text_of(page))
+    assert wait_for(lambda: "complete" in client.get("/p/p/annotate/cleanup").text, 30)

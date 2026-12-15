@@ -17,6 +17,21 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-15 — Sprint AN — bite 4a: Clean up (D184)
+**Branch:** claude/project-thread-e0h7fq (PR on main 2be99e6)
+- New `app/annotate/cleanup.py` + `cleanup_worker.py` (job `cleanup`): D153's rules ported from PR 297 plus "tiny
+  or edge-clipped"; Pre-check (Gemma 4 26B) only when its tick is on (Nick, 1:15 PM PT). `state.auto_sort` ported.
+- Page `/p/{name}/annotate/cleanup` per the mock's Clean up board: summary band (Masks, Rules, Pre-check, You,
+  complete / running), Pre-check tick with the model name in grey, pink Clean up with its time, class table, Rules
+  fold, Review here instead, Dataset →. The phone block is bite 4b.
+- `sources.name_orgs`: adopted Nereus rows get the customer's name (Mac check of PR 321); `sources.update` under the
+  lock (QC nit).
+- Review copy: `tools/annotate_demo.py` now has a fake SAM that finds its made-up urchins and a fake Pre-check.
+- Seen in the browser (demo, 31 stills, 60 masks): Clean up with Pre-check → 37 accepted, 23 to check, complete.
+- Tests: tests/test_annotate_cleanup.py (9), one in test_annotate_media.py.
+- QC / UI review fixes: an undone clean-up stays undone; SAM newer than the clean-up = not cleaned; waits for Label;
+  same spot vs any urchin; running state keeps the Pre-check tick and shows "n of N · ~time".
+
 ## 2026-12-15 — Sprint AN — bite 3: Label (D183)
 **Branch:** claude/project-thread-e0h7fq.
 **Done:** the Label step as in the mockup: classes table (prompts with ×, +, Min score, Found, remove, new class), class

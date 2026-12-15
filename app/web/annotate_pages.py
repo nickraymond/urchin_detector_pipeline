@@ -13,7 +13,7 @@ from fastapi import Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from app import project
-from app.annotate import owl_stills, review_view, slice_worker, sources
+from app.annotate import cleanup, owl_stills, review_view, slice_worker, sources
 from app.cloud import settings as cloud_settings
 from app.cloud.client import Client as CloudClient, CloudError
 from app.sam import class_sets, classes
@@ -121,6 +121,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                     try:
                         client = CloudClient(cfg.cloud.dashboard_url, key, timeout=5)
                         view["orgs"] = sorted(client.orgs(), key=lambda o: str(o.get("name", "")).lower())
+                        sources.name_orgs(info["folder"], view["orgs"])   # older imports kept only the id
                         ids = [o.get("org_id") for o in view["orgs"]]
                         view["org"] = org if org in ids else (ids[0] if ids else "")
                         if view["org"]:
@@ -440,7 +441,75 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             return RedirectResponse(back, status_code=303)
         return with_project(request, name, work)
 
-    # --- Steps 4-5 (later bites): the strip, so the steps can be walked ------------------------------------------
+    # --- Step 4: Clean up (D184) -------------------------------------------------------------------------------------
+
+    def cleanup_files(info, conn) -> list[str]:
+        return [s["file"] for s in label_stills(info, conn)]
+
+    def cleanup_job(cfg, info) -> dict | None:
+        return next((j for j in jobs_of(cfg, info) if j["kind"] == "cleanup"
+                     and j["state"] in (*ACTIVE, "paused")), None)
+
+    def running_text(job: dict, masks: int, n_judge: int) -> str:
+        """"12 of 46 · ~1 min" (UI review PR 323): the job's own time left, else the estimate for what is left."""
+        if job.get("eta_s"):
+            return progress_text(job)
+        done, total = job.get("done") or 0, job.get("total") or 0
+        left = cleanup.seconds(masks, n_judge, bool((job.get("params") or {}).get("precheck")))
+        left *= (total - done) / total if total else 1
+        return (f"{done} of {total} · " if total else "") + owl_stills.time_text(left)
+
+    @app.get("/p/{name}/annotate/cleanup", response_class=HTMLResponse)
+    def annotate_cleanup(request: Request, name: str, error: str = ""):
+        def work(cfg, info, conn):
+            sources.adopt(info["folder"], conn)
+            files = cleanup_files(info, conn)
+            cls = classes.read(info["folder"])["data"]
+            class_list = cls["classes"] if cls else []
+            s = cleanup.summary(info["folder"], conn, files, class_list)
+            job = cleanup_job(cfg, info)
+            n_judge = cleanup.judge_count(info["folder"], files)
+            page = strip(info, conn, "cleanup")
+            complete = bool(s["stills"]) and s["cleaned"] == s["stills"] and not job
+            for st in page["steps"]:
+                if st["key"] == "cleanup":
+                    st["line"] = f"{s['to_check']:,} to check" if s["stills"] else "–"
+                    st["done"] = complete and not s["to_check"] and not st["on"]
+            page["sub"] = f"{s['masks']:,} masks · {s['to_check']:,} left to check"
+            return templates.TemplateResponse(request, "annotate_cleanup.html", {
+                "cfg": cfg, "info": info, **page, "s": s, "error": error,
+                "status": "running" if job else ("complete" if complete else ""),
+                "running": running_text(job, s["masks"], n_judge) if job else "", "model": cleanup.MODEL_NAME,
+                "pre_on": bool(job and (job.get("params") or {}).get("precheck")),
+                "est": {"rules": owl_stills.time_text(cleanup.seconds(s["masks"], n_judge, False)),
+                        "pre": owl_stills.time_text(cleanup.seconds(s["masks"], n_judge, True))},
+                "can_run": bool(s["stills"]) and not job and not label_job(cfg, info),
+                "review_href": f"/p/{name}/labels",
+                "next": {"title": "Dataset", "href": url(name, "dataset")}})
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/annotate/cleanup/run")
+    def annotate_cleanup_run(request: Request, name: str, precheck: str = Form("")):
+        """Clean up: the rules on every kept still with masks (seconds); with Pre-check ticked, Gemma's yes / no on the
+        masks the rules leave to it (hours on a big set, so never without the tick, Nick 2026-12-15)."""
+        def work(cfg, info, conn):
+            if cleanup_job(cfg, info):
+                return RedirectResponse(url(name, "cleanup"), status_code=303)
+            if label_job(cfg, info):   # QC PR 323: SAM's later masks would sit unsorted
+                return RedirectResponse(url(name, "cleanup", error="Wait for Label to finish."), status_code=303)
+            all_ = cleanup_files(info, conn)
+            have = {f for f, _ in label.labeled_frames(info["folder"], all_)}
+            files = [f for f in all_ if f in have]
+            try:
+                p = cleanup.job_params(info["folder"], files, bool(precheck))
+                cleanup.build_job(p)    # refuse here, on the page, when Pre-check's model is not running
+            except (ValueError, label.LabelError) as e:
+                return RedirectResponse(url(name, "cleanup", error=str(e)), status_code=303)
+            jobctl(cfg).submit("cleanup", p, project=str(info["folder"]))
+            return RedirectResponse(url(name, "cleanup"), status_code=303)
+        return with_project(request, name, work)
+
+    # --- Step 5 (later bite): the strip, so the steps can be walked -------------------------------------------------
 
     def later(step: str, nxt: tuple[str, str] | None):
         @app.get(f"/p/{{name}}/annotate/{step}", response_class=HTMLResponse)
@@ -453,7 +522,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             return with_project(request, name, work)
         page.__name__ = f"annotate_{step}"
 
-    for i, (k, _t) in enumerate(STEPS[3:], start=3):
+    for i, (k, _t) in enumerate(STEPS[4:], start=4):
         later(k, STEPS[i + 1] if i + 1 < len(STEPS) else None)
 
 
@@ -463,3 +532,7 @@ def slice_kind():
 
 def owl_stills_kind():
     return owl_stills.kind()
+
+
+def cleanup_kind():
+    return cleanup.kind()

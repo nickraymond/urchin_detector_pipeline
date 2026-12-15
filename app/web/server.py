@@ -96,7 +96,7 @@ JOB_NAMES = {"sam": "SAM labeling", "extract": "Extraction", "playback": "Playba
              "export": "Export", "sam_add": "Add a missed object",
              "freeze": "Freeze a dataset version", "train": "Training",
              "screen": "OWL screen", "rescreen": "Re-screen (Suggest clips)", "nereus_import": "Import from Nereus",
-             "nereus_convert": "Convert an uploaded video", "nereus_publish": "Publish to Nereus", "slice": "Slicing", "owl_stills": "OWL on stills"}
+             "nereus_convert": "Convert an uploaded video", "nereus_publish": "Publish to Nereus", "slice": "Slicing", "owl_stills": "OWL on stills", "cleanup": "Clean up"}
 AWAKE_CMD: list[str] | None = None   # tests: a fake keep-awake command (D38); None = the real one
 # A duration as the pages show it: "7 min", or "2.5 h" from 90 min on.
 templates.env.globals["minutes"] = lambda s: (
@@ -148,6 +148,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             jc.register(clips.playback_kind())
             jc.register(annotate_pages.slice_kind())   # AN (D182): slice videos into stills, one video at a time
             jc.register(annotate_pages.owl_stills_kind())   # AN (D183): OWL on any still (Label)
+            jc.register(annotate_pages.cleanup_kind())      # AN (D184): Clean up (rules, opt-in Pre-check)
             jc.register(nereus_import_worker.import_kind())   # Build 4 (SI bite 2b): Import from Nereus
             jc.register(nereus_convert_worker.convert_kind())  # Build 4 (SI bite 2e): one waiting upload
             jc.register(nereus_publish_worker.publish_kind())  # Build 4 (SI bite 4b): one result set

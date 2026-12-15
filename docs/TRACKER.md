@@ -1272,10 +1272,11 @@ needs beyond it is asked, not added. A separate UI reviewer compares every page 
       entries of customer + camera + days, Import; local files and folders, Slice per video or all) (D182)
 - [x] bite 2: Review: one fold per source entry (the first open), All / Nereus Vision / This computer, Kept and Left
       out, the Columns picker; × / ↺ on a still, a click opens it full screen (D182)
-- [~] bite 3: Label: the classes table with prompts, Add, Min score; class sets; Image / All N; Segment with SAM;
+- [x] bite 3: Label: the classes table with prompts, Add, Min score; class sets; Image / All N; Segment with SAM;
       OWL on stills (the bug: imported stills never reached OWL) (D183)
-- [ ] bite 4: Clean up: the auto-sort rules and the Gemma judge (D153, from PR 297), the phone review page with its
-      QR code and link
+- [~] bite 4a: Clean up: the rules (always, seconds) and the opt-in Pre-check (Gemma 4 26B, Nick 2026-12-15), the
+      summary band, the class table, the Rules fold, Review here instead (D184)
+- [ ] bite 4b: Clean up: the phone review page with its QR code and link, Copy link
 - [~] follow-up (style guide v2, PR 319): fish navy #1e3a8a in the built-in sets and BRAND's third slot (D183, bite 3).
       Open: #0f9f8c (now slot six, anemone in Reef Check simplified) is close to done teal #0b949e; replace it once the
       style guide names a colour
