@@ -19,7 +19,7 @@ def test_make_frames_keeps_every_owl_still_even_with_a_blur_filter(tmp_path, mon
     conn.close()
     assert sum(rows.values()) >= 4 and not any("dropped" in k for k in rows), rows
     # the project page's OWL row and the job's name
-    page = client.get("/p/p").text
+    page = client.get("/p/p/overview").text
     assert "stills ·" in page and "with boxes" in page
     assert "OWL screen" in client.get("/jobs").text
     # Review boxes: the class filter shows class names

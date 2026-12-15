@@ -36,7 +36,7 @@ def test_owl_page_include_exclude_and_run_with_boxes(tmp_path, monkeypatch):
     assert any(r.get("boxes") is not None for r in recs if r["status"] == "screened")
     row = client.get("/p/p/owl").text.split(f'data-code="{code}"')[1].split("</tr>")[0]
     assert "—" not in row.split("<td>")[6]                    # Stills counted
-    assert 'href="/p/p/owl">OWL screen</a>' in client.get("/p/p").text
+    assert 'href="/p/p/owl">OWL screen</a>' in client.get("/p/p/overview").text
 
 
 def test_make_frames_extracts_the_stills_with_boxes(tmp_path, monkeypatch):

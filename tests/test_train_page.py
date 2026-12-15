@@ -36,7 +36,7 @@ def run(client, **data):
 def test_page_needs_a_version_and_a_model_type(tmp_path, monkeypatch):
     client, folder = make_project(tmp_path, 1)
     assert "No dataset version yet" in client.get("/p/p/train").text
-    assert 'href="/p/p/train"' in client.get("/p/p").text
+    assert 'href="/p/p/train"' in client.get("/p/p/overview").text
     frozen(folder)
     monkeypatch.setattr(train_job, "MODEL_TYPES", {})
     assert "No model type can be trained yet" in client.get("/p/p/train").text

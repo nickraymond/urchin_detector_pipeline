@@ -130,8 +130,8 @@
   // ‹ › keys walk the stills, as the buttons do
   document.addEventListener("keydown", k => {
     if (k.target.closest("input, select, textarea")) return;
-    const to = k.key === "ArrowLeft" ? "Previous" : k.key === "ArrowRight" ? "Next" : "";
-    const a = to && document.querySelector('.an-lb-strip a[aria-label="' + to + '"]');
+    const to = k.key === "ArrowLeft" ? "an-prev" : k.key === "ArrowRight" ? "an-next" : "";
+    const a = to && document.getElementById(to);
     if (a) location.href = a.href;
   });
   // Running (Nick, 2026-12-15): the button says so at once, and the line and bar under it follow the job every 2 s

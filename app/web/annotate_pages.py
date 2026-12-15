@@ -294,6 +294,26 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
     def label_stills(info, conn) -> list[dict]:
         return review_view.label_stills(info["folder"], conn, every_s(info))
 
+    def label_folds(info, conn, stills, i) -> list[dict]:
+        """Label's stills in Review's folds (Nick, 2026-12-15: same split by source and device as Review), kept
+        stills only, each tile with its place k in Label's order; the fold holding the still on show is open."""
+        at = {s["file"]: k for k, s in enumerate(stills)}
+        out, used = [], set()
+        for g in review_view.groups(info["folder"], conn, every_s(info)):
+            tiles = []
+            for st in g["stills"]:
+                if not st["out"] and st["file"] in at and st["file"] not in used:
+                    used.add(st["file"])
+                    tiles.append({"k": at[st["file"]], "file": st["file"], "caption": st["caption"]})
+            if tiles:
+                out.append({"k": g["k"], "cells": g["cells"], "tiles": tiles,
+                            "open": any(t["k"] == i for t in tiles)})
+        rest = [{"k": k, "file": s["file"], "caption": s["file"]} for k, s in enumerate(stills) if s["file"] not in used]
+        if rest:   # kept stills outside every entry
+            out.append({"k": "local", "cells": {"src": "LOCAL", "name": "–", "who": "–", "kept": str(len(rest))},
+                        "tiles": rest, "open": any(t["k"] == i for t in rest)})
+        return out
+
     def label_job(cfg, info) -> dict | None:
         return next((j for j in jobs_of(cfg, info) if j["kind"] in ("owl_stills", "sam")
                      and j["state"] in (*ACTIVE, "paused")), None)   # QC PR 321: a paused pair is still this page's
@@ -381,10 +401,10 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             ratio = still_ratio(info["folder"], cur["file"]) if cur else ""
             job = label_job(cfg, info)
             sets = class_sets.list_sets(cfg.data_dir)
-            lo = max(0, min(i_ - 4, len(stills) - 9))
+            folds = label_folds(info, conn, stills, i_)
             return templates.TemplateResponse(request, "annotate_label.html", {
                 "cfg": cfg, "info": info, **strip(info, conn, "label"), "rows": sorted(rows, key=lambda r: r["id"]), "file_rows": rows, "boxes": boxes,
-                "stills": stills, "i": i_, "cur": cur, "strip_files": [(k, stills[k]) for k in range(lo, min(lo + 9, len(stills)))],
+                "stills": stills, "i": i_, "cur": cur, "folds": folds,
                 "masked": masked, "ratio": ratio, "sets": sets, "set": class_sets.current(info["folder"]),
                 "est": {"one": owl_stills.time_text(owl_stills.seconds(1, False)),
                         "one_sam": owl_stills.time_text(owl_stills.seconds(1, True)),

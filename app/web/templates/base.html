@@ -15,7 +15,12 @@
   <div class="grp">{{ _proj }}</div>
   {% for n, label, href, keys in [("01", "Annotate", "/annotate", ["/annotate"]), ("02", "Train", "/train", ["/train"]),
       ("03", "Deploy", "/models", ["/models"])] %}
-  <a href="/p/{{ _proj }}{{ href }}" {% if keys | select("in", _p) | list %}class="on"{% endif %}><b>{{ n }}</b>{{ label }}</a>
+  {% set _on = keys | select("in", _p) | list %}
+  <a href="/p/{{ _proj }}{{ href }}" {% if _on %}class="on"{% endif %}><b>{{ n }}</b>{{ label }}</a>
+  {% if _on and label == "Annotate" %}{# Nick, 2026-12-15: the open section's pages, indented, to jump straight to one #}
+  {% for k, t in [("media", "Add media"), ("review", "Review"), ("label", "Label"), ("cleanup", "Clean up"), ("dataset", "Dataset")] %}
+  <a href="/p/{{ _proj }}/annotate/{{ k }}" class="sub{% if _p.startswith('/p/' ~ _proj ~ '/annotate/' ~ k) %} here{% endif %}">{{ t }}</a>{% endfor %}
+  {% endif %}
   {% endfor %}
   <div class="grp">Workspace</div>
   <a href="/"><b>·</b>Projects</a><a href="/jobs"><b>·</b>Jobs</a>

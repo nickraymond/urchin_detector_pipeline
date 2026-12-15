@@ -93,7 +93,7 @@ def test_pick_a_customer_import_a_span_and_the_stills_are_in_the_project(setup):
     assert client.get(f"/thumbs/{code}.jpg").status_code == 200
     from app.screen import videos
     assert videos.meta(str(mp4)) == {"site": "Pier camera", "date": "26-12-02", "time": "11:00", "diver": ""}
-    overview = client.get("/p/p").text
+    overview = client.get("/p/p/overview").text
     assert "Import from Nereus" in overview.split('id="older-steps"')[0]       # not folded away
     conn = sqlite3.connect(data / "projects" / "p" / "state.sqlite")
     rows = conn.execute("SELECT video FROM frames WHERE status = 'kept' ORDER BY video").fetchall()

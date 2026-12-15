@@ -538,7 +538,12 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "stills": stills, "boxed": boxed, "to_check": sum(not r["checked"] for r in rb), "frames": len(files),
                 "labeled": labeled, "export": ex.get("state") or "not started", "next": nxt}
 
-    @app.get("/p/{name}", response_class=HTMLResponse)
+    @app.get("/p/{name}")
+    def project_home(name: str):
+        """Nick, 2026-12-15: opening a project goes straight to Annotate (the old overview page is not linked)."""
+        return RedirectResponse(f"/p/{name}/annotate", status_code=303)
+
+    @app.get("/p/{name}/overview", response_class=HTMLResponse)
     def project_page(request: Request, name: str):
         return with_project(request, name, lambda cfg, info, conn: templates.TemplateResponse(
             request, "project.html", {
