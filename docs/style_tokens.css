@@ -1,0 +1,55 @@
+/* Urchin Detector style tokens, v2 2026-12-15 (docs/STYLE_GUIDE.md). Light only, square, 1 px rules, no cards.
+   Fuchsia = action / running / current step. Abalone teal = done. */
+:root {
+  --bg: #f3f3f5;        /* header and rail */
+  --work: #fff;         /* every working area */
+  --ink: #141414;
+  --mut: #6b6b70;       /* labels, estimates */
+  --rule: #dcdce1;      /* every line */
+  --field: #bdbdc3;     /* input and grey-button border */
+  --pri: #c026d3;       /* Fuchsia */
+  --pri-ink: #fff;
+  --tint: #fae5fc;
+  --run-ink: #a21caf;   /* "running" text on --tint */
+  --ok: #0b949e;        /* abalone teal: done (v1 was #0f9f8c) */
+  --ok-tint: #d8eeef;
+  --ok-ink: #097780;    /* teal text, on white or --ok-tint */
+  --sans: Inter, -apple-system, "SF Pro Text", system-ui, sans-serif;
+  --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace;
+}
+* { border-radius: 0; }
+body { margin: 0; background: var(--work); color: var(--ink); font: 16px/1.5 var(--sans); font-variant-numeric: tabular-nums; }
+a { color: var(--ink); text-underline-offset: 3px; } a:hover { color: var(--pri); }
+h1 { font-weight: 600; font-size: 30px; letter-spacing: -.01em; margin: 0 0 4px; }
+.lbl { font: 500 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--mut); }
+.mono { font-family: var(--mono); }
+/* buttons: pink = runs this page's data; grey "Next →" = next step; both right-aligned */
+button, .btn { font: 600 14px var(--sans); border: 1px solid var(--field); background: #fff; color: var(--ink); padding: 8px 16px; cursor: pointer; text-decoration: none; display: inline-block; }
+.pri { background: var(--pri); border-color: var(--pri); color: var(--pri-ink); }
+.next { min-width: 132px; text-align: center; box-sizing: border-box; }
+.actions { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; margin-left: auto; }
+.est { font: 12px var(--mono); color: var(--mut); }               /* time only: ~2 min */
+.foot { display: flex; justify-content: flex-end; border-top: 1px solid var(--rule); margin-top: 22px; padding-top: 16px; }
+button:disabled { opacity: .45; cursor: default; }
+input, select { font: 14px var(--sans); border: 1px solid var(--field); padding: 7px 8px; background: #fff; color: var(--ink); }
+input[type=checkbox] { accent-color: var(--ink); }
+:focus-visible { outline: 2px solid var(--pri); outline-offset: 2px; }
+/* tables: headers carry the words; fixed, uniform widths */
+.t { border-collapse: separate; border-spacing: 0; width: 100%; font-size: 14px; table-layout: fixed; }
+.t th { font: 500 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--mut); text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--rule); }
+.t td { padding: 9px 10px; border-bottom: 1px solid var(--rule); vertical-align: middle; }
+.t .r { text-align: right; font-family: var(--mono); }
+/* status labels */
+.st { font: 500 12px var(--mono); padding: 2px 8px; text-transform: uppercase; color: var(--mut); white-space: nowrap; }
+.st.done { background: var(--ok-tint); color: var(--ok-ink); }
+.st.run { background: var(--tint); color: var(--run-ink); }
+/* source / device tiles (Deploy style) */
+.tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.tile { border: 1px solid var(--rule); background: #fff; padding: 14px; cursor: pointer; text-align: left; font: inherit; font-weight: 400; }
+.tile:hover { border-color: var(--field); }
+.tile.on { border: 2px solid var(--pri); padding: 13px; background: var(--tint); }
+.tile .tt { font-weight: 600; font-size: 15px; margin-bottom: 8px; }
+.tile dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; font: 12px var(--mono); color: var(--mut); }
+.tile dd { margin: 0; color: var(--ink); text-align: right; }
+/* brand mark, 16 px */
+.mark { width: 16px; height: 16px; display: inline-block; background: conic-gradient(#e0218a 0 33%, #7c3aed 0 66%, #0b949e 0); }
