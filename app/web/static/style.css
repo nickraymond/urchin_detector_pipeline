@@ -630,8 +630,8 @@ header .crumb { color: var(--mut); font-size: 14px; margin-left: 2px; }
 .an-cu-phone .here { font-size: 13px; color: var(--mut); }
 .an-cu-right { flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 22px; }
 .an table.t .r { text-align: right; }
-.an-cu-right .cls { display: inline-flex; align-items: center; gap: 8px; }
-.an-cu-right .sw { width: 10px; height: 10px; display: inline-block; }
+.an-cu-right .cls, .an-ds-classes .cls { display: inline-flex; align-items: center; gap: 8px; }
+.an-cu-right .sw, .an-ds-classes .sw { width: 10px; height: 10px; display: inline-block; }
 .an-cu-right summary { cursor: pointer; }
 .an-cu-right details .t { margin-top: 8px; }
 /* Nick, 2026-12-15: the top bar (with the running job) stays on screen on every page */
@@ -639,3 +639,14 @@ header { position: sticky; top: 0; z-index: 50; }
 /* Nick, 2026-12-15: the open section's pages under it in the rail */
 .rail a.sub { padding: 5px 18px 5px 46px; font-size: 14px; color: var(--mut); border-left: 3px solid transparent; }
 .rail a.sub.here { color: var(--ink); font-weight: 600; }
+/* Annotate step 5, Dataset (D189) */
+.an-ds-top { display: flex; align-items: flex-start; gap: 44px; border-top: 1px solid var(--rule); padding: 16px 0 18px; }
+.an-ds-top .id .n { font-size: 28px; font-weight: 600; color: var(--ink); line-height: 1.2; }
+.an-ds-top .name { display: flex; flex-direction: column; }
+.an-ds-top .name input { width: 280px; }
+.an-ds-top .go { margin-left: auto; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+.an-ds-classes { margin-bottom: 22px; }
+.an-ds-classes .total td { font-weight: 600; border-top: 1px solid var(--rule); }
+.an-ds-h { border-top: 1px solid var(--rule); padding-top: 18px; }
+.an-ds-made .id { font-weight: 600; }
+.an-ds-made .st { font: 11px var(--mono); letter-spacing: .06em; color: var(--mut); }

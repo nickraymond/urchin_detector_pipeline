@@ -13,7 +13,7 @@ from fastapi import Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from app import project
-from app.annotate import cleanup, owl_stills, phone, phone_server, review_view, slice_worker, sources
+from app.annotate import cleanup, dataset, owl_stills, phone, phone_server, review_view, slice_worker, sources
 from app.cloud import settings as cloud_settings
 from app.cloud.client import Client as CloudClient, CloudError
 from app.sam import class_sets, classes
@@ -54,10 +54,16 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         c = counts(conn)
         n_classes = len(review_classes(info) or [])
         labeled = bool(label.labeled_frames(info["folder"], label.frames_to_label(conn)))
+        made = dataset.mine(Path(info["folder"]).parents[1], info["folder"])    # <data>/projects/<name>
         done = {"media": c["stills"] > 0, "review": c["kept"] > 0 and labeled, "label": labeled,
-                "cleanup": False, "dataset": False}
+                "cleanup": False, "dataset": bool(made)}
         line = {"media": f"{c['stills']} stills", "review": f"{c['kept']} kept", "label": f"{n_classes} classes",
-                "cleanup": "–", "dataset": "not made"}
+                "cleanup": "–", "dataset": max((d["id"] for d in made), key=lambda x: int(x[2:]), default="not made")}
+        cls = classes.read(info["folder"])["data"]      # UI review PR 326: step 4 everywhere, ticked once nothing is left
+        cu = cleanup.summary(info["folder"], conn, label_stills_files(info, conn), cls["classes"] if cls else [])
+        if cu["stills"]:
+            line["cleanup"] = f"{cu['to_check']:,} to check"
+            done["cleanup"] = cu["to_check"] == 0
         steps = [{"key": k, "n": f"{i + 1:02d}", "title": t, "line": line[k], "done": done[k] and k != current,
                   "on": k == current, "href": url(info["name"], k)} for i, (k, t) in enumerate(STEPS)]
         sub = {"media": f"{c['stills']} stills", "review": f"{c['stills']} stills · {c['kept']} kept",
@@ -290,6 +296,9 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         return with_project(request, name, work)
 
     # --- Step 3: Label (D183) -----------------------------------------------------------------------------------------
+
+    def label_stills_files(info, conn) -> list[str]:
+        return [x["file"] for x in label_stills(info, conn)]
 
     def label_stills(info, conn) -> list[dict]:
         return review_view.label_stills(info["folder"], conn, every_s(info))
@@ -567,22 +576,53 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             return RedirectResponse(url(name, "cleanup"), status_code=303)
         return with_project(request, name, work)
 
-    # --- Step 5 (later bite): the strip, so the steps can be walked -------------------------------------------------
+    # --- Step 5: Dataset (D189) ---------------------------------------------------------------------------------------
 
-    def later(step: str, nxt: tuple[str, str] | None):
-        @app.get(f"/p/{{name}}/annotate/{step}", response_class=HTMLResponse)
-        def page(request: Request, name: str):
-            def work(cfg, info, conn):
-                return templates.TemplateResponse(request, "annotate_step.html", {
-                    "cfg": cfg, "info": info, **strip(info, conn, step),
-                    "next": ({"title": nxt[1], "href": url(name, nxt[0])} if nxt
-                             else {"title": "Train", "href": f"/p/{name}/train"})})
-            return with_project(request, name, work)
-        page.__name__ = f"annotate_{step}"
+    def dataset_job(cfg, info) -> dict | None:
+        return next((j for j in jobs_of(cfg, info) if j["kind"] == "dataset" and j["state"] in ACTIVE), None)
 
-    for i, (k, _t) in enumerate(STEPS[4:], start=4):
-        later(k, STEPS[i + 1] if i + 1 < len(STEPS) else None)
+    def dataset_view(cfg, info, conn) -> dict:
+        cls = classes.read(info["folder"])["data"]
+        class_list = cls["classes"] if cls else []
+        files = dataset.included(info["folder"], conn, cleanup_files(info, conn), class_list)
+        return {"files": files, "rows": dataset.class_rows(info["folder"], conn, files, class_list)}
 
+    @app.get("/p/{name}/annotate/dataset", response_class=HTMLResponse)
+    def annotate_dataset(request: Request, name: str, error: str = ""):
+        def work(cfg, info, conn):
+            sources.adopt(info["folder"], conn)
+            v = dataset_view(cfg, info, conn)
+            job = dataset_job(cfg, info)
+            page = strip(info, conn, "dataset")
+            labeled = len(label.labeled_frames(info["folder"], cleanup_files(info, conn)))
+            page["sub"] = (f"{len(v['files']):,} stills · all checked" if len(v["files"]) == labeled
+                           else f"{len(v['files']):,} of {labeled:,} stills checked")
+            return templates.TemplateResponse(request, "annotate_dataset.html", {
+                "cfg": cfg, "info": info, **page, "error": error, "rows": v["rows"], "stills": len(v["files"]),
+                "next_id": dataset.next_id(cfg.data_dir), "made": dataset.made(cfg.data_dir),
+                "running": progress_text(job) if job else "",
+                "est": owl_stills.time_text(dataset.seconds(len(v["files"]))),
+                "can_run": bool(v["files"]) and not job and not label_job(cfg, info) and not cleanup_job(cfg, info),
+                "next": {"title": "Train", "href": f"/p/{name}/train"}})
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/annotate/dataset/run")
+    def annotate_dataset_run(request: Request, name: str, ds_name: str = Form("")):
+        """Create dataset: accept the checked stills, export, freeze with the next ID (one job)."""
+        def work(cfg, info, conn):
+            if dataset_job(cfg, info):
+                return RedirectResponse(url(name, "dataset"), status_code=303)
+            if label_job(cfg, info) or cleanup_job(cfg, info):
+                return RedirectResponse(url(name, "dataset", error="Wait for Label and Clean up to finish."),
+                                        status_code=303)
+            v = dataset_view(cfg, info, conn)
+            try:
+                p = dataset.job_params(info["folder"], v["files"], ds_name)
+            except ValueError as e:
+                return RedirectResponse(url(name, "dataset", error=str(e)), status_code=303)
+            jobctl(cfg).submit("dataset", p, project=str(info["folder"]))
+            return RedirectResponse(url(name, "dataset"), status_code=303)
+        return with_project(request, name, work)
 
 def slice_kind():
     return slice_worker.slice_kind()
@@ -594,3 +634,7 @@ def owl_stills_kind():
 
 def cleanup_kind():
     return cleanup.kind()
+
+
+def dataset_kind():
+    return dataset.kind()

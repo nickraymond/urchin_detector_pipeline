@@ -17,6 +17,10 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-15 — Sprint AN — bite 5 Dataset (D189)
+
+New app/annotate/dataset.py + dataset_worker.py (job `dataset`: accept, export, freeze with `dataset_id`), page annotate_dataset.html; versions.plan/freeze take `dataset_id`; the placeholder annotate_step.html is gone. Seen in the demo: after Clean up and phone answers, Create dataset made s-001 (31 stills, 51 urchins) in ~1 s; the next ID reads s-002 and the strip's step 5 line reads s-001. Tests: tests/test_annotate_dataset.py (2) + annotate/datasets/skeleton/live 78 pass.
+
 ## 2026-12-15 — Sprint AN — Label stills in Review's folds (D188)
 
 Nick asked Label to match Review. The filmstrip under the picture is now Review's source folds (kept stills only), the current still's fold open and its tile outlined; ‹ › sit on the caption line. Tests: test_annotate_label/media/cleanup 33 pass; seen in the demo browser at 1280 px.
