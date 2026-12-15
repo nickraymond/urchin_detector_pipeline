@@ -165,4 +165,4 @@ def test_settings_keep_the_starting_files_order(tmp_path):
     body["settings"] = dict(sorted(body["settings"].items()))
     assert classes.form_save(folder, body) == []
     lines = (folder / "classes.yaml").read_text().splitlines()
-    assert [ln.split(":")[0].strip() for ln in lines[1:8]] == list(classes.SETTINGS)
+    assert [ln.split(":")[0].strip() for ln in lines[1:8]] == [k for k in classes.SETTINGS if k not in classes.MAY_LACK]

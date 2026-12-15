@@ -17,6 +17,18 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-12 — v2.0 — SAM only where OWL found the class, and the auto-sort (review thread)
+**Branch:** claude/project-thread-iknw3v (draft PR onto the v2 branch)
+**Done:** D152: `owl_gate` / `owl_boxes_only` in classes.yaml; the SAM worker skips a class OWL did not find on the
+frame's still and makes fish from OWL boxes >= 0.60 only (`results.gate`, `videos.still_boxes`); 6 tests.
+D153: `app/sam/autosort.py` (duplicates, fish gate, class / source table, Gemma yes / no on urchin both / text,
+results per frame, `--apply` to the review state as one undoable action); 5 tests. Checked on the 4 test videos:
+the app's sort equals the research replay on all 779 of Nick's labeled masks.
+**Broke/surprised us:** the Mac sleeps with the lid closed even under caffeinate (a 2 h hole in the trials).
+Dropping Gemma's written reason saves little (2.5 s per mask instead of 2.9).
+**Next:** the all-videos run (detached script, data folder `urchin_v2_autosort_run`), then the phone review page
+for the masks left.
+
 ## 2026-12-12 — v2.0 start — frame plan v2 (dedupe + tracks) and Launchpad launchers (v2 thread)
 **Branch:** claude/project-thread-6vpxkh (draft PR)
 **Done:** `app/screen/frameplan.py` (D150): scene dedupe by OWL's saved fingerprint against every kept still,
