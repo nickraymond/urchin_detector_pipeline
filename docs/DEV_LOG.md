@@ -19,9 +19,9 @@ what broke, what's next.*
 
 ## 2026-12-15 — Style guide v2 for the dashboard team
 **Branch:** claude/project-thread-su8teb
-**Done:** `docs/STYLE_GUIDE.md` v2 (dated 2026-12-15) with the rules Nick set in the approved Annotate mockups (pink = runs this page's data, grey "Next →" bottom right, all buttons right-aligned, time-only estimates, no filler, header-carried tables, Columns picker, folds, Deploy-style tiles, light only); new `docs/style_tokens.css` and `docs/reef-mark.svg`; done/brand teal moved to an abalone teal sampled from Nick's shell photo (#0b949e, Nick picking between 4 options).
+**Done:** `docs/STYLE_GUIDE.md` v2 (dated 2026-12-15) with the rules Nick set in the approved Annotate mockups (pink = runs this page's data, grey "Next →" bottom right, all buttons right-aligned, time-only estimates, no filler, header-carried tables, Columns picker, folds, Deploy-style tiles, light only); new `docs/style_tokens.css` and `docs/reef-mark.svg`; done/brand teal moved to an abalone teal sampled from Nick's shell photo (#0b949e, picked by Nick 2026-12-15).
 **Broke/surprised us:** nothing. The app's own `style.css` still has v1 values; pages move over as they are rebuilt.
-**Next:** set the teal Nick picks; hand the kit to the dashboard team.
+**Next:** hand the kit to the dashboard team.
 
 ## 2026-12-15 — Sprint SI — bite 5d: nothing about Nick goes to the dashboard (D180)
 **Branch:** claude/project-thread-iknw3v-produced-by.

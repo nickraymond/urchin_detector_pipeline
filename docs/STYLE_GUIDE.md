@@ -23,7 +23,7 @@ Paste `docs/style_tokens.css` first (same values as below). Contrast on white: F
 | `--rule` | `#dcdce1` | every line |
 | `--field` | `#bdbdc3` | input and grey-button border |
 | `--pri` / `--tint` | `#c026d3` / `#fae5fc` | Fuchsia: action, running, current step |
-| `--ok` / `--ok-tint` | `#0b949e` / `#d8eeef` | abalone teal (sampled from Nick's shell photo): done (text on tint `--ok-ink` `#097780`); was `#0f9f8c` in v1 |
+| `--ok` / `--ok-tint` | `#0b949e` / `#d8eeef` | abalone teal (sampled from Nick's shell photo, his pick 2026-12-15): done (text on tint `--ok-ink` `#097780`); was `#0f9f8c` in v1 |
 | `--sans` | Inter, -apple-system, "SF Pro Text", system-ui | text and buttons |
 | `--mono` | "JetBrains Mono", "SF Mono", ui-monospace, Menlo | labels, numbers, IDs, estimates |
 
