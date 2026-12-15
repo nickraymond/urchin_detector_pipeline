@@ -52,6 +52,32 @@ def video(path: Path, seconds: int, source: str) -> None:
                     "-t", str(seconds), "-pix_fmt", "yuv420p", str(path)], check=True)
 
 
+class DemoOwl:
+    """A stand-in for OWLv2 in the review copy (no torch, no weights): a few small boxes per prompt, the same ones for
+    the same still every time, so the Label step can be clicked through."""
+
+    def __init__(self, job):
+        self.prompts, self.box_min, self.last_boxes = [], None, None
+
+    def set_prompts(self, prompts):
+        self.prompts = list(prompts)
+
+    def run(self, image, top_k):
+        import random
+
+        import numpy as np
+        a = np.asarray(image.resize((32, 18)), dtype=np.uint8)
+        rng = random.Random(int(a.sum()))
+        self.last_boxes = []
+        for p in self.prompts:
+            for _ in range(rng.choice((0, 0, 1, 2, 3))):
+                w, h = rng.uniform(0.04, 0.09), rng.uniform(0.07, 0.14)
+                x, y = rng.uniform(0.02, 0.9), rng.uniform(0.3, 0.82)
+                self.last_boxes.append([p, round(rng.uniform(0.2, 0.85), 4),
+                                        [round(x, 4), round(y, 4), round(min(1, x + w), 4), round(min(1, y + h), 4)]])
+        return ({p: 0.5 for p in self.prompts}, np.zeros((top_k, 768), np.float16), np.zeros(768, np.float32))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("folder", type=Path)
@@ -85,6 +111,10 @@ def main() -> None:
     cfg.write_text(f'video_roots = {json.dumps([str(media)])}\ndata_dir = "{data}"\n'
                    f'[cloud]\ndashboard_url = "{dash.url}"\nstaff_key_file = "{key_file}"\n')
 
+    from app.annotate import owl_stills
+    from app.stages import label
+    owl_stills.MODEL_HOOK = "tools.annotate_demo:DemoOwl"
+    label.PREDICTOR = "tests.fake_sam:FakeBoxPredictor"
     app = server.create_app(cfg)
     base = f"http://127.0.0.1:{a.port}"
     srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=a.port, log_level="warning"))
@@ -106,6 +136,7 @@ def main() -> None:
         entries = json.loads((data / "projects" / "reefcheck_r2" / "annotate" / "sources.json").read_text())["entries"]
         first = next(e["id"] for e in entries if e.get("name") == "GX010442.MP4")
         c.post(p + "/slice", data={"entry": first})
+        c.post("/p/reefcheck_r2/annotate/label/run", data={"mode": "image", "i": "2", "sam": "1"})
     print(f"Review copy: {base}{p}", flush=True)
     try:
         while True:

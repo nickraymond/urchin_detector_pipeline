@@ -59,6 +59,12 @@ def build_job(params: dict) -> dict:
     from app.sam import results
     units = [{**u, "classes": {str(k): v for k, v in u["classes"].items()}}
              for u in results.active_units(folder, classes.run_units(cfg["classes"]))]   # D125h: ticked only
+    if params.get("owl_first"):   # Annotate's Label (D183): OWL's boxes are this run's prompts, so they must exist
+        from app.annotate import owl_stills
+        missing = [f for f in params["files"] if owl_stills.read(folder, f) is None]
+        if missing:
+            raise LabelError(f"OWL has not run on {len(missing)} of these stills (its job was paused or failed); "
+                             "press Label again.")
     frames = []
     for f in params["files"]:
         p = extract.find_file(folder, f)

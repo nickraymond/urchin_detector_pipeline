@@ -17,6 +17,15 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-15 — Sprint AN — bite 3: Label (D183)
+**Branch:** claude/project-thread-e0h7fq.
+**Done:** the Label step as in the mockup: classes table (prompts with ×, +, Min score, Found, remove, new class), class
+set load / Save as set, Image / All N, Segment with SAM, the still with OWL boxes and SAM masks, the filmstrip. New job
+kind `owl_stills`: OWL on any still, so imported photos reach OWL and SAM. Classes get `min_score`. Fish is navy.
+Add media's Stills column counts what came in (kept and left out); the Nereus dates start after the last entry.
+**Broke/surprised us:** the fake SAM without a box head fails on OWL boxes (tests use FakeBoxPredictor).
+**Next:** bite 4, Clean up.
+
 ## 2026-12-15 — Sprint AN — bites 1-2: Annotate, Add media and Review (D182)
 **Branch:** claude/project-thread-e0h7fq.
 **Done:** the rail of the approved mockup, the five-step strip, Add media (Nereus entries + Import, local files and

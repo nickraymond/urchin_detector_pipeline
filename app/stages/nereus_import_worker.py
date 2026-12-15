@@ -136,6 +136,13 @@ def main() -> None:
                                 for c in client.cameras(job["org_id"]) if isinstance(c, dict) and "camera_id" in c}}
     except CloudError:
         pass    # the names are a nicety; the import does not fail for them
+    try:        # the customer's name, so Annotate can name media from an older project by it (QC PR 321)
+        record["org_name"] = next((str(o.get("name")) for o in client.orgs()
+                                   if isinstance(o, dict) and o.get("org_id") == job["org_id"] and o.get("name")),
+                                  record.get("org_name") or "")
+    except CloudError:
+        pass
+    fetch._write(dest / fetch.RECORD, record)
     wrap_camera_videos(dest, record, ids)
     convert_heic_photos(dest, record, ids)
     conn = db.connect(folder / "state.sqlite")

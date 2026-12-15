@@ -100,7 +100,13 @@ FRAME = re.compile(r"^.+_(?P<code>[0-9a-f]{6})_(?P<ms>\d+)\.jpg$")
 
 def boxes_for_frame(folder: Path, frame: str) -> list[list]:
     """OWL's boxes (score >= BOX_THRESHOLD) of the still a frame was made from (Make frames: the frame name
-    is <stem>_<code>_<ms>.jpg), as [prompt, score, [x0, y0, x1, y1] fractions]; [] for any other frame."""
+    is <stem>_<code>_<ms>.jpg), as [prompt, score, [x0, y0, x1, y1] fractions]; [] for any other frame.
+    D183: a still OWL ran on from Annotate's Label step (any still, photos too) uses those boxes, by each class's
+    min score."""
+    from app.annotate import owl_stills    # no model, no torch
+    own = owl_stills.boxes(folder, frame)
+    if own is not None:
+        return box_review.prompt_boxes(own)
     m = FRAME.match(frame)
     if not m:
         return []

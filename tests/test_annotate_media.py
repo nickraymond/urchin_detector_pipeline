@@ -109,6 +109,8 @@ def test_a_nereus_entry_is_listed_then_imported_and_its_video_sliced(setup):
     client.post("/p/p/annotate/media/remove", data={"entry": entry, "src": "nereus"})
     assert {st for _f, _v, st in rows(data)} == {"rejected"}
     assert "Bay team" not in text_of(client.get("/p/p/annotate/media?src=nereus").text)
+    client.get("/p/p/annotate/review")          # QC PR 321: a removed row never comes back as an adopted one
+    assert json.loads((data / "projects" / "p" / "annotate" / "sources.json").read_text())["entries"] == []
 
 
 def test_local_files_wait_for_slice_and_stills_are_ready_at_once(setup):

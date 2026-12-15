@@ -29,7 +29,8 @@ USED_FILE = "class_ids.json"
 KINDS = ("object", "area")
 MODELS = ("sam3", "sam3.1")
 MAX_ID = 254  # the class map is one byte per pixel and 255 marks an untagged urchin (QE PR 24)
-CLASS_KEYS = ("id", "name", "kind", "prompts", "sam_group", "seg_as", "colour")
+CLASS_KEYS = ("id", "name", "kind", "prompts", "sam_group", "seg_as", "colour", "min_score")
+MIN_SCORE = 0.30   # D183: an OWL box counts for a class from this score unless the class sets min_score (= BOX_THRESHOLD)
 # name: (check, help) for the settings block
 SETTINGS = {
     "model": (lambda v: v in MODELS, "sam3 or sam3.1"),
@@ -59,8 +60,9 @@ def _num(v) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
-BRAND = ["#e0218a", "#7c3aed", "#0f9f8c", "#f59e0b", "#c026d3", "#1e3a8a", "#3b1f6b", "#6b6b70"]   # D125l: Nick's
-# palette (style guide: urchin, sea star, fish, kelp; then the brand's Fuchsia, deep blue, deep violet, grey)
+BRAND = ["#e0218a", "#7c3aed", "#1e3a8a", "#f59e0b", "#c026d3", "#0f9f8c", "#3b1f6b", "#6b6b70"]   # D125l: Nick's
+# palette (style guide v2: urchin, sea star, fish navy (Nick 2026-12-15), kelp; then Fuchsia, the old fish green (far
+# down: close to done teal #0b949e), deep violet, grey)
 HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
@@ -211,6 +213,9 @@ def _check_classes(classes: list, lines: list[dict], used: dict[int, str]) -> li
                          "never renumbered (D6)"))
         if c.get("colour") is not None and not (isinstance(c["colour"], str) and HEX.match(c["colour"])):
             errs.append((line(i, "colour"), f"colour must be like \"#e0218a\" (got {c['colour']!r})"))
+        m = c.get("min_score")
+        if m is not None and not (_num(m) and 0 <= m <= 1):
+            errs.append((line(i, "min_score"), f"min_score must be a number from 0 to 1 (got {m!r})"))
         g = c.get("sam_group")
         if g is not None:
             if not isinstance(g, str) or not g.strip():
