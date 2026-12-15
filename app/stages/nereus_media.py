@@ -53,3 +53,9 @@ def note(path: str | Path) -> str:
         return ""
     when = f"{f['date']} {f['time']} UTC".strip() if f["date"] else ""
     return " · ".join(p for p in (f["camera"], when, f["place"]) if p)
+
+
+def org_name(path: str | Path) -> str:
+    """The customer's name the Import job saved beside its files ("" for an older import or any other file)."""
+    name = _record(Path(path).parent).get("org_name")
+    return name if isinstance(name, str) else ""

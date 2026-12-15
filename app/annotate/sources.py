@@ -13,12 +13,14 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from datetime import datetime
 from pathlib import Path
 
 from app.project import write_json_atomic
 
 FILE = "sources.json"
+_ADOPT = threading.RLock()   # sources.json is written from page loads too (adopt)
 SLICE_S_PER_STILL = 1.0    # one ffmpeg seek + JPEG save + scores per still (DEV_LOG 2026-11-24: 0.5-0.8 s for 4K/5.3K)
 IMPORT_BYTES_PER_S = 15e6  # a download over the dashboard's signed links, measured roughly on staging (Dec 14)
 IMPORT_S_PER_FILE = 0.5
@@ -37,10 +39,18 @@ def read(folder: Path) -> list[dict]:
     return list(data.get("entries") or [])
 
 
+def _flags(folder: Path) -> dict:
+    p = path(folder)
+    if not p.is_file():
+        return {}
+    data = json.loads(p.read_text())
+    return {k: v for k, v in data.items() if k != "entries"}
+
+
 def write(folder: Path, entries: list[dict]) -> None:
     p = path(folder)
     p.parent.mkdir(parents=True, exist_ok=True)
-    write_json_atomic(p, {"entries": entries})
+    write_json_atomic(p, {**_flags(folder), "entries": entries})
 
 
 def next_id(entries: list[dict], prefix: str) -> str:
@@ -49,6 +59,11 @@ def next_id(entries: list[dict], prefix: str) -> str:
 
 
 def add(folder: Path, entry: dict) -> dict:
+    with _ADOPT:
+        return _add(folder, entry)
+
+
+def _add(folder: Path, entry: dict) -> dict:
     entries = read(folder)
     entry = {"id": next_id(entries, "n" if entry["kind"] == "nereus" else "l"),
              "added": datetime.now().isoformat(timespec="seconds"), **entry}
@@ -66,10 +81,19 @@ def update(folder: Path, entry_id: str, **changes) -> None:
 
 
 def remove(folder: Path, entry_id: str) -> dict | None:
-    entries = read(folder)
-    gone = next((e for e in entries if e["id"] == entry_id), None)
-    write(folder, [e for e in entries if e["id"] != entry_id])
-    return gone
+    """Takes the entry off the list, and remembers what it held so `adopt` never brings it back."""
+    with _ADOPT:
+        entries = read(folder)
+        gone = next((e for e in entries if e["id"] == entry_id), None)
+        if gone:
+            r = _flags(folder).get("removed") or {}
+            r = {k: list(r.get(k) or []) for k in ("media", "files", "videos")}
+            r["media"] += gone.get("media") or []
+            r["files"] += gone.get("files") or []
+            r["videos"] += [gone["path"]] if gone["kind"] == "video" else []
+            p = path(folder)
+            write_json_atomic(p, {**_flags(folder), "removed": r, "entries": [e for e in entries if e["id"] != entry_id]})
+        return gone
 
 
 def nereus_entry(org: str, org_name: str, camera: str, camera_name: str, day_from: str, day_to: str,
@@ -192,15 +216,23 @@ def frames_of(conn: sqlite3.Connection, entry: dict) -> list[str]:
 
 
 def adopt(folder: Path, conn: sqlite3.Connection) -> int:
+    """Under a lock (two page loads at once). A row removed with × stays removed (QC PR 321): remove() lists what it
+    held, and adopt leaves that out."""
+    with _ADOPT:
+        return _adopt(folder, conn)
+
+
+def _adopt(folder: Path, conn: sqlite3.Connection) -> int:
     """Media a project got before Annotate (Media Ingest, the old Import from Nereus, Extract): entries for it, so Add
     media and Review list it as they list new media (Mac check of main a8ab490 on Nick's projects). A video gets a
     video entry; still images get one entry per folder; files an Import fetched get one Nereus entry per customer
     and camera, spanning their capture days. Nothing is copied or moved. Returns the number of entries added."""
     from app.stages import nereus_media
     entries = read(folder)
-    covered = {f for e in entries for f in frames_of(conn, e)}
-    have_videos = {e.get("path") for e in entries if e["kind"] == "video"}
-    nereus_ids = {i for e in entries if e["kind"] == "nereus" for i in e.get("media") or []}
+    gone = _flags(folder).get("removed") or {}
+    covered = {f for e in entries for f in frames_of(conn, e)} | set(gone.get("files") or [])
+    have_videos = {e.get("path") for e in entries if e["kind"] == "video"} | set(gone.get("videos") or [])
+    nereus_ids = {i for e in entries if e["kind"] == "nereus" for i in e.get("media") or []} | set(gone.get("media") or [])
     sizes = {p: b for p, b in conn.execute("SELECT path, size_bytes FROM stills")}
     new: list[dict] = []
     clouds: dict[tuple[str, str], dict] = {}
@@ -213,7 +245,8 @@ def adopt(folder: Path, conn: sqlite3.Connection) -> int:
         if stem in nereus_ids:
             return True
         org = Path(src).parent.name
-        g = clouds.setdefault((org, f["camera"]), {"kind": "nereus", "org": org, "org_name": org, "camera": "",
+        org_name = nereus_media.org_name(src) or org      # the import record's name, else the customer's id
+        g = clouds.setdefault((org, f["camera"]), {"kind": "nereus", "org": org, "org_name": org_name, "camera": "",
                                                    "camera_name": f["camera"], "days": set(), "media": [],
                                                    "listed_stills": 0, "listed_videos": 0, "listed_bytes": 0,
                                                    "listed_video_s": 0.0, "adopted": True})
