@@ -298,6 +298,54 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         return next((j for j in jobs_of(cfg, info) if j["kind"] in ("owl_stills", "sam")
                      and j["state"] in (*ACTIVE, "paused")), None)   # QC PR 321: a paused pair is still this page's
 
+    def still_ratio(folder, file: str) -> str:
+        """"W / H" of the still as shown (upright), so the picture keeps its size while the plain still, the masks
+        or a reload load (Nick, 2026-12-15: the picture changed size after a run)."""
+        from PIL import Image
+        p = extract.find_file(folder, file)
+        try:
+            with Image.open(p) as im:
+                w, h = im.size
+                if (im.getexif() or {}).get(0x0112) in (5, 6, 7, 8):   # EXIF turns it a quarter
+                    w, h = h, w
+            return f"{w} / {h}"
+        except (OSError, TypeError):
+            return ""
+
+    def label_progress(cfg, info) -> dict | None:
+        """What Label's OWL / SAM pair is doing, for the line under the button and its bar (Nick, 2026-12-15: "no
+        visual feedback that anything was running or the time estimate"): {"text", "pct"} or None.
+        "OWL 3 of 46 · ~2 min" (the time covers SAM after it), "SAM 12 of 46 · ~3 min", or while it waits its turn
+        "Waiting for <the job ahead> · ~4 min" / "Starting · ~4 min"."""
+        mine = [j for j in jobs_of(cfg, info) if j["kind"] in ("owl_stills", "sam")
+                and j["state"] in (*ACTIVE, "paused")]
+        if not mine:
+            return None
+        n = {j["kind"]: len((j.get("params") or {}).get("files") or []) or (j.get("total") or 0) for j in mine}
+        cur = next((j for j in mine if j["state"] in ("running", "pausing")), None) or mine[0]
+        done, total = cur.get("done") or 0, cur.get("total") or n.get(cur["kind"], 0)
+        left = (owl_stills.OWL_S * (n.get("owl_stills", 0) - (done if cur["kind"] == "owl_stills" else 0))
+                + owl_stills.SAM_S * (n.get("sam", 0) - (done if cur["kind"] == "sam" else 0)))
+        if cur["state"] in ("running", "pausing") and cur.get("eta_s"):
+            left = cur["eta_s"] + (owl_stills.SAM_S * n.get("sam", 0) if cur["kind"] == "owl_stills" else 0)
+        when = owl_stills.time_text(max(1.0, left))
+        if cur["state"] == "queued":
+            ahead = next((j for j in jobctl(cfg).list() if j["state"] in ("running", "pausing")
+                          and j.get("id") != cur.get("id")), None)
+            text = (f"Waiting for {job_view(ahead)['what']} · {when}" if ahead else f"Starting · {when}")
+            return {"text": text, "pct": 0}
+        if cur["state"] == "paused":
+            return {"text": f"Paused · {done} of {total}", "pct": round(100 * done / total) if total else 0}
+        phase = "OWL" if cur["kind"] == "owl_stills" else "SAM"
+        return {"text": f"{phase} {done} of {total} · {when}", "pct": round(100 * done / total) if total else 0}
+
+    @app.get("/p/{name}/annotate/label/status")
+    def annotate_label_status(request: Request, name: str):
+        """The running line, asked every 2 s by the page instead of reloading it (the flicker Nick saw)."""
+        def work(cfg, info, conn):
+            return JSONResponse(label_progress(cfg, info) or {}, headers={"Cache-Control": "no-store"})
+        return with_project(request, name, work)
+
     @app.get("/p/{name}/annotate/label", response_class=HTMLResponse)
     def annotate_label(request: Request, name: str, i: int = 0, error: str = ""):
         def work(cfg, info, conn):
@@ -328,18 +376,20 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                       "w": round((b[2][2] - b[2][0]) * 100, 2), "h": round((b[2][3] - b[2][1]) * 100, 2)}
                      for b in owl_stills.kept_boxes(data, class_list) if b[0] in owner and b[1] >= mins[b[0]]]
             masked = bool(cur) and bool(label.labeled_frames(info["folder"], [cur["file"]]))
+            ratio = still_ratio(info["folder"], cur["file"]) if cur else ""
             job = label_job(cfg, info)
             sets = class_sets.list_sets(cfg.data_dir)
             lo = max(0, min(i_ - 4, len(stills) - 9))
             return templates.TemplateResponse(request, "annotate_label.html", {
                 "cfg": cfg, "info": info, **strip(info, conn, "label"), "rows": sorted(rows, key=lambda r: r["id"]), "file_rows": rows, "boxes": boxes,
                 "stills": stills, "i": i_, "cur": cur, "strip_files": [(k, stills[k]) for k in range(lo, min(lo + 9, len(stills)))],
-                "masked": masked, "sets": sets, "set": class_sets.current(info["folder"]),
+                "masked": masked, "ratio": ratio, "sets": sets, "set": class_sets.current(info["folder"]),
                 "est": {"one": owl_stills.time_text(owl_stills.seconds(1, False)),
                         "one_sam": owl_stills.time_text(owl_stills.seconds(1, True)),
                         "all": owl_stills.time_text(owl_stills.seconds(len(stills), False)),
                         "all_sam": owl_stills.time_text(owl_stills.seconds(len(stills), True))},
-                "running": progress_text(job) if job else "", "error": error or problem,
+                "running": (label_progress(cfg, info) or {}).get("text", "") if job else "",
+                "pct": (label_progress(cfg, info) or {}).get("pct", 0) if job else 0, "error": error or problem,
                 "next": {"title": "Clean up", "href": url(name, "cleanup")}})
         return with_project(request, name, work)
 
