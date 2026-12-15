@@ -5,7 +5,7 @@ of create_app it needs."""
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -102,7 +102,11 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         """The Customer / Camera / From / To row, loaded after the page is shown (the page never waits on the
         dashboard, QC PR 306)."""
         def work(cfg, info, conn):
-            view = {"error": "", "orgs": [], "cameras": [], "org": ""}
+            last = next((e for e in reversed(sources.read(info["folder"])) if e["kind"] == "nereus"), None)
+            today = date.today()   # UI review PR 320: the dates come filled, as in the mockup (the last entry's, else 2 weeks)
+            view = {"error": "", "orgs": [], "cameras": [], "org": "",
+                    "from": (last or {}).get("from") or (today - timedelta(days=13)).isoformat(),
+                    "to": (last or {}).get("to") or today.isoformat()}
             if not cfg.cloud.configured:
                 view["error"] = "Not connected to Nereus."
             else:

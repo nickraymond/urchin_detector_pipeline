@@ -1276,6 +1276,9 @@ needs beyond it is asked, not added. A separate UI reviewer compares every page 
       OWL on stills (the bug: imported stills never reached OWL)
 - [ ] bite 4: Clean up: the auto-sort rules and the Gemma judge (D153, from PR 297), the phone review page with its
       QR code and link
+- [ ] follow-up (style guide v2, PR 319): fish class colour navy #1e3a8a (Nick's pick) in the built-in class sets and
+      the starting classes; the palette's third slot #0f9f8c is too close to done teal #0b949e: replace it in
+      classes.BRAND and app/sam/class_sets/*.yaml once the style guide names its replacement
 - [ ] bite 5: Dataset: ID, Name, Create dataset, the class table with its Total row, the Datasets table
 **Demo (Nick):** add a Nereus entry and a local video, slice, leave stills out, label all, clean up on the phone,
 create the dataset, and see it in Train.

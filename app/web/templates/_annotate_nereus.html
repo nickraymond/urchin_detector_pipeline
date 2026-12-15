@@ -4,8 +4,8 @@
   <option value="{{ o.org_id }}"{% if o.org_id == n.org %} selected{% endif %}>{{ o.name }}</option>{% endfor %}</select></label>
 <label>Camera<select name="camera">{% for c in n.cameras %}
   <option value="{{ c.camera_id }}">{{ c.name or c.camera_id }}</option>{% endfor %}</select></label>
-<label>From<input type="date" name="date_from"></label>
-<label>To<input type="date" name="date_to"></label>
+<label>From<input type="date" name="date_from" value="{{ n['from'] }}"></label>
+<label>To<input type="date" name="date_to" value="{{ n.to }}"></label>
 <button>Add</button>
 {% if n.error %}<span class="err">{{ n.error }}</span>{% endif %}
 </form>

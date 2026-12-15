@@ -288,7 +288,7 @@ header a.job-bar { font-weight: 400; font-size: 14px; display: inline-flex; alig
    Light grey ground, square edges, 1 px rules, no cards; fuchsia for actions and "running", teal for done.
    System fonts only (D12): SF Pro / Inter-like text, SF Mono for labels and numbers. */
 :root { --bg: #f3f3f5; --ink: #141414; --mut: #6b6b70; --rule: #dcdce1; --pri: #c026d3; --pri-ink: #fff;
-  --tint: #fae5fc; --ok: #0b949e; --ok-tint: #d8eeef; --ok-ink: #097780; --side: #f3f3f5;
+  --tint: #fae5fc; --ok: #0b949e; --ok-tint: #d8eeef; --ok-ink: #07717a; --side: #f3f3f5;
   --work: #fff;   /* Nick 2026-12-02: the working area is white; header (--bg) and rail (--side) stay light grey */
   --sans: Inter, -apple-system, "SF Pro Text", system-ui, sans-serif;
   --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace; }
@@ -347,7 +347,7 @@ td { border-bottom: 1px solid var(--rule); }
 tr.off td { color: #a5a5ab; }
 td.thumb img { width: 64px; height: 36px; object-fit: cover; border-radius: 0; }
 .st { font: 500 12px var(--mono, monospace); padding: 2px 8px; text-transform: uppercase; color: var(--mut, #777); }
-.st.done { background: var(--ok-tint, #d8eeef); color: var(--ok-ink, #097780); }
+.st.done { background: var(--ok-tint, #d8eeef); color: var(--ok-ink, #07717a); }
 .st.runn { background: var(--tint, #fae5fc); color: var(--pri, #c026d3); }
 .older { margin: 18px 0; } .older summary { cursor: pointer; color: var(--mut, #777); font-size: 13px; }
 a.button { border: 1px solid #bdbdc3; padding: 8px 16px; background: #fff; color: inherit; font-weight: 600; font-size: 14px; }
@@ -436,7 +436,7 @@ p.rg-filters, form.rg-filters { margin-bottom: 0; }
 .viewer.rv .v-review kbd { border-radius: 0; background: #fff; color: var(--rv-muted); border-bottom-width: 1px; }
 .viewer.rv .v-review .rv-badge { border-radius: 0; background: var(--tint, #fae5fc); color: var(--pri, #c026d3);
   font: 500 11px var(--mono, monospace); text-transform: uppercase; }
-.viewer.rv .v-review .rv-badge.done { background: var(--ok-tint, #d8eeef); color: var(--ok-ink, #097780); }
+.viewer.rv .v-review .rv-badge.done { background: var(--ok-tint, #d8eeef); color: var(--ok-ink, #07717a); }
 .viewer.rv .v-review h3 { font: 500 11px var(--mono, monospace); letter-spacing: .1em; }
 .viewer.rv .v-review .rv-sec { padding: 14px 18px; }
 .viewer.rv .v-review .rv-closewrap { border-radius: 0; background: #2b2b2e; aspect-ratio: 16 / 9; }
@@ -517,6 +517,9 @@ header .crumb { color: var(--mut); font-size: 14px; margin-left: 2px; }
 .an-form input, .an-form select { font: 14px var(--sans); border: 1px solid #bdbdc3; border-radius: 0; padding: 7px 8px; background: #fff; color: var(--ink); }
 .an-form.row { align-items: center; }
 .an-form .pathbox[hidden] { display: none; }
+.an-form .pathbox { display: flex; gap: 10px; align-items: center; }
+.an-form .pathbox input { width: 420px; max-width: 100%; }
+.an-form input:focus, .an-form select:focus { outline: none; border-color: var(--ink); }
 /* Annotate, Review */
 .an-rv-top { display: flex; flex-wrap: wrap; gap: 28px; align-items: center; border-top: 1px solid var(--rule); padding: 14px 0; margin-bottom: 4px; }
 .an-filter { display: flex; gap: 6px; flex-wrap: wrap; }

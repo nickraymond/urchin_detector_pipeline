@@ -74,6 +74,12 @@
     });
     document.getElementById("an-kept").textContent = kept;
     document.getElementById("an-out").textContent = out;
+    // UI review PR 320: the subtitle and the Review step say the same kept number as the box, at once
+    const all = document.querySelectorAll(".an-tile").length, keptAll = all - document.querySelectorAll(".an-tile.out").length;
+    const sub = document.querySelector(".an .sub");
+    if (sub) sub.textContent = all + " stills · " + keptAll + " kept";
+    const step = document.querySelector('.an-steps a[aria-current="step"] .est');
+    if (step) step.textContent = keptAll + " kept";
   }
   document.querySelectorAll("[data-filter]").forEach(b => b.addEventListener("click", () => {
     document.querySelectorAll("[data-filter]").forEach(x => x.classList.toggle("on", x === b));
