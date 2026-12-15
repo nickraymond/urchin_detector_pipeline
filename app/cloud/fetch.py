@@ -27,12 +27,32 @@ from app.cloud.client import ID, Client, CloudError
 
 RECORD = "nereus_import.json"
 CHUNK = 1 << 20
+HEIF_BRANDS = (b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"mif1", b"msf1", b"heif")
+UNTYPED = "application/octet-stream"      # the dashboard does not know the type: the first bytes decide
+
+
+def sniff(head: bytes) -> str | None:
+    """The content type the first 12 bytes of a file show, for a row listed as application/octet-stream; None when
+    they are not a photo or video the app takes. A raw H.264 stream is not guessed: its start code is too common."""
+    if head[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if head[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if head[4:8] == b"ftyp":
+        brand = head[8:12]
+        return "image/heic" if brand in HEIF_BRANDS else "video/quicktime" if brand == b"qt  " else "video/mp4"
+    return None
+
+
 # content type -> (suffix, the check its first 12 bytes must pass)
 KINDS = {
     "image/jpeg": (".jpg", lambda h: h[:3] == b"\xff\xd8\xff"),
     "image/png": (".png", lambda h: h[:8] == b"\x89PNG\r\n\x1a\n"),
     "video/mp4": (".mp4", lambda h: h[4:8] == b"ftyp"),
     "video/quicktime": (".mov", lambda h: h[4:8] in (b"ftyp", b"moov", b"wide", b"free", b"mdat")),
+    # a phone's photo; the app works on a JPEG made from it on this machine (D178)
+    "image/heic": (".heic", lambda h: h[4:8] == b"ftyp" and h[8:12] in HEIF_BRANDS),
+    "image/heif": (".heic", lambda h: h[4:8] == b"ftyp" and h[8:12] in HEIF_BRANDS),
     # a camera's original video: a raw H.264 stream, which begins with a start code (dashboard lead, 2026-12-14; D176)
     "video/h264": (".h264", lambda h: h[:4] == b"\x00\x00\x00\x01" or h[:3] == b"\x00\x00\x01"),
 }
@@ -68,7 +88,7 @@ def row_problem(item: dict) -> str | None:
     """Why a media row from the dashboard cannot be fetched, or None. Checked before anything is opened, so a
     malformed row is one failed file, never a crashed import (QC PR 299, finding 2)."""
     if item.get("content_type") not in KINDS:
-        return f"not a file the app takes (content type {item.get('content_type')!r})"
+        return f"not a kind of file the app takes ({item.get('content_type')!r})"
     size, sha = item.get("bytes"), item.get("sha256")
     if not isinstance(size, int) or isinstance(size, bool) or size < 0:
         return f"its listed size is not a whole number of bytes ({size!r})"
@@ -124,22 +144,66 @@ def download(url: str, dest: Path, size: int, sha256: str | None, head_ok, timeo
     os.replace(part, dest)
 
 
+def peek(url: str, timeout: float = 30.0) -> bytes:
+    """The first 12 bytes behind a signed link (a Range request; a server that sends the whole file anyway is
+    simply not read further)."""
+    if problem := link_problem(url):
+        raise CloudError("bad_link", f"The dashboard gave a download link the app will not open: {problem}")
+    try:
+        with _opener.open(urllib.request.Request(url, headers={"Range": "bytes=0-11"}), timeout=timeout) as resp:
+            return resp.read(12)
+    except urllib.error.HTTPError as e:
+        raise CloudError("link_refused", f"A download link answered {e.code}.", "", e.code) from None
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        raise CloudError("download_failed",
+                         f"Reading the start of a file stopped: {getattr(e, 'reason', e)}.") from None
+
+
+def _typed(item: dict, folder: Path, record: dict) -> dict | None:
+    """An untyped row with the type its first bytes show, or None when they show nothing the app takes. A file
+    typed on an earlier run and still in the folder is not asked for again."""
+    for name, row in record["files"].items():
+        if (isinstance(row, dict) and row.get("media_id") == item["media_id"] and row.get("typed_by") == "first bytes"
+                and row.get("content_type") in KINDS and (folder / name).is_file()):
+            return {**item, "content_type": row["content_type"], "typed_by": "first bytes"}
+    found = sniff(peek(item.get("url")))
+    return {**item, "content_type": found, "typed_by": "first bytes"} if found else None
+
+
 def fetch_media(client: Client, org_id: str, items: list[dict], folder: Path,
                 progress: Callable[[int, int, str], None] | None = None) -> dict:
     """Fetch `items` (rows from client.media) into `folder`. Returns the record it also writes there:
-    {"org_id", "files": {file name: the item's facts}, "failed": {media_id: why}}."""
+    {"org_id", "files": {file name: the item's facts}, "failed": {media_id: why}, "skipped": {media_id: why}}.
+    Failed = the app takes this kind of file and could not get it; skipped = not a kind of file the app takes.
+    A file whose row lists no SHA-256 is kept on its size and first bytes and marked `"verified": false`."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     record_path = folder / RECORD
     record = _read_record(record_path, org_id)
-    record["failed"] = {}
+    record["failed"], record["skipped"] = {}, {}
     for n, item in enumerate(items):
-        item = item if isinstance(item, dict) else {}
+        item = dict(item) if isinstance(item, dict) else {}
         media_id = item.get("media_id")
         if progress:
             progress(n, len(items), str(media_id))
         if not isinstance(media_id, str) or not ID.fullmatch(media_id):
             record["failed"][f"row {n + 1}"] = "its media id is missing or not an id"
+            continue
+        if item.get("sha256") == "":        # staging lists none (2026-12-15): the same as not listed
+            item["sha256"] = None
+        listed = item.get("content_type")
+        if listed == UNTYPED:
+            try:
+                item = _typed(item, folder, record)
+            except CloudError as e:
+                record["failed"][media_id] = str(e)
+                continue
+            if item is None:
+                record["skipped"][media_id] = ("no type listed, and its first bytes are not a photo or video "
+                                               "the app takes")
+                continue
+        elif listed not in KINDS:
+            record["skipped"][media_id] = f"not a kind of file the app takes ({listed!r})"
             continue
         if problem := row_problem(item):
             record["failed"][media_id] = problem
@@ -161,7 +225,9 @@ def fetch_media(client: Client, org_id: str, items: list[dict], folder: Path,
             except CloudError as e:
                 record["failed"][media_id] = str(e)
                 continue
-        record["files"][dest.name] = {k: item.get(k) for k in KEPT if k in item}
+        record["files"][dest.name] = {**{k: item.get(k) for k in KEPT if k in item},
+                                      "verified": bool(item.get("sha256")),
+                                      **({"typed_by": item["typed_by"]} if item.get("typed_by") else {})}
         _write(record_path, record)        # after every file: a stopped import loses nothing it fetched
     _write(record_path, record)
     if progress:

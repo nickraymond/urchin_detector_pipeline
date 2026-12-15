@@ -17,6 +17,14 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-15 — Sprint SI — bite 5a: Import takes staging's rows as they are (D178)
+**Branch:** claude/project-thread-kcwm36.
+**Done:** rows with no SHA-256 kept and marked not verified; `application/octet-stream` rows typed by their first
+bytes; HEIC photos get a JPEG beside them through macOS `sips` (`app/stages/heic.py`); other kinds are listed as
+skipped with a reason. TRACKER: 4e and 2g ticked. 101 cloud, Nereus page, export and ingest tests pass in the cloud container.
+**Broke/surprised us:** staging lists an empty string, not null, for a missing SHA-256.
+**Next:** a real HEIC photo through Import on the Mac, then bite 5's first write to staging.
+
 ## 2026-12-13 — Rules — a PR merges once QC passes it
 **Branch:** claude/project-thread-kcwm36.
 **Done:** Nick, 2026-12-13 10:37 PM PT: "You should merge once it passes QC, do this moving forward and update our
