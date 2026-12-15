@@ -57,7 +57,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         folder = Path(info["folder"])
         key = []
         for p in (folder / "sam_raw", folder / cleanup.DIR, folder / "state.sqlite", folder / "state.sqlite-wal",
-                  folder / classes.FILE_NAME, folder / "frames"):
+                  folder / classes.FILE_NAME, folder / "frames", sources.path(folder)):
             try:
                 key.append(p.stat().st_mtime_ns)
             except OSError:

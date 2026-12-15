@@ -258,6 +258,16 @@ def test_listen_addresses_are_home_and_tailscale_only():
 
 def test_the_phone_server_leaves_the_app_log_alone():
     import logging
-    before = {n: logging.getLogger(n).level for n in ("uvicorn.error", "uvicorn.access")}
+
+    import uvicorn
+    uvicorn.Config(lambda *a: None, log_level="info").configure_logging()       # the main server, as it starts
+    access = logging.getLogger("uvicorn.access")
+    before = (access.level, list(access.handlers), access.propagate, logging.getLogger("uvicorn.error").level)
     phone_server.config(phone_server.make_app(lambda: None)).configure_logging()
-    assert {n: logging.getLogger(n).level for n in before} == before
+    phone_server.config(phone_server.make_app(lambda: None)).configure_logging()
+    assert (access.level, list(access.handlers), access.propagate, logging.getLogger("uvicorn.error").level) == before
+    assert access.handlers
+    rec = lambda path: logging.LogRecord("uvicorn.access", 20, "", 0, '%s - "%s %s HTTP/%s" %d',  # noqa: E731
+                                         ("1.2.3.4:5", "GET", path, "1.1", 200), None)
+    assert not access.filter(rec("/m/secret-token")) and access.filter(rec("/p/p/annotate/media"))
+    assert sum(isinstance(f, phone_server._HidePhoneLinks) for f in access.filters) == 1
