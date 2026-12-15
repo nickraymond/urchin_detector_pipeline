@@ -158,6 +158,9 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                                           time_to=date_to + "T23:59:59Z" if date_to else None))
             except CloudError as e:
                 return back(str(e))
+            ids = {str(m.get("media_id")) for m in items if isinstance(m, dict)}
+            if any(ids & set(e.get("media") or []) for e in sources.read(info["folder"]) if e["kind"] == "nereus"):
+                return back("Overlaps a row already in the list.")   # QC PR 320: one still, one fold
             sources.add(info["folder"], sources.nereus_entry(org, org_name, camera, cam_name, date_from, date_to, items))
             return back()
         return with_project(request, name, work)
@@ -177,11 +180,11 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                 p = nereus_import_worker.job_params(info["folder"], cfg.data_dir, cfg.cloud, e["org"], e["camera"],
                                                     e["from"] + "T00:00:00Z" if e["from"] else "",
                                                     e["to"] + "T23:59:59Z" if e["to"] else "")
-                jc.submit("nereus_import", {**p, "entry": e["id"]}, project=str(info["folder"]))
-                if e.get("listed_videos"):
-                    jc.submit("slice", {"folder": str(info["folder"]), "nereus_media": e["media"],
-                                        "every_s": every_s(info), "entry": e["id"],
-                                        "grab_hook": extract.GRAB_HOOK}, project=str(info["folder"]))
+                # QC PR 320: the import job slices its own videos at its end, so a paused or failed import never
+                # leaves a separate slice job to run first and find nothing
+                jc.submit("nereus_import", {**p, "entry": e["id"],
+                                            "slice": {"every_s": every_s(info), "grab_hook": extract.GRAB_HOOK}},
+                          project=str(info["folder"]))
             return RedirectResponse(url(name, src="nereus"), status_code=303)
         return with_project(request, name, work)
 
@@ -244,6 +247,12 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         history can bring them back) and a local video leaves the project's video list (the file is never touched)."""
         def work(cfg, info, conn):
             e = next((e for e in sources.read(info["folder"]) if e["id"] == entry), None)
+            busy = e and any(j.get("state") in (*ACTIVE, "paused", "scheduled") and ((j.get("params") or {}).get("entry") == e["id"]
+                                                          or e.get("path") in ((j.get("params") or {}).get("videos") or []))
+                             for j in jobs_of(cfg, info))
+            if busy:   # QC PR 320: a running import or slice would go on adding this entry's stills
+                return RedirectResponse(url(name, src=src if src in ("nereus", "local") else "",
+                                            error="Wait for its job to end."), status_code=303)
             if e:
                 for f in sources.frames_of(conn, e):
                     try:

@@ -177,3 +177,80 @@ def test_review_folds_per_source_and_leave_out_keeps_the_file(setup):
     assert f"Kept {n - 1} Left out 1" in words and "LOCAL transect/ – " in words
     client.post("/p/p/review/act", json={"file": still, "key": "K"})
     assert f"Kept {n} Left out 0" in text_of(client.get("/p/p/annotate/review").text)
+
+
+# --- QC PR 320 -----------------------------------------------------------------------------------------------------
+
+def jobs_of(setup):
+    from app import config
+    client, *_rest, tmp = setup
+    return client.app.state.jobctl(config.load(tmp / "config.local.toml"))
+
+def test_an_overlapping_nereus_entry_is_refused(setup):
+    client, org, *_ = setup
+    client.post("/p/p/annotate/media/nereus/add", data={"org": org, "camera": "cam-7", "date_from": "2026-12-01",
+                                                        "date_to": "2026-12-01"})
+    r = client.post("/p/p/annotate/media/nereus/add", data={"org": org, "camera": "cam-7", "date_from": "2026-12-01",
+                                                            "date_to": "2026-12-02"})
+    assert "Overlaps a row already in the list." in r.text
+    entries = json.loads((setup[3] / "projects" / "p" / "annotate" / "sources.json").read_text())["entries"]
+    assert len(entries) == 1
+
+
+def test_an_entry_with_an_unsliced_video_goes_back_to_new_and_import_slices_it(setup):
+    """A paused, quit or failed import can leave the video in the project with no stills: the row is "new" again,
+    and Import fetches nothing new and slices it (the slice runs inside the import job, never on its own first)."""
+    client, org, ids, data, _ = setup
+    client.post("/p/p/annotate/media/nereus/add", data={"org": org, "camera": "cam-7", "date_from": "2026-12-01",
+                                                        "date_to": "2026-12-02"})
+    client.post("/p/p/annotate/media/nereus/import")
+    assert wait_for(lambda: "imported" in client.get("/p/p/annotate/media?src=nereus").text
+                    and "data-running" not in client.get("/p/p/annotate/media?src=nereus").text, 90)
+    kinds = [j["kind"] for j in jobs_of(setup).list()]
+    assert "slice" not in kinds and kinds.count("nereus_import") == 1
+    db = sqlite3.connect(data / "projects" / "p" / "state.sqlite")
+    db.execute("DELETE FROM frames WHERE video LIKE ?", (f"%{ids[3]}.mp4",))      # as if the slice never ran
+    db.commit()
+    db.close()
+    assert " new " in text_of(client.get("/p/p/annotate/media?src=nereus").text)
+    client.post("/p/p/annotate/media/nereus/import")
+    assert wait_for(lambda: "imported" in client.get("/p/p/annotate/media?src=nereus").text
+                    and "data-running" not in client.get("/p/p/annotate/media?src=nereus").text, 90)
+    assert len([f for f, v, _s in rows(data) if v.endswith(f"{ids[3]}.mp4")]) == 1
+
+
+def test_status_comes_from_the_entrys_own_import_job():
+    from app.annotate import sources
+    entry = {"id": "n1", "kind": "nereus", "media": ["m1"], "listed_stills": 1}
+    imp = {"kind": "nereus_import", "params": {"entry": "n1"}}
+    other = {"kind": "slice", "state": "done", "params": {"entry": "n1"}}
+
+    def status(jobs, tmp=None):
+        import tempfile
+        from pathlib import Path
+
+        from app import db
+        with tempfile.TemporaryDirectory() as d:
+            sources.write(Path(d), [entry])
+            conn = db.connect(Path(d) / "state.sqlite", create=True)
+            try:
+                return sources.views(Path(d), conn, jobs, 2.0)[0]["status"]
+            finally:
+                conn.close()
+
+    assert status([other, {**imp, "state": "error"}]) == "failed"      # newest first: a newer job of another kind
+    assert status([{**imp, "state": "paused"}]) == "importing"
+    assert status([]) == "new"
+
+
+def test_remove_waits_for_the_entrys_job(setup):
+    client, org, ids, data, tmp = setup
+    make_video(tmp / "dive" / "GX010442.MP4", seconds=4, size="320x240")
+    client.post("/p/p/annotate/media/local/add", data={"path": str(tmp / "dive" / "GX010442.MP4")})
+    entry = json.loads((data / "projects" / "p" / "annotate" / "sources.json").read_text())["entries"][0]
+    from datetime import datetime, timedelta
+    jobs_of(setup).submit("slice", {"folder": str(data / "projects" / "p"), "videos": [entry["path"]]},
+                                   project=str(data / "projects" / "p"), start_at=datetime.now() + timedelta(hours=1))
+    r = client.post("/p/p/annotate/media/remove", data={"entry": entry["id"], "src": "local"})
+    assert "Wait for its job to end." in r.text
+    assert json.loads((data / "projects" / "p" / "annotate" / "sources.json").read_text())["entries"]

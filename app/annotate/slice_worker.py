@@ -82,13 +82,15 @@ def run(job: dict, should_pause=lambda: False, on_item=lambda i, n, name, made: 
         conn.close()
 
 
-def main() -> None:
-    job = jw.load_job()
-    ctl = jw.listen()
+def use_grab_hook(job: dict) -> None:
     if job.get("grab_hook"):                     # tests only
         module, fn = job["grab_hook"].split(":")
         extract.grab = getattr(importlib.import_module(module), fn)(extract.grab, job)
-    jw.emit("loaded", seconds=0.0)
+
+
+def run_with_events(job: dict, ctl) -> int | None:
+    """run() with an "item" event per still (also used by the Nereus import job for its own videos)."""
+    use_grab_hook(job)
     last = [time.perf_counter()]
 
     def item(i: int, n: int, name: str, made: bool) -> None:
@@ -99,7 +101,14 @@ def main() -> None:
         if made:
             jw.rest(ctl, job)
 
-    new = run(job, ctl.pause_requested, item)
+    return run(job, ctl.pause_requested, item)
+
+
+def main() -> None:
+    job = jw.load_job()
+    ctl = jw.listen()
+    jw.emit("loaded", seconds=0.0)
+    new = run_with_events(job, ctl)
     if new is None:
         jw.emit("paused")
         return

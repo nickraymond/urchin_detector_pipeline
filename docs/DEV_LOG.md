@@ -24,6 +24,7 @@ folders + Slice), Review (folds per source, filter, Columns picker, leave out / 
 `tools/annotate_demo.py` builds a review copy with made-up media against the stand-in.
 **Broke/surprised us:** the Extract job's plan would move an earlier video's stills to unplanned, hence `slice`.
 Page tests that looked for the old rail links now look on Advanced.
+QC (PR 320): a slice job queued behind the import ran first when the import paused or failed, so Nereus videos could stay unsliced; the import job now slices them itself, and an unsliced entry shows "new" again. Also fixed: failed status from the entry's own Import job, × waits for the entry's job, overlapping Nereus entries refused.
 **Next:** bite 3, Label (OWL on stills).
 
 ## 2026-12-15 — Sprint SI — bite 5d: nothing about Nick goes to the dashboard (D180)

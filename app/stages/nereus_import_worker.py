@@ -152,8 +152,18 @@ def main() -> None:
         conn.commit()
     finally:
         conn.close()
+    sliced = ""
+    if job.get("slice") and found:   # Annotate (D182, QC PR 320): this import's videos into stills, in this job
+        from app.annotate import slice_worker
+        new = slice_worker.run_with_events({**job["slice"], "folder": str(folder),
+                                            "videos": [str(v.path) for v in found]}, ctl)
+        if new is None:
+            jw.emit("paused")   # Resume fetches nothing new and slices the stills still missing
+            return
+        sliced = f"; {count(new, 'still')} sliced"
     failed, skipped = len(record["failed"]), len(record.get("skipped") or {})
     jw.emit("done", message=(f"{count(stills['added'], 'new still image')} and {count(videos, 'new video')} imported"
+                             + sliced
                              + (f"; {count(skipped, 'file')} left out as not a kind the app takes" if skipped else "")
                              + (f"; {failed} could not be fetched or read" if failed else "")
                              + (f" (see {dest / fetch.RECORD})" if failed or skipped else "")))

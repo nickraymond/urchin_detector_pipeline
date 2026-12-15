@@ -136,15 +136,17 @@ def views(folder: Path, conn: sqlite3.Connection, jobs: list[dict], every_s: flo
             stills = sum(st in KEPT for i in ids for st in stem_frames.get(i, []))
             here = [i for i in ids if i in stem_frames or i in video_by_stem]
             vids = [video_by_stem[i] for i in ids if i in video_by_stem]
-            mine = [j for j in jobs if (j.get("params") or {}).get("entry") == e["id"]]
-            running = [j for j in mine if j in active]
-            if running:
-                status = "importing" if running[0]["kind"] == "nereus_import" else "slicing"
-            elif mine and mine[0].get("state") == "error" and not here:
+            # QC PR 320: this entry's own Import job (jobs come newest first), never another kind's
+            imp = next((j for j in jobs if j.get("kind") == "nereus_import"
+                        and (j.get("params") or {}).get("entry") == e["id"]), None)
+            unsliced = any(i not in stem_frames for i in ids if i in video_by_stem)
+            if imp and imp.get("state") in ("queued", "running", "pausing", "paused"):
+                status = "importing"
+            elif imp and imp.get("state") == "error" and not here:
                 status = "failed"
-            elif here:
+            elif here and not unsliced:
                 status = "imported"
-            else:
+            else:   # not fetched yet, or a video in the project with no stills: Import fetches what is missing, slices
                 status = "new"
             v.update(stills=str(stills) if here else str(e.get("listed_stills", 0)),
                      videos=str(len(vids) if here else e.get("listed_videos", 0)),
