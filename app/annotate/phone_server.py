@@ -118,11 +118,25 @@ def make_app(data_dir) -> FastAPI:
     return app
 
 
+class _HidePhoneLinks:
+    """Drops the phone's requests from uvicorn's access log: their paths carry the private link (/m/<token>). The
+    main app has no /m/ pages."""
+    def filter(self, record) -> bool:
+        args = record.args if isinstance(record.args, tuple) else ()
+        return not (len(args) > 2 and str(args[2]).startswith("/m/"))
+
+
 def config(app):
-    """No log settings of its own: uvicorn applies them process-wide, and log_level="warning" here turned off the main
-    app's request log (Mac check, 2026-12-15). The phone's requests are not logged."""
+    """No log settings of its own: uvicorn applies them process-wide. log_level="warning" turned off the main app's
+    request log, and so does access_log=False (it empties the shared uvicorn.access logger's handlers; Mac check,
+    2026-12-15). The phone's requests are kept out of the log by a filter instead."""
+    import logging
+
     import uvicorn
-    return uvicorn.Config(app, log_config=None, access_log=False)
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, _HidePhoneLinks) for f in access.filters):
+        access.addFilter(_HidePhoneLinks())
+    return uvicorn.Config(app, log_config=None)
 
 
 def ensure(data_dir: Path) -> str:
