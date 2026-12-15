@@ -34,7 +34,7 @@
 <table class="data" id="projects">
   <thead><tr><th>Name</th><th>Classes</th><th class="num">Videos</th><th class="num">Frames</th><th class="num">Labeled</th><th>Created</th></tr></thead>
   <tbody>{% for r in rows %}
-  <tr><td><a href="/p/{{ r.name }}"><b>{{ r.name }}</b></a></td>
+  <tr><td><a href="/p/{{ r.name }}/annotate/media"><b>{{ r.name }}</b></a></td>
     <td>{% if r.problem %}<span class="error-text">cannot be read</span>{% else %}{{ r.classes }}{% if r.set %} · {{ r.set }}{% endif %}{% endif %}</td>
     <td class="num">{{ r.videos if r.videos is not none else "—" }}</td><td class="num">{{ r.frames if r.frames is not none else "—" }}</td>
     <td class="num">{{ r.labeled if r.labeled is not none else "—" }}</td><td>{{ r.created }}</td></tr>{% endfor %}</tbody>

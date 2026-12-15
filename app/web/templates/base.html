@@ -7,22 +7,19 @@
 <link rel="stylesheet" href="{{ static('style.css') }}">
 </head>
 <body>
-<header><a href="/">nereus</a><span id="job-bar" data-live="/live/jobbar">{{ job_bar() }}</span></header>
 {% set _proj = info.name if info is defined and info and info.name is defined else "" %}
+<header><a href="/">Urchin Detector</a>{% block crumb %}{% endblock %}<span id="job-bar" data-live="/live/jobbar">{{ job_bar() }}</span></header>
 {% if _proj %}{% set _p = request.url.path if request is defined else "" %}
 <div class="shell"><nav class="rail" aria-label="Project steps">
+  {# AN (D182, Nick's approved mockup 2026-12-15): Annotate, Train, Deploy; the older pages are under Advanced #}
   <div class="grp">{{ _proj }}</div>
-  <a href="/p/{{ _proj }}" {% if _p == "/p/" ~ _proj %}class="on"{% endif %}><b>·</b>Overview</a>
-  {% for n, label, href, keys in [("01", "Classes", "/classes", ["/classes"]),
-      ("02", "Videos + OWL", "/owl", ["/owl", "/ingest"]),
-      ("03", "Frames + SAM", "/labeling", ["/labeling", "/labels"]),
-      ("04", "Export", "/export", ["/export"])] %}
+  {% for n, label, href, keys in [("01", "Annotate", "/annotate", ["/annotate"]), ("02", "Train", "/train", ["/train"]),
+      ("03", "Deploy", "/models", ["/models"])] %}
   <a href="/p/{{ _proj }}{{ href }}" {% if keys | select("in", _p) | list %}class="on"{% endif %}><b>{{ n }}</b>{{ label }}</a>
   {% endfor %}
-  <div class="grp">Models</div>
-  <a href="/p/{{ _proj }}/datasets"><b>·</b>Datasets</a><a href="/p/{{ _proj }}/train"><b>·</b>Train</a><a href="/p/{{ _proj }}/models"><b>·</b>Models</a>
   <div class="grp">Workspace</div>
   <a href="/"><b>·</b>Projects</a><a href="/jobs"><b>·</b>Jobs</a>
+  <a href="/p/{{ _proj }}/advanced" {% if _p.startswith("/p/" ~ _proj ~ "/advanced") %}class="on"{% endif %}><b>·</b>Advanced</a>
 </nav>
 {% else %}{# D125p: the same rail on workspace pages, so the links are not page text #}
 {% set _p = request.url.path if request is defined else "" %}
@@ -45,7 +42,7 @@
 {% endif %}
 {% block content %}{% endblock %}
 </main></div>
-<footer>Settings file: {{ cfg.path if cfg else "?" }}</footer>
+{% block footer %}<footer>Settings file: {{ cfg.path if cfg else "?" }}</footer>{% endblock %}
 <script src="{{ static('live.js') }}"></script>
 </body>
 </html>

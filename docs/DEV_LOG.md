@@ -17,6 +17,16 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-15 — Sprint AN — bites 1-2: Annotate, Add media and Review (D182)
+**Branch:** claude/project-thread-e0h7fq.
+**Done:** the rail of the approved mockup, the five-step strip, Add media (Nereus entries + Import, local files and
+folders + Slice), Review (folds per source, filter, Columns picker, leave out / keep, full screen). New job kind `slice`.
+`tools/annotate_demo.py` builds a review copy with made-up media against the stand-in.
+**Broke/surprised us:** the Extract job's plan would move an earlier video's stills to unplanned, hence `slice`.
+Page tests that looked for the old rail links now look on Advanced.
+QC (PR 320): a slice job queued behind the import ran first when the import paused or failed, so Nereus videos could stay unsliced; the import job now slices them itself, and an unsliced entry shows "new" again. Also fixed: failed status from the entry's own Import job, × waits for the entry's job, overlapping Nereus entries refused.
+**Next:** bite 3, Label (OWL on stills).
+
 ## 2026-12-15 — Style guide v2 for the dashboard team
 **Branch:** claude/project-thread-su8teb
 **Done:** `docs/STYLE_GUIDE.md` v2 (dated 2026-12-15) with the rules Nick set in the approved Annotate mockups (pink = runs this page's data, grey "Next →" bottom right, all buttons right-aligned, time-only estimates, no filler, header-carried tables, Columns picker, folds, Deploy-style tiles, light only); new `docs/style_tokens.css` and `docs/reef-mark.svg`; done/brand teal moved to an abalone teal sampled from Nick's shell photo (#0b949e, picked by Nick 2026-12-15).

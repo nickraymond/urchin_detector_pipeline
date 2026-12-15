@@ -12,7 +12,7 @@ def test_freeze_from_the_page_on_a_real_export(tmp_path):
     client, folder = labeled(tmp_path)
     page = client.get("/p/p/datasets").text
     assert "No export yet" in page and "No version yet." in page
-    assert 'href="/p/p/datasets"' in client.get("/p/p").text
+    assert 'href="/p/p/datasets"' in client.get("/p/p/advanced").text   # AN (D182): older pages under Advanced
     r = client.post("/p/p/datasets/freeze", data={}, follow_redirects=False)
     assert r.status_code == 303 and "No+export+yet" in r.headers["location"]
     accept_all(client)
