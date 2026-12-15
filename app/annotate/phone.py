@@ -74,6 +74,30 @@ def lan_address() -> str:
         s.close()
 
 
+def listen_addresses() -> list[str]:
+    """Where the phone server listens (QC PR 324): this Mac's home-network address, then its Tailscale address
+    (100.64.0.0/10, Nick's phone reaches the Mac over Tailscale too); 127.0.0.1 when there is neither."""
+    import ipaddress
+
+    import psutil
+    out = []
+    lan = lan_address()
+    if lan != "127.0.0.1" and not ipaddress.ip_address(lan) in ipaddress.ip_network("100.64.0.0/10"):
+        out.append(lan)
+    for addrs in psutil.net_if_addrs().values():
+        for a in addrs:
+            if a.family == socket.AF_INET and ipaddress.ip_address(a.address) in ipaddress.ip_network("100.64.0.0/10"):
+                if a.address not in out:
+                    out.append(a.address)
+    return out or ["127.0.0.1"]
+
+
+def new_token(folder: Path) -> str:
+    """"New link": the old link stops working at once."""
+    (Path(folder) / DIR / "token").unlink(missing_ok=True)
+    return token(folder)
+
+
 def queue(folder: Path, conn, files: list[str]) -> list[dict]:
     """The masks left for a person, in Review's still order then mask id: no review row, still not accepted."""
     from app.review import state
@@ -146,7 +170,12 @@ def undo(conn, folder: Path) -> bool:
             open_.append(line)
     if not open_:
         return False
-    state.undo(conn, open_[-1]["file"])
+    last = open_[-1]
+    r = conn.execute("SELECT before FROM label_review_log WHERE frame = ? ORDER BY id DESC LIMIT 1",
+                     (last["file"],)).fetchone()
+    if r is None or list(json.loads(r[0]).get("masks", {})) != [str(last["mask"])]:
+        return False        # QC PR 324: the still's newest action is not this answer (the laptop acted since)
+    state.undo(conn, last["file"])
     _append(folder, {"undo": True, "file": open_[-1]["file"], "mask": open_[-1]["mask"]})
     return True
 
@@ -164,11 +193,16 @@ def closeup(folder: Path, file: str, mask_id: int, colour: str) -> bytes:
         raise FileNotFoundError(f"{file} mask {mask_id}")
     img = images.open_upright(Path(p)).convert("RGB")
     x0, y0, x1, y1 = m["box"]
-    half = max(x1 - x0, y1 - y0, 107) * 0.75
-    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-    bx = [int(max(0, cx - half)), int(max(0, cy - half)), int(min(img.width, cx + half)), int(min(img.height, cy + half))]
-    plain = img.crop(bx)
-    sub = results.decode_box(m["rle"], bx)
+    half = int(max(x1 - x0, y1 - y0, 107) * 0.75)
+    cx, cy = int((x0 + x1) / 2), int((y0 + y1) / 2)
+    # UI review PR 324: a square centred on the mask; past the picture's edge the square is filled, not shifted
+    want = [cx - half, cy - half, cx + half, cy + half]
+    bx = [max(0, want[0]), max(0, want[1]), min(img.width, want[2]), min(img.height, want[3])]
+    plain = Image.new("RGB", (want[2] - want[0], want[3] - want[1]), (53, 81, 79))
+    plain.paste(img.crop(bx), (bx[0] - want[0], bx[1] - want[1]))
+    sub = np.zeros((plain.height, plain.width), dtype=bool)
+    part = results.decode_box(m["rle"], bx)
+    sub[bx[1] - want[1]:bx[1] - want[1] + part.shape[0], bx[0] - want[0]:bx[0] - want[0] + part.shape[1]] = part
     scale = 720 / max(plain.size)       # a phone-sized picture, small masks scaled up, so the outline stays thin
     size = (max(1, round(plain.width * scale)), max(1, round(plain.height * scale)))
     plain = plain.resize(size, Image.LANCZOS)

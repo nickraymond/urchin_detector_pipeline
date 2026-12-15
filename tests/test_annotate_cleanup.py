@@ -195,7 +195,7 @@ def test_the_phone_block_and_the_phone_review(cu):
     tok = phone.token(folder)
     assert len(tok) >= 12 and f":{phone_server.PORT}/m/{tok}" in page and "<svg" in page
     words = text_of(page)
-    assert re.search(r"Review on phone http://[\d.]+:8941/m/\S+ Review Copy link 4 of 4 left to check same Wi-Fi as "
+    assert re.search(r"Review on phone http://[\d.]+:8941/m/\S+ Review Copy link New link 4 of 4 left to check same Wi-Fi as "
                      r"this Mac Review here instead Class", words)
     data_dir = folder.parent.parent
     m = TestClient(phone_server.make_app(data_dir))
@@ -219,3 +219,37 @@ def test_the_phone_block_and_the_phone_review(cu):
     assert text_of(m.get(f"/m/{tok}").text).startswith("p 1 / 4")
     words = text_of(client.get("/p/p/annotate/cleanup").text)
     assert "You 3 to check" in words and "urchin 4 0 3 1" in words
+
+
+def test_new_link_and_phone_undo_only_its_own_answer(cu):
+    from fastapi.testclient import TestClient
+    client, folder = cu
+    client.get("/p/p/annotate/cleanup")
+    old = phone.token(folder)
+    client.post("/p/p/annotate/cleanup/newlink")
+    tok = phone.token(folder)
+    assert tok != old and tok in client.get("/p/p/annotate/cleanup").text
+    m = TestClient(phone_server.make_app(folder.parent.parent))
+    assert m.get(f"/m/{old}").status_code == 404
+    conn = sqlite3.connect(folder / "state.sqlite")
+    conn.row_factory = sqlite3.Row
+    q = phone.queue(folder, conn, files(folder))
+    m.post(f"/m/{tok}/answer", data={"file": q[0]["file"], "mask": q[0]["mask"], "what": "yes"})
+    other = [x for x in q if x["file"] == q[0]["file"] and x["mask"] != q[0]["mask"]]
+    if other:                                          # the laptop acts on the same still after the phone
+        state.delete(conn, folder, other[0]["file"], [other[0]["mask"]])
+        assert phone.undo(conn, folder) is False       # the phone's Undo leaves the laptop's action alone
+    conn.close()
+
+
+def test_a_missing_still_file_is_not_a_500(cu):
+    client, folder = cu
+    from app.stages import extract
+    for f in files(folder):
+        extract.find_file(folder, f).unlink()
+    assert client.get("/p/p/annotate/label").status_code == 200
+
+
+def test_listen_addresses_are_home_and_tailscale_only():
+    for a in phone.listen_addresses():
+        assert a != "0.0.0.0"

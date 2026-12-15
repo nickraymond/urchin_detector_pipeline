@@ -17,12 +17,13 @@
 </form>
 <div class="an-cu-body">
 <div class="an-cu-phone">
-<div class="qr" role="img" aria-label="QR code for the phone review link">{{ phone.qr | safe }}</div>
+{% if not phone.problem %}<div class="qr" role="img" aria-label="QR code for the phone review link">{{ phone.qr | safe }}</div>{% endif %}
 <div class="side">
 <div class="lbl">Review on phone</div>
+{% if phone.problem %}<span class="est">{{ phone.problem }}</span>{% else %}
 <a href="{{ phone.link }}" class="mono link" id="an-link">{{ phone.link }}</a>
-<div class="btns"><a class="button primary" href="{{ phone.link }}">Review</a><button type="button" id="an-copy">Copy link</button></div>
-<span class="est">{% if phone.problem %}{{ phone.problem }}{% else %}{{ "{:,}".format(s.to_check) }} of {{ "{:,}".format(s.masks) }} left to check<br>same Wi-Fi as this Mac{% endif %}</span>
+<div class="btns"><a class="button primary" href="{{ phone.link }}">Review</a><button type="button" id="an-copy">Copy link</button><button type="submit" form="an-newlink">New link</button></div>
+<span class="est">{{ "{:,}".format(s.to_check) }} of {{ "{:,}".format(s.masks) }} left to check<br>same Wi-Fi as this Mac</span>{% endif %}
 <a href="{{ review_href }}" class="here">Review here instead</a>
 </div>
 </div>
@@ -38,12 +39,13 @@
 </table></details>{% endif %}
 </div>
 </div>
+<form method="post" action="{{ p }}/newlink" id="an-newlink" hidden></form>
 <script>
 (function () {
   var pre = document.getElementById("an-pre"), est = document.getElementById("an-cu-est");
   var running = {{ running | tojson }};
   var copy = document.getElementById("an-copy");
-  copy.addEventListener("click", function () {
+  if (copy) copy.addEventListener("click", function () {
     var link = document.getElementById("an-link").textContent;
     if (navigator.clipboard) navigator.clipboard.writeText(link).then(function () { copy.textContent = "Copied"; });
   });

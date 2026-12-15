@@ -8,6 +8,7 @@ POST /m/<token>/undo."""
 from __future__ import annotations
 
 import threading
+import time
 from pathlib import Path
 
 from fastapi import FastAPI, Form, Request
@@ -20,7 +21,7 @@ from app.sam import classes
 
 PORT = 8941
 START = True       # tests: False, so no listener is opened on the network
-HOST = "0.0.0.0"   # the phone is on the same Wi-Fi; the token is the only key
+IDLE_S = 2 * 3600  # QC PR 324: the listener stops after 2 h with no phone request; the next start makes new links
 TEMPLATES = Jinja2Templates(directory=Path(__file__).resolve().parents[1] / "web" / "templates")
 _state: dict[str, object] = {}   # "data_dir": the folder it serves now; "status": True or why it is not running
 _lock = threading.Lock()
@@ -30,6 +31,11 @@ def make_app(data_dir) -> FastAPI:
     """`data_dir`: the data folder, or a function giving it (the running server follows the app's config)."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     where = data_dir if callable(data_dir) else (lambda: Path(data_dir))
+
+    @app.middleware("http")
+    async def seen(request, call_next):
+        _state["last"] = time.monotonic()
+        return await call_next(request)
 
     def opened(tok: str):
         data_dir = where()
@@ -110,21 +116,55 @@ def make_app(data_dir) -> FastAPI:
 
 
 def ensure(data_dir: Path) -> str:
-    """Start the phone server once per app process (later calls only point it at `data_dir`); "" when it is running,
-    else why not (shown on the page)."""
+    """Start the phone server once (later calls only point it at `data_dir`); "" when it is running, else why not
+    (the page then shows that instead of the QR code and link). QC PR 324 and the lead's call: it listens on this
+    Mac's home-network address and its Tailscale address only (not every interface), and stops after IDLE_S with no
+    phone request; the next Clean up page starts it again. "New link" on Clean up gives a project a new token."""
     with _lock:
         _state["data_dir"] = Path(data_dir)
+        _state["last"] = time.monotonic()
         if not START:
             return ""
-        if "status" not in _state:
+        if _state.get("status") is not True:
+            import socket
+
             import uvicorn
-            srv = uvicorn.Server(uvicorn.Config(make_app(lambda: _state["data_dir"]), host=HOST, port=PORT,
-                                                log_level="warning"))
-            t = threading.Thread(target=srv.run, daemon=True, name="phone-review")
+            addrs = phone.listen_addresses()
+            socks = []
+            for a in addrs:
+                sk = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                try:
+                    sk.bind((a, PORT))
+                    socks.append(sk)
+                except OSError:
+                    sk.close()
+            if not socks:
+                return f"Port {PORT} is in use."
+            srv = uvicorn.Server(uvicorn.Config(make_app(lambda: _state["data_dir"]), log_level="warning"))
+            host = socks[0].getsockname()[0]     # the home network when it bound, else Tailscale
+            t = threading.Thread(target=srv.run, kwargs={"sockets": socks}, daemon=True, name="phone-review")
             t.start()
             for _ in range(50):
                 if srv.started or not t.is_alive():
                     break
                 threading.Event().wait(0.1)
             _state["status"] = True if srv.started else f"Port {PORT} is in use."
+            _state["host"] = host
+            if srv.started:
+                threading.Thread(target=_idle_stop, args=(srv,), daemon=True, name="phone-idle").start()
         return "" if _state["status"] is True else str(_state["status"])
+
+
+def host() -> str:
+    """The address the running listener is on (the link's host)."""
+    return str(_state.get("host") or phone.lan_address())
+
+
+def _idle_stop(srv) -> None:
+    while True:
+        time.sleep(60)
+        with _lock:
+            if time.monotonic() - float(_state.get("last") or 0) > IDLE_S:
+                srv.should_exit = True
+                _state.pop("status", None)
+                return

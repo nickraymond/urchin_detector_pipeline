@@ -303,6 +303,8 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         or a reload load (Nick, 2026-12-15: the picture changed size after a run)."""
         from PIL import Image
         p = extract.find_file(folder, file)
+        if p is None:           # QC PR 324: a missing still file is not a 500
+            return ""
         try:
             with Image.open(p) as im:
                 w, h = im.size
@@ -509,7 +511,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                     st["done"] = complete and not s["to_check"] and not st["on"]
             page["sub"] = f"{s['masks']:,} masks · {s['to_check']:,} left to check"
             problem = phone_server.ensure(cfg.data_dir)      # the phone review's own listener (D185)
-            link = f"http://{phone.lan_address()}:{phone_server.PORT}/m/{phone.token(info['folder'])}"
+            link = f"http://{phone_server.host()}:{phone_server.PORT}/m/{phone.token(info['folder'])}"
             return templates.TemplateResponse(request, "annotate_cleanup.html", {
                 "phone": {"link": link, "qr": phone.qr_svg(link), "problem": problem},
                 "cfg": cfg, "info": info, **page, "s": s, "error": error,
@@ -541,6 +543,14 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             except (ValueError, label.LabelError) as e:
                 return RedirectResponse(url(name, "cleanup", error=str(e)), status_code=303)
             jobctl(cfg).submit("cleanup", p, project=str(info["folder"]))
+            return RedirectResponse(url(name, "cleanup"), status_code=303)
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/annotate/cleanup/newlink")
+    def annotate_cleanup_newlink(request: Request, name: str):
+        """New link (lead's call on QC PR 324): a new token, so a link someone saw stops working."""
+        def work(cfg, info, conn):
+            phone.new_token(info["folder"])
             return RedirectResponse(url(name, "cleanup"), status_code=303)
         return with_project(request, name, work)
 

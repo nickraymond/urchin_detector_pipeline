@@ -12,7 +12,7 @@ button{font:600 14px Inter,-apple-system,system-ui,sans-serif;border:1px solid #
 .pri{background:#c026d3;border-color:#c026d3;color:#fff}
 .mono{font-family:"SF Mono",ui-monospace,Menlo,monospace}
 .est{font:12px "SF Mono",ui-monospace,Menlo,monospace;color:#6b6b70}
-main{min-height:100vh;max-width:480px;margin:0 auto;box-sizing:border-box;display:flex;flex-direction:column}
+main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;box-sizing:border-box;display:flex;flex-direction:column}
 .top{background:#f3f3f5;border-bottom:1px solid #dcdce1;padding:14px 16px 12px;display:flex;flex-direction:column;gap:8px}
 .top .row{display:flex;justify-content:space-between;align-items:baseline}
 .top .nm{font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px}
@@ -20,15 +20,15 @@ main{min-height:100vh;max-width:480px;margin:0 auto;box-sizing:border-box;displa
 .q{padding:14px 16px 0;display:flex;justify-content:space-between;align-items:center}
 .q .c{display:inline-flex;align-items:center;gap:8px;font-size:22px;font-weight:600}
 .q .c span{width:12px;height:12px}
-.pic{padding:12px 16px 0}.pic img{display:block;width:100%;height:auto;background:#35514f}
+.pic{padding:12px 16px 0;flex:1 1 auto;min-height:0;display:flex;justify-content:center}.pic img{display:block;max-width:100%;max-height:100%;aspect-ratio:1;object-fit:contain;background:#35514f}
 .file{padding:6px 16px 0;font-size:12px;color:#6b6b70}
-.act{margin-top:auto;padding:16px 16px 22px;display:flex;flex-direction:column;gap:10px}
+.act{margin-top:auto;padding:12px 16px 16px;display:flex;flex-direction:column;gap:10px}
 .act form{margin:0;display:contents}
 .four{display:flex;flex-wrap:wrap;gap:8px}.four button{flex:1 1 40%;padding:12px 8px;font-size:14px}
 .two{display:flex;gap:10px}.two button{flex:1;padding:18px 0;font-size:17px}
 .foot{display:flex;justify-content:space-between}
 .foot button{border:0;padding:0;font:12px "SF Mono",ui-monospace,Menlo,monospace;color:#6b6b70;text-decoration:underline;text-underline-offset:3px;background:none}
-.other[hidden]{display:none}.other{display:flex;flex-direction:column;gap:6px}
+.other[hidden]{display:none}.other{display:flex;flex-direction:column;gap:6px;max-height:40vh;overflow:auto}
 .other button{text-align:left;padding:12px}
 .none{padding:40px 16px;font-size:17px}
 </style>
@@ -36,7 +36,7 @@ main{min-height:100vh;max-width:480px;margin:0 auto;box-sizing:border-box;displa
 <body>
 <main>
 <div class="top">
-<div class="row"><span class="nm"><svg width="14" height="14" aria-hidden="true"><rect width="14" height="5" fill="#e0218a"></rect><rect y="5" width="14" height="5" fill="#7c3aed"></rect><rect y="9" width="14" height="5" fill="#0f9f8c"></rect></svg>{{ name }}</span><span class="mono" style="font-size: 12px; color: #6b6b70">{{ "{:,}".format(done) }} / {{ "{:,}".format(total) }}</span></div>
+<div class="row"><span class="nm"><svg width="14" height="14" aria-hidden="true"><rect width="14" height="5" fill="#e0218a"></rect><rect y="5" width="14" height="5" fill="#7c3aed"></rect><rect y="9" width="14" height="5" fill="#0b949e"></rect></svg>{{ name }}</span><span class="mono" style="font-size: 12px; color: #6b6b70">{{ "{:,}".format(done) }} / {{ "{:,}".format(total) }}</span></div>
 <span class="bar"><span style="width: {{ pct }}%"></span></span>
 </div>
 {% if cur %}
