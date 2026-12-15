@@ -50,10 +50,16 @@ MISMATCH = 0.01                             # frame counts more than 1 % apart a
 ABS_PATH = re.compile(r"(?<![\w.])~?/(?:[^\s:'\"/]+/)*([^\s:'\"/]*)")
 
 
-def no_paths(text: str) -> str:
-    """`text` with the home folder taken out and every folder path cut to its last part. A failure's message goes
-    to the dashboard, and a path on this Mac can hold the login name (Nick, 2026-12-14; D180)."""
-    return ABS_PATH.sub(lambda m: m.group(1) or "(folder)", text.replace(str(Path.home()), "~"))
+def no_paths(text: str, roots: tuple = ()) -> str:
+    """`text` with every known folder (`roots`, the home folder) taken out whole, then any other folder path cut to
+    its last part. A failure's message goes to the dashboard, and a path on this Mac can hold the login name
+    (Nick, 2026-12-14; D180). The known folders go first because the cut stops at a space: a drive may be named
+    "Nick R SSD" (QC PR 315)."""
+    known = {str(r) for root in (*roots, Path.home()) for r in (Path(root), Path(root).resolve())}
+    for root in sorted(known, key=len, reverse=True):
+        if len(root) > 1:
+            text = text.replace(root + "/", "").replace(root, "(folder)")
+    return ABS_PATH.sub(lambda m: m.group(1) or "(folder)", text)
 
 
 class ConvertError(Exception):
@@ -386,7 +392,7 @@ def convert_one(client: Client, row: dict, workdir: Path, preset: str = PRESET, 
                         "source_frame_count": source["frame_count"], **measured}
             except ConvertError as e:
                 claim.check()
-                client.fail_conversion(media_id, lease_id, e.code, no_paths(str(e)))
+                client.fail_conversion(media_id, lease_id, e.code, no_paths(str(e), (workdir,)))
                 return {"media_id": media_id, "state": "failed", "message": str(e)}
     except CloudError as e:
         state = "lost_claim" if e.status == 409 else "stopped"
