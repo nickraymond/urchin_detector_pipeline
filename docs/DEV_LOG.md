@@ -27,6 +27,12 @@ Page tests that looked for the old rail links now look on Advanced.
 QC (PR 320): a slice job queued behind the import ran first when the import paused or failed, so Nereus videos could stay unsliced; the import job now slices them itself, and an unsliced entry shows "new" again. Also fixed: failed status from the entry's own Import job, × waits for the entry's job, overlapping Nereus entries refused.
 **Next:** bite 3, Label (OWL on stills).
 
+## 2026-12-15 — Style guide v2 for the dashboard team
+**Branch:** claude/project-thread-su8teb
+**Done:** `docs/STYLE_GUIDE.md` v2 (dated 2026-12-15) with the rules Nick set in the approved Annotate mockups (pink = runs this page's data, grey "Next →" bottom right, all buttons right-aligned, time-only estimates, no filler, header-carried tables, Columns picker, folds, Deploy-style tiles, light only); new `docs/style_tokens.css` and `docs/reef-mark.svg`; done/brand teal moved to an abalone teal sampled from Nick's shell photo (#0b949e, picked by Nick 2026-12-15).
+**Broke/surprised us:** nothing. The app's own `style.css` still has v1 values; pages move over as they are rebuilt.
+**Next:** hand the kit to the dashboard team.
+
 ## 2026-12-15 — Sprint SI — bite 5d: nothing about Nick goes to the dashboard (D180)
 **Branch:** claude/project-thread-iknw3v-produced-by.
 **Done:** `produced_by` is "Nereus labeling machine"; a failed conversion's message is sent without local folder
