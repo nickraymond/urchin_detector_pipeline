@@ -1726,11 +1726,14 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             error_text = app.state.nereus_delete_errors.pop(error[len("delete:"):], "")
         else:
             error_text = PUBLISH_ERRORS.get(error, "")
+        history = nereus_publish_worker.history(folder)
+        job = job_view(jobctl(cfg).latest("nereus_publish", str(folder)))
+        if any(gone in job.get("line", "") for h in history for gone in h["withdrawn"]):
+            job["line"] += " · since deleted from Nereus"       # the line names a set that is no longer there
         return {"configured": cfg.cloud.configured, "error": error_text,
                 "imported": bool(nereus_publish_worker.import_folders(conn)), "sam_frames": sam_frames,
                 "export_frames": report["coco_images"] if report and not report["failed"] else 0,
-                "history": nereus_publish_worker.history(folder),
-                "job": job_view(jobctl(cfg).latest("nereus_publish", str(folder)))}
+                "history": history, "job": job}
 
     @app.post("/p/{name}/export/publish")
     def publish_start(request: Request, name: str, what: str = Form(""), full: str = Form("")):

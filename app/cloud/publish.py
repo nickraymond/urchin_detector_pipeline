@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -132,6 +133,8 @@ def publish(client: Client, folder: Path) -> dict:
         if client.complete_result_set(state["org_id"], state["result_set_id"]).get("state") != "ready":
             raise CloudError("bad_answer", "The dashboard did not mark the result set ready.")
         state["state"] = "ready"
+    # when this set went up: the same labels sent again after a delete keep their folder, not their time
+    state["sent_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     _write(folder / STATE, state)
     return state
 
