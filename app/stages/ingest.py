@@ -109,7 +109,7 @@ def has_lrv(path: Path) -> bool:
 
 def probe(path: Path) -> dict:
     """Duration, size, fps and codec from ffprobe, then decode one frame with ffmpeg.
-    Never raises: a problem becomes a `warning` text."""
+    A problem with the video becomes a `warning` text; only a file that is no longer there raises (OSError)."""
     st = path.stat()
     key = (str(path), st.st_size, st.st_mtime_ns)
     if key in _probe_cache:
@@ -191,8 +191,12 @@ def scan(folder: Path) -> list[Video]:
             by_key[key].also_in.append(str(p.parent))
             continue
         rec, chapter = recording_of(p)
+        try:        # a file can go between the two looks: a conversion's temporary video, a card pulled out
+            facts = probe(p)
+        except OSError:
+            continue
         by_key[key] = Video(path=p, size=size, recording=str(p.parent / rec), chapter=chapter,
-                            has_lrv=has_lrv(p), **probe(p))
+                            has_lrv=has_lrv(p), **facts)
     return sorted(by_key.values(), key=lambda v: (v.recording, v.chapter))
 
 

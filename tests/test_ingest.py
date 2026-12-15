@@ -203,3 +203,18 @@ def test_thumbnail_rebuilt_when_video_changes(tmp_path):
     ingest._probe_cache.clear()
     second = ingest.thumbnail(ingest.scan(tmp_path / "v")[0], thumbs).read_bytes()
     assert first != second
+
+
+def test_a_video_that_goes_away_while_the_folder_is_read_is_left_out(tmp_path, monkeypatch):
+    """Mac suite, 2026-12-15: Media Ingest listed a conversion's temporary video that was gone a moment later."""
+    here, gone = tmp_path / "a.mp4", tmp_path / "b.mp4"
+    here.write_bytes(b"not a video")
+    gone.write_bytes(b"temporary")
+    real = ingest.recording_of
+
+    def and_remove(p):          # runs between scan's first look at the file and its probe
+        if p == gone:
+            gone.unlink()
+        return real(p)
+    monkeypatch.setattr(ingest, "recording_of", and_remove)
+    assert [v.path for v in ingest.scan(tmp_path)] == [here]
