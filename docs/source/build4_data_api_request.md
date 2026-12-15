@@ -25,6 +25,8 @@ Base path: `/api/v1/ml/local` (Nick, 2026-12-13). `/api/v1/ml` itself stays free
 | 4 | `GET /orgs/{org_id}/media/{media_id}` | | The same item with fresh signed links |
 | 5 | `POST /orgs/{org_id}/result-sets` | Header `Idempotency-Key`; body = the manifest below plus `files`, a list of `{name, bytes, sha256, content_type}` | 201: `result_set_id`, state `uploading`, one signed PUT link per file, valid 1 hour |
 | 6 | `POST /orgs/{org_id}/result-sets/{result_set_id}/complete` | | The dashboard checks each object's size with a HEAD and marks the set `ready`. A ready set never changes |
+| 12 | `GET /orgs/{org_id}/result-sets/{result_set_id}` | | The set as call 6 answers it, plus `files[].download_url` (signed GET, 1 hour) once it is ready. Needs `data:read`. The laptop reads each set back after it publishes (dashboard lead, 2026-12-15; D181) |
+| 13 | `DELETE /orgs/{org_id}/result-sets/{result_set_id}` | | 204: the set, its files and its idempotency key are removed, in any state. 404 for an unknown id. Needs `ml:write` |
 
 Media reaches an account from a camera or through the upload tool below. The laptop uploads one kind of media
 only: the web copy of a video that a person uploaded first (calls 7 to 11).
@@ -154,7 +156,20 @@ Boxes are `[x, y, width, height]` in pixels of the original image. Masks are COC
 - Call 5's upload links are signed with the `content_type` sent in call 5, which must be lowercase; the laptop
   sends exactly that `Content-Type` header.
 
+## Answered by the dashboard lead (2026-12-15)
+
+- Nothing draws result sets yet; no page reads them. Keep standard COCO: `images[]` with `width`, `height` and
+  `media_id`, `bbox` as `[x, y, w, h]` in those pixels, polygons or RLE, stable category ids.
+- Camera video rows will carry the camera's stated `fps`; `frame_count` and `duration_s` stay null. The
+  `playback_url` copy is one re-encode at the same rate and is not checked: `frame_index` against `url` is the truth.
+- `original_filename` comes on upload rows (calls 3, 4, 7). `sha256` stays empty for camera rows and uploaded
+  stills: the laptop hashes what it downloads. The upload page refuses HEIC; HEIC comes from cameras only, and the
+  viewer will draw on the upright image.
+- A result set's `produced_by` is the fixed label "Nereus labeling machine" (D180), not a person or machine name.
+
 ## Open points for the dashboard project
+
+None from the laptop's side as of 2026-12-15. The points below were answered that day and are kept for the record.
 
 - Camera video frame rate: a raw H.264 stream carries no dependable frame rate. Please list `fps` and
   `frame_count` on camera video rows if the dashboard knows them. Until then the laptop numbers frames from 0 in

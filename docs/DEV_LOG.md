@@ -33,6 +33,15 @@ staging's shape; Import lists a camera with no name by its id. Two new tests; 83
 upload link: the stand-in's answer shape was never checked against the dashboard's.
 **Next:** press Publish again on the same project: upload, ready, SHA-256 compare, and a second Publish that sends nothing.
 
+## 2026-12-15 — Sprint SI — bite 5e: read a published set back, delete a set (D181)
+**Branch:** claude/project-thread-kcwm36.
+**Done:** Nick, 2026-12-14 PT: "Please work with the other lead to make sure their are unblocked and can make this
+finsihed". Asked the dashboard lead in the request doc's thread; they build GET and DELETE on a result set. Client
+calls 12 and 13, stand-in, `publish.check` after each Publish, "Delete from Nereus" on the Export page. 112 cloud,
+Nereus page, export and ingest tests pass in the cloud container.
+**Broke/surprised us:** the dashboard draws nothing from result sets yet: no page reads them.
+**Next:** when their change is live on staging: delete the two old sets, publish again, read back.
+
 ## 2026-12-15 — Sprint SI — bite 5a: Import takes staging's rows as they are (D178)
 **Branch:** claude/project-thread-kcwm36.
 **Done:** rows with no SHA-256 kept and marked not verified; `application/octet-stream` rows typed by their first

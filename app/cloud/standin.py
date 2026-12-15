@@ -160,6 +160,7 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = lambda self: self._handle("GET")       # noqa: E731
     do_POST = lambda self: self._handle("POST")     # noqa: E731
     do_PUT = lambda self: self._handle("PUT")       # noqa: E731
+    do_DELETE = lambda self: self._handle("DELETE")     # noqa: E731
 
     # -- signed links (no key: the token is the permission, as with R2) -----------------------------------------
     def _signed(self, method: str, token: str):
@@ -237,6 +238,18 @@ class Handler(BaseHTTPRequestHandler):
                     raise Refused(422, "invalid_params", f"{name} is missing or not {f['bytes']} bytes.")
             rs["state"] = "ready"
             return 200, {"result_set_id": rest[0], "state": "ready"}
+        if what == "result-sets" and len(rest) == 1 and method in ("GET", "DELETE"):                  # 12, 13
+            rs = s.result_sets.get(rest[0])
+            if rs is None or rs["org_id"] != org_id:
+                raise Refused(404, "result_set_not_found", "Unknown result set.")
+            if method == "DELETE":      # in any state: the set, its files and its idempotency key go
+                del s.result_sets[rest[0]]
+                s.idempotency = {k: v for k, v in s.idempotency.items() if v[1] != rest[0]}
+                return 204, None
+            return 200, {"result_set_id": rest[0], "state": rs["state"],
+                         "files": [{**{k: f.get(k) for k in ("name", "bytes", "sha256", "content_type")},
+                                    **({"download_url": self._link("get", f["data"]), "download_url_expires_at": None}
+                                       if rs["state"] == "ready" else {})} for f in rs["files"].values()]}
         raise Refused(404, "not_found", "No such call.")
 
     # -- calls 7 to 11: an uploaded video gets its web copy from the Mac ----------------------------------------

@@ -98,6 +98,7 @@ def history(folder: Path) -> list[dict]:
             state = json.loads(state_file.read_text())
             manifest = json.loads((state_file.parent / publish.MANIFEST).read_text())
             out.append({"result_set_id": state.get("result_set_id"), "state": state.get("state"),
+                        "key": state_file.parent.name, "withdrawn": state.get("withdrawn") or [],
                         "review": manifest.get("review"), "produced_at": manifest.get("produced_at", ""),
                         "media": len(manifest.get("media_ids") or []), "folder": str(state_file.parent)})
         except (OSError, ValueError, AttributeError):
@@ -136,6 +137,13 @@ def main() -> None:
     except CloudError as e:
         jw.fail(f"{e} Press Publish again: it carries on with the same result set.")
     jw.emit("item", i=2, n=2, name="sent", seconds=0.0)
+    try:        # trust the stored files, not the answer: read the set back and compare (D181)
+        checked = f"read back and matched ({count(publish.check(client, prepared), 'file')})"
+    except CloudError as e:
+        if e.code == "not_same":
+            jw.fail(f"Published as {state['result_set_id']}, but it does not read back the same: {e} "
+                    "Delete it from Nereus below and publish again.")
+        checked = f"not read back ({e.code})"       # a dashboard without call 12, or no connection: said, not fatal
     notes = [f"{count(len(doc['images']), 'frame')}, {count(len(doc['annotations']), 'object')}"]
     if left_out:
         notes.append(f"{count(len(left_out), 'frame')} left out (not imported from Nereus)")
@@ -147,7 +155,7 @@ def main() -> None:
         notes.append(f"{count(labels['untagged'], 'object')} with no class left out")
     head = (f"Already published as {state['result_set_id']}; nothing was sent" if before == "ready"
             else f"Published as {state['result_set_id']}")
-    jw.emit("done", message=f"{head}: " + "; ".join(notes))
+    jw.emit("done", message=f"{head}: " + "; ".join([*notes, checked]))
 
 
 def publish_kind():

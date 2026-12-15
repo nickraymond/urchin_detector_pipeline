@@ -115,3 +115,59 @@ def test_upload_links_are_read_as_staging_lists_them_and_as_the_first_stand_in_d
     assert publish.publish(client, folder)["state"] == "ready"
     again = client.create_result_set(org, manifest, state["files"], state["idempotency_key"])
     assert again["state"] == "ready" and all("upload_url" not in f for f in again["files"])
+
+
+def test_a_ready_set_reads_back_the_same_and_a_changed_one_does_not(server, setup):
+    client, org, doc, manifest, root = setup
+    folder = publish.prepare(root, doc, manifest, org)
+    with pytest.raises(CloudError):                 # nothing sent yet: there is no set to read
+        publish.check(client, folder)
+    publish.publish(client, folder)
+    assert publish.check(client, folder) == 1 and not list(folder.glob("*.readback*"))
+    (rs,) = server.state.result_sets.values()
+    stored = rs["files"]["annotations.coco.json"]
+    stored["data"] = stored["data"][:-1] + b"X"     # the stored file is not the one sent
+    with pytest.raises(CloudError) as e:
+        publish.check(client, folder)
+    assert e.value.code == "not_same" and not list(folder.glob("*.readback*"))
+    stored["sha256"] = "0" * 64                     # the dashboard lists another checksum
+    with pytest.raises(CloudError) as e:
+        publish.check(client, folder)
+    assert e.value.code == "not_same"
+
+
+def test_a_withdrawn_set_is_gone_on_the_dashboard_and_publishes_again_as_a_new_one(server, setup):
+    client, org, doc, manifest, root = setup
+    folder = publish.prepare(root, doc, manifest, org)
+    first = publish.publish(client, folder)["result_set_id"]
+    state = publish.withdraw(client, folder)
+    assert server.state.result_sets == {} and server.state.idempotency == {}
+    assert (state["state"], state["result_set_id"], state["withdrawn"]) == ("withdrawn", None, [first])
+    assert (folder / "annotations.coco.json").is_file()                 # the labels on disk stay
+    assert publish.withdraw(client, folder)["withdrawn"] == [first]     # again: nothing to delete, no error
+    assert publish.prepare(root, doc, manifest, org) == folder
+    second = publish.publish(client, folder)
+    assert second["state"] == "ready" and second["result_set_id"] != first and second["withdrawn"] == [first]
+    assert publish.check(client, folder) == 1
+
+
+def test_a_set_stuck_in_uploading_can_be_withdrawn_and_one_already_gone_is_fine(server, setup):
+    client, org, doc, manifest, root = setup
+    folder = publish.prepare(root, doc, manifest, org)
+    server.state.links_dead = True
+    with pytest.raises(CloudError):
+        publish.publish(client, folder)
+    (stuck,) = server.state.result_sets
+    server.state.links_dead = False
+    server.state.result_sets.clear()                # someone deleted it on the dashboard already
+    assert publish.withdraw(client, folder)["withdrawn"] == [stuck]
+    assert client.delete_result_set(org, "rs_" + "a" * 22) is None      # unknown to the dashboard: already gone
+
+
+def test_a_dashboard_without_the_delete_call_is_an_error_not_a_success(setup, monkeypatch):
+    client, org, doc, manifest, root = setup
+    def no_call(method, path, *a, **k):
+        raise CloudError("http_404", "The dashboard answered 404.", "", 404)
+    monkeypatch.setattr(client, "_request", no_call)
+    with pytest.raises(CloudError):
+        client.delete_result_set(org, "rs_" + "a" * 22)

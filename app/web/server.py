@@ -57,6 +57,7 @@ from app.screen import videos as screen_videos
 from app.screen import box_review
 from app.review import state as review_state
 from app.review import tagging as review_tagging
+from app.cloud import publish as cloud_publish
 from app.cloud import settings as cloud_settings
 from app.cloud.client import Client as CloudClient, CloudError
 from app.stages import (clips, extract, ingest, label, nereus_convert_worker, nereus_import_worker, nereus_media,
@@ -174,6 +175,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         controls.clear()
 
     app.state.nereus_pollers = pollers
+    app.state.nereus_delete_errors = {}     # result-set folder -> why its delete was refused, shown once
 
     app.state.jobctl = jobctl
     app.state.close_jobs = close_jobs
@@ -1711,7 +1713,8 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         "busy": "A publish is already queued or running.",
         "what": "Choose what to publish.",
         "no_import": "None of this project's frames came from Nereus. Import media on Media Ingest first.",
-        "no_export": "No dataset export yet. Press Export first."}
+        "no_export": "No dataset export yet. Press Export first.",
+        "no_set": "That result set is not one of this project's."}
 
     def publish_view(cfg, info, conn, error: str) -> dict:
         """Publish to Nereus (SI bite 4b) as the Export page shows it. Local facts only: no dashboard call."""
@@ -1719,7 +1722,11 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         sam_frames = sum(1 for (f,) in conn.execute("SELECT file FROM frames WHERE status IN ('kept', 'kept_hand')")
                          if sam_results.raw_path(folder, f).is_file()) if cfg.cloud.configured else 0
         report = export_report(folder)
-        return {"configured": cfg.cloud.configured, "error": PUBLISH_ERRORS.get(error, ""),
+        if error.startswith("delete:"):     # the dashboard's own words, kept for one page load (never from the URL)
+            error_text = app.state.nereus_delete_errors.pop(error[len("delete:"):], "")
+        else:
+            error_text = PUBLISH_ERRORS.get(error, "")
+        return {"configured": cfg.cloud.configured, "error": error_text,
                 "imported": bool(nereus_publish_worker.import_folders(conn)), "sam_frames": sam_frames,
                 "export_frames": report["coco_images"] if report and not report["failed"] else 0,
                 "history": nereus_publish_worker.history(folder),
@@ -1745,6 +1752,31 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 return back("no_export")
             jc.submit("nereus_publish", nereus_publish_worker.job_params(folder, cfg.cloud, what, full == "1"),
                       project=str(folder))
+            return back()
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/export/publish/delete")
+    def publish_delete(request: Request, name: str, key: str = Form("")):
+        """Delete one of this project's result sets on the dashboard (call 13). One short call, made at once."""
+        def work(cfg, info, conn):
+            def back(code: str = ""):
+                return RedirectResponse(f"/p/{name}/export" + (f"?publish_error={code}" if code else "") + "#publish",
+                                        status_code=303)
+            folder = info["folder"] / nereus_publish_worker.DIR / key
+            if not cfg.cloud.configured:
+                return back("not_connected")
+            if not re.fullmatch(r"[0-9a-f]{32}", key) or not (folder / "publish.json").is_file():
+                return back("no_set")
+            if job_view(jobctl(cfg).latest("nereus_publish", str(info["folder"]))).get("active"):
+                return back("busy")
+            staff_key, problem = cloud_settings.read_key(cfg.cloud.staff_key_file)
+            try:
+                if problem:
+                    raise CloudError("no_key", problem)
+                cloud_publish.withdraw(CloudClient(cfg.cloud.dashboard_url, staff_key, timeout=20), folder)
+            except CloudError as e:
+                app.state.nereus_delete_errors[key] = f"Not deleted: {e}"
+                return back(f"delete:{key}")
             return back()
         return with_project(request, name, work)
 

@@ -90,6 +90,7 @@ def test_publish_auto_labels_and_a_second_press_sends_nothing(setup):
     assert m["generator"]["sam"] in classes.MODELS and "owlv2" in m["generator"]["owl"] and m["produced_by"] == "Nereus labeling machine"
     page = client.get("/p/p/export").text
     assert rs_id in page and "2 frames, 2 objects" in page and KEY not in page
+    assert "read back and matched (1 file)" in page and "Delete from Nereus" in page
     jc = client.app.state.jobctl(cfg)
     assert KEY not in json.dumps(jc.latest("nereus_publish"))
     client.post("/p/p/export/publish", data={"what": "auto"}, follow_redirects=False)      # nothing changed
@@ -173,3 +174,28 @@ def test_a_frame_from_the_middle_of_a_camera_video_keeps_its_frame_number(setup,
     (frame,) = [i for i in doc["images"] if i["media_id"] == cam]
     assert frame["frame_index"] == 12 and "time_s" not in frame               # 0.4 s at 30 a second; no time claimed
     assert cam in rs["manifest"]["media_ids"]
+
+
+def test_delete_from_nereus_removes_the_set_and_the_same_labels_publish_again(setup):
+    client, server, org, ids, folder, cfg = setup
+    import_all(client, org)
+    add_sam_results(folder)
+    client.post("/p/p/export/publish", data={"what": "auto"}, follow_redirects=False)
+    assert wait_for(lambda: "Published as" in client.get("/p/p/export").text, 60)
+    (first,) = server.state.result_sets
+    (key,) = [p.name for p in (folder / "published").iterdir()]
+    r = client.post("/p/p/export/publish/delete", data={"key": "../" + key}, follow_redirects=False)
+    assert "publish_error=no_set" in r.headers["location"] and first in server.state.result_sets
+    server.state.key = "another key"                                    # the dashboard refuses: said on the page, once
+    r = client.post("/p/p/export/publish/delete", data={"key": key}, follow_redirects=False)
+    page = client.get(r.headers["location"]).text
+    assert "Not deleted:" in page and KEY not in page and first in server.state.result_sets
+    assert "Not deleted:" not in client.get(r.headers["location"]).text
+    server.state.key = KEY
+    r = client.post("/p/p/export/publish/delete", data={"key": key}, follow_redirects=False)
+    assert "publish_error" not in r.headers["location"] and server.state.result_sets == {}
+    page = client.get("/p/p/export").text
+    assert "withdrawn" in page and first not in page.split('id="published"')[1]
+    client.post("/p/p/export/publish", data={"what": "auto"}, follow_redirects=False)
+    assert wait_for(lambda: len(server.state.result_sets) == 1, 60)
+    assert first not in server.state.result_sets

@@ -6,7 +6,9 @@
 A set is written to its own folder before anything is sent, so a publish that stops half way (no network, the
 laptop closed) is finished by calling publish() on the same folder again: the same Idempotency-Key gives the
 same result set and fresh upload links. A set that the dashboard has marked ready is never sent again and never
-changed; publishing new labels makes a new set in a new folder.
+changed; publishing new labels makes a new set in a new folder. `check` reads a ready set back over signed links
+and compares every file; `withdraw` deletes a set on the dashboard (calls 12 and 13, D181), after which the same
+labels can be published again as a new set.
 
 Standard library only. Files travel over the signed links of call 5; the staff key is never sent to them.
 """
@@ -118,6 +120,8 @@ def publish(client: Client, folder: Path) -> dict:
                          "Publish from the project again; that prepares a new set.") from None
     if state["state"] == "ready":
         return state                    # published before: never sent twice, never changed
+    if state["state"] == "withdrawn":   # deleted on the dashboard (its idempotency key too): sent as a new set
+        state.update(result_set_id=None, state="prepared")
     try:
         state = _send(client, folder, state, manifest)
     except CloudError as e:
@@ -128,5 +132,45 @@ def publish(client: Client, folder: Path) -> dict:
         if client.complete_result_set(state["org_id"], state["result_set_id"]).get("state") != "ready":
             raise CloudError("bad_answer", "The dashboard did not mark the result set ready.")
         state["state"] = "ready"
+    _write(folder / STATE, state)
+    return state
+
+
+def check(client: Client, folder: Path) -> int:
+    """Read the ready set of `folder` back from the dashboard (call 12) and compare every file with the one on
+    disk: listed size and SHA-256, then the bytes behind its download link. Returns how many files matched.
+    Raises CloudError `not_same` when anything differs; nothing is changed either way."""
+    folder = Path(folder)
+    state = json.loads((folder / STATE).read_text())
+    got = client.result_set(state["org_id"], state["result_set_id"])
+    rows = {f.get("name"): f for f in got.get("files") or [] if isinstance(f, dict)}
+    if got.get("state") != "ready" or set(rows) != {f["name"] for f in state["files"]}:
+        raise CloudError("not_same", f"The dashboard lists result set {state['result_set_id']} as "
+                         f"{got.get('state')!r} with files {sorted(map(str, rows))}, not what was sent.")
+    for f in state["files"]:
+        row = rows[f["name"]]
+        if (row.get("bytes"), str(row.get("sha256") or "").lower()) != (f["bytes"], f["sha256"]):
+            raise CloudError("not_same", f"The dashboard lists {f['name']} with another size or SHA-256 than was sent.")
+        back = folder / (f["name"] + ".readback")
+        try:        # download() keeps a file only when its size and SHA-256 are the ones given
+            fetch.download(row.get("download_url"), back, f["bytes"], f["sha256"], lambda head: True)
+        except CloudError as e:
+            raise CloudError("not_same" if e.code == "bad_file" else e.code,
+                             f"Reading {f['name']} back from the dashboard: {e}") from None
+        finally:
+            back.unlink(missing_ok=True)
+            back.with_name(back.name + ".part").unlink(missing_ok=True)
+    return len(state["files"])
+
+
+def withdraw(client: Client, folder: Path) -> dict:
+    """Delete the set of `folder` on the dashboard (call 13) and record that here. The files on disk stay; the
+    record keeps the old id under `withdrawn`. Publishing the same labels again then makes a new set."""
+    folder = Path(folder)
+    state = json.loads((folder / STATE).read_text())
+    if state.get("result_set_id"):
+        client.delete_result_set(state["org_id"], state["result_set_id"])
+        state["withdrawn"] = [*(state.get("withdrawn") or []), state["result_set_id"]]
+    state.update(result_set_id=None, state="withdrawn")
     _write(folder / STATE, state)
     return state
