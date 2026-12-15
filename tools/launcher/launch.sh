@@ -30,7 +30,7 @@ case "$ACTION" in
     [ -d "$CHECKOUT" ] || { alert "The app's folder is missing: $CHECKOUT"; exit 1; }
     command -v uv >/dev/null || { alert "uv is not installed (README: Setup)."; exit 1; }
     echo "=== $(date '+%F %T') start $NAME: $CHECKOUT port $PORT config $CONFIG" >> "$LOG"
-    ( cd "$CHECKOUT" && nohup uv run app --config "$CONFIG" --port "$PORT" --no-open >> "$LOG" 2>&1 & )
+    ( cd "$CHECKOUT" && nohup uv run app --config "$CONFIG" --port "$PORT" --no-open >> "$LOG" 2>&1 & ) > /dev/null 2>&1   # let go of the app's pipe, or the app hangs until the server stops
     # Wait in the background so the app icon answers at once; the first start can take minutes (uv installs packages).
     (
       for _ in $(seq 1 600); do
