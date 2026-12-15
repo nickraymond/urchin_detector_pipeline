@@ -94,8 +94,24 @@ def test_an_upload_link_takes_only_the_content_type_it_was_signed_with(server, s
     state = json.loads((folder / "publish.json").read_text())
     made = client.create_result_set(org, manifest, state["files"], state["idempotency_key"])
     with pytest.raises(CloudError) as e:            # as R2 does: another header is a 403 (dashboard lead, 2026-12-14)
-        publish._put(made["uploads"][0]["url"], folder / "annotations.coco.json", "Application/JSON")
+        publish._put(made["files"][0]["upload_url"], folder / "annotations.coco.json", "Application/JSON")
     assert e.value.code == "link_refused" and e.value.status == 403
     assert publish.publish(client, folder)["state"] == "ready"
     with pytest.raises(CloudError):                 # call 5 refuses a content type that is not lowercase
         client.create_result_set(org, manifest, [{**state["files"][0], "content_type": "Application/JSON"}], "k2")
+
+
+def test_upload_links_are_read_as_staging_lists_them_and_as_the_first_stand_in_did(server, setup):
+    client, org, doc, manifest, root = setup
+    folder = publish.prepare(root, doc, manifest, org)
+    state = json.loads((folder / "publish.json").read_text())
+    made = client.create_result_set(org, manifest, state["files"], state["idempotency_key"])
+    row = made["files"][0]                          # staging's shape (2026-12-15; D179)
+    assert set(row) >= {"name", "bytes", "sha256", "content_type", "upload_url", "upload_url_expires_at"}
+    assert "uploads" not in made and publish._links(made) == {"annotations.coco.json": row["upload_url"]}
+    assert publish._links({"uploads": [{"name": "a.json", "url": "http://x/a"}]}) == {"a.json": "http://x/a"}
+    assert publish._links({"files": [{"name": "a.json", "bytes": 3}], "uploads": None}) == {}      # ready: no links
+    assert publish._links({"files": "nonsense"}) == {}
+    assert publish.publish(client, folder)["state"] == "ready"
+    again = client.create_result_set(org, manifest, state["files"], state["idempotency_key"])
+    assert again["state"] == "ready" and all("upload_url" not in f for f in again["files"])

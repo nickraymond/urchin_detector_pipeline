@@ -17,7 +17,7 @@
   <input type="hidden" name="org" value="{{ nereus.org }}">
   <label>Camera <select name="camera">
     <option value="">All media</option>{% for c in nereus.cameras %}
-    <option value="{{ c.camera_id }}">{{ c.name }}</option>{% endfor %}
+    <option value="{{ c.camera_id }}">{{ c.name or c.camera_id }}</option>{% endfor %}
   </select></label>
   <label>From <input type="date" name="date_from"></label>
   <label>To <input type="date" name="date_to"></label>

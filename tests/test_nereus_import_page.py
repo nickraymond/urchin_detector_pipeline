@@ -264,3 +264,12 @@ Image.new("RGB", (128, 72), (9, 9, 9)).save(sys.argv[sys.argv.index("--out") + 1
     assert heic.to_jpeg(tmp_path / "a.heic", tmp_path / "a.jpg") == {"width": 72, "height": 128}
     with Image.open(tmp_path / "a.jpg") as im:
         assert im.size == (128, 72)
+
+
+def test_a_camera_with_no_name_is_listed_by_its_id(setup):
+    client, server, org, ids, data = setup
+    server.state.cameras[org].append({"camera_id": "CAM_0003", "name": None, "owned_from": None, "owned_to": None,
+                                      "lat": None, "lon": None})                # as staging lists some (2026-12-15)
+    form = client.get(f"/p/p/ingest/nereus?org={org}").text
+    assert '<option value="CAM_0003">CAM_0003</option>' in form and ">None<" not in form
+    assert "Pier camera" in form

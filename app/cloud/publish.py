@@ -71,6 +71,15 @@ def _put(url: str, path: Path, content_type: str, timeout: float = 600.0) -> Non
                          "Check the connection, then publish again; it carries on with the same result set.") from None
 
 
+def _links(made: dict) -> dict:
+    """File name -> its upload link, from call 5's answer. The dashboard lists them as `files[].upload_url`
+    (staging, 2026-12-15; D179); the first stand-in listed `uploads[].url`, still read."""
+    rows = [u for k in ("uploads", "files") for u in (made.get(k) if isinstance(made.get(k), list) else [])
+            if isinstance(u, dict)]
+    return {u.get("name"): u.get("upload_url") or u.get("url") for u in rows
+            if isinstance(u.get("upload_url") or u.get("url"), str)}
+
+
 def _send(client: Client, folder: Path, state: dict, manifest: dict) -> dict:
     made = client.create_result_set(state["org_id"], manifest, state["files"], state["idempotency_key"])
     rs_id = made.get("result_set_id")
@@ -86,7 +95,7 @@ def _send(client: Client, folder: Path, state: dict, manifest: dict) -> dict:
     if made.get("state") == "ready":       # completed on an earlier try whose answer never arrived
         state["state"] = "ready"
         return state
-    links = {u.get("name"): u.get("url") for u in made.get("uploads") or [] if isinstance(u, dict)}
+    links = _links(made)
     for f in state["files"]:
         if f["name"] not in links:
             raise CloudError("bad_answer", f"The dashboard gave no upload link for {f['name']}.")

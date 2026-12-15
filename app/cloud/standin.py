@@ -360,9 +360,12 @@ class Handler(BaseHTTPRequestHandler):
                                     "files": {f["name"]: {**f, "data": None} for f in files}}
             s.idempotency[(org_id, key)] = (digest, rs_id)
         rs = s.result_sets[rs_id]
+        # as staging answers (2026-12-15; D179): each file's facts with its own upload link
         return status, {"result_set_id": rs_id, "state": rs["state"],
-                        "uploads": [] if rs["state"] == "ready" else
-                        [{"name": n, "url": self._link("put", f)} for n, f in rs["files"].items()]}
+                        "files": [{**{k: f.get(k) for k in ("name", "bytes", "sha256", "content_type")},
+                                   **({} if rs["state"] == "ready" else
+                                      {"upload_url": self._link("put", f), "upload_url_expires_at": None})}
+                                  for f in rs["files"].values()]}
 
 
 class StandIn:
