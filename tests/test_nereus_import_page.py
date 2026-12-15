@@ -172,3 +172,76 @@ def test_a_project_without_cloud_settings_says_not_connected(tmp_path):
     assert "Import from Nereus" in page and "Not connected" in page
     r = client.post("/p/p/ingest/nereus", data={"org": "org_x"}, follow_redirects=False)
     assert "nereus_error=not_connected" in r.headers["location"]
+
+
+HEIC = b"\x00\x00\x00\x18ftypheic" + b"h" * 40
+FAKE_SIPS = """#!{python}
+# stands in for macOS's sips in tests: writes a small JPEG where --out says (no HEIC is decoded)
+import sys
+from PIL import Image
+args = sys.argv[1:]
+assert args[:4] == ["-s", "format", "jpeg", "-s"] and args[6].endswith(".heic"), args
+Image.new("RGB", (80, 60), (10, 120, 160)).save(args[args.index("--out") + 1], "JPEG")
+"""
+
+
+def test_phone_photos_untyped_files_and_rows_without_a_checksum(setup, tmp_path, monkeypatch):
+    """What staging really lists (2026-12-15): HEIC photos, application/octet-stream uploads, no SHA-256 (D178)."""
+    import os
+    import sys
+    client, server, org, ids, data = setup
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "sips").write_text(FAKE_SIPS.format(python=sys.executable))
+    (bin_dir / "sips").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    st = server.state
+    for row in st.media[org].values():
+        row["sha256"] = ""
+    heic = st.add_media(org, HEIC, content_type="image/heic", captured_at="2026-12-01T12:00:00Z")
+    untyped = st.add_media(org, jpeg((90, 90, 10)), content_type="application/octet-stream", captured_at="2026-12-01T12:01:00Z")
+    pdf = st.add_media(org, b"%PDF-1.7" + b"d" * 40, content_type="application/pdf", captured_at="2026-12-01T12:02:00Z")
+    r = client.post("/p/p/ingest/nereus", data={"org": org, "date_from": "2026-12-01", "date_to": "2026-12-01"},
+                    follow_redirects=False)
+    assert r.status_code == 303 and "nereus_error" not in r.headers["location"]
+    assert wait_for(lambda: "imported" in client.get(f"/p/p/ingest?org={org}").text, 60)
+    page = client.get(f"/p/p/ingest?org={org}").text
+    assert "3 new still images and 0 new videos imported; 1 file left out as not a kind the app takes" in page
+    assert "could not be fetched" not in page
+    folder = nereus_import_worker.import_dir(data, org)
+    record = json.loads((folder / "nereus_import.json").read_text())
+    assert set(record["skipped"]) == {pdf} and record["failed"] == {}
+    made = record["files"][f"{heic}.jpg"]
+    jpg = folder / f"{heic}.jpg"
+    assert (made["media_id"], made["made_from"], made["how"], made["width"], made["height"]) == (heic, f"{heic}.heic", "sips", 80, 60)
+    assert made["content_type"] == "image/jpeg" and made["sha256"] == hashlib.sha256(jpg.read_bytes()).hexdigest()
+    assert (folder / f"{heic}.heic").read_bytes() == HEIC                      # the original stays, untouched
+    assert record["files"][f"{ids[0]}.jpg"]["verified"] is False
+    assert record["files"][f"{untyped}.jpg"]["typed_by"] == "first bytes"
+    conn = sqlite3.connect(data / "projects" / "p" / "state.sqlite")
+    rows = [r[0] for r in conn.execute("SELECT video FROM frames WHERE status = 'kept' ORDER BY video")]
+    conn.close()
+    assert rows == sorted(str(folder / f"{i}.jpg") for i in (ids[0], heic, untyped))   # the JPEG is what the project holds
+
+
+def test_without_sips_a_phone_photo_is_left_out_and_a_failed_conversion_is_one_failed_file(tmp_path, monkeypatch):
+    from app.stages import heic
+    (tmp_path / "med_a.heic").write_bytes(HEIC)
+    record = {"files": {"med_a.heic": {"media_id": "med_a", "content_type": "image/heic"}}, "failed": {}, "skipped": {}}
+    monkeypatch.setattr(heic, "tool", lambda: None)
+    assert nereus_import_worker.convert_heic_photos(tmp_path, record, {"med_a"}) == 0
+    assert "no sips" in record["skipped"]["med_a"] and record["failed"] == {} and list(record["files"]) == ["med_a.heic"]
+    broken = tmp_path / "sips"
+    broken.write_text("#!/bin/sh\necho 'Error: cannot read image' >&2\nexit 13\n")
+    broken.chmod(0o755)
+    monkeypatch.setattr(heic, "tool", lambda: str(broken))
+    record["skipped"] = {}
+    assert nereus_import_worker.convert_heic_photos(tmp_path, record, {"med_a"}) == 0
+    assert "cannot read image" in record["failed"]["med_a"] and not list(tmp_path.glob("*.jpg"))
+    liar = tmp_path / "sips2"       # exits 0 but writes something that is no image
+    liar.write_text('#!/bin/sh\nwhile [ "$1" != "--out" ]; do shift; done\necho nope > "$2"\n')
+    liar.chmod(0o755)
+    monkeypatch.setattr(heic, "tool", lambda: str(liar))
+    record["failed"] = {}
+    assert nereus_import_worker.convert_heic_photos(tmp_path, record, {"med_a"}) == 0
+    assert "cannot be read" in record["failed"]["med_a"] and not list(tmp_path.glob("*.jpg"))

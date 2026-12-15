@@ -4,7 +4,7 @@ Lists a customer's media on the dashboard, downloads the files over their signed
 import folder in the data folder (app/cloud/fetch.py: checked, resumable), then adds them to the project through
 the ordinary add-from-folder steps, so nothing after this knows they came from the cloud. A camera's video
 arrives as its original raw H.264 stream; the job puts it in an MP4 beside it, frame for frame, and the project
-works on that MP4 (D176).
+works on that MP4 (D176). A phone's HEIC photo gets a JPEG beside it the same way (D178).
 The job file names the staff key's file, never the key.
 """
 
@@ -17,7 +17,7 @@ from app import db
 from app.cloud import convert, fetch, settings
 from app.cloud.client import ID, Client, CloudError
 from app.jobctl import worker as jw
-from app.stages import extract, ingest
+from app.stages import extract, heic, ingest
 
 
 def import_dir(data_dir: Path, org_id: str) -> Path:
@@ -61,6 +61,33 @@ def wrap_camera_videos(dest: Path, record: dict, ids: set) -> int:
                                      "sha256": fetch.file_sha256(mp4), "made_from": name, "how": got["how"],
                                      "fps_assumed": got["fps_assumed"],
                                      **{k: got[k] for k in ("width", "height", "fps", "frame_count", "duration_s")}}
+        made += 1
+    fetch._write(dest / fetch.RECORD, record)
+    return made
+
+
+def convert_heic_photos(dest: Path, record: dict, ids: set) -> int:
+    """Each HEIC photo this run fetched gets a JPEG beside it (`heic.to_jpeg`), listed in the record under the
+    JPEG's name with the photo's media id, so the project and Publish work on the JPEG (D178). On a machine
+    that cannot convert, the photos are listed as skipped; one that fails to convert is recorded as failed."""
+    made = 0
+    for name in sorted(record["files"]):
+        src = dest / name
+        if src.suffix != ".heic" or src.stem not in ids:
+            continue
+        jpg, row = src.with_suffix(".jpg"), record["files"][name]
+        if jpg.name in record["files"] and jpg.is_file():
+            continue
+        if not heic.tool():
+            record["skipped"][src.stem] = heic.NO_TOOL
+            continue
+        try:
+            got = heic.to_jpeg(src, jpg)
+        except heic.HeicError as e:
+            record["failed"][src.stem] = str(e)
+            continue
+        record["files"][jpg.name] = {**row, "content_type": "image/jpeg", "bytes": jpg.stat().st_size,
+                                     "sha256": fetch.file_sha256(jpg), "made_from": name, "how": "sips", **got}
         made += 1
     fetch._write(dest / fetch.RECORD, record)
     return made
@@ -110,6 +137,7 @@ def main() -> None:
     except CloudError:
         pass    # the names are a nicety; the import does not fail for them
     wrap_camera_videos(dest, record, ids)
+    convert_heic_photos(dest, record, ids)
     conn = db.connect(folder / "state.sqlite")
     try:
         # Only what this run asked for: the folder is shared by every import of this customer (D173), and another
@@ -124,9 +152,11 @@ def main() -> None:
         conn.commit()
     finally:
         conn.close()
-    failed = len(record["failed"])
+    failed, skipped = len(record["failed"]), len(record.get("skipped") or {})
     jw.emit("done", message=(f"{count(stills['added'], 'new still image')} and {count(videos, 'new video')} imported"
-                             + (f"; {failed} could not be fetched or read (see {dest / fetch.RECORD})" if failed else "")))
+                             + (f"; {count(skipped, 'file')} left out as not a kind the app takes" if skipped else "")
+                             + (f"; {failed} could not be fetched or read" if failed else "")
+                             + (f" (see {dest / fetch.RECORD})" if failed or skipped else "")))
 
 
 def import_kind():

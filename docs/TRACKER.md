@@ -1196,7 +1196,8 @@ stand-in for the dashboard's data API, then against its staging.
       Ingest lists the waiting videos and shows the job. Self-tested in a browser against the stand-in in the cloud
       container on a test pattern; a real upload waits for staging (bite 5)
       (PR 307 merged as `13498ad` after QC PASS on `23672ea`)
-- [~] bite 2g: HDR originals: tone-mapped since bite 4e (D177); look at a real phone clip's web copy on the Mac
+- [x] bite 2g: HDR originals: tone-mapped since bite 4e (D177). Looked at on the Mac (ffmpeg 8.0.1) with a real
+      iPhone HLG clip, 2026-12-14: 562 of 562 frames, colours good (see D177's note)
 - [ ] bite 2f: a 20 GB original: resume the download with range requests (today it starts over)
 - [x] bite 2b: **Import from Nereus** on Media Ingest (D173): customer, camera, dates; runs 2a as a job
       (`app/stages/nereus_import_worker.py`), then the ordinary add-from-folder for stills and videos (a camera video was
@@ -1226,13 +1227,19 @@ stand-in for the dashboard's data API, then against its staging.
 - [x] bite 4d: QC notes on PR 309: a wrapped stream reports the rate it was timed at; the re-encode
       path writes limited range (D171); an uploaded raw H.264 stream is refused, not converted
       (PR 310 merged as `62f5e8d` after QC PASS on `70c9b14`)
-- [~] bite 4e (in PR): fixes from the Mac's end-to-end test against the stand-in (2026-12-14; D177): HDR uploads
+- [x] bite 4e: fixes from the Mac's end-to-end test against the stand-in (2026-12-14; D177): HDR uploads
       (HLG, PQ) are tone-mapped to a standard web copy; an expected refusal ends a job with its reason and no
       traceback; imported videos get their thumbnail; a wrapped camera MP4's record holds its own size and SHA-256;
       area classes go out with the auto-labels; imported media show camera and capture time on Media Ingest and
       Videos + OWL; Import and Publish are linked on the Overview; a job that cannot pause shows no Pause button.
-      Tone mapping is checked on ffmpeg's test pattern only: a look at a real phone clip on the Mac is still owed
-- [ ] bite 5: connect to the dashboard's staging once its data API is up; real SF Bay stills
+      (PR 311 merged as `d469221` after QC PASS on `77090ac`; the real phone clip was looked at on the Mac, bite 2g)
+- [~] bite 5a (in PR): what staging's rows really look like (2026-12-15; D178): a row with no SHA-256 is kept on
+      its size and first bytes and marked not verified; an `application/octet-stream` row is typed by its first
+      bytes; a phone's HEIC photo gets a JPEG beside it (macOS `sips`, `app/stages/heic.py`) and the project works
+      on that; a file of a kind the app does not take is listed as skipped with the reason, not as failed. Tested
+      with a stand-in for `sips` only: a real HEIC photo on the Mac is still owed
+- [ ] bite 5: connect to the dashboard's staging (read calls answer since 2026-12-14; nothing written yet); real
+      SF Bay stills
 - [ ] bite 6: Reef Check: import a held-back video's web copy (Nick uploads it with the dashboard's upload tool
       and the Mac converts it, D166, D168); RF-DETR-Seg Large as a train
       kind with resume; a short tracking test on every frame of one video, then per-frame result sets (D163)

@@ -75,7 +75,8 @@ def test_wrong_size_unknown_type_and_another_customers_folder(setup, tmp_path):
     items[0]["bytes"] -= 1                                       # the link serves one byte more than listed
     items[1]["content_type"] = "application/x-msdownload"
     record = fetch.fetch_media(client, org, items, tmp_path)
-    assert "bytes, not the" in record["failed"][ids[0]] and "not a file the app takes" in record["failed"][ids[1]]
+    assert "bytes, not the" in record["failed"][ids[0]] and ids[1] not in record["failed"]
+    assert "not a kind of file the app takes ('application/x-msdownload')" in record["skipped"][ids[1]]
     assert not list(tmp_path.glob("*.part"))
     other = server.state.add_org("Reef team")
     with pytest.raises(fetch.CloudError) as e:
@@ -176,3 +177,85 @@ def test_a_signed_link_may_redirect_only_to_an_address_the_app_would_open(setup,
     finally:
         hop.shutdown()
         hop.server_close()
+
+
+HEIC = b"\x00\x00\x00\x18ftypheic" + b"h" * 40
+
+
+def test_rows_as_staging_lists_them_no_checksum_no_type_and_phone_photos(setup, tmp_path, monkeypatch):
+    """Staging, 2026-12-15: every row has an empty sha256, some uploads are application/octet-stream, many are HEIC."""
+    server, client, org, ids = setup
+    st = server.state
+    st.media[org][ids[0]]["sha256"] = ""                                   # none listed: size and first bytes decide
+    st.media[org][ids[1]]["content_type"] = "application/octet-stream"     # a PNG the dashboard could not name
+    heic = st.add_media(org, HEIC, content_type="image/heic", captured_at="2026-12-01T10:03:00Z")
+    blob = st.add_media(org, b"PK\x03\x04" + b"z" * 40, content_type="application/octet-stream")
+    pdf = st.add_media(org, b"%PDF-1.7" + b"d" * 40, content_type="application/pdf")
+    untyped_heic = st.add_media(org, HEIC, content_type="application/octet-stream")
+    record = fetch.fetch_media(client, org, list(client.media(org)), tmp_path)
+    assert record["failed"] == {} and set(record["skipped"]) == {blob, pdf}
+    assert "first bytes" in record["skipped"][blob] and "application/pdf" in record["skipped"][pdf]
+    files = record["files"]
+    assert set(files) == {ids[0] + ".jpg", ids[1] + ".png", ids[2] + ".mp4", heic + ".heic", untyped_heic + ".heic"}
+    assert files[ids[0] + ".jpg"]["verified"] is False and files[ids[0] + ".jpg"]["sha256"] is None
+    assert files[ids[2] + ".mp4"]["verified"] is True and "typed_by" not in files[ids[2] + ".mp4"]
+    assert (files[ids[1] + ".png"]["content_type"], files[ids[1] + ".png"]["typed_by"]) == ("image/png", "first bytes")
+    assert files[untyped_heic + ".heic"]["content_type"] == "image/heic"
+    assert not (tmp_path / (blob + ".bin")).exists() and not list(tmp_path.glob("*.part"))
+    # a second run asks for nothing again: not the files, and not the first bytes of the ones it typed
+    monkeypatch.setattr(fetch, "download", lambda *a, **k: pytest.fail("fetched again"))
+    seen = []
+    real = fetch.peek
+    monkeypatch.setattr(fetch, "peek", lambda url, *a: seen.append(url) or real(url))
+    again = fetch.fetch_media(client, org, list(client.media(org)), tmp_path)
+    assert again["files"] == files and len(seen) == 1 and set(again["skipped"]) == {blob, pdf}
+
+
+def test_sniff_knows_only_what_the_app_takes():
+    assert fetch.sniff(b"\xff\xd8\xff\xe1abcdefgh") == "image/jpeg"
+    assert fetch.sniff(b"\x00\x00\x00\x14ftypqt  ") == "video/quicktime"
+    assert fetch.sniff(b"\x00\x00\x00\x18ftypisom") == "video/mp4"
+    assert fetch.sniff(b"\x00\x00\x00\x18ftypmif1") == "image/heic"
+    assert fetch.sniff(b"\x00\x00\x00\x01\x67abcdefg") is None and fetch.sniff(b"") is None
+    for brand in (b"avif", b"M4A ", b"crx ", b"3gp4", b"M4B "):      # ISO files that are no MP4 video (QC PR 312)
+        assert fetch.sniff(b"\x00\x00\x00\x18ftyp" + brand) is None
+    for brand in fetch.MP4_BRANDS:
+        assert fetch.sniff(b"\x00\x00\x00\x18ftyp" + brand) == "video/mp4"
+
+
+def test_untyped_avif_and_audio_are_skipped_and_an_image_row_never_becomes_a_video(setup, tmp_path):
+    server, client, org, ids = setup
+    st = server.state
+    octet = "application/octet-stream"
+    avif = st.add_media(org, b"\x00\x00\x00\x18ftypavif" + b"a" * 40, content_type=octet)
+    m4a = st.add_media(org, b"\x00\x00\x00\x18ftypM4A " + b"a" * 40, kind="video", content_type=octet)
+    wrong = st.add_media(org, MP4, kind="image", content_type=octet)        # an MP4 on an image row
+    right = st.add_media(org, MP4, kind="video", content_type=octet)
+    record = fetch.fetch_media(client, org, list(client.media(org)), tmp_path)
+    assert set(record["skipped"]) == {avif, m4a, wrong} and record["failed"] == {}
+    assert record["files"][right + ".mp4"]["typed_by"] == "first bytes"
+    assert not any(p.stem in (avif, m4a, wrong) for p in tmp_path.iterdir())
+
+
+def test_an_untyped_row_with_an_expired_link_gets_one_fresh_one(setup, tmp_path, monkeypatch):
+    server, client, org, ids = setup
+    server.state.media[org][ids[0]]["content_type"] = "application/octet-stream"
+    item = list(client.media(org))[0]
+    real, calls = fetch.peek, []
+
+    def peek(url, *a):
+        calls.append(url)
+        if len(calls) == 1:
+            raise fetch.CloudError("link_refused", "A download link answered 403.", "", 403)
+        return real(url)
+    monkeypatch.setattr(fetch, "peek", peek)
+    record = fetch.fetch_media(client, org, [item], tmp_path)
+    assert record["failed"] == {} and (tmp_path / (ids[0] + ".jpg")).is_file() and len(calls) == 2
+    assert calls[1] != calls[0]                                             # the fresh link, and the download used it
+
+
+def test_an_untyped_row_whose_link_is_bad_fails_and_does_not_crash(setup, tmp_path):
+    server, client, org, ids = setup
+    item = dict(list(client.media(org))[0], content_type="application/octet-stream", url="http://example.org/x")
+    record = fetch.fetch_media(client, org, [item, dict(item, url=None, media_id="med_nourl")], tmp_path)
+    assert "will not open" in record["failed"][ids[0]] and "will not open" in record["failed"]["med_nourl"]
