@@ -217,6 +217,41 @@ def test_sniff_knows_only_what_the_app_takes():
     assert fetch.sniff(b"\x00\x00\x00\x18ftypisom") == "video/mp4"
     assert fetch.sniff(b"\x00\x00\x00\x18ftypmif1") == "image/heic"
     assert fetch.sniff(b"\x00\x00\x00\x01\x67abcdefg") is None and fetch.sniff(b"") is None
+    for brand in (b"avif", b"M4A ", b"crx ", b"3gp4", b"M4B "):      # ISO files that are no MP4 video (QC PR 312)
+        assert fetch.sniff(b"\x00\x00\x00\x18ftyp" + brand) is None
+    for brand in fetch.MP4_BRANDS:
+        assert fetch.sniff(b"\x00\x00\x00\x18ftyp" + brand) == "video/mp4"
+
+
+def test_untyped_avif_and_audio_are_skipped_and_an_image_row_never_becomes_a_video(setup, tmp_path):
+    server, client, org, ids = setup
+    st = server.state
+    octet = "application/octet-stream"
+    avif = st.add_media(org, b"\x00\x00\x00\x18ftypavif" + b"a" * 40, content_type=octet)
+    m4a = st.add_media(org, b"\x00\x00\x00\x18ftypM4A " + b"a" * 40, kind="video", content_type=octet)
+    wrong = st.add_media(org, MP4, kind="image", content_type=octet)        # an MP4 on an image row
+    right = st.add_media(org, MP4, kind="video", content_type=octet)
+    record = fetch.fetch_media(client, org, list(client.media(org)), tmp_path)
+    assert set(record["skipped"]) == {avif, m4a, wrong} and record["failed"] == {}
+    assert record["files"][right + ".mp4"]["typed_by"] == "first bytes"
+    assert not any(p.stem in (avif, m4a, wrong) for p in tmp_path.iterdir())
+
+
+def test_an_untyped_row_with_an_expired_link_gets_one_fresh_one(setup, tmp_path, monkeypatch):
+    server, client, org, ids = setup
+    server.state.media[org][ids[0]]["content_type"] = "application/octet-stream"
+    item = list(client.media(org))[0]
+    real, calls = fetch.peek, []
+
+    def peek(url, *a):
+        calls.append(url)
+        if len(calls) == 1:
+            raise fetch.CloudError("link_refused", "A download link answered 403.", "", 403)
+        return real(url)
+    monkeypatch.setattr(fetch, "peek", peek)
+    record = fetch.fetch_media(client, org, [item], tmp_path)
+    assert record["failed"] == {} and (tmp_path / (ids[0] + ".jpg")).is_file() and len(calls) == 2
+    assert calls[1] != calls[0]                                             # the fresh link, and the download used it
 
 
 def test_an_untyped_row_whose_link_is_bad_fails_and_does_not_crash(setup, tmp_path):

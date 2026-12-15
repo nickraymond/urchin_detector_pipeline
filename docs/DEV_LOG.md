@@ -21,7 +21,7 @@ what broke, what's next.*
 **Branch:** claude/project-thread-kcwm36.
 **Done:** rows with no SHA-256 kept and marked not verified; `application/octet-stream` rows typed by their first
 bytes; HEIC photos get a JPEG beside them through macOS `sips` (`app/stages/heic.py`); other kinds are listed as
-skipped with a reason. TRACKER: 4e and 2g ticked. 101 cloud, Nereus page, export and ingest tests pass in the cloud container.
+skipped with a reason. TRACKER: 4e and 2g ticked. 103 cloud, Nereus page, export and ingest tests pass in the cloud container.
 **Broke/surprised us:** staging lists an empty string, not null, for a missing SHA-256.
 **Next:** a real HEIC photo through Import on the Mac, then bite 5's first write to staging.
 

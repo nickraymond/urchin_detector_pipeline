@@ -28,6 +28,8 @@ from app.cloud.client import ID, Client, CloudError
 RECORD = "nereus_import.json"
 CHUNK = 1 << 20
 HEIF_BRANDS = (b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"mif1", b"msf1", b"heif")
+# an MP4 video's major brand; other ISO files (AVIF, M4A audio, CR3 raw photos, 3GP) are not taken (QC PR 312)
+MP4_BRANDS = (b"isom", b"iso2", b"iso4", b"iso5", b"iso6", b"mp41", b"mp42", b"avc1", b"M4V ", b"MSNV", b"dash")
 UNTYPED = "application/octet-stream"      # the dashboard does not know the type: the first bytes decide
 
 
@@ -40,7 +42,8 @@ def sniff(head: bytes) -> str | None:
         return "image/png"
     if head[4:8] == b"ftyp":
         brand = head[8:12]
-        return "image/heic" if brand in HEIF_BRANDS else "video/quicktime" if brand == b"qt  " else "video/mp4"
+        return ("image/heic" if brand in HEIF_BRANDS else "video/quicktime" if brand == b"qt  " else
+                "video/mp4" if brand in MP4_BRANDS else None)
     return None
 
 
@@ -159,15 +162,25 @@ def peek(url: str, timeout: float = 30.0) -> bytes:
                          f"Reading the start of a file stopped: {getattr(e, 'reason', e)}.") from None
 
 
-def _typed(item: dict, folder: Path, record: dict) -> dict | None:
-    """An untyped row with the type its first bytes show, or None when they show nothing the app takes. A file
-    typed on an earlier run and still in the folder is not asked for again."""
+def _typed(client: Client, org_id: str, item: dict, folder: Path, record: dict) -> dict | None:
+    """An untyped row with the type its first bytes show, or None when they show nothing the app takes or a
+    type that is not the row's kind (an image row never becomes a video). A file typed on an earlier run and
+    still in the folder is not asked for again. A refused link gets one fresh one, as a download does."""
     for name, row in record["files"].items():
         if (isinstance(row, dict) and row.get("media_id") == item["media_id"] and row.get("typed_by") == "first bytes"
                 and row.get("content_type") in KINDS and (folder / name).is_file()):
             return {**item, "content_type": row["content_type"], "typed_by": "first bytes"}
-    found = sniff(peek(item.get("url")))
-    return {**item, "content_type": found, "typed_by": "first bytes"} if found else None
+    try:
+        head = peek(item.get("url"))
+    except CloudError as e:
+        if e.code != "link_refused":
+            raise
+        item = {**item, "url": client.media_item(org_id, item["media_id"]).get("url")}
+        head = peek(item["url"])
+    found = sniff(head)
+    if not found or (item.get("kind") in ("image", "video") and not found.startswith(item["kind"] + "/")):
+        return None
+    return {**item, "content_type": found, "typed_by": "first bytes"}
 
 
 def fetch_media(client: Client, org_id: str, items: list[dict], folder: Path,
@@ -194,13 +207,13 @@ def fetch_media(client: Client, org_id: str, items: list[dict], folder: Path,
         listed = item.get("content_type")
         if listed == UNTYPED:
             try:
-                item = _typed(item, folder, record)
+                item = _typed(client, org_id, item, folder, record)
             except CloudError as e:
                 record["failed"][media_id] = str(e)
                 continue
             if item is None:
                 record["skipped"][media_id] = ("no type listed, and its first bytes are not a photo or video "
-                                               "the app takes")
+                                               "the app takes, or not the kind its row says")
                 continue
         elif listed not in KINDS:
             record["skipped"][media_id] = f"not a kind of file the app takes ({listed!r})"
