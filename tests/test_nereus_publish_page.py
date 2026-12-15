@@ -198,6 +198,7 @@ def test_delete_from_nereus_removes_the_set_and_the_same_labels_publish_again(se
     table = page.split('id="published"')[1]
     assert "withdrawn" in table and f"<code>{first}</code> deleted" in table and "not sent yet" not in table
     assert "since deleted from Nereus" in page.split('id="published"')[0]      # the job line names a set now gone
+    assert "since deleted from Nereus" in client.get("/p/p/live/nereus_publish").text      # and stays after a refresh
     made = json.loads((folder / "published" / key / "publish.json").read_text())
     made["sent_at"] = "2026-01-01T00:00:00Z"                                    # as if the first publish was long ago
     (folder / "published" / key / "publish.json").write_text(json.dumps(made))

@@ -342,9 +342,19 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                         "nereus_import", "nereus_convert", "nereus_publish"):
             return PlainTextResponse(f"No job kind {kind!r}.", status_code=404)
         return with_project(request, name, lambda cfg, info, conn: live_html(
-            LIVE["panel"].render(j=job_view(jobctl(cfg).latest(     # a conversion belongs to no project (D174)
-                kind, None if kind == "nereus_convert" else str(info["folder"]))),
+            LIVE["panel"].render(j=publish_job(cfg, info["folder"]) if kind == "nereus_publish" else job_view(
+                jobctl(cfg).latest(     # a conversion belongs to no project (D174)
+                    kind, None if kind == "nereus_convert" else str(info["folder"]))),
                                  back=safe_back(back or f"/p/{name}"), compact=bool(compact))))
+
+    def publish_job(cfg, folder: Path) -> dict:
+        """The project's latest Publish job as the Export page and its live panel both show it: a line that
+        names a result set deleted from Nereus since says so (QC PR 318)."""
+        job = job_view(jobctl(cfg).latest("nereus_publish", str(folder)))
+        gone = {i for h in nereus_publish_worker.history(folder) for i in h["withdrawn"]}
+        if gone & set(re.split(r"[^A-Za-z0-9_-]+", job.get("line", ""))):      # the whole id, not a part of one
+            job["line"] += " · since deleted from Nereus"
+        return job
 
     @app.get("/jobs", response_class=HTMLResponse)
     def jobs_page(request: Request, note: str = "", error: str = ""):
@@ -1726,10 +1736,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             error_text = app.state.nereus_delete_errors.pop(error[len("delete:"):], "")
         else:
             error_text = PUBLISH_ERRORS.get(error, "")
-        history = nereus_publish_worker.history(folder)
-        job = job_view(jobctl(cfg).latest("nereus_publish", str(folder)))
-        if any(gone in job.get("line", "") for h in history for gone in h["withdrawn"]):
-            job["line"] += " · since deleted from Nereus"       # the line names a set that is no longer there
+        history, job = nereus_publish_worker.history(folder), publish_job(cfg, folder)
         return {"configured": cfg.cloud.configured, "error": error_text,
                 "imported": bool(nereus_publish_worker.import_folders(conn)), "sam_frames": sam_frames,
                 "export_frames": report["coco_images"] if report and not report["failed"] else 0,
