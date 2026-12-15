@@ -11,9 +11,7 @@ never the key.
 
 from __future__ import annotations
 
-import getpass
 import json
-import socket
 import subprocess
 from importlib import metadata
 from pathlib import Path
@@ -28,6 +26,8 @@ WHAT = {"auto": "none",             # nobody accepted these frames
         # at class by class (D170): spot_checked, unless the person publishing says they checked every class.
         "reviewed": "spot_checked"}
 DIR = "published"
+# What a result set says made it. Nothing about the person or the Mac: no login, no host name (Nick, 2026-12-14; D180).
+PRODUCED_BY = "Nereus labeling machine"
 
 
 def job_params(folder: Path, cloud: settings.Cloud, what: str, full: bool = False) -> dict:
@@ -123,7 +123,7 @@ def main() -> None:
         labels, sam_model = labels_for(folder, conn, what)
         doc, manifest, left_out = resultset.build(
             labels, resultset.load_records(folders), source=source, review=review, generator=generator(sam_model),
-            produced_by=f"{getpass.getuser()}@{socket.gethostname()}")
+            produced_by=PRODUCED_BY)
     except resultset.ResultSetError as e:
         jw.fail(str(e))
     finally:

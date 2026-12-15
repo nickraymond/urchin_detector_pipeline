@@ -4,7 +4,7 @@
     labels = rawlabels.from_project(folder, conn, classes)  # or unreviewed OWL and SAM labels (app/export/rawlabels.py)
     records = load_records([import_folder, ...])            # Import's nereus_import.json, with its folder
     annotations, manifest, left_out = build(labels, records, source="auto_label", review="none",
-                                            generator={"owl": ..., "sam": ..., "rules": ...}, produced_by="nick@macbook")
+                                            generator={"owl": ..., "sam": ..., "rules": ...}, produced_by="Nereus labeling machine")
     files = write(out_folder, annotations)                  # annotations.coco.json; `files` is call 5's list
 
 It adds what the dashboard needs to draw the labels on its own copy of the media: `media_id` on every image,
@@ -108,7 +108,7 @@ def check_manifest_inputs(source: str, review: str, generator: dict, model_versi
     if source != "auto_label" and not (isinstance(model_version, str) and model_version.strip()):
         raise ResultSetError(f"A {source} result set needs model_version: the model's id and training date.")
     if not (isinstance(produced_by, str) and produced_by.strip()):
-        raise ResultSetError("produced_by must name the person and machine that ran it.")
+        raise ResultSetError("produced_by must say what made the set (a generic label, never a login or host name).")
 
 
 def _frame_place(facts: dict, timestamp_ms: int, frame: str) -> dict:

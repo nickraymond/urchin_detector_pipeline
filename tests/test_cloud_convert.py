@@ -3,6 +3,7 @@ ffmpeg's own test pattern, made on the spot; nothing is a real frame and nothing
 
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -262,3 +263,15 @@ def test_an_uploaded_raw_stream_is_refused_not_converted(server, client, tmp_pat
     (result,) = convert.run_waiting(client, tmp_path / "work", preset="ultrafast")
     assert result["state"] == "failed" and "not a video type" in result["message"]
     assert server.state.media[org][media_id]["state"] == "conversion_failed"
+
+
+def test_a_failure_message_for_the_dashboard_holds_no_folder_of_this_mac():
+    """Nick, 2026-12-14 (D180): nothing sent to the dashboard says who he is. Paths are cut to their last part."""
+    home = str(Path.home())
+    assert convert.no_paths(f"ffmpeg stopped on med_1.mov: {home}/Data dir/w/med_1.mov: Invalid data found") == \
+        "ffmpeg stopped on med_1.mov: Data dir/w/med_1.mov: Invalid data found"
+    assert convert.no_paths("ffmpeg could not start: No such file: '/opt/homebrew/bin/ffmpeg'") == \
+        "ffmpeg could not start: No such file: 'ffmpeg'"
+    assert convert.no_paths("/Volumes/Nick_R_SSD/x/med_2.h264 has no frames") == "med_2.h264 has no frames"
+    assert convert.no_paths("kept 3/4 frames at 30000/1001 fps") == "kept 3/4 frames at 30000/1001 fps"
+    assert home not in convert.no_paths(f"{home}/a.mov and ~/b/c.mov")
