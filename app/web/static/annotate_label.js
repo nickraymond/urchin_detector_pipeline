@@ -114,7 +114,7 @@
   function show() {
     document.querySelectorAll("[data-mode]").forEach(b => b.classList.toggle("on", b.dataset.mode === mode));
     document.getElementById("an-mode").value = mode;
-    document.getElementById("an-go").textContent = mode === "all" ? "Label all" : "Label image";
+    document.getElementById("an-go").textContent = D.running ? "Labeling…" : mode === "all" ? "Label all" : "Label image";
     if (!D.running) {
       document.getElementById("an-est").textContent =
         D.est[(mode === "all" ? "all" : "one") + (sam.checked ? "_sam" : "")];
@@ -134,5 +134,61 @@
     const a = to && document.querySelector('.an-lb-strip a[aria-label="' + to + '"]');
     if (a) location.href = a.href;
   });
-  if (document.querySelector("[data-running]")) setTimeout(() => location.reload(), 4000);
+  // Running (Nick, 2026-12-15): the button says so at once, and the line and bar under it follow the job every 2 s
+  // without reloading the page (the old 4 s reload made the picture flicker); one reload when it ends
+  const go = document.getElementById("an-go"), est = document.getElementById("an-est"), bar = document.getElementById("an-bar");
+  document.getElementById("an-run").addEventListener("submit", () => {
+    go.disabled = true;
+    go.textContent = "Labeling…";
+    est.textContent = "Starting · " + est.textContent;
+    bar.hidden = false;
+  });
+  function poll() {
+    fetch(D.status, {cache: "no-store"}).then(r => r.json()).then(j => {
+      if (!j.text) { location.reload(); return; }
+      est.textContent = j.text;
+      bar.firstElementChild.style.width = (j.pct || 0) + "%";
+      setTimeout(poll, 2000);
+    }).catch(() => setTimeout(poll, 4000));
+  }
+  if (document.querySelector("[data-running]")) setTimeout(poll, 2000);
+
+  // Zoom and pan on the picture, as on the review pages: scroll or pinch zooms at the pointer, drag pans,
+  // double-click or 0 goes back to fit, + / - zoom. The boxes zoom with the picture.
+  const pic = document.getElementById("an-pic"), zoom = document.getElementById("an-zoom");
+  if (pic && zoom) {
+    let s = 1, x = 0, y = 0, drag = null;
+    const apply = () => {
+      const W = pic.clientWidth, H = pic.clientHeight;
+      x = Math.min(0, Math.max(W - W * s, x));
+      y = Math.min(0, Math.max(H - H * s, y));
+      zoom.style.transform = "translate(" + x + "px," + y + "px) scale(" + s + ")";
+      pic.classList.toggle("zoomed", s > 1.001);
+      zoom.querySelectorAll(".bx span").forEach(t => { t.style.transform = "scale(" + (1 / s) + ")"; });
+      zoom.querySelectorAll(".bx").forEach(b => { b.style.borderWidth = (2 / s) + "px"; });
+    };
+    const at = (f, px, py) => {
+      const n = Math.min(12, Math.max(1, s * f));
+      x = px - (px - x) * n / s;
+      y = py - (py - y) * n / s;
+      s = n;
+      apply();
+    };
+    pic.addEventListener("wheel", e => {
+      e.preventDefault();
+      const r = pic.getBoundingClientRect();
+      at(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top);
+    }, {passive: false});
+    pic.addEventListener("pointerdown", e => { if (s > 1) { drag = [e.clientX - x, e.clientY - y]; pic.setPointerCapture(e.pointerId); } });
+    pic.addEventListener("pointermove", e => { if (drag) { x = e.clientX - drag[0]; y = e.clientY - drag[1]; apply(); } });
+    pic.addEventListener("pointerup", () => { drag = null; });
+    pic.addEventListener("dblclick", () => { s = 1; x = y = 0; apply(); });
+    document.addEventListener("keydown", k => {
+      if (k.target.closest("input, select, textarea")) return;
+      const c = [pic.clientWidth / 2, pic.clientHeight / 2];
+      if (k.key === "+" || k.key === "=") at(1.25, c[0], c[1]);
+      else if (k.key === "-") at(0.8, c[0], c[1]);
+      else if (k.key === "0") { s = 1; x = y = 0; apply(); }
+    });
+  }
 })();

@@ -586,7 +586,14 @@ header .crumb { color: var(--mut); font-size: 14px; margin-left: 2px; }
 .an-lb-run .go { display: flex; flex-direction: column; gap: 4px; margin-left: auto; align-items: flex-end; }
 .an-lb-run .go button.primary { width: 132px; }
 .an-lb-cap { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; font-size: 13px; }
-.an-lb-pic { position: relative; width: 100%; background: #2f4752; }
+.an-lb-pic { position: relative; width: 100%; background: #2f4752; overflow: hidden; touch-action: none; }
+.an-lb-pic .zoom { position: relative; transform-origin: 0 0; }
+.an-lb-pic .zoom[style*="aspect-ratio"] img { height: 100%; object-fit: contain; }
+.an-lb-pic.zoomed { cursor: grab; }
+.an-lb-pic .bx span { transform-origin: 0 100%; }
+.an-lb-run .go .bar { display: block; width: 132px; height: 4px; background: var(--rule); }
+.an-lb-run .go .bar[hidden] { display: none; }
+.an-lb-run .go .bar span { display: block; height: 4px; background: var(--pri); transition: width .4s; }
 .an-lb-pic img { display: block; width: 100%; height: auto; }
 .an-lb-pic .bx { position: absolute; border: 2px solid; opacity: .5; box-sizing: border-box; pointer-events: none; }
 .an-lb-pic .bx.on { opacity: 1; }
@@ -613,6 +620,11 @@ header .crumb { color: var(--mut); font-size: 14px; margin-left: 2px; }
 .an-cu-band .go button.primary { width: 132px; }
 .an-cu-body { display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start; }
 .an-cu-phone { flex: 0 0 auto; display: flex; gap: 18px; align-items: flex-start; }
+.an-cu-phone .qr svg { display: block; width: 168px; height: 168px; background: #fff; }
+.an-cu-phone .side { display: flex; flex-direction: column; gap: 10px; max-width: 240px; }
+.an-cu-phone .link { font-size: 13px; word-break: break-all; color: var(--ink); }
+.an-cu-phone .btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.an-cu-phone .btns a.button { font: 600 14px var(--sans); text-decoration: none; padding: 8px 16px; display: inline-block; border-radius: 0; }
 .an-cu-phone .here { font-size: 13px; color: var(--mut); }
 .an-cu-right { flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 22px; }
 .an table.t .r { text-align: right; }
@@ -620,3 +632,5 @@ header .crumb { color: var(--mut); font-size: 14px; margin-left: 2px; }
 .an-cu-right .sw { width: 10px; height: 10px; display: inline-block; }
 .an-cu-right summary { cursor: pointer; }
 .an-cu-right details .t { margin-top: 8px; }
+/* Nick, 2026-12-15: the top bar (with the running job) stays on screen on every page */
+header { position: sticky; top: 0; z-index: 50; }

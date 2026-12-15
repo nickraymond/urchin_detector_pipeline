@@ -17,6 +17,22 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-15 — Sprint AN — bite 4b: phone review (D185)
+**Branch:** claude/project-thread-e0h7fq
+- New `app/annotate/phone.py` (token, queue, answers, close-up, QR) and `phone_server.py` (second listener, port
+  8941, only /m/<token>/...), template phone_review.html per the Phone board; Clean up's left block: QR code, link,
+  Review, Copy link, "N of M left to check / same Wi-Fi as this Mac", Review here instead.
+- `state.keep` (Yes); `review_view.label_stills` moved out of annotate_pages (Label, Clean up and the phone use it).
+- New dependency segno 1.6.6 (BSD-3-Clause), uv.lock updated.
+- Seen in the browser (demo): Clean up page with the QR code; the phone page at 390 px with the close-up, the four
+  answers, No / Yes, Undo.
+- Tests: test_the_phone_block_and_the_phone_review (404 on a wrong token and on app pages; yes / not / undo).
+- Nick's Label feedback (Dec 15, 2 PM PT): no more 4 s page reload while OWL / SAM run (it flickered); the page asks
+  /annotate/label/status every 2 s and reloads once at the end. The button turns "Labeling…" at once, a thin pink bar
+  and "OWL 3 of 46 · ~2 min" / "Waiting for <job> · ~time" sit under it. The picture keeps its size before and after
+  a run (aspect-ratio from the still), zooms and pans (scroll / pinch, drag, double-click or 0 to fit, + / -), boxes
+  zoom with it. The top bar (with the running job) stays on screen on every page (sticky header).
+
 ## 2026-12-15 — Sprint AN — bite 4a: Clean up (D184)
 **Branch:** claude/project-thread-e0h7fq (PR on main 2be99e6)
 - New `app/annotate/cleanup.py` + `cleanup_worker.py` (job `cleanup`): D153's rules ported from PR 297 plus "tiny

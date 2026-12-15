@@ -8,7 +8,7 @@ import sqlite3
 import pytest
 from PIL import Image
 
-from app.annotate import cleanup, owl_stills
+from app.annotate import cleanup, owl_stills, phone, phone_server
 from app.review import state
 from app.stages import label
 from tests.test_annotate_label import files
@@ -73,6 +73,7 @@ def test_pre_check_stays_on_this_laptop():
 
 @pytest.fixture
 def cu(tmp_path, monkeypatch):
+    monkeypatch.setattr(phone_server, "START", False)
     monkeypatch.setattr(owl_stills, "MODEL_HOOK", OWL)
     monkeypatch.setattr(label, "PREDICTOR", SAM)
     data = tmp_path / "data"
@@ -100,14 +101,15 @@ def test_clean_up_removes_by_rule_and_leaves_the_rest(cu):
     words = text_of(client.get("/p/p/annotate/cleanup").text)
     assert words.startswith("Annotate 4 masks · 4 left to check ✓ 01 Add media 2 stills")
     assert ("04 Clean up 4 to check 05 Dataset not made Masks 4 from SAM Rules 0 removed Pre-check 0 accepted "
-            "You 4 to check Pre-check Gemma 4 26B Clean up ~1 s Review here instead "
-            "Class Masks Accepted To check Checked urchin 4 0 4 0 Dataset →") in words
+            "You 4 to check Pre-check Gemma 4 26B Clean up ~1 s Review on phone") in words
+    assert ("this Mac Review here instead Class Masks Accepted To check Checked urchin 4 0 4 0 Dataset →") in words
     client.post("/p/p/annotate/cleanup/run", data={})
     assert wait_for(lambda: all(cleanup.read(folder, f) for f in files(folder)), 30)
     assert wait_for(lambda: "complete" in client.get("/p/p/annotate/cleanup").text, 30)
     words = text_of(client.get("/p/p/annotate/cleanup").text)
     assert ("Masks 4 from SAM Rules −2 removed Pre-check 0 accepted You 2 to check complete Pre-check Gemma 4 26B "
-            "Clean up ~1 s Review here instead Class Masks Accepted To check Checked urchin 4 0 2 0 "
+            "Clean up ~1 s Review on phone") in words
+    assert ("this Mac Review here instead Class Masks Accepted To check Checked urchin 4 0 2 0 "
             "Rules · 2 removed Rule Removed Tiny or edge-clipped masks 2 Dataset →") in words
     conn = sqlite3.connect(folder / "state.sqlite")
     conn.row_factory = sqlite3.Row
@@ -184,3 +186,71 @@ def test_while_pre_check_runs_its_tick_shows_and_time_left(cu, monkeypatch):
     assert 'id="an-pre" checked disabled' in page
     assert re.search(r"\d of 2 · ~\d+ s", text_of(page))
     assert wait_for(lambda: "complete" in client.get("/p/p/annotate/cleanup").text, 30)
+
+
+def test_the_phone_block_and_the_phone_review(cu):
+    from fastapi.testclient import TestClient
+    client, folder = cu
+    page = client.get("/p/p/annotate/cleanup").text
+    tok = phone.token(folder)
+    assert len(tok) >= 12 and f":{phone_server.PORT}/m/{tok}" in page and "<svg" in page
+    words = text_of(page)
+    assert re.search(r"Review on phone http://[\d.]+:8941/m/\S+ Review Copy link 4 of 4 left to check same Wi-Fi as "
+                     r"this Mac Review here instead Class", words)
+    data_dir = folder.parent.parent
+    m = TestClient(phone_server.make_app(data_dir))
+    assert m.get("/m/wrong-token-000").status_code == 404
+    assert m.get("/p/p/annotate/cleanup").status_code == 404          # the phone server serves nothing else
+    first = text_of(m.get(f"/m/{tok}").text)
+    assert first.startswith("p 0 / 4 urchin? SAM 0.") and "Can't tell Several merged Not an animal Other class" in first
+    q = phone.queue(folder, None or __import__("app.db", fromlist=["db"]).connect(folder / "state.sqlite"), files(folder))
+    assert len(q) == 4
+    r = m.get(f"/m/{tok}/crop/{q[0]['file']}/{q[0]['mask']}.jpg?c=%23e0218a")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+    m.post(f"/m/{tok}/answer", data={"file": q[0]["file"], "mask": q[0]["mask"], "what": "yes"})
+    m.post(f"/m/{tok}/answer", data={"file": q[1]["file"], "mask": q[1]["mask"], "what": "not"})
+    assert text_of(m.get(f"/m/{tok}").text).startswith("p 2 / 4")
+    conn = sqlite3.connect(folder / "state.sqlite")
+    conn.row_factory = sqlite3.Row
+    assert state.mask_rows(conn, q[0]["file"])[q[0]["mask"]]["deleted"] == 0
+    assert state.mask_rows(conn, q[1]["file"])[q[1]["mask"]]["deleted"] == 1
+    conn.close()
+    m.post(f"/m/{tok}/undo")
+    assert text_of(m.get(f"/m/{tok}").text).startswith("p 1 / 4")
+    words = text_of(client.get("/p/p/annotate/cleanup").text)
+    assert "You 3 to check" in words and "urchin 4 0 3 1" in words
+
+
+def test_new_link_and_phone_undo_only_its_own_answer(cu):
+    from fastapi.testclient import TestClient
+    client, folder = cu
+    client.get("/p/p/annotate/cleanup")
+    old = phone.token(folder)
+    client.post("/p/p/annotate/cleanup/run", data={})      # each clean-up gives a new link
+    tok = phone.token(folder)
+    assert tok != old and tok in client.get("/p/p/annotate/cleanup").text and "New link" not in client.get("/p/p/annotate/cleanup").text
+    assert wait_for(lambda: "complete" in client.get("/p/p/annotate/cleanup").text, 30)
+    m = TestClient(phone_server.make_app(folder.parent.parent))
+    assert m.get(f"/m/{old}").status_code == 404
+    conn = sqlite3.connect(folder / "state.sqlite")
+    conn.row_factory = sqlite3.Row
+    q = phone.queue(folder, conn, files(folder))
+    m.post(f"/m/{tok}/answer", data={"file": q[0]["file"], "mask": q[0]["mask"], "what": "yes"})
+    other = [x for x in q if x["file"] == q[0]["file"] and x["mask"] != q[0]["mask"]]
+    if other:                                          # the laptop acts on the same still after the phone
+        state.delete(conn, folder, other[0]["file"], [other[0]["mask"]])
+        assert phone.undo(conn, folder) is False       # the phone's Undo leaves the laptop's action alone
+    conn.close()
+
+
+def test_a_missing_still_file_is_not_a_500(cu):
+    client, folder = cu
+    from app.stages import extract
+    for f in files(folder):
+        extract.find_file(folder, f).unlink()
+    assert client.get("/p/p/annotate/label").status_code == 200
+
+
+def test_listen_addresses_are_home_and_tailscale_only():
+    for a in phone.listen_addresses():
+        assert a != "0.0.0.0"

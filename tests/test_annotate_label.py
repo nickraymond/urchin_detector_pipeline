@@ -177,3 +177,11 @@ def test_media_added_before_annotate_is_listed(tmp_path):
     assert "p0.jpg · photos 1 of 2" in text_of(client.get("/p/old/annotate/label").text)
     client.get("/p/old/annotate/media")
     assert len(json.loads((folder / "annotate" / "sources.json").read_text())["entries"]) == 2   # adopted once
+
+
+def test_the_running_line_comes_from_status_not_a_reload(lab):
+    client, folder = lab
+    assert client.get("/p/p/annotate/label/status").json() == {}
+    page = client.get("/p/p/annotate/label").text
+    assert 'style="aspect-ratio: 320 / 240"' in page and 'id="an-bar" hidden' in page
+    assert "location.reload(), 4000" not in client.get("/static/annotate_label.js").text

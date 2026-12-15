@@ -72,3 +72,26 @@ def groups(folder: Path, conn: sqlite3.Connection, every_s: float) -> list[dict]
         out.append({"id": e["id"], "k": "cloud" if e["kind"] == "nereus" else "local", "cells": cells,
                     "stills": stills, "kept": kept, "left_out": len(stills) - kept})
     return out
+
+
+def label_stills(folder: Path, conn: sqlite3.Connection, every_s: float) -> list[dict]:
+    """The kept stills in Review's order, each with "file · source" as the mockup writes it ("37702.jpg ·
+    BMCAM_000"): a Nereus camera, a video's name, or a folder's name (Label, Clean up and the phone review)."""
+    from app.stages import label
+    out, seen = [], set()
+    entries = {e["id"]: e for e in sources.read(folder)}
+    for g in groups(folder, conn, every_s):
+        e = entries.get(g["id"], {})
+        src = (e.get("camera_name") if e.get("kind") == "nereus" else None)
+        for st in g["stills"]:
+            if st["out"] or st["file"] in seen:
+                continue
+            seen.add(st["file"])
+            # UI review PR 321: the still's human name as Review shows it (a Nereus capture time, "GX010442 ·
+            # 0:04", a photo's name), never a media id; then its camera or folder
+            where = src or ("" if e.get("kind") == "video" else e.get("name", "").rstrip("/"))
+            out.append({"file": st["file"], "name": st["caption"] + (f" · {where}" if where else "")})
+    for f in label.frames_to_label(conn):      # kept stills outside every entry
+        if f not in seen:
+            out.append({"file": f, "name": f})
+    return out

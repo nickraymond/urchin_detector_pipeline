@@ -16,7 +16,17 @@
 </div>
 </form>
 <div class="an-cu-body">
-<div class="an-cu-phone"><a href="{{ review_href }}" class="here">Review here instead</a></div>
+<div class="an-cu-phone">
+{% if not phone.problem %}<div class="qr" role="img" aria-label="QR code for the phone review link">{{ phone.qr | safe }}</div>{% endif %}
+<div class="side">
+<div class="lbl">Review on phone</div>
+{% if phone.problem %}<span class="est">{{ phone.problem }}</span>{% else %}
+<a href="{{ phone.link }}" class="mono link" id="an-link">{{ phone.link }}</a>
+<div class="btns"><a class="button primary" href="{{ phone.link }}">Review</a><button type="button" id="an-copy">Copy link</button></div>
+<span class="est">{{ "{:,}".format(s.to_check) }} of {{ "{:,}".format(s.masks) }} left to check<br>same Wi-Fi as this Mac</span>{% endif %}
+<a href="{{ review_href }}" class="here">Review here instead</a>
+</div>
+</div>
 <div class="an-cu-right">
 <table class="t">
 <thead><tr><th scope="col" style="width: 34%">Class</th><th scope="col" class="r" style="width: 16%">Masks</th><th scope="col" class="r" style="width: 18%">Accepted</th><th scope="col" class="r" style="width: 16%">To check</th><th scope="col" class="r" style="width: 16%">Checked</th></tr></thead>
@@ -33,6 +43,11 @@
 (function () {
   var pre = document.getElementById("an-pre"), est = document.getElementById("an-cu-est");
   var running = {{ running | tojson }};
+  var copy = document.getElementById("an-copy");
+  if (copy) copy.addEventListener("click", function () {
+    var link = document.getElementById("an-link").textContent;
+    if (navigator.clipboard) navigator.clipboard.writeText(link).then(function () { copy.textContent = "Copied"; });
+  });
   if (!running) pre.addEventListener("change", function () { est.textContent = pre.checked ? est.dataset.pre : est.dataset.rules; });
   if (running) setTimeout(function () { location.reload(); }, 4000);
 })();
