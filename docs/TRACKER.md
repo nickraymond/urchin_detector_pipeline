@@ -1233,11 +1233,13 @@ stand-in for the dashboard's data API, then against its staging.
       area classes go out with the auto-labels; imported media show camera and capture time on Media Ingest and
       Videos + OWL; Import and Publish are linked on the Overview; a job that cannot pause shows no Pause button.
       (PR 311 merged as `d469221` after QC PASS on `77090ac`; the real phone clip was looked at on the Mac, bite 2g)
-- [~] bite 5a (in PR): what staging's rows really look like (2026-12-15; D178): a row with no SHA-256 is kept on
+- [x] bite 5a: what staging's rows really look like (2026-12-15; D178): a row with no SHA-256 is kept on
       its size and first bytes and marked not verified; an `application/octet-stream` row is typed by its first
       bytes; a phone's HEIC photo gets a JPEG beside it (macOS `sips`, `app/stages/heic.py`) and the project works
       on that; a file of a kind the app does not take is listed as skipped with the reason, not as failed. Tested
-      with a stand-in for `sips` only: a real HEIC photo on the Mac is still owed
+      with a stand-in for `sips` in the suite; real HEIC photos checked on the Mac, 2026-12-14: same pixel size, 0.13
+      to 0.18 s each; `sips` keeps a turned photo's EXIF orientation tag, so the record holds the upright size (5b)
+      (PR 312 merged as `461bc0e` after QC PASS on `95d19c6`)
 - [ ] bite 5: connect to the dashboard's staging (read calls answer since 2026-12-14; nothing written yet); real
       SF Bay stills
 - [ ] bite 6: Reef Check: import a held-back video's web copy (Nick uploads it with the dashboard's upload tool
