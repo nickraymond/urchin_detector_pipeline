@@ -62,7 +62,7 @@ def test_the_page_shows_what_the_mockup_shows(lab):
     assert ("05 Dataset not made Class set Reef Check simplified Reef Check v10 Save as set "
             "ID Name Kind Prompts Add Min score Found 1 purple urchin object urchin × + – ×") in words
     assert re.search(r"10 black urchin object urchin × \+ – × \+ Add Image All 3 Segment with SAM Label image ~15 s "
-                     r"s0\.jpg · transect 1 of 3 ‹ › Source Name Device / diver Kept LOCAL transect/ – 3 s0\.jpg s1\.jpg s2\.jpg Clean up →$", words)
+                     r"s0\.jpg · transect 1 of 3 › Source Name Device / diver Kept LOCAL transect/ – 3 s0\.jpg s1\.jpg s2\.jpg Clean up →$", words)
     assert 'aria-label="Min score" value="0.30"' in client.get("/p/p/annotate/label").text
 
 
@@ -185,3 +185,16 @@ def test_the_running_line_comes_from_status_not_a_reload(lab):
     page = client.get("/p/p/annotate/label").text
     assert 'style="aspect-ratio: 320 / 240"' in page and 'id="an-bar" hidden' in page
     assert "location.reload(), 4000" not in client.get("/static/annotate_label.js").text
+
+
+def test_one_time_left_for_label_header_and_line():
+    """Nick, 2026-12-16: the header and Label's line showed different times; both now show owl_stills.chain_left."""
+    from app.annotate import owl_stills
+    owl = {"id": 1, "kind": "owl_stills", "project": "/p", "state": "running", "done": 10, "total": 80, "eta_s": 35}
+    sam = {"id": 2, "kind": "sam", "project": "/p", "state": "queued", "params": {"files": ["f"] * 80}}
+    other = {"id": 3, "kind": "sam", "project": "/q", "state": "queued", "params": {"files": ["f"] * 50}}
+    assert owl_stills.chain_left([owl, sam, other], owl) == 35 + 80 * owl_stills.SAM_S
+    run = {**sam, "state": "running", "done": 7, "total": 80, "eta_s": 2190}
+    assert owl_stills.chain_left([run], run) == 2190
+    assert owl_stills.chain_left([{**run, "eta_s": None}], {**run, "eta_s": None}) == 73 * owl_stills.SAM_S
+    assert owl_stills.chain_left([], {"kind": "train"}) is None

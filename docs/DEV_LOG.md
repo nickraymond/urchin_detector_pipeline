@@ -17,6 +17,10 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-16 — Sprint AN — Nick's ship-project fixes (D190)
+
+One time left for header and Label (owl_stills.chain_left); square icon job buttons; Label ‹ › on the picture with no reload (checked in headless Chromium: URL, caption, tile and run-form index follow, window state and scroll kept, no console errors); pink edges on labeled tiles. Tests: label 11, live 3 pass; test_extract_jobs::test_one_job_at_a_time_across_stages fails here on the container's ffmpeg (clips), as test_clips does.
+
 ## 2026-12-15 — Sprint AN — bite 5 Dataset (D189)
 
 New app/annotate/dataset.py + dataset_worker.py (job `dataset`: accept, export, freeze with `dataset_id`), page annotate_dataset.html; versions.plan/freeze take `dataset_id`; the placeholder annotate_step.html is gone. Seen in the demo: after Clean up and phone answers, Create dataset made s-001 (31 stills, 51 urchins) in ~1 s; the next ID reads s-002 and the strip's step 5 line reads s-001. Tests: tests/test_annotate_dataset.py (2) + annotate/datasets/skeleton/live 78 pass.

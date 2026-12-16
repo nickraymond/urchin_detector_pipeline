@@ -6,7 +6,7 @@
   <span class="jb-what">{{ j.what }}</span>{% if j.project_name %} <span class="jb-project">{{ j.project_name }}</span>{% endif %}
   {% if j.state == "queued" %}<span class="jb-state">queued · starting</span>
   {% else %}{% if j.total %}<progress max="100" value="{{ j.percent }}"></progress> {{ j.done }} / {{ j.total }}{% endif %}
-  {% if j.state == "pausing" %} · pausing{% elif j.eta_s %} · ~{{ minutes(j.eta_s) }}{% endif %}{% endif %}
+  {% if j.state == "pausing" %} · pausing{% elif j.left_text %} · {{ j.left_text }}{% elif j.eta_s %} · ~{{ minutes(j.eta_s) }}{% endif %}{% endif %}
   {% if bar.just %}<span class="jb-queued">{{ bar.just.what }} queued · {{ ord(bar.just.place) }} in line</span>
   {% elif bar.queued %}<span class="jb-queued">+{{ bar.queued }} queued</span>{% endif %}
 </a>{% elif bar.paused %}{% set p = bar.paused %}<span class="job-bar" data-state="{{ p.state }}">

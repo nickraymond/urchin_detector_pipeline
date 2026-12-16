@@ -127,12 +127,53 @@
   sam.addEventListener("change", show);
   show();
 
-  // ‹ › keys walk the stills, as the buttons do
+  // Walking the stills (Nick, 2026-12-16): ‹ › on the picture's sides, the arrow keys and the tiles change only the
+  // picture, its caption and the Found column; the page does not reload or jump. The URL follows (?i=k).
+  let busy = false;
+  async function goTo(url) {
+    if (busy) return;
+    busy = true;
+    try {
+      const res = await fetch(url, {cache: "no-store"});
+      if (!res.ok) { location.href = url; return; }
+      const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+      const swap = (sel) => { const a = document.querySelector(sel), b = doc.querySelector(sel); if (a && b) a.replaceWith(b); };
+      swap("#an-cap");
+      const pic = document.getElementById("an-pic"), npic = doc.getElementById("an-pic");
+      if (pic && npic) {
+        pic.querySelectorAll(".an-side").forEach(a => a.remove());
+        npic.querySelectorAll(".an-side").forEach(a => pic.insertBefore(document.importNode(a, true), pic.firstChild));
+        const z = document.getElementById("an-zoom"), nz = doc.getElementById("an-zoom");
+        z.setAttribute("style", nz.getAttribute("style") || "");
+        z.innerHTML = nz.innerHTML;
+        if (window.anZoomReset) window.anZoomReset();
+      }
+      document.querySelectorAll("#an-classes tr[data-id]").forEach(tr => {
+        const n = doc.querySelector('#an-classes tr[data-id="' + tr.dataset.id + '"]');
+        if (n) tr.cells[7].textContent = n.cells[7].textContent;
+      });
+      const ni = doc.querySelector('#an-run input[name="i"]'), i = document.querySelector('#an-run input[name="i"]');
+      if (ni && i) i.value = ni.value;
+      const k = ni ? ni.value : "";
+      document.querySelectorAll(".an-lb-folds .an-tile").forEach(t => t.classList.toggle("on", t.dataset.k === k));
+      const on = document.querySelector('.an-lb-folds .an-tile[data-k="' + k + '"]');
+      if (on) on.closest("details").open = true;
+      history.replaceState(null, "", url);
+      show();
+    } finally { busy = false; }
+  }
+  document.addEventListener("click", e => {
+    const a = e.target.closest("#an-pic .an-side, .an-lb-folds a.an-tile");
+    if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    goTo(a.href);
+  });
+  document.addEventListener("pointerdown", e => { if (e.target.closest(".an-side")) e.stopPropagation(); }, true);
   document.addEventListener("keydown", k => {
     if (k.target.closest("input, select, textarea")) return;
     const to = k.key === "ArrowLeft" ? "an-prev" : k.key === "ArrowRight" ? "an-next" : "";
     const a = to && document.getElementById(to);
-    if (a) location.href = a.href;
+    if (a) { k.preventDefault(); goTo(a.href); }
   });
   // Running (Nick, 2026-12-15): the button says so at once, and the line and bar under it follow the job every 2 s
   // without reloading the page (the old 4 s reload made the picture flicker); one reload when it ends
@@ -182,7 +223,8 @@
     pic.addEventListener("pointerdown", e => { if (s > 1) { drag = [e.clientX - x, e.clientY - y]; pic.setPointerCapture(e.pointerId); } });
     pic.addEventListener("pointermove", e => { if (drag) { x = e.clientX - drag[0]; y = e.clientY - drag[1]; apply(); } });
     pic.addEventListener("pointerup", () => { drag = null; });
-    pic.addEventListener("dblclick", () => { s = 1; x = y = 0; apply(); });
+    pic.addEventListener("dblclick", e => { if (!e.target.closest(".an-side")) { s = 1; x = y = 0; apply(); } });
+    window.anZoomReset = () => { s = 1; x = y = 0; drag = null; apply(); };
     document.addEventListener("keydown", k => {
       if (k.target.closest("input, select, textarea")) return;
       const c = [pic.clientWidth / 2, pic.clientHeight / 2];

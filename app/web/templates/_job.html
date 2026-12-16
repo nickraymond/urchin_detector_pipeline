@@ -1,12 +1,21 @@
 {# S4 bite 6b: one way to show a job on every page (Labeling, Extract, Jobs, dashboard, project page).
    The same macros render the page and the /live/... fragments that live.js swaps in place. #}
 
+{# Nick, 2026-12-16: small square icon buttons, side by side (the word stays for screen readers and the tooltip). #}
+
+{% macro icon_button(icon, word, tip, extra="") -%}
+{% set ICON = {
+  "pause": '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="3" width="3" height="10"/><rect x="9" y="3" width="3" height="10"/></svg>',
+  "play": '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3l8 5-8 5z"/></svg>',
+  "cancel": '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="2" fill="none"/></svg>'} %}
+<button class="icon{{ ' ' ~ extra if extra }}" title="{{ tip }}" aria-label="{{ word }}">{{ ICON[icon] | safe }}<span class="vh">{{ word }}</span></button>
+{%- endmacro %}
 {% macro job_buttons(j, back) -%}
 <span class="job-actions">
-  {%- if j.state in ("queued", "running") and j.pausable is not false %}<form method="post" action="/jobs/{{ j.id }}/pause" class="inline"><input type="hidden" name="back" value="{{ back }}"><button class="small">Pause</button></form>{% endif %}
-  {%- if j.state in ("paused", "interrupted") %}<form method="post" action="/jobs/{{ j.id }}/resume" class="inline"><input type="hidden" name="back" value="{{ back }}"><button class="small primary">Resume</button></form>{% endif %}
-  {%- if j.state == "scheduled" %}<form method="post" action="/jobs/{{ j.id }}/start-now" class="inline"><input type="hidden" name="back" value="{{ back }}"><button class="small">Start now</button></form>{% endif %}
-  {%- if j.state not in ("done", "cancelled", "error", "missed") %}<form method="post" action="/jobs/{{ j.id }}/cancel" class="inline job-cancel" data-confirm="Cancel job {{ j.id }} ({{ j.what }})? It stops at once and cannot be resumed; finished items are kept."><input type="hidden" name="back" value="{{ back }}"><button class="small" title="Stops at once; the item in progress is dropped, finished items are kept">Cancel</button></form>{% endif %}
+  {%- if j.state in ("queued", "running") and j.pausable is not false %}<form method="post" action="/jobs/{{ j.id }}/pause" class="inline"><input type="hidden" name="back" value="{{ back }}">{{ icon_button("pause", "Pause", "Pause after the item in progress") }}</form>{% endif %}
+  {%- if j.state in ("paused", "interrupted") %}<form method="post" action="/jobs/{{ j.id }}/resume" class="inline"><input type="hidden" name="back" value="{{ back }}">{{ icon_button("play", "Resume", "Resume", "primary") }}</form>{% endif %}
+  {%- if j.state == "scheduled" %}<form method="post" action="/jobs/{{ j.id }}/start-now" class="inline"><input type="hidden" name="back" value="{{ back }}">{{ icon_button("play", "Start now", "Start now") }}</form>{% endif %}
+  {%- if j.state not in ("done", "cancelled", "error", "missed") %}<form method="post" action="/jobs/{{ j.id }}/cancel" class="inline job-cancel" data-confirm="Cancel job {{ j.id }} ({{ j.what }})? It stops at once and cannot be resumed; finished items are kept."><input type="hidden" name="back" value="{{ back }}">{{ icon_button("cancel", "Cancel", "Cancel: stops at once; the item in progress is dropped, finished items are kept") }}</form>{% endif %}
 </span>
 {%- endmacro %}
 

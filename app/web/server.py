@@ -32,6 +32,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import config, db, project, sidecars
+from app.annotate import owl_stills
 from app.train import job as train_job
 from app.web import annotate_pages, datasets_pages, models_pages, train_pages
 from app.jobctl import JobControl, JobError
@@ -306,7 +307,11 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         newest = max(running + queued, key=lambda j: j["id"], default=None)
         # mock v5: the job just pressed answers at once with its place in line, behind the running one
         just = ({"what": newest["what"], "place": queued.index(newest) + 1} if running and newest in queued else None)
-        return {"now": (running or queued or [None])[0], "running": len(running),
+        now = (running or queued or [None])[0]
+        if now:     # Label's OWL + SAM: the whole pair's time left, as Label's line shows it (Nick, 2026-12-16)
+            left = owl_stills.chain_left(jobs, now)
+            now = {**now, "left_text": owl_stills.time_text(max(1.0, left)) if left is not None else ""}
+        return {"now": now, "running": len(running),
                 "queued": len(queued) - (0 if running else 1 if queued else 0),
                 "just": just, "paused": paused[0] if paused and not (running or queued) else None}
 

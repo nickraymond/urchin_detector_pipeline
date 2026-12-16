@@ -131,6 +131,31 @@ def seconds(n: int, sam: bool) -> float:
     return n * (OWL_S + (SAM_S if sam else 0))
 
 
+CHAIN = ("owl_stills", "sam")
+
+
+def chain_left(jobs: list[dict], job: dict) -> float | None:
+    """Seconds left for Label's OWL + SAM pair that `job` belongs to: this job's own measured time left (else the
+    estimate) plus the jobs queued after it in the same project. The header's job bar and Label's line both show
+    this one number (Nick, 2026-12-16: "they should be the same thing ... the total time for the compute")."""
+    if not job or job.get("kind") not in CHAIN:
+        return None
+    per = {"owl_stills": OWL_S, "sam": SAM_S}
+    done, total = job.get("done") or 0, job.get("total") or len((job.get("params") or {}).get("files") or [])
+    left_n = max(0, total - done)
+    if job.get("state") in ("running", "pausing") and job.get("eta_s") and left_n:
+        left = float(job["eta_s"])
+        per[job["kind"]] = left / left_n            # the measured rate, for a later job of the same kind too
+    else:
+        left = per[job["kind"]] * left_n
+    for j in jobs:
+        if (j is not job and j.get("project") == job.get("project") and j.get("kind") in CHAIN
+                and j.get("state") == "queued" and (j.get("id") or 0) > (job.get("id") or 0)):
+            n = len((j.get("params") or {}).get("files") or []) or (j.get("total") or 0)
+            left += per[j["kind"]] * n
+    return left
+
+
 def time_text(s: float) -> str:
     """"~1 s", "~15 s", "~2 min", "~3 h"."""
     if s < 60:
