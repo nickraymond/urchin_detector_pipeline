@@ -6,8 +6,12 @@ answers only /m/<token>/... and only for a project whose token matches. Answers 
 review action, so Undo on the label review page also takes them back:
 
 - Yes: the mask is right (state.keep, marked reviewed).
-- No, Not an animal, Can't tell, Several merged: the mask leaves the labels (state.delete, as X). The gold-set meanings
-  (Nick, 2026-12-12): not an animal = not in the class list; can't tell = unidentifiable; several merged = a cluster.
+- No, Can't tell, Several merged: the mask leaves the labels (state.delete, as X). The gold-set meanings
+  (Nick, 2026-12-12): can't tell = unidentifiable; several merged = a cluster.
+- Partly covered (Nick, 2026-12-16, in place of "Not an animal": ships are no animals, and No already covers a wrong
+  find): the object is right but the mask covers only part of it. The mask is kept (reviewed) and the still is listed to
+  fix (`to_fix`): Clean up's Fix opens those stills in the label review, where a box drawn round the object gives SAM a
+  new mask; deleting the partial one takes the still off the list. Dataset leaves a still to fix out.
 - Other class: the mask gets the class picked (state.set_class).
 
 Each answer is also written to <project>/phone/answers.jsonl ({file, mask, answer, class_id?, at}); Undo writes
@@ -28,9 +32,9 @@ from app.annotate import cleanup
 from app.sam import classes, results
 
 DIR = "phone"
-ANSWERS = {"yes": "Yes", "no": "No", "cant": "Can't tell", "merged": "Several merged", "not": "Not an animal",
+ANSWERS = {"yes": "Yes", "no": "No", "cant": "Can't tell", "merged": "Several merged", "partial": "Partly covered",
            "other": "Other class"}
-DELETES = ("no", "cant", "merged", "not")
+DELETES = ("no", "cant", "merged")
 
 
 def token(folder: Path) -> str:
@@ -125,6 +129,30 @@ def answered(folder: Path) -> int:
     return max(0, n)
 
 
+def to_fix(folder: Path, conn) -> dict[str, list[int]]:
+    """{still: [mask ids]} answered Partly covered (not undone) whose mask is still in the labels, in answer order."""
+    from app.review import state
+    open_: list[dict] = []
+    for line in _lines(folder):
+        if line.get("undo"):
+            if open_:
+                open_.pop()
+        else:
+            open_.append(line)
+    out: dict[str, list[int]] = {}
+    rows: dict[str, dict] = {}
+    for a in open_:
+        if a.get("answer") != "partial":
+            continue
+        f = a["file"]
+        if f not in rows:
+            rows[f] = state.mask_rows(conn, f)
+        r = rows[f].get(a["mask"])
+        if r is not None and not r["deleted"] and a["mask"] not in out.get(f, []):
+            out.setdefault(f, []).append(a["mask"])
+    return out
+
+
 def _lines(folder: Path) -> list[dict]:
     try:
         return [json.loads(x) for x in (Path(folder) / DIR / "answers.jsonl").read_text().splitlines() if x.strip()]
@@ -145,7 +173,7 @@ def answer(conn, folder: Path, file: str, mask_id: int, what: str, class_id: int
         raise state.ReviewError("Unknown answer.")
     if mask_id in state.mask_rows(conn, file):
         return                              # answered already (a second tap, or the laptop got there first)
-    if what == "yes":
+    if what in ("yes", "partial"):
         state.keep(conn, folder, file, [mask_id])
     elif what == "other":
         cls = classes.read(folder)["data"]

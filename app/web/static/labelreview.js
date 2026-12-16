@@ -379,4 +379,6 @@
     act({action: "tag_all", class_id: Number(e.currentTarget.dataset.type)});
   });
   $("rv-reopen").addEventListener("click", e => { e.currentTarget.blur(); act({action: "reopen"}); });
+  // Clean up's Fix (Nick, 2026-12-16): the page lists only the stills to fix; open the first one at once
+  if (new URLSearchParams(location.search).get("fix") && frames.length) open(0);
 })();

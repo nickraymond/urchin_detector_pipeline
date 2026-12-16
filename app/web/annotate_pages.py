@@ -568,7 +568,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                 "est": {"rules": owl_stills.time_text(cleanup.seconds(s["masks"], n_judge, False)),
                         "pre": owl_stills.time_text(cleanup.seconds(s["masks"], n_judge, True))},
                 "can_run": bool(s["stills"]) and not job and not label_job(cfg, info),
-                "review_href": f"/p/{name}/labels",
+                "review_href": f"/p/{name}/labels", "fix": len(phone.to_fix(info["folder"], conn)),
                 "next": {"title": "Dataset", "href": url(name, "dataset")}})
         return with_project(request, name, work)
 

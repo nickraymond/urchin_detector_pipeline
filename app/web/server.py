@@ -32,7 +32,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import config, db, project, sidecars
-from app.annotate import owl_stills
+from app.annotate import owl_stills, phone
 from app.train import job as train_job
 from app.web import annotate_pages, datasets_pages, models_pages, train_pages
 from app.jobctl import JobControl, JobError
@@ -1821,7 +1821,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
 
     @app.get("/p/{name}/labels", response_class=HTMLResponse)
     def labels_page(request: Request, name: str, error: str = "", sort: str = "", show: str = "",
-                    has_: list[str] = Query([], alias="has")):
+                    has_: list[str] = Query([], alias="has"), fix: str = ""):
         # the review grid's one Class select (review module): "" = all classes
         has = [int(h) for h in has_ if h.strip().lstrip("-").isdigit()]
 
@@ -1852,6 +1852,9 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                     frames = review_labels.filter_order(info["folder"], conn, cl, [], "")
                 except review_state.ReviewError:
                     pass
+            if fix:   # Clean up's Fix (Nick, 2026-12-16): only the stills answered Partly covered, the first one opened
+                fixing = phone.to_fix(info["folder"], conn)
+                frames = [f for f in frames if f["file"] in fixing]
             return templates.TemplateResponse(request, "review_labels.html", {
                 "skipped": sam_results.sources(info["folder"])["skip"],   # QE nit on 245: classes SAM did not mask
                 "cfg": cfg, "info": info, "frames": frames, "class_list": cl or [],
@@ -1868,7 +1871,8 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                 "score_min": float(((classes.read(info["folder"])["data"] or {}).get("settings") or {})
                                    .get("confidence", 0.4)),
                 "totals": review_labels.totals(info["folder"], conn, cl) if cl else [],
-                "colours": {c["id"]: classes.colour(c["id"], [c]) for c in cl or []}})
+                "colours": {c["id"]: classes.colour(c["id"], [c]) for c in cl or []},
+                "fix": bool(fix)})
         return with_project(request, name, work)
 
     @app.post("/p/{name}/labels/add-type")

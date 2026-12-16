@@ -35,8 +35,14 @@ def included(folder: Path, conn, files: list[str], class_list: list[dict]) -> li
     from app.review import state
     # QC PR 326: the export takes every accepted kept still, so those count too (the page's total = the manifest's)
     done = {r["file"] for r in writers.accepted_frames(conn)}
+    from app.annotate import phone
+    # Partly covered on the phone: out until its box is redrawn (a still a person accepted since stays in, as the
+    # export takes it)
+    fix = set(phone.to_fix(folder, conn)) - done
     out = []
     for f in list(files) + sorted(done - set(files)):
+        if f in fix:
+            continue
         if f in done:
             out.append(f)
             continue
