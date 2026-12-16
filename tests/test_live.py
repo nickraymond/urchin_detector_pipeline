@@ -59,7 +59,7 @@ def test_a_paused_job_stands_out_with_resume(tmp_path, monkeypatch):
         text = client.get(page).text
         assert f"<b>Job {jid}</b> (SAM labeling," in text, page
         assert f"is <b>paused</b> at frame {done} of 8" in text, page
-        assert f'action="/jobs/{jid}/resume"' in text and 'class="small primary">Resume' in text
+        assert f'action="/jobs/{jid}/resume"' in text and 'class="icon primary" title="Resume" aria-label="Resume"' in text
     assert f"<b>Job {jid}</b>" not in client.get("/live/banner?project=other").text
 
 

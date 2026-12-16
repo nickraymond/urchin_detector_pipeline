@@ -327,17 +327,20 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         """Label's stills in Review's folds (Nick, 2026-12-15: same split by source and device as Review), kept
         stills only, each tile with its place k in Label's order; the fold holding the still on show is open."""
         at = {s["file"]: k for k, s in enumerate(stills)}
+        # Nick, 2026-12-16: a thin pink edge on a still SAM has labeled, a thick one on the still on show
+        done = {f for f, _ in label.labeled_frames(info["folder"], list(at))}
         out, used = [], set()
         for g in review_view.groups(info["folder"], conn, every_s(info)):
             tiles = []
             for st in g["stills"]:
                 if not st["out"] and st["file"] in at and st["file"] not in used:
                     used.add(st["file"])
-                    tiles.append({"k": at[st["file"]], "file": st["file"], "caption": st["caption"]})
+                    tiles.append({"k": at[st["file"]], "file": st["file"], "caption": st["caption"],
+                                  "done": st["file"] in done})
             if tiles:
                 out.append({"k": g["k"], "cells": g["cells"], "tiles": tiles,
                             "open": any(t["k"] == i for t in tiles)})
-        rest = [{"k": k, "file": s["file"], "caption": s["file"]} for k, s in enumerate(stills) if s["file"] not in used]
+        rest = [{"k": k, "file": s["file"], "caption": s["file"], "done": s["file"] in done} for k, s in enumerate(stills) if s["file"] not in used]
         if rest:   # kept stills outside every entry
             out.append({"k": "local", "cells": {"src": "LOCAL", "name": "–", "who": "–", "kept": str(len(rest))},
                         "tiles": rest, "open": any(t["k"] == i for t in rest)})
@@ -366,29 +369,24 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
     def label_progress(cfg, info) -> dict | None:
         """What Label's OWL / SAM pair is doing, for the line under the button and its bar (Nick, 2026-12-15: "no
         visual feedback that anything was running or the time estimate"): {"text", "pct"} or None.
-        "OWL 3 of 46 · ~2 min" (the time covers SAM after it), "SAM 12 of 46 · ~3 min", or while it waits its turn
-        "Waiting for <the job ahead> · ~4 min" / "Starting · ~4 min"."""
+        Running: "7 / 80 · ~46 min", word for word what the header's job bar shows (owl_stills.chain_left: the time
+        covers SAM after OWL); waiting its turn: "Waiting for <the job ahead> · ~4 min" / "Starting · ~4 min"."""
         mine = [j for j in jobs_of(cfg, info) if j["kind"] in ("owl_stills", "sam")
                 and j["state"] in (*ACTIVE, "paused")]
         if not mine:
             return None
-        n = {j["kind"]: len((j.get("params") or {}).get("files") or []) or (j.get("total") or 0) for j in mine}
         cur = next((j for j in mine if j["state"] in ("running", "pausing")), None) or mine[0]
-        done, total = cur.get("done") or 0, cur.get("total") or n.get(cur["kind"], 0)
-        left = (owl_stills.OWL_S * (n.get("owl_stills", 0) - (done if cur["kind"] == "owl_stills" else 0))
-                + owl_stills.SAM_S * (n.get("sam", 0) - (done if cur["kind"] == "sam" else 0)))
-        if cur["state"] in ("running", "pausing") and cur.get("eta_s"):
-            left = cur["eta_s"] + (owl_stills.SAM_S * n.get("sam", 0) if cur["kind"] == "owl_stills" else 0)
-        when = owl_stills.time_text(max(1.0, left))
+        done, total = cur.get("done") or 0, cur.get("total") or len((cur.get("params") or {}).get("files") or [])
+        when = owl_stills.time_text(max(1.0, owl_stills.chain_left(jobctl(cfg).list(), cur) or 0))
         if cur["state"] == "queued":
             ahead = next((j for j in jobctl(cfg).list() if j["state"] in ("running", "pausing")
                           and j.get("id") != cur.get("id")), None)
             text = (f"Waiting for {job_view(ahead)['what']} · {when}" if ahead else f"Starting · {when}")
             return {"text": text, "pct": 0}
         if cur["state"] == "paused":
-            return {"text": f"Paused · {done} of {total}", "pct": round(100 * done / total) if total else 0}
-        phase = "OWL" if cur["kind"] == "owl_stills" else "SAM"
-        return {"text": f"{phase} {done} of {total} · {when}", "pct": round(100 * done / total) if total else 0}
+            return {"text": f"{done} / {total} · paused", "pct": round(100 * done / total) if total else 0}
+        # the same words as the header's job bar: "7 / 80 · ~46 min"
+        return {"text": f"{done} / {total} · {when}", "pct": round(100 * done / total) if total else 0}
 
     @app.get("/p/{name}/annotate/label/status")
     def annotate_label_status(request: Request, name: str):

@@ -599,13 +599,13 @@ header .crumb { color: var(--mut); font-size: 14px; margin-left: 2px; }
 .an-lb-pic .bx.on { opacity: 1; }
 .an-lb-pic .bx span { position: absolute; left: -2px; top: -20px; color: #fff; font: 11px var(--mono); padding: 1px 5px; white-space: nowrap; display: none; }
 .an-lb-pic .bx.on span { display: block; }
-.an-lb-nav { display: flex; align-items: center; gap: 6px; }
-.an .an-lb-nav > button, .an-lb-nav > a.button { padding: 4px 10px; font: 600 14px var(--sans); border: 1px solid #bdbdc3; background: #fff; color: var(--ink); text-decoration: none; }
 .an-lb-folds { margin-top: 18px; }
 .an-lb-folds .an-row { grid-template-columns: 22px 90px minmax(0, 2fr) minmax(0, 1fr) 70px; }
 .an-lb-folds a.an-tile { text-decoration: none; color: inherit; }
 .an-lb-folds .an-tile .pic { cursor: pointer; }
-.an-lb-folds .an-tile.on .pic { outline: 2px solid var(--pri); outline-offset: 1px; }
+.an-lb-folds .an-tile.done .pic { outline: 2px solid var(--pri); outline-offset: 1px; }
+.an-lb-folds .an-tile.on .pic { outline: 5px solid var(--pri); outline-offset: 1px; }
+.an-lb-folds .an-tile.on:not(.done) .pic { outline-color: #bdbdc3; }
 /* Annotate step 4, Clean up (D184) */
 .an-cu-band { display: flex; flex-wrap: wrap; align-items: flex-start; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 16px 0; margin-bottom: 22px; }
 .an-cu-band .big { flex: 1 1 90px; min-width: 0; border-left: 1px solid var(--rule); padding: 4px 16px; }
@@ -650,3 +650,15 @@ header { position: sticky; top: 0; z-index: 50; }
 .an-ds-h { border-top: 1px solid var(--rule); padding-top: 18px; }
 .an-ds-made .id { font-weight: 600; }
 .an-ds-made .st { font: 11px var(--mono); letter-spacing: .06em; color: var(--mut); }
+/* Job buttons as small square icons, side by side (Nick, 2026-12-16) */
+.job-actions { display: inline-flex; gap: 6px; align-items: center; vertical-align: middle; margin-top: 4px; }
+.job-actions form.inline { margin: 0; display: inline-flex; }
+.job-actions button.icon, button.icon:not([class*="rv-"]) { width: 28px; height: 28px; padding: 0; margin: 0; display: inline-flex; align-items: center; justify-content: center; }
+button.icon svg { width: 14px; height: 14px; fill: currentColor; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* Label picture: ‹ › on the picture's sides, as on the review viewer (Nick, 2026-12-16) */
+.an-lb-pic .an-side { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; width: 40px; height: 64px; display: flex;
+  align-items: center; justify-content: center; font: 600 30px var(--sans); color: #fff; background: rgba(20, 20, 20, .45); text-decoration: none; }
+.an-lb-pic .an-side:hover { background: rgba(20, 20, 20, .7); }
+.an-lb-pic .an-side.prev { left: 0; }
+.an-lb-pic .an-side.next { right: 0; }
