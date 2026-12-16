@@ -17,6 +17,10 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-16 — Sprint AN — "Partly covered" phone answer and Fix list (D191)
+
+Phone "Not an animal" → "Partly covered" (kept, listed to fix); Clean up "N to fix" + Fix → label review with ?fix=1 (only those stills, first one open). Dataset skips stills with a mask to fix. Checked in headless Chromium on the demo: Clean up shows "1 to fix", Fix opens the viewer on "1 of 1", no console errors. Tests: annotate_cleanup + annotate_dataset 20 pass; review_page, missing_type, export_page 29 pass.
+
 ## 2026-12-16 — Sprint AN — Nick's ship-project fixes (D190)
 
 One time left for header and Label (owl_stills.chain_left); square icon job buttons; Label ‹ › on the picture with no reload (checked in headless Chromium: URL, caption, tile and run-form index follow, window state and scroll kept, no console errors); pink edges on labeled tiles. Tests: label 11, live 3 pass; test_extract_jobs::test_one_job_at_a_time_across_stages fails here on the container's ffmpeg (clips), as test_clips does.

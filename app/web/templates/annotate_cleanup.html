@@ -25,6 +25,7 @@
 <div class="btns"><a class="button primary" href="{{ phone.link }}">Review</a><button type="button" id="an-copy">Copy link</button></div>
 <span class="est">{{ "{:,}".format(s.to_check) }} of {{ "{:,}".format(s.masks) }} left to check<br>same Wi-Fi as this Mac</span>{% endif %}
 <a href="{{ review_href }}" class="here">Review here instead</a>
+{% if fix %}<div class="fix"><span class="est">{{ fix }} to fix</span><a class="button" href="{{ review_href }}?fix=1">Fix</a></div>{% endif %}
 </div>
 </div>
 <div class="an-cu-right">

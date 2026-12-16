@@ -12,7 +12,7 @@
   const viewer = document.getElementById("viewer");
   const img = viewer.querySelector("img");
   const $ = id => document.getElementById(id);
-  const frames = data.frames.map(f => ({file: f.file, accepted: f.accepted, src: "", caption: f.file}));
+  const frames = data.frames.map(f => ({file: f.file, accepted: f.accepted, src: "", caption: f.name || f.file}));
   let at = -1, view = null, sel = null, mode = "all", version = 0;
   let masksOff = false, cz = 0, ui = null, thr = Number(document.getElementById("rv-thr").value);
   // where Tab goes on from when nothing is selected because the selected mask was deleted: its old
@@ -379,4 +379,6 @@
     act({action: "tag_all", class_id: Number(e.currentTarget.dataset.type)});
   });
   $("rv-reopen").addEventListener("click", e => { e.currentTarget.blur(); act({action: "reopen"}); });
+  // Clean up's Fix (Nick, 2026-12-16): the page lists only the stills to fix; open the first one at once
+  if (new URLSearchParams(location.search).get("fix") && frames.length) open(0);
 })();

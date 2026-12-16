@@ -202,13 +202,13 @@ def test_the_phone_block_and_the_phone_review(cu):
     assert m.get("/m/wrong-token-000").status_code == 404
     assert m.get("/p/p/annotate/cleanup").status_code == 404          # the phone server serves nothing else
     first = text_of(m.get(f"/m/{tok}").text)
-    assert first.startswith("p 0 / 4 urchin? SAM 0.") and "Can't tell Several merged Not an animal Other class" in first
+    assert first.startswith("p 0 / 4 urchin? SAM 0.") and "Can't tell Several merged Partly covered Other class" in first
     q = phone.queue(folder, None or __import__("app.db", fromlist=["db"]).connect(folder / "state.sqlite"), files(folder))
     assert len(q) == 4
     r = m.get(f"/m/{tok}/crop/{q[0]['file']}/{q[0]['mask']}.jpg?c=%23e0218a")
     assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
     m.post(f"/m/{tok}/answer", data={"file": q[0]["file"], "mask": q[0]["mask"], "what": "yes"})
-    m.post(f"/m/{tok}/answer", data={"file": q[1]["file"], "mask": q[1]["mask"], "what": "not"})
+    m.post(f"/m/{tok}/answer", data={"file": q[1]["file"], "mask": q[1]["mask"], "what": "no"})
     assert text_of(m.get(f"/m/{tok}").text).startswith("p 2 / 4")
     conn = sqlite3.connect(folder / "state.sqlite")
     conn.row_factory = sqlite3.Row
@@ -271,3 +271,44 @@ def test_the_phone_server_leaves_the_app_log_alone():
                                          ("1.2.3.4:5", "GET", path, "1.1", 200), None)
     assert not access.filter(rec("/m/secret-token")) and access.filter(rec("/p/p/annotate/media"))
     assert sum(isinstance(f, phone_server._HidePhoneLinks) for f in access.filters) == 1
+
+
+def test_partly_covered_lists_the_still_to_fix_until_its_mask_is_gone(cu):
+    """Nick, 2026-12-16: Partly covered keeps the mask, lists the still under Clean up's Fix, opens it in the label
+    review (?fix=1 shows only those stills) and keeps it out of the dataset until the partial mask is deleted."""
+    from fastapi.testclient import TestClient
+    from app.annotate import dataset
+    client, folder = cu
+    client.get("/p/p/annotate/cleanup")
+    tok = phone.token(folder)
+    m = TestClient(phone_server.make_app(folder.parent.parent))
+    conn = sqlite3.connect(folder / "state.sqlite")
+    conn.row_factory = sqlite3.Row
+    q = phone.queue(folder, conn, files(folder))
+    a = q[0]
+    m.post(f"/m/{tok}/answer", data={"file": a["file"], "mask": a["mask"], "what": "partial"})
+    assert phone.to_fix(folder, conn) == {a["file"]: [a["mask"]]}
+    assert state.mask_rows(conn, a["file"])[a["mask"]]["deleted"] == 0          # kept, and checked
+    words = text_of(client.get("/p/p/annotate/cleanup").text)
+    assert "Review here instead 1 to fix Fix Class" in words
+    assert f'href="/p/p/labels?fix=1"' in client.get("/p/p/annotate/cleanup").text
+    fixing = client.get("/p/p/labels?fix=1").text
+    others = [f for f in files(folder) if f != a["file"]]
+    assert f'data-file="{a["file"]}"' in fixing and all(f'data-file="{f}"' not in fixing for f in others)
+    data = __import__("app.sam.classes", fromlist=["x"]).read(folder)["data"]["classes"]
+    assert a["file"] not in dataset.included(folder, conn, files(folder), data)
+    state.delete(conn, folder, a["file"], [a["mask"]])                         # the box redrawn, the old mask deleted
+    assert phone.to_fix(folder, conn) == {}
+    conn.close()
+    assert "to fix" not in text_of(client.get("/p/p/annotate/cleanup").text)
+    m.post(f"/m/{tok}/answer", data={"file": q[1]["file"], "mask": q[1]["mask"], "what": "partial"})
+    m.post(f"/m/{tok}/undo")
+    conn = sqlite3.connect(folder / "state.sqlite")
+    conn.row_factory = sqlite3.Row
+    assert phone.to_fix(folder, conn) == {}
+    m.post(f"/m/{tok}/answer", data={"file": q[1]["file"], "mask": q[1]["mask"], "what": "partial"})
+    assert phone.to_fix(folder, conn) == {q[1]["file"]: [q[1]["mask"]]}
+    state.accept(conn, folder, q[1]["file"], data,
+                 tag_rest=next(c["id"] for c in data if c.get("sam_group") == "urchin"))                             # accepted = done (QC PR 329)
+    assert phone.to_fix(folder, conn) == {}
+    conn.close()

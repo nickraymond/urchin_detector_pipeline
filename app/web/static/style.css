@@ -628,6 +628,8 @@ header .crumb { color: var(--mut); font-size: 14px; margin-left: 2px; }
 .an-cu-phone .btns { display: flex; gap: 8px; flex-wrap: wrap; }
 .an-cu-phone .btns a.button { font: 600 14px var(--sans); text-decoration: none; padding: 8px 16px; display: inline-block; border-radius: 0; }
 .an-cu-phone .here { font-size: 13px; color: var(--mut); }
+.an-cu-phone .fix { display: flex; align-items: center; gap: 10px; }
+.an-cu-phone .fix a.button { font: 600 14px var(--sans); text-decoration: none; padding: 6px 14px; }
 .an-cu-right { flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 22px; }
 .an table.t .r { text-align: right; }
 .an-cu-right .cls, .an-ds-classes .cls { display: inline-flex; align-items: center; gap: 8px; }

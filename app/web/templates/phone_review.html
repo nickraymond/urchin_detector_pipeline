@@ -46,7 +46,7 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
 <div class="act">
 <form method="post" action="/m/{{ tok }}/answer" id="ans">
 <input type="hidden" name="file" value="{{ cur.file }}"><input type="hidden" name="mask" value="{{ cur.mask }}"><input type="hidden" name="class_id" value="" id="cid">
-<div class="four"><button name="what" value="cant">Can't tell</button><button name="what" value="merged">Several merged</button><button name="what" value="not">Not an animal</button><button type="button" id="oth">Other class</button></div>
+<div class="four"><button name="what" value="cant">Can't tell</button><button name="what" value="merged">Several merged</button><button name="what" value="partial">Partly covered</button><button type="button" id="oth">Other class</button></div>
 <div class="other" id="others" hidden>{% for c in others %}<button name="what" value="other" data-id="{{ c.id }}">{{ c.name }}</button>{% endfor %}</div>
 <div class="two"><button name="what" value="no" id="no">✕ No</button><button name="what" value="yes" class="pri" id="yes">✓ Yes</button></div>
 </form>

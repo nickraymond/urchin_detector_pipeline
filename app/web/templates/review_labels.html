@@ -59,7 +59,7 @@
   <thead><tr><th>#</th><th>Frame</th><th>Status</th>{% if listed %}<th>Objects</th>{% endif %}{% if listed %}<th>SAM ≠ OWL</th>{% endif %}{% if by_sam %}<th>{{ by_sam.class.name }} objects</th><th>Counts now</th><th>Running</th>{% endif %}<th></th></tr></thead>
   <tbody>
   {% for f in frames %}
-  <tr data-file="{{ f.file }}"{% if by_sam and by_sam.reach.get(by_sam.target[0]) == loop.index0 %} class="sam-reach"{% endif %}><td>{{ loop.index }}</td><td>{{ f.file }}</td>
+  <tr data-file="{{ f.file }}"{% if by_sam and by_sam.reach.get(by_sam.target[0]) == loop.index0 %} class="sam-reach"{% endif %}><td>{{ loop.index }}</td><td>{{ f.name or f.file }}</td>
     <td class="st">{% if f.accepted %}accepted{% else %}to do{% endif %}</td>
     {% if listed %}<td class="n-count">{{ f.count }}</td>{% endif %}{% if listed %}<td class="n-check">{{ f.to_check }}</td>{% endif %}
     {% if by_sam %}<td>{{ f.objects }}{% if f.untagged %} <span class="hint">({{ f.tagged }} tagged, {{ f.untagged }} untagged)</span>{% endif %}</td>
