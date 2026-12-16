@@ -32,7 +32,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import config, db, project, sidecars
-from app.annotate import owl_stills, phone
+from app.annotate import owl_stills, phone, review_view
 from app.train import job as train_job
 from app.web import annotate_pages, datasets_pages, models_pages, train_pages
 from app.jobctl import JobControl, JobError
@@ -1855,6 +1855,10 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             if fix:   # Clean up's Fix (Nick, 2026-12-16): only the stills answered Partly covered, the first one opened
                 fixing = phone.to_fix(info["folder"], conn)
                 frames = [f for f in frames if f["file"] in fixing]
+            # UI review PR 329: the viewer's caption is the still's human name as Label shows it, never a media id
+            names = {s["file"]: s["name"] for s in review_view.label_stills(
+                info["folder"], conn, annotate_pages.every_s(info))} if frames else {}
+            frames = [{**f, "name": names.get(f["file"], f["file"])} for f in frames]
             return templates.TemplateResponse(request, "review_labels.html", {
                 "skipped": sam_results.sources(info["folder"])["skip"],   # QE nit on 245: classes SAM did not mask
                 "cfg": cfg, "info": info, "frames": frames, "class_list": cl or [],

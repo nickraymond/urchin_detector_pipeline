@@ -306,4 +306,9 @@ def test_partly_covered_lists_the_still_to_fix_until_its_mask_is_gone(cu):
     conn = sqlite3.connect(folder / "state.sqlite")
     conn.row_factory = sqlite3.Row
     assert phone.to_fix(folder, conn) == {}
+    m.post(f"/m/{tok}/answer", data={"file": q[1]["file"], "mask": q[1]["mask"], "what": "partial"})
+    assert phone.to_fix(folder, conn) == {q[1]["file"]: [q[1]["mask"]]}
+    state.accept(conn, folder, q[1]["file"], data,
+                 tag_rest=next(c["id"] for c in data if c.get("sam_group") == "urchin"))                             # accepted = done (QC PR 329)
+    assert phone.to_fix(folder, conn) == {}
     conn.close()

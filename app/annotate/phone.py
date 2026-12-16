@@ -130,8 +130,11 @@ def answered(folder: Path) -> int:
 
 
 def to_fix(folder: Path, conn) -> dict[str, list[int]]:
-    """{still: [mask ids]} answered Partly covered (not undone) whose mask is still in the labels, in answer order."""
+    """{still: [mask ids]} answered Partly covered (not undone) whose mask is still in the labels, in answer order.
+    An accepted still is done (QC PR 329: Dataset already takes it), so it is left out."""
+    from app.export import writers
     from app.review import state
+    done = {r["file"] for r in writers.accepted_frames(conn)}
     open_: list[dict] = []
     for line in _lines(folder):
         if line.get("undo"):
@@ -145,6 +148,8 @@ def to_fix(folder: Path, conn) -> dict[str, list[int]]:
         if a.get("answer") != "partial":
             continue
         f = a["file"]
+        if f in done:
+            continue
         if f not in rows:
             rows[f] = state.mask_rows(conn, f)
         r = rows[f].get(a["mask"])
