@@ -14,6 +14,8 @@
 {% from "_studio.html" import type_icon, score %}
 {% set RUNS = {"pi": "CPU", "n6": "NPU", "ae3": "NPU"} %}
 {% set LINK = {"pi": "USB gadget", "n6": "USB", "ae3": "USB"} %}
+{# UI review PR 330 (mock's Space row): the boards' ROMFS0 model area, app/fit/n6.py and ae3.py MODEL_AREA_BYTES #}
+{% set SPACE = {"pi": "SD card", "n6": "24 MB", "ae3": "24 MB"} %}
 {% set base = "/p/" ~ info.name ~ "/studio/deploy" %}
 {% set dev_name = devices[device] if device else "" %}
 <h1>Deploy</h1>
@@ -28,7 +30,7 @@
     {% if step > 1 %}<span class="ans">{{ dev_name }} <a href="{{ base }}">Change</a></span>{% endif %}</div>
   {% if step == 1 %}<div class="wbody tiles">{% for key, label in devices.items() %}
     <a class="tile" href="{{ base }}?device={{ key }}" id="hw-{{ key }}"><span class="t">{{ label }}</span>
-      <dl><dt>Runs on</dt><dd>{{ RUNS[key] }}</dd><dt>Link</dt><dd>{{ LINK[key] }}</dd>
+      <dl><dt>Runs on</dt><dd>{{ RUNS[key] }}</dd><dt>Link</dt><dd>{{ LINK[key] }}</dd><dt>Space</dt><dd>{{ SPACE[key] }}</dd>
           <dt>On board now</dt><dd>{{ on_now[key] }} model{{ "" if on_now[key] == 1 else "s" }}</dd></dl></a>{% endfor %}</div>{% endif %}
 </section>
 
@@ -61,7 +63,7 @@
   <div class="sortby" id="sortby">Sort {% for key, label in (("date", "Date"), ("speed", "Speed"), ("score", "mAP50")) %}{% if not loop.first %} · {% endif %}<a href="#" data-sort="{{ key }}"{% if sort == key %} class="on"{% endif %}>{{ label }}</a>{% endfor %}</div>
   <div class="space" id="space" data-limit="{{ limit.bytes or 0 }}" data-vendor="{{ vendor }}"
     data-hidden-ids="{{ hidden_keep | map(attribute='id') | join(',') }}" data-hidden-bytes="{{ hidden_bytes }}">
-    <div class="lbl">{{ dev_name }} space</div>
+    <div class="lbl">{{ "SD card" if device == "pi" else "Model area (ROMFS0)" }}</div>
     <div class="space-bar" id="space-bar"></div>
     <div class="space-key" id="space-key"></div>
   </div>

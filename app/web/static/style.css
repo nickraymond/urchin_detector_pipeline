@@ -909,3 +909,8 @@ details.station > summary { cursor: pointer; font: 500 11px var(--mono, monospac
 .walk-v2 .act { gap: 12px; }
 .walk-v2 .act button { width: 132px; }
 .walk-v2 .act .est { text-align: right; }
+/* UI review PR 330: inside the v2 wrapper the step 3 Board states keep their colours (Add pink, On board teal, Remove amber) */
+.walk-v2 .st.runn { background: var(--tint); color: var(--pri); }
+.walk-v2 .st.done { background: var(--ok-tint); color: var(--ok-ink); }
+.walk-v2 .st.warn { background: #fdf0dc; color: #b45309; }
+.walk-v2 .st.off { background: #ececef; color: var(--mut); }

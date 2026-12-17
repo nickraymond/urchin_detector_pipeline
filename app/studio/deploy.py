@@ -122,6 +122,10 @@ def sizes(folder: Path, model_ids: list[str], device: str) -> dict[str, dict]:
     built model of the same architecture on this device (the file's size depends on the architecture, not the
     weights), marked estimated; None when neither exists. Also "_limit": the device's model area and its source."""
     built, by_arch, limit = {}, {}, {"bytes": None, "source": NO_LIMIT.get(device, "")}
+    if device in ("n6", "ae3"):     # UI review PR 330: the model area is known before any build (the boards' own config)
+        from app.fit import ae3 as fit_ae3, n6 as fit_n6
+        f = fit_n6 if device == "n6" else fit_ae3
+        limit = {"bytes": f.MODEL_AREA_BYTES, "source": f.LIMIT_SOURCE}
     for mid in models.list_ids(folder):
         fit = fit_on(folder, mid, device)
         if fit and fit.get("converts") and fit.get("file_bytes"):

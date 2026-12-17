@@ -150,7 +150,7 @@ def test_accepted_frames_publish_as_reviewed_after_an_export(setup):
     client.post("/p/p/export/publish", data={"what": "auto", "full": "1"}, follow_redirects=False)
     assert wait_for(lambda: len(server.state.result_sets) == 3 and idle(), 60)     # full is never taken for auto
     assert sorted(r["manifest"]["review"] for r in server.state.result_sets.values())[1] == "none"
-    assert 'class="primary"' not in client.get("/p/p/export").text.split("Publish to Nereus")[1]
+    assert 'class="primary"' not in client.get("/p/p/export").text.split('id="publish"')[1]
 
 
 def test_a_frame_from_the_middle_of_a_camera_video_keeps_its_frame_number(setup, tmp_path):
