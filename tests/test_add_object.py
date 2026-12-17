@@ -62,7 +62,7 @@ def capsys(monkeypatch):
 
 
 def run_add(tmp_path, capsys, **kw):
-    params = label.add_params(tmp_path, F, kw.pop("class_id", 1), **kw)
+    params = label.add_params(tmp_path, F, [{"class_id": kw.pop("class_id", 1), **kw}])
     params["predictor"] = FAKE
     job = label.build_add_job(params)
     add_worker.main(job)
@@ -77,7 +77,7 @@ def test_a_click_adds_the_object_under_it_as_reviewed_and_by_hand(tmp_path, caps
     raw = results.read(tmp_path, F)
     (m,) = raw["units"]["added"]["masks"]
     assert m["box"] == [200, 200, 261, 261] and m["class_id"] == 1
-    assert m["reviewed"] and m["added_by_hand"] and m["request"] == params["request"]
+    assert m["reviewed"] and m["added_by_hand"] and m["request"] == params["items"][0]["request"]
     assert label.add_progress(params) == (1, 1)
     fin = state.final(tmp_path, conn, F, CLASSES)
     assert [(o["mask_id"], o["class_id"], o["added"]) for o in fin["objects"]] == [(1, 1, True)]
@@ -117,8 +117,43 @@ def test_an_added_mask_survives_a_re_run_and_wins_over_a_fresh_duplicate(tmp_pat
 
 def test_the_add_job_uses_sam3_and_the_kind_cannot_pause(tmp_path):
     project(tmp_path)
-    job = label.build_add_job(label.add_params(tmp_path, F, 1, point=[1, 1]))
+    job = label.build_add_job(label.add_params(tmp_path, F, [{"class_id": 1, "point": [1, 1]}]))
     assert job["checkpoint"] == label.MODELS["sam3"][1] and job["path"].endswith(F)
     assert label.add_kind().pausable is False and label.add_kind().name == "sam_add"
     with pytest.raises(label.LabelError, match="missing"):
-        label.build_add_job(label.add_params(tmp_path, "nope.png", 1, point=[1, 1]))
+        label.build_add_job(label.add_params(tmp_path, "nope.png", [{"class_id": 1, "point": [1, 1]}]))
+
+
+def test_queued_prompts_run_in_one_job_and_a_resume_adds_none_twice(tmp_path, capsys):
+    """Nick 2026-12-09: several boxes queued on one frame, one job; SAM loads once, each mask is saved as it is
+    found, a prompt that finds nothing does not stop the rest."""
+    conn = project(tmp_path)
+    items = [{"class_id": 1, "point": [230, 230]},                 # the small urchin
+             {"class_id": 1, "point": [1500, 100]},                # open water: nothing
+             {"class_id": 3, "box": [1980, 480, 2120, 620]}]       # the sea star
+    params = {**label.add_params(tmp_path, F, items), "predictor": FAKE}
+    add_worker.main(label.build_add_job(params))
+    ev = [json.loads(ln[3:]) for ln in capsys.readouterr().out.splitlines() if ln.startswith("@@ ")]
+    assert [e["event"] for e in ev] == ["loaded", "item", "item", "item", "done"]
+    assert [(e["i"], e["n"], e["found"]) for e in ev if e["event"] == "item"] == [(1, 3, True), (2, 3, False), (3, 3, True)]
+    assert ev[-1]["message"] == "added masks 1, 2 · 1 found nothing"
+    masks = results.read(tmp_path, F)["units"]["added"]["masks"]
+    assert [(m["class_id"], m["box"]) for m in masks] == [(1, [200, 200, 261, 261]), (3, [2000, 500, 2101, 601])]
+    assert label.add_progress(params) == (2, 3)
+    fin = state.final(tmp_path, conn, F, CLASSES)
+    assert sorted(o["class_id"] for o in fin["objects"]) == [1, 3]
+    # a resume runs only the one not saved, and adds nothing twice
+    add_worker.main(label.build_add_job(params))
+    ev = [json.loads(ln[3:]) for ln in capsys.readouterr().out.splitlines() if ln.startswith("@@ ")]
+    assert [e.get("skipped", False) for e in ev if e["event"] == "item"] == [True, False, True]
+    assert len(results.read(tmp_path, F)["units"]["added"]["masks"]) == 2
+
+
+def test_a_job_queued_before_the_queue_still_runs(tmp_path, capsys):
+    """A sam_add job in the store from before (one point or box in its params) is one item."""
+    project(tmp_path)
+    old = {"folder": str(tmp_path), "frame": F, "class_id": 1, "point": [230, 230], "box": None,
+           "request": "abc123", "predictor": FAKE}
+    add_worker.main(label.build_add_job(old))
+    assert "added mask 1" in capsys.readouterr().out
+    assert label.add_progress(old) == (1, 1)

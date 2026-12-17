@@ -17,6 +17,77 @@ from app.train import job as train_job
 from app.train import models, starting
 
 
+def start_records(folder: Path) -> dict[str, dict]:
+    """model id -> what starting.record needs, for models that finished training; models of the data folder's other
+    projects as "<project>/<model id>" (Lead call, lead 8: e.g. Urchinbot pre-training kept in its own project)."""
+    out = dict(_finished(folder))
+    for other in sorted(Path(folder).parent.iterdir()):
+        if other.is_dir() and other != Path(folder) and (other / "project.json").is_file():
+            out.update({f"{other.name}/{mid}": r for mid, r in _finished(other).items()})
+    return out
+
+def _finished(folder: Path) -> dict[str, dict]:
+    out = {}
+    for mid in models.list_ids(folder):
+        try:
+            rec = models.read_recipe(models.root(folder) / mid)
+            t = rec.get("train", {})
+        except models.ModelError:
+            continue
+        if len(models.read_metrics(models.root(folder) / mid)) >= (t.get("epochs") or 1e9):
+            # the sources the run really trained on, as its trainer recorded them: a
+            # version that merely holds Urchinbot does not make a model "pre-trained"
+            # (once each: a paused run has one record per start)
+            used = list({s["key"]: s for r in t.get("recorded", [])
+                         for s in r.get("outside_used", [])}.values())
+            out[mid] = {"outside": used, "start": t.get("start"), "arch": rec.get("arch", {}),
+                        "version": (t.get("dataset") or {}).get("version")}
+    return out
+
+def plan(folder: Path, version: int, form, model_type: str, start_kind: str,
+         start_model: str, cfg_outside=lambda: None) -> tuple[str, dict]:
+    """(arch key, recipe) for the form as sent, for Run and for Estimate alike. Raises
+    with a message for the page when the run cannot be made."""
+    manifest, _ = loaders.load(folder, version)
+    on_outside = form.get("data") == "outside"      # pre-training: one class, no class pick
+    segmenter = train_job.MODEL_TYPES.get(model_type, {}).get("kind") == "segmenter"   # S10: areas too
+    check = loaders.check_seg_classes if segmenter else loaders.check_classes
+    ids = [] if on_outside else check(manifest, form.getlist("classes"))
+    records = start_records(folder)
+    began = starting.record({"kind": start_kind, "model": start_model}, records)
+    key, recipe = train_job.build_recipe(model_type, dict(form), manifest, ids, began)
+    if began["kind"] == "pretrained":    # the weights must fit: same family, size, first layer
+        a, b = recipe["arch"], records[start_model]["arch"]
+        # D124: a model type may name other families it starts from (yoloxproto from a YOLOX detector)
+        families = train_job.MODEL_TYPES[model_type].get("start_families") or (a.get("family"),)
+        if b.get("family") not in families or any(a.get(k) != b.get(k) for k in ("size", "variant")):
+            raise ValueError(f"Model {start_model} is a different model type or size "
+                             f"({b.get('family')} {b.get('size')} {b.get('variant')}): a run can only start from a "
+                             f"pre-trained {' or '.join(families)} model of its own size and first layer.")
+    if on_outside:
+        if not cfg_outside():
+            raise ValueError("outside_data_dir is not set in config.local.toml (or the "
+                             "folder is missing): a run on outside data needs it.")
+        return key, recipe
+    if segmenter:                       # S10: a segmenter's frames come from seg_masks/ (D114)
+        if not loaders.segmenter_samples(folder, version, "train", ids)["samples"]:
+            raise ValueError(f"Version {version} has no training frame with any of these classes fully checked.")
+        loaders.need_validation([s for s in loaders.segmenter_samples(folder, version, "valid", ids)["samples"]
+                                 if s["full"]])
+        return key, recipe
+    full, boxes_only = loaders.run_frames(
+        loaders.detector_samples(folder, version, "train", ids)["samples"], ids)
+    loaders.need_validation(loaders.usable(
+        loaders.detector_samples(folder, version, "valid", ids)["samples"], ids)[0])
+    if not any(s["boxes"] for s in full + boxes_only):
+        raise ValueError(
+            f"Version {version} gives training no object of these classes: a class "
+            "counts on a frame only where it is \"fully checked\". On the "
+            "Review page mark them \"fully checked\" on the frames you reviewed, "
+            "export and freeze again (the Datasets page shows what is skipped).")
+    return key, recipe
+
+
 def register(app, templates, with_project, jobctl, job_view, read_schedule) -> None:
     def model_rows(cfg, folder: Path) -> list[dict]:
         """The plain model list: every model with its recipe, epochs done and its job."""
@@ -43,76 +114,6 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
                          "attributions": listing.model_attributions(t),          # QE PR 90
                          "job": job_view(jobs.get(str(mdir)))})
         return rows
-
-    def start_records(folder: Path) -> dict[str, dict]:
-        """model id -> what starting.record needs, for models that finished training; models of the data folder's other
-        projects as "<project>/<model id>" (Lead call, lead 8: e.g. Urchinbot pre-training kept in its own project)."""
-        out = dict(_finished(folder))
-        for other in sorted(Path(folder).parent.iterdir()):
-            if other.is_dir() and other != Path(folder) and (other / "project.json").is_file():
-                out.update({f"{other.name}/{mid}": r for mid, r in _finished(other).items()})
-        return out
-
-    def _finished(folder: Path) -> dict[str, dict]:
-        out = {}
-        for mid in models.list_ids(folder):
-            try:
-                rec = models.read_recipe(models.root(folder) / mid)
-                t = rec.get("train", {})
-            except models.ModelError:
-                continue
-            if len(models.read_metrics(models.root(folder) / mid)) >= (t.get("epochs") or 1e9):
-                # the sources the run really trained on, as its trainer recorded them: a
-                # version that merely holds Urchinbot does not make a model "pre-trained"
-                # (once each: a paused run has one record per start)
-                used = list({s["key"]: s for r in t.get("recorded", [])
-                             for s in r.get("outside_used", [])}.values())
-                out[mid] = {"outside": used, "start": t.get("start"), "arch": rec.get("arch", {}),
-                            "version": (t.get("dataset") or {}).get("version")}
-        return out
-
-    def plan(folder: Path, version: int, form, model_type: str, start_kind: str,
-             start_model: str, cfg_outside=lambda: None) -> tuple[str, dict]:
-        """(arch key, recipe) for the form as sent, for Run and for Estimate alike. Raises
-        with a message for the page when the run cannot be made."""
-        manifest, _ = loaders.load(folder, version)
-        on_outside = form.get("data") == "outside"      # pre-training: one class, no class pick
-        segmenter = train_job.MODEL_TYPES.get(model_type, {}).get("kind") == "segmenter"   # S10: areas too
-        check = loaders.check_seg_classes if segmenter else loaders.check_classes
-        ids = [] if on_outside else check(manifest, form.getlist("classes"))
-        records = start_records(folder)
-        began = starting.record({"kind": start_kind, "model": start_model}, records)
-        key, recipe = train_job.build_recipe(model_type, dict(form), manifest, ids, began)
-        if began["kind"] == "pretrained":    # the weights must fit: same family, size, first layer
-            a, b = recipe["arch"], records[start_model]["arch"]
-            # D124: a model type may name other families it starts from (yoloxproto from a YOLOX detector)
-            families = train_job.MODEL_TYPES[model_type].get("start_families") or (a.get("family"),)
-            if b.get("family") not in families or any(a.get(k) != b.get(k) for k in ("size", "variant")):
-                raise ValueError(f"Model {start_model} is a different model type or size "
-                                 f"({b.get('family')} {b.get('size')} {b.get('variant')}): a run can only start from a "
-                                 f"pre-trained {' or '.join(families)} model of its own size and first layer.")
-        if on_outside:
-            if not cfg_outside():
-                raise ValueError("outside_data_dir is not set in config.local.toml (or the "
-                                 "folder is missing): a run on outside data needs it.")
-            return key, recipe
-        if segmenter:                       # S10: a segmenter's frames come from seg_masks/ (D114)
-            if not loaders.segmenter_samples(folder, version, "train", ids)["samples"]:
-                raise ValueError(f"Version {version} has no training frame with any of these classes fully checked.")
-            loaders.need_validation([s for s in loaders.segmenter_samples(folder, version, "valid", ids)["samples"]
-                                     if s["full"]])
-            return key, recipe
-        full, boxes_only = loaders.run_frames(
-            loaders.detector_samples(folder, version, "train", ids)["samples"], ids)
-        loaders.need_validation(loaders.usable(
-            loaders.detector_samples(folder, version, "valid", ids)["samples"], ids)[0])
-        if not any(s["boxes"] for s in full + boxes_only):
-            raise ValueError(
-                f"Version {version} gives training no object of these classes: a class "
-                "counts on a frame only where it is \"fully checked\". On the "
-                "Review page mark them \"fully checked\" on the frames you reviewed, "
-                "export and freeze again (the Datasets page shows what is skipped).")
-        return key, recipe
 
     def frame_counts(folder: Path, picked, class_ids, segmenter=False) -> tuple[dict | None, str]:
         """Frames a run of these classes would get on this version (D66): in full, boxes only, validation.

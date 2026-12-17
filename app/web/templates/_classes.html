@@ -1,5 +1,5 @@
 {# The class editor (S3 bite 6), shared by the Labeling page and the Classes page (OWL_FLOW_SPEC step 1). #}
-<h2>Classes</h2>
+{% if not form or form.part != "sam" %}<h2>Classes</h2>{% endif %}
 {# D125p: the long explanation moved to the column titles' tooltips; the file path to the Reload link's title #}
 {% if cls.errors %}
 <section class="error" id="class-errors"><b>{% if refused %}Not saved: {% else %}classes.yaml cannot be used yet: {% endif %}fix {{ "this" if cls.errors|length == 1 else "these" }} first{% if not form %} in a text editor, then press Reload{% endif %}.</b>

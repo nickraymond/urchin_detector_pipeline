@@ -12,7 +12,7 @@ from __future__ import annotations
 from urllib.parse import quote, urlencode
 
 from fastapi import Form, Query, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
 from app.evaluate import combined
 from app.evaluate import compare as cmp
@@ -34,12 +34,68 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
     @app.get("/p/{name}/models", response_class=HTMLResponse)
     def models_page(request: Request, name: str, error: str = "", archived: int = 0, note: str = ""):
         def work(cfg, info, conn):
-            rows = listing.rows(info["folder"], cfg.data_dir, show_archived=bool(archived))
-            hidden = sum(1 for _ in models.list_ids(info["folder"])) - len(rows) if not archived else 0
+            folder = info["folder"]
+            rows = listing.rows(folder, cfg.data_dir, show_archived=bool(archived))
+            hidden = sum(1 for _ in models.list_ids(folder)) - len(rows) if not archived else 0
+            job = job_view(jobctl(cfg).latest("evaluate", str(folder)))
             return templates.TemplateResponse(request, "models.html", {
                 "cfg": cfg, "info": info, "error": error, "note": note, "models": rows, "show_archived": bool(archived),
-                "hidden": hidden, "notes_max": listing.NOTES_MAX, "key_scores": listing.KEY_SCORES,
-                "job": job_view(jobctl(cfg).latest("evaluate", str(info["folder"])))})
+                "hidden": hidden, "notes_max": listing.NOTES_MAX, "groups": record_groups(folder, rows),
+                # Nick, 2026-12-08: no finished-job banner (with its long path); a running evaluation still shows
+                "job": job if job and job.get("state") in BUSY else None})
+        return with_project(request, name, work)
+
+    def record_groups(folder, rows: list[dict]) -> list[dict]:
+        """Nick, 2026-12-08: the record of every model, one block per type (Object detection, Instance segmentation,
+        then any other), ID / Name / Date first and one item per column; the headline eval is the newest on the
+        model's own test set (or, for an outside-data model, on its source's), never a sensor-width one."""
+        from app.studio import ids as studio_ids
+        from app.datasets import versions as ds_versions
+        from app.export.splits import BY_TIME
+        reg = studio_ids.ensure(folder)
+        by_time = {m["number"] for m in ds_versions.list_versions(folder) if m.get("grouped_by") == BY_TIME}
+        for r in rows:
+            got = reg.get(r["id"]) or {}
+            r["code"], r["label"] = got.get("id", r["id"]), got.get("name", "")
+            evs = r.get("evals") or []
+            r["headline"] = next((e for e in evs if e["own"] and e["sensor_width"] is None), None) or \
+                next((e for e in evs if e.get("outside")), None)
+            r["set_name"] = ("Urchinbot" if r.get("data") == "outside" else
+                             studio_ids.dataset_name(folder, r.get("version")) or studio_ids.dataset_code(r.get("version")))
+            r["day"] = (r.get("date") or "")[:10]
+            # Nick, 2026-12-08: a dataset with fewer than 3 dives is split by time in each video; say so by its scores
+            r["by_time"] = r.get("data") != "outside" and r.get("version") in by_time
+        titles = {"detector": "Object detection", "instance": "Instance segmentation", "segmenter": "Area segmentation"}
+        order = ["detector", "instance"] + sorted({r.get("kind", "") for r in rows} - {"detector", "instance"})
+        out = []
+        for kind in order:
+            rs = [r for r in rows if r.get("kind", "") == kind]
+            if rs:
+                rs.sort(key=lambda r: studio_ids.sort_key(r["code"]), reverse=True)
+                out.append({"kind": kind, "title": titles.get(kind, kind or "Other"), "rows": rs})
+        return out
+
+    @app.get("/p/{name}/models/{model_id}/frames.json")
+    def model_frames(request: Request, name: str, model_id: str):
+        """Nick, 2026-12-08: a row opens the test frames that scored it (its headline eval), worst first, in the
+        full-screen viewer: labels and the model's finds drawn on each."""
+        def work(cfg, info, conn):
+            try:
+                models.model_dir(info["folder"], model_id)
+                r = listing.row(info["folder"], model_id, cfg.data_dir)
+                evs = r.get("evals") or []
+                e = next((e for e in evs if e["own"] and e["sensor_width"] is None), None) or \
+                    next((e for e in evs if e.get("outside")), None) or (evs[0] if evs else None)
+                if e is None:
+                    return JSONResponse({"frames": [], "why": f"{model_id} has no evaluation yet: ⋯ › Evaluate."})
+                data = eval_frames.load(info["folder"], model_id, e["key"])
+                base = f"/p/{name}/models/{model_id}/eval/{e['key']}/frame/"
+                return JSONResponse({"frames": [
+                    {"file": x["file"], "src": base + quote(x["file"]),
+                     "caption": f"{x['file']} · count error {x['count_error']} · missed {x['missed']} · false {x['false']}"}
+                    for x in eval_frames.rows(data, "count")], "key": e["key"]})
+            except (models.ModelError, eval_frames.FramesError, OSError) as ex:
+                return JSONResponse({"frames": [], "why": str(ex)})
         return with_project(request, name, work)
 
     def model_or_back(name: str, folder, model_id: str):

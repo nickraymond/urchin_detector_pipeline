@@ -50,8 +50,7 @@ SOURCES = [
      "note": "Its companion GitHub weights and code have no licence and are not used."},
     {"key": "rf100_underwater", "name": "RF100 underwater-objects (Roboflow 100)",
      "folder": "roboflow/rf100_underwater", "allowed": False, "licence": "CC BY 4.0",
-     "why_not": "Waits for Nick: same image lineage as DUO (URPC contest images). Its own "
-                "record says CC BY 4.0 and GO, but a licence question is Nick's (Lead call D63).",
+     "why_not": "Not an option (Nick, 2026-12-08). Same image lineage as DUO (URPC contest images).",
      "licence_source": "the export's data.yaml (roboflow: license: CC BY 4.0) and the Universe "
                        "page; captured 2026-08-21 in ADIN_SPI_OpenMV "
                        "ml/urchin_data/licenses/roboflow_tier1b.md",
@@ -171,6 +170,12 @@ def read(outside_dir: Path, key: str) -> dict:
             counts[split]["images"] += 1
             counts[split]["boxes"] += len(r["boxes"])
     return {"rows": rows, "counts": counts, "unused": unused, "on_disk": on_disk}
+
+
+def folder(cfg) -> Path:
+    """Where outside sources go: outside_data_dir from the settings, else <data_dir>/outside_data (Nick, 2026-12-08:
+    one place the Dataset page opens in Finder)."""
+    return Path(cfg.outside_data_dir) if cfg.outside_data_dir else Path(cfg.data_dir) / "outside_data"
 
 
 def catalogue(outside_dir: Path | None) -> list[dict]:

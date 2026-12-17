@@ -1,9 +1,10 @@
 """Add a missed object (S5 bite 5, D46) in its own process: `python -m app.sam.add_worker <job>`.
 A job-module worker (D33) of the "sam_add" kind that app/stages/label.py registers: it loads SAM 3
-with its click / box head (S1: SAM 3 has those weights, SAM 3.1 does not, D10), runs the one
-click or box on a crop around it (app/sam/add.py) and saves the mask under the unit `added`.
-Events: `loaded`, one `item`, `done` (its message says what was added, or that SAM found
-nothing there). Tests pass job["predictor"] = "module:Class" for a fake with
+with its click / box head (S1: SAM 3 has those weights, SAM 3.1 does not, D10) once, runs each
+queued click or box of one frame on a crop around it (app/sam/add.py) and saves each mask under
+the unit `added` as soon as it is found (Nick 2026-12-09: queue several, walk away).
+Events: `loaded`, one `item` per prompt, `done` (its message says what was added, and how many
+SAM found nothing for). Tests pass job["predictor"] = "module:Class" for a fake with
 click(PIL crop, point=(x, y) | box=[x0, y0, x1, y1]) -> (bool mask of the crop, score) or None.
 """
 
@@ -65,34 +66,55 @@ def make_predictor(job: dict):
 
 
 def main(job: dict) -> None:
+    from app.stages import label
     folder, frame = Path(job["folder"]), job["frame"]
-    if job["request"] in add.done_requests(folder, frame):   # resumed after it was saved
+    items = label.add_items(job)
+    n = len(items)
+    done = add.done_requests(folder, frame)
+    todo = [it for it in items if it["request"] not in done]
+    if not todo:                                       # resumed after every one was saved
         jw.emit("done", message="already added")
         return
     t = time.perf_counter()
     pred = make_predictor(job)
     jw.emit("loaded", seconds=round(time.perf_counter() - t, 1))
-    t = time.perf_counter()
     image = images.open_upright(Path(job["path"])).convert("RGB")
     W, H = image.size
-    point, box = job.get("point"), job.get("box")
-    region = add.region_for(W, H, point=point, box=box)
-    x0, y0 = region[0], region[1]
-    found = pred.click(image.crop(region),
-                       point=None if point is None else [point[0] - x0, point[1] - y0],
-                       box=None if box is None else [box[0] - x0, box[1] - y0,
-                                                     box[2] - x0, box[3] - y0])
-    det = None if found is None else tiles.from_region(found[0], found[1],
-                                                       "click" if point else "box", region)
-    if det is None:
-        jw.emit("item", i=1, n=1, name=frame, seconds=round(time.perf_counter() - t, 2),
-                found=False)
-        jw.emit("done", message="SAM found nothing there: try a box around it")
-        return
-    mid = add.save(folder, frame, det, job["class_id"], job["request"], W, H)
-    jw.emit("item", i=1, n=1, name=frame, seconds=round(time.perf_counter() - t, 2),
-            found=True, mask_id=mid, area=int(det["mask"].sum()))
-    jw.emit("done", message=f"added mask {mid} ({int(det['mask'].sum())} px)")
+    added, missed = [], 0
+    for i, it in enumerate(items, 1):
+        if it["request"] in done:                      # saved before a resume
+            jw.emit("item", i=i, n=n, name=frame, skipped=True)
+            continue
+        t = time.perf_counter()
+        point, box = it.get("point"), it.get("box")
+        region = add.region_for(W, H, point=point, box=box)
+        x0, y0 = region[0], region[1]
+        found = pred.click(image.crop(region),
+                           point=None if point is None else [point[0] - x0, point[1] - y0],
+                           box=None if box is None else [box[0] - x0, box[1] - y0,
+                                                         box[2] - x0, box[3] - y0])
+        det = None if found is None else tiles.from_region(found[0], found[1],
+                                                           "click" if point else "box", region)
+        if det is None:
+            missed += 1
+            jw.emit("item", i=i, n=n, name=frame, seconds=round(time.perf_counter() - t, 2),
+                    found=False)
+            continue
+        mid = add.save(folder, frame, det, it["class_id"], it["request"], W, H)
+        added.append(mid)
+        jw.emit("item", i=i, n=n, name=frame, seconds=round(time.perf_counter() - t, 2),
+                found=True, mask_id=mid, area=int(det["mask"].sum()))
+    jw.emit("done", message=done_message(added, missed))
+
+
+def done_message(added: list[int], missed: int) -> str:
+    parts = []
+    if added:
+        parts.append(f"added mask{'s' if len(added) > 1 else ''} {', '.join(map(str, added))}")
+    if missed:
+        parts.append("SAM found nothing there: try a box around it" if missed == 1 and not added
+                     else f"{missed} found nothing")
+    return " · ".join(parts)
 
 
 if __name__ == "__main__":

@@ -167,3 +167,13 @@ def test_a_camera_run_that_stops_in_the_images_stage_still_removes_its_tile_fold
     assert run["outcome"] == f"stopped: {stop}" and run["tiles_cleared"]["removed"] is True
     tiles = [(r["what"].split()[0], r["state"]) for r in riglog.read(data) if "RAM tile folder" in r["what"]]
     assert tiles == [("remove", "done"), ("make", "done")]                  # newest first
+
+
+def test_an_ae3_images_card_never_ends_inside_its_last_timing_exec(site):
+    """D141 (card 12, 2026-12-07): the end in the last exec removed nb_* before the images stage, which then found the
+    AE3's /flash empty. An images card keeps the model until its end step: off by default, refused when asked for."""
+    cfg, data, out = site
+    assert card.build(data, cfg.bench, form(board="ae3"), outside_dir=out).get("end_in_exec") is not True
+    assert card.build(data, cfg.bench, form(board="ae3", input=""), outside_dir=out).get("end_in_exec") is True
+    with pytest.raises(card.CardError, match="images card cannot end inside its last timing exec"):
+        card.build(data, cfg.bench, form(board="ae3", end_in_exec="on"), outside_dir=out)

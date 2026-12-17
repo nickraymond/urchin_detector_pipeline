@@ -167,7 +167,7 @@ def test_validation_frames_are_served_and_listed_with_their_epoch(page):
     assert client.get("/p/p/train/val/..%2F..%2Fx/0").status_code == 404
     html = client.get(where).text
     assert 'data-val="/p/p/train/val/m1-fake-tiny-64-c1/"' in html and "val-frames" in html
-    assert "White</b> boxes are the labels" in html
+    assert "swatch white\"></span> labels" in html and "swatch yellow\"></span> model finds" in html   # Nick, 2026-12-08: just the key
 
 
 def test_the_form_carries_every_model_types_defaults_and_whys(page, monkeypatch):

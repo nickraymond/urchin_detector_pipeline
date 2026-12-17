@@ -136,18 +136,23 @@ def inner_point(det: dict) -> tuple[int, int]:
 
 def relook(pred, image, dets: list[dict], settings: dict) -> tuple[list[dict], int, int]:
     """D23b (Nick 2026-12-02, a fish's head cut off at a tile seam): an object mask still cut by an inner tile edge
-    after the seam merge is looked at again in a tile reaching past the cut (tiles.relook_region), where SAM sees the whole object. The new
-    mask of the same prompt that covers at least half of the cut one replaces it (unioned with it).
-    D23d (Nick 2026-12-03, urchins still cut at a seam): when the text prompt finds no such mask there (a low-score
-    object can drop under the confidence in the new crop), SAM's interactive head gets one click at the cut mask's
-    inner point in that region; its mask replaces the cut one the same way if it scores at least the job's
-    confidence. Otherwise the cut mask stays. Returns (masks, tiles looked at again, masks completed by a click)."""
+    after the seam merge is looked at again in a tile reaching past the cut (tiles.relook_region), where SAM sees the
+    whole object. The new mask of the same prompt that covers at least half of the cut one replaces it (unioned).
+    D23e (Nick 2026-12-08, "I am still get straight lines in clipping from SAM"; replaces D23d's click): a mask is
+    cut when its box ends on a seam OR its outline runs straight along one (tiles.seam_edge: a cut piece the merge
+    joined to a smaller piece past the seam, whose box no longer ends there, was never looked at again). When the
+    text prompt does not mend it (on Nick's frame its urchins scored under the confidence in every re-look, and a
+    union with a smaller mask keeps the line), SAM's interactive head gets a box: the cut mask's box pushed past the
+    cut (tiles.past_cut_box), the prompt OWL boxes use. Its mask replaces the cut one, not unioned with it, if it
+    scores at least the job's confidence, covers half the cut one and runs less straight on the seam; else the cut
+    mask stays. Returns (masks, tiles looked at again, masks completed by the box)."""
     W, H = image.size
-    out, looks, clicks = list(dets), 0, 0
+    xs, ys = tiles.seam_lines(W, H, settings["tile_px"], settings.get("tile_overlap", 0.2))
+    out, looks, boxed = list(dets), 0, 0
     bar = settings.get("confidence") or 0
     for i in sorted(range(len(out)), key=lambda k: -tiles.area(out[k])):
         d = out[i]
-        if not tiles.touches_inner_edge(d, W, H):
+        if not (tiles.touches_inner_edge(d, W, H) or tiles.seam_edge(d, xs, ys)):
             continue
         reg = tiles.relook_region(d, W, H, settings["tile_px"])
         looks += 1
@@ -155,14 +160,22 @@ def relook(pred, image, dets: list[dict], settings: dict) -> tuple[list[dict], i
         need = 0.5 * tiles.area_in(d, reg)
         new = [n for m, s in pred.find(state, d["prompt"]) if (n := tiles.from_region(m, s, d["prompt"], reg))]
         best = max(new, key=lambda n: tiles.intersection(n, d), default=None)
-        if not (best is not None and tiles.intersection(best, d) >= need > 0) and hasattr(pred, "point"):
-            x, y = inner_point(d)
-            got = pred.point(state, (x - reg[0], y - reg[1]))
-            best = tiles.from_region(got[0], got[1], d["prompt"], reg) if got and got[1] >= bar else None
-            clicks += best is not None and tiles.intersection(best, d) >= need > 0
         if best is not None and tiles.intersection(best, d) >= need > 0:
-            out[i] = {**tiles.union_by_prompt([best, d])[0], "score": max(best["score"], d["score"]), "region": reg}
-    return out, looks, clicks
+            d = out[i] = {**tiles.union_by_prompt([best, d])[0], "score": max(best["score"], d["score"]), "region": reg}
+        cut = tiles.seam_edge(d, xs, ys)
+        if not cut or not hasattr(pred, "box"):
+            continue
+        b = tiles.past_cut_box(d, xs, ys)
+        reg = tiles.relook_region({"box": b, "region": (0, 0, W, H)}, W, H, settings["tile_px"])
+        state = pred.set_image(image.crop(reg))
+        got = pred.box(state, [max(b[0], reg[0]) - reg[0], max(b[1], reg[1]) - reg[1],
+                               min(b[2], reg[2]) - reg[0], min(b[3], reg[3]) - reg[1]])
+        n = tiles.from_region(got[0], got[1], d["prompt"], reg) if got and got[1] >= bar else None
+        if (n is not None and tiles.intersection(n, d) >= 0.5 * tiles.area(d)
+                and tiles.seam_edge(n, xs, ys) < cut):
+            out[i] = {**n, "score": max(n["score"], d["score"])}
+            boxed += 1
+    return out, looks, boxed
 
 
 def label_frame(pred, image, units: list[dict], settings: dict, boxes: list | None = None) -> dict[str, dict]:

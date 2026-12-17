@@ -73,6 +73,9 @@ class Runner:
         self._reason: dict[int, str] = {}    # job id -> why the app paused it (memory guard)
         self.free_gb = limits_mod.free_gb    # tests replace it
         self.guard_every_s = limits_mod.GUARD_EVERY_S
+        # called with the job (its row) after a job ends "done"; a hook's error is logged, never raised (UI review 2:
+        # a finished training run is scored at once)
+        self.on_done: list = []
         self._thread = threading.Thread(target=self._loop, name="jobctl", daemon=True)
 
     def start(self) -> None:
@@ -370,6 +373,11 @@ class Runner:
             self.store.update(jid, state="done", ended=now(), message=final,
                               stop_reason="finished")
             self.log(jid, f"done in {took} s: {final}")
+            for hook in list(self.on_done):
+                try:
+                    hook(self.store.get(jid))
+                except Exception as e:          # noqa: BLE001 - a hook never breaks the queue
+                    self.log(jid, f"after-done hook failed: {type(e).__name__}: {e}")
         elif want or last == "paused":
             state = "cancelled" if want == "cancel" else "paused"
             reason = {"cancel": "cancelled", "pause": why or "paused"}.get(want, "worker paused")

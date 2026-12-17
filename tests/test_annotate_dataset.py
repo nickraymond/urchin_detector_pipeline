@@ -108,3 +108,30 @@ def test_step_4_counts_follow_review_answers(cu):
     state.keep(conn, folder, f, [m["mask_id"] for m in state.final(folder, conn, f, data)["objects"]][:1])
     conn.close()
     assert "04 Clean up 3 to check" in text_of(client.get("/p/p/annotate/media").text)
+
+
+def test_annotate_dataset_export_skips_the_v1_in_use_rule(tmp_path, monkeypatch):
+    """QC PR 330: the merged v1 rule (label.in_use: of an OWL-screened video only its OWL frames) must not drop stills
+    Annotate sliced; Annotate's Dataset exports every accepted kept still, as its pages count them."""
+    import inspect
+    import pytest
+    from app import db
+    from app.annotate import dataset_worker
+    from app.export import writers
+    from app.stages import label
+    from tests.test_export_page import accept_all
+    from tests.test_review_page import labeled
+    client, folder = labeled(tmp_path)
+    accept_all(client)
+    monkeypatch.setattr(label, "in_use", lambda folder, conn: (lambda file, video: False))   # nothing "in use"
+    class_list = classes.read(folder)["data"]["classes"]
+    conn = db.connect(folder / "state.sqlite")
+    try:
+        with pytest.raises(writers.ExportError):
+            writers.build(folder, conn, class_list, tmp_path / "a")
+        summary = writers.build(folder, conn, class_list, tmp_path / "b", use_filter=False)
+    finally:
+        conn.close()
+    assert summary and len(json.loads((tmp_path / "b" / "detector_coco.json").read_text())["images"]) == \
+        len(writers.accepted_frames(sqlite3.connect(folder / "state.sqlite")))
+    assert "use_filter=False" in inspect.getsource(dataset_worker)

@@ -43,7 +43,7 @@ def main() -> None:
                     refused += 1
             item(i, f)
         n = len(files)
-        res = writers.run(folder, conn, lambda i, _n, name: item(n + min(i, n), name))
+        res = writers.run(folder, conn, lambda i, _n, name: item(n + min(i, n), name), use_filter=False)
     finally:
         conn.close()
     if not res["ok"]:

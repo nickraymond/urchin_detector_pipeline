@@ -40,6 +40,17 @@ JPEG_QUALITY = 95          # as for extraction (D17, D44)
 SIMPLIFY_PX = 0.5          # polygon points may move at most this far (Douglas-Peucker)
 
 
+def used_videos(folder: Path, conn) -> set[str] | None:
+    """Nick, 2026-12-08 ("a new training set with just one video"): the paths of the videos checked on Media Ingest,
+    or None when the project has no video (stills only: nothing to choose)."""
+    from app.screen import videos as screen_videos
+    rows = conn.execute("SELECT path, path_code FROM videos").fetchall()
+    if not rows:
+        return None
+    off = screen_videos.excluded(folder)
+    return {r[0] for r in rows if r[1] not in off}
+
+
 def accepted_frames(conn) -> list[dict]:
     """Accepted frames still kept in frames/ (a frame rejected after it was accepted is left
     out): [{"file", "source", "timestamp_ms"}] in name order."""
@@ -123,10 +134,19 @@ def polygons(crop: np.ndarray, x0: int, y0: int, tol: float = SIMPLIFY_PX) -> li
 # ---- the export ----
 
 def build(folder: Path, conn, class_list: list[dict], out: Path,
-          progress: Callable[[int, int, str], None] | None = None) -> dict:
-    """Write every output into `out` (an empty folder). Returns a summary for the page."""
+          progress: Callable[[int, int, str], None] | None = None, use_filter: bool = True) -> dict:
+    """Write every output into `out` (an empty folder). Returns a summary for the page. use_filter=False (Annotate's
+    Dataset, QC PR 330): every accepted kept still, as Annotate's own pages count them; the v1 Media Ingest / OWL
+    in-use rule (label.in_use) does not apply to stills Annotate sliced."""
     by_id = {c["id"]: c for c in class_list}
-    frames = accepted_frames(conn)
+    from app.stages.label import in_use
+    ok = in_use(folder, conn) if use_filter else None
+    # an accepted frame of an unchecked video stays out, and of an OWL-screened video only its OWL frames (the frames
+    # Label shows); a still (no video) is always in
+    frames = [f for f in accepted_frames(conn) if ok is None or f["timestamp_ms"] is None or ok(f["file"], f["source"])]
+    if not frames:
+        raise ExportError("No accepted frame from the videos checked on Media Ingest: check a video there, or "
+                          "accept its frames on Label.")
     for sub in ("images", "seg_masks", "splits"):
         (out / sub).mkdir(parents=True)
     sp = splits_mod.split(frames)
@@ -191,7 +211,8 @@ def build(folder: Path, conn, class_list: list[dict], out: Path,
             "per_class": {c["name"]: sum(1 for a in coco["annotations"]
                                          if a["category_id"] == c["id"])
                           for c in class_list if c["kind"] == "object"},
-            "grouped_by": sp["grouped_by"], "split_warning": sp["warning"]}
+            "grouped_by": sp["grouped_by"], "split_warning": sp["warning"],
+            "videos": sorted({f["source"] for f in frames if f["timestamp_ms"] is not None and f["source"]})}
 
 
 class ExportError(RuntimeError):
@@ -230,7 +251,7 @@ def _write_json(p: Path, data: dict) -> None:
     p.write_text(json.dumps(data, separators=(",", ":")))
 
 
-def run(folder: Path, conn, progress=None) -> dict:
+def run(folder: Path, conn, progress=None, use_filter: bool = True) -> dict:
     """Rebuild export/ (see the module doc). Returns {"ok", "summary", "checks", "folder"}.
     When a check fails the new export is not swapped in: it stays in export.failed/ to look at
     and the previous export/ is unchanged. A build error raises ExportError (old export kept)."""
@@ -247,7 +268,7 @@ def run(folder: Path, conn, progress=None) -> dict:
         if p.exists():
             shutil.rmtree(p)
     try:
-        summary = build(folder, conn, class_list, new, progress)
+        summary = build(folder, conn, class_list, new, progress, use_filter)
         found = checks.run_all(new)
     except Exception:
         shutil.rmtree(new, ignore_errors=True)

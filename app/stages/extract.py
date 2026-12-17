@@ -286,8 +286,12 @@ def run(project_folder: Path, samples: list[dict],
         report: Callable[[float, str], None] = lambda p, m: None,
         blur_percent: float = 0, duplicate_distance: int = 0,
         should_pause: Callable[[], bool] = lambda: False,
-        on_item: Callable[[int, int, str, bool], None] | None = None) -> int | None:
-    """Extract every sample not yet on disk; returns how many were new, or None if
+        on_item: Callable[[int, int, str, bool], None] | None = None, add_only: bool = False) -> int | None:
+    """add_only (Run OWL, Nick 2026-12-08: a new batch of frames inside a project that has frames already): only
+    samples the project has no frame for are written; every frame it has, of any status, is left exactly as it is,
+    nothing is moved out of the plan and no filter runs.
+
+    Extract every sample not yet on disk; returns how many were new, or None if
     should_pause() said stop (checked before each frame; S4 job module, D33). on_item(i, n,
     name, new) is called after each frame. Each frame is written
     to a temporary name, then its database row, so a stop mid-run loses at most that frame and
@@ -314,7 +318,9 @@ def run(project_folder: Path, samples: list[dict],
             name = frame_name(v["path"], v["path_code"], s["t"])
             planned.add(name)
             st = status.get(name)
-            if st == "rejected":
+            if add_only and st is not None:
+                pass                                     # a frame the project has: never touched
+            elif st == "rejected":
                 pass                                     # bite 4's decision stands
             elif st is not None and find_file(project_folder, name) is not None:
                 # already extracted: bring it home (back from dropped/unplanned/, or repair a
@@ -343,6 +349,10 @@ def run(project_folder: Path, samples: list[dict],
             report(100 * (i + 1) / len(samples), f"frame {i + 1} of {len(samples)}")
             # the dashboard shows how far a run got, also after the app was quit mid-run
             db.set_stage(conn, "extract", "in progress", f"{i + 1} of {len(samples)} frames")
+        if add_only:
+            kept = conn.execute("SELECT COUNT(*) FROM frames WHERE status IN ('kept', 'kept_hand')").fetchone()[0]
+            db.set_stage(conn, "extract", "done", f"{kept} frames")
+            return new
         for name, st in status.items():
             if st in (*FILTERED, "kept_hand") and name not in planned:
                 move_home(project_folder, name, "unplanned")
