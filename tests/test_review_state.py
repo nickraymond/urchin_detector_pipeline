@@ -14,6 +14,7 @@ W, H = 100, 60
 PARSED = classes.parse(classes.DEFAULT_FILE.read_text())
 CLASSES, SETTINGS = PARSED["classes"], PARSED["settings"]
 UNITS = {u["key"]: u for u in classes.run_units(CLASSES)}
+OBJ = sorted(c["id"] for c in CLASSES if c.get("kind", "object") == "object")   # accept ticks these (D145 ee)
 # ids: 1 purple urchin, 2 red urchin (group urchin), 3 sea star, 6 fish, 9 kelp (area, listed
 # before rock), 7 rock/substrate (area)
 F = "f.jpg"
@@ -128,7 +129,7 @@ def test_accept_ticks_urchin_types_and_sea_star_unless_unticked(proj):
     state.set_class(conn, folder, F, [1, 2], 1, CLASSES)
     state.set_checked(conn, F, 9, True, CLASSES)                 # kelp, ticked by hand: kept
     state.accept(conn, folder, F, CLASSES)
-    assert state.frame_state(conn, F)["checked"] == [1, 2, 3, 9, 10]
+    assert state.frame_state(conn, F)["checked"] == sorted({*OBJ, 9})
     state.undo(conn, F)
     assert state.frame_state(conn, F)["checked"] == [9] and not state.frame_state(conn, F)["accepted"]
     state.set_checked(conn, F, 2, True, CLASSES)
@@ -136,11 +137,24 @@ def test_accept_ticks_urchin_types_and_sea_star_unless_unticked(proj):
     state.set_checked(conn, F, 3, False, CLASSES)
     state.set_checked(conn, F, 3, True, CLASSES)                 # sea star ticked again: on
     state.accept(conn, folder, F, CLASSES)
-    assert state.frame_state(conn, F)["checked"] == [1, 3, 9, 10]
+    assert state.frame_state(conn, F)["checked"] == sorted({*OBJ, 9} - {2})
     state.reopen(conn, F)
     state.set_checked(conn, F, 2, True, CLASSES)                 # ticked back later: on
     state.accept(conn, folder, F, CLASSES)
-    assert state.frame_state(conn, F)["checked"] == [1, 2, 3, 9, 10]
+    assert state.frame_state(conn, F)["checked"] == sorted({*OBJ, 9})
+
+
+def test_accept_ticks_every_object_class(proj):
+    """D145 ee (walk-through 2026-12-08): with no urchin types (no sam_group) accepting ticks every object class:
+    Reef Check simplified's lone "urchin" and a class of Nick's own ("boat") too. An area never. With urchin types
+    D64a stands (the test above): fish stays unticked."""
+    folder, conn = proj
+    own = [{"id": 1, "name": "urchin", "kind": "object"}, {"id": 3, "name": "sea star", "kind": "object"},
+           {"id": 11, "name": "boat", "kind": "object"}, {"id": 9, "name": "kelp", "kind": "area"}]
+    assert state.auto_checked(conn, F, own) == [1, 3, 11]
+    full = [{"id": 1, "name": "purple urchin", "kind": "object", "sam_group": "urchin"},
+            {"id": 3, "name": "sea star", "kind": "object"}, {"id": 6, "name": "fish", "kind": "object"}]
+    assert state.auto_checked(conn, F, full) == [1, 3, 6]     # Nick 4:52 PM: every class, urchin types or not
 
 
 def test_a_deleted_mask_stays_hidden_after_a_re_run(proj):
@@ -191,9 +205,8 @@ def test_split_check_fully_checked_and_undo_of_every_action(proj):
     state.set_checked(conn, F, 1, True, CLASSES)
     state.set_checked(conn, F, 3, True, CLASSES)
     state.reopen(conn, F)
-    # accept also ticked the urchin types and sea star (D64a)
-    assert state.frame_state(conn, F) == {"accepted": False, "split_ok": False,
-                                          "checked": [1, 2, 3, 10]}
+    # accept also ticked every object class (Nick 2026-12-08 4:52 PM, D145 ee; D64a had urchin types and sea star)
+    assert state.frame_state(conn, F) == {"accepted": False, "split_ok": False, "checked": OBJ}
     assert state.undo(conn, "other.jpg") is None                 # per frame
     steps = [state.undo(conn, F) for _ in range(7)]
     assert [s.split(" on ")[0] for s in steps] == [

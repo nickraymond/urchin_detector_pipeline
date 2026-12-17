@@ -168,7 +168,8 @@ def test_tab_moves_only_the_closeup():
     from pathlib import Path
     static = Path(__file__).parents[1] / "app" / "web" / "static"
     js, panel = (static / "reviewboxes.js").read_text(), (static / "reviewpanel.js").read_text()
-    assert "viewerFocus" not in js and "next(back)" in js and "(k + (back ? -1 : 1) + n) % n" in js
+    assert "viewerFocus" not in js and "next(back)" in js and "window.reviewNext(" in js
+    assert "(k + (back ? -1 : 1) + n) % n" in panel   # the wrap-around, shared by both pages since D145 gg
     assert 'if (k === "Tab") page.next(e.shiftKey);' in panel
 
 

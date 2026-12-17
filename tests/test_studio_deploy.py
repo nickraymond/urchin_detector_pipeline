@@ -1,0 +1,139 @@
+"""S12 bite 4 (D136): Deploy (a trained model -> devices) and Building, with a fake job queue and fit files written
+by hand (no compiler, no torch)."""
+
+import json
+
+import pytest
+
+from app.fit import convert, trained
+from app.jobctl import JobError
+from app.modeldefs import yolox
+from app.studio import deploy
+from app.train import models
+from tests.test_preview import make_project
+
+
+def trained_model(folder):
+    arch = yolox.arch("nano", 256, ["purple urchin"], act="relu6")
+    recipe = {"arch": arch, "train": {"trainer": "yolox", "model_type": "yolox-nano-relu6-conv", "tile": 256,
+                                      "epochs": 2, "dataset": {"version": 1, "hash": "h"}, "class_ids": [1],
+                                      "eval_scale": {"factor": 1.0}}}
+    mdir = models.create(folder, "yolox-nano-relu6-conv-256-c1", recipe)
+    (mdir / "checkpoints").mkdir(exist_ok=True)
+    (mdir / "checkpoints" / "best.pt").write_bytes(b"weights")
+    return mdir
+
+
+class FakeJobs:
+    def __init__(self):
+        self.jobs = []
+
+    def submit(self, kind, params, **kw):
+        self.jobs.insert(0, {"id": len(self.jobs) + 1, "kind": kind, "params": params, "state": "queued"})
+        return len(self.jobs)
+
+    def list(self):
+        return list(self.jobs)
+
+
+@pytest.fixture
+def setup(tmp_path):
+    client, folder = make_project(tmp_path, 1)
+    from app import config
+    cfg = config.load(folder.parents[2] / "config.local.toml")
+    return client, folder, cfg, trained_model(folder)
+
+
+def test_submit_queues_one_convert_per_device_once(setup):
+    _, folder, cfg, mdir = setup
+    jc = FakeJobs()
+    with pytest.raises(JobError, match="Pick at least one device"):
+        deploy.submit(jc, cfg, folder, mdir.name, [])
+    assert deploy.submit(jc, cfg, folder, mdir.name, ["ae3", "n6", "nope"]) == ["n6", "ae3"]
+    assert [(j["kind"], j["params"]["camera"]) for j in reversed(jc.jobs)] == [("convert", "n6"), ("convert", "ae3")]
+    p = jc.jobs[0]["params"]
+    assert p["arch"]["input"] == [256, 256] and p["trained"]["model"] == mdir.name
+    assert deploy.submit(jc, cfg, folder, mdir.name, ["n6", "ae3"]) == []          # waiting already: not queued twice
+
+
+def test_building_steps_from_the_job_and_the_fit_files(setup):
+    _, folder, cfg, mdir = setup
+    jc = FakeJobs()
+    deploy.submit(jc, cfg, folder, mdir.name, ["pi", "n6", "ae3"])
+    fdir = trained.fit_folder(mdir, deploy.arch(folder, mdir.name))
+    for j in jc.jobs:
+        if j["params"]["camera"] == "n6":
+            j["state"] = "running"
+    rows = {r["device"]: r for r in deploy.building(jc, folder, mdir.name, ["pi", "n6", "ae3"])}
+    assert (rows["n6"]["step"], rows["n6"]["done"]) == ("Quantize", 0) and rows["pi"]["step"] == "Queued"
+    convert.int8_path(fdir).parent.mkdir(parents=True)
+    convert.int8_path(fdir).write_bytes(b"int8")
+    assert deploy.building(jc, folder, mdir.name, ["n6"])[0]["step"] == "Compile"
+    for cam, body in (("n6", {"converts": True}), ("ae3", {"converts": False, "stage": "compile",
+                                                            "error": "x\nVela: too big"})):
+        t = convert.fit_path(fdir, cam)
+        t.parent.mkdir(parents=True, exist_ok=True)
+        t.write_text(json.dumps(body))
+    rows = {r["device"]: r for r in deploy.building(jc, folder, mdir.name, ["pi", "n6", "ae3"])}
+    assert (rows["n6"]["step"], rows["n6"]["done"], rows["n6"]["css"]) == ("Built", 2, "done")
+    assert rows["ae3"]["step"] == "Failed" and rows["ae3"]["why"] == "compile: Vela: too big"
+    assert deploy.submit(jc, cfg, folder, mdir.name, ["n6"]) == []                 # built: nothing to queue
+
+
+def test_deploy_page_builds_in_the_row(setup):
+    """UI review 2: one Deploy page per device; Build queues the ticked models and comes back to the same page."""
+    client, folder, _, mdir = setup
+    html = client.get("/p/p/studio/deploy").text                  # D149: step 1, the hardware tiles
+    assert 'id="hw-n6"' in html and "OpenMV N6" in html and "Raspberry Pi Zero 2W" in html
+    assert 'href="/p/p/studio/deploy" class="on"' in html
+    html = client.get("/p/p/studio/deploy?device=n6").text         # step 2, the types
+    assert 'id="types-next"' in html and 'value="detector"' in html
+    html = client.get("/p/p/studio/deploy?device=n6&types=detector").text      # step 3, the models
+    assert "d-001" in html and "not timed" in html and 'id="models-next"' in html and 'id="space"' in html
+    html = client.get(f"/p/p/studio/deploy?device=n6&types=detector&step=4&pick={mdir.name}").text   # step 4
+    assert 'id="deploy-go">Build 1<' in html and "Not built" in html
+    assert f'/studio/deploy?model={mdir.name}' not in client.get("/p/p/studio/models").text   # round 4: no Deploy button
+    assert "Tick+at+least+one" in client.post("/p/p/studio/deploy", data={"device": "n6"},
+                                              follow_redirects=False).headers["location"]
+    fdir = trained.fit_folder(mdir, deploy.arch(folder, mdir.name))
+    t = convert.fit_path(fdir, "n6")
+    t.parent.mkdir(parents=True)
+    t.write_text(json.dumps({"converts": True}))
+    where = client.post("/p/p/studio/deploy", data={"device": "n6", "models": [mdir.name]},
+                        follow_redirects=False).headers["location"]
+    assert where.startswith("/p/p/studio/deploy?") and "device=n6" in where
+    html = client.get(f"/p/p/studio/deploy?device=n6&types=detector&step=3&pick={mdir.name}").text
+    assert 'id="space"' in html and f'value="{mdir.name}" aria-label' in html and "checked" in html
+
+
+def test_walkthrough_keeps_too_big_models_out_and_says_when_nothing_builds(setup):
+    """D149 (QE self-review): a model larger than the room beside OpenMV's files is never ticked, even from a link;
+    Build with nothing to queue says so; step 3 keeps the sort links."""
+    client, folder, _, mdir = setup
+    fdir = trained.fit_folder(mdir, deploy.arch(folder, mdir.name))
+    t = convert.fit_path(fdir, "n6")
+    t.parent.mkdir(parents=True)
+    t.write_text(json.dumps({"converts": True, "file_bytes": 20_000_000, "limit_bytes": 25165824}))
+    html = client.get(f"/p/p/studio/deploy?device=n6&step=4&pick={mdir.name}").text
+    assert "Too big" in html and 'id="models-next"' in html and 'id="install-go"' not in html     # back to step 3
+    assert 'data-sort="score"' in html
+    t.write_text(json.dumps({"converts": True}))
+    where = client.post("/p/p/studio/deploy", data={"device": "n6", "models": [mdir.name]},
+                        follow_redirects=False).headers["location"]
+    assert "Nothing+to+build" in where
+
+
+def test_opening_deploy_queues_no_job(setup, monkeypatch):
+    """v2 (2026-12-17): the rail's Deploy opens the walkthrough; opening it never queues a scoring job (the Models
+    page's scored_now did that on a page load)."""
+    client, _, _, mdir = setup
+    from app.studio import score as studio_score
+    asked = []
+    monkeypatch.setattr(studio_score, "queue", lambda *a, **k: asked.append(a) or "")
+    for url in ("/p/p/studio/deploy", "/p/p/studio/deploy?device=n6&types=detector",
+                f"/p/p/studio/deploy?device=n6&types=detector&step=4&pick={mdir.name}"):
+        html = client.get(url).text
+        assert 'href="/p/p/studio/deploy" class="on"' in html, url
+    assert asked == []
+    html = client.get("/p/p/studio/deploy?device=n6").text
+    assert '<div class="wnext"><button id="types-next">Models →</button>' in html

@@ -168,6 +168,8 @@ def test_a_version_split_by_video_has_no_dive_groups(project, monkeypatch):
     real = runs.loaders.load
     monkeypatch.setattr(runs.loaders, "load", lambda f, v: ({**real(f, v)[0], "grouped_by": "video"}, {}))
     assert runs.test_groups(project, 1) is None
+    monkeypatch.setattr(runs.loaders, "load", lambda f, v: ({**real(f, v)[0], "grouped_by": "time in each video"}, {}))
+    assert runs.test_groups(project, 1) is None
 
 
 def test_a_line_cut_by_a_crash_is_cut_back_and_scored_again(project, jc):

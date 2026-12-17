@@ -123,3 +123,10 @@ def test_a_labeled_class_with_no_fully_checked_frame_is_called_out(tmp_path):
     page = client.get("/p/p/datasets").text
     assert "Training would see 0 objects of purple urchin, sea star" in page
     assert 'tick "fully checked"' in page and 'href="/p/p/labels"' in page
+
+
+def test_a_version_without_reefcheck_names_defaults_to_all_its_object_classes():
+    """D143: a project labelled with one plain "urchin" class trained on no class and counted 0 urchins."""
+    m = {"number": 1, "classes": [{"id": 0, "name": "unknown", "kind": "area"},
+                                  {"id": 1, "name": "urchin", "kind": "object"}]}
+    assert loaders.default_class_ids(m) == [1]

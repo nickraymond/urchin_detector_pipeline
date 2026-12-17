@@ -32,11 +32,39 @@ class LabelError(RuntimeError):
     """The SAM run failed; the message says why and points at the log."""
 
 
-def frames_to_label(conn: sqlite3.Connection) -> list[str]:
-    """Kept frames (also kept by hand), in name order."""
+def in_use(folder, conn: sqlite3.Connection):
+    """Which frames the project works on now (Nick, 2026-12-08 4:00 PM: "i have approved 20 frames from owl, but sam
+    shows 2k?"): a function file, video -> bool. A still (no video) is in; a frame of a video unticked on Media
+    Ingest is out; a ticked video that OWL has screened gives only the frames made from its OWL stills (a still
+    dropped on Review already rejected its frame), so older Extract frames of it wait aside, never deleted; a ticked
+    video OWL never screened gives all its frames. None when the project has no video."""
+    from app.export.writers import used_videos
+    from app.screen import index as screen_index
+    use = used_videos(folder, conn)
+    if use is None:
+        return None
+    owl: dict[str, set[str] | None] = {}
+    for path, code in conn.execute("SELECT path, path_code FROM videos").fetchall():
+        if path in use:
+            stills = screen_index.read_stills(folder, code)
+            owl[path] = {extract.frame_name(path, code, s["t"]) for s in stills} if stills else None
+
+    def ok(file: str, video: str | None) -> bool:
+        if not video:
+            return True
+        if video not in owl:
+            return False
+        return owl[video] is None or file in owl[video]
+    return ok
+
+
+def frames_to_label(conn: sqlite3.Connection, folder=None) -> list[str]:
+    """Kept frames (also kept by hand), in name order; with the project folder, only those in use (see in_use), the
+    rule Export uses too."""
     marks = ",".join("?" * len(LABELED))
-    return [r[0] for r in conn.execute(
-        f"SELECT file FROM frames WHERE status IN ({marks}) ORDER BY file", LABELED)]
+    rows = conn.execute(f"SELECT file, video FROM frames WHERE status IN ({marks}) ORDER BY file", LABELED).fetchall()
+    ok = in_use(folder, conn) if folder is not None else None
+    return [r[0] for r in rows if ok is None or ok(r[0], r[1])]
 
 
 def device() -> str:
@@ -110,13 +138,19 @@ def sam_kind() -> Kind:
                 env={"PYTORCH_ENABLE_MPS_FALLBACK": "1"}, item="frame")
 
 
-# --- Add a missed object (S5 bite 5, D46): one click or box per job of the "sam_add" kind ---
+# --- Add a missed object (S5 bite 5, D46): clicks or boxes on one frame per job of the "sam_add" kind ---
+# Nick 2026-12-09: several boxes are queued on a frame, then one job runs them all (SAM loads once)
 
-def add_params(folder: Path, frame: str, class_id: int, point: list[int] | None = None,
-               box: list[int] | None = None) -> dict:
+ADD_MAX = 50   # queued prompts per job
+
+
+def add_params(folder: Path, frame: str, items: list[dict]) -> dict:
+    """One job for `items`, each {class_id, point: [x, y]} or {class_id, box: [x0, y0, x1, y1]} in
+    frame pixels; each gets its own request id, so a resumed job adds none of them twice (D33)."""
     import uuid
-    return {"folder": str(folder), "frame": frame, "class_id": class_id, "point": point,
-            "box": box, "request": uuid.uuid4().hex[:12], "predictor": ADD_PREDICTOR}
+    return {"folder": str(folder), "frame": frame, "predictor": ADD_PREDICTOR,
+            "items": [{"class_id": it["class_id"], "point": it.get("point"), "box": it.get("box"),
+                       "request": uuid.uuid4().hex[:12]} for it in items]}
 
 
 def build_add_job(params: dict) -> dict:
@@ -132,13 +166,21 @@ def build_add_job(params: dict) -> dict:
                                                pick_device(params.get("limits") or {}))}
 
 
+def add_items(params: dict) -> list[dict]:
+    """The job's prompts; a job queued before the queue (one point or box) is one item."""
+    if "items" in params:
+        return params["items"]
+    return [{k: params.get(k) for k in ("class_id", "point", "box", "request")}]
+
+
 def add_progress(params: dict) -> tuple[int, int]:
     from app.sam import add
+    items = add_items(params)
     try:
-        done = params["request"] in add.done_requests(Path(params["folder"]), params["frame"])
+        done = add.done_requests(Path(params["folder"]), params["frame"])
     except ValueError:
-        done = False
-    return int(done), 1
+        done = set()
+    return sum(it["request"] in done for it in items), len(items)
 
 
 def add_kind() -> Kind:

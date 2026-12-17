@@ -115,7 +115,7 @@ def test_create_project_through_page(setup):
     # D125p: the overview: one row of numbers and the next step (here: Set classes); the steps are in the rail
     assert 'id="overview"' in page and 'id="next-step" href="/p/reef_1/classes">Set classes<' in page
     # AN (D182): the rail is Annotate, Train, Deploy; the older pages are listed under Advanced
-    assert all(f'href="/p/reef_1{h}"' in page for h in ("/annotate", "/train", "/models", "/advanced"))
+    assert all(f'href="/p/reef_1{h}"' in page for h in ("/annotate", "/train", "/studio/deploy", "/advanced"))
     adv = client.get("/p/reef_1/advanced").text
     assert all(f'href="/p/reef_1{h}"' in adv for h in ("/classes", "/owl", "/labeling", "/export"))
     home = client.get("/").text

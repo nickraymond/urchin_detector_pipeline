@@ -6,7 +6,7 @@
 <h1>Advanced</h1>
 <table class="t"><tbody>{% for label, href in [("Classes", "/classes"), ("Videos + OWL", "/owl"),
     ("Frames + SAM", "/labeling"), ("Review labels", "/labels"), ("Export", "/export"), ("Datasets", "/datasets"),
-    ("Models", "/models")] %}
+    ("Models", "/models"), ("Train new", "/studio/new"), ("Models (Train and Deploy)", "/studio/models")] %}
 <tr><td><a href="/p/{{ info.name }}{{ href }}">{{ label }}</a></td></tr>{% endfor %}
 </tbody></table>
 </div>

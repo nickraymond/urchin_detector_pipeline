@@ -31,9 +31,10 @@ from app import sidecars
 from app.sam.classes import USED_FILE
 
 FORMAT = 1
-# D23d: object units labeled on a tiled frame by the worker that completes seam-cut masks with a click record
-# seam_fix = SEAM_FIX. An older unit with an unreviewed mask on a tile seam is work for Run again (seam_cut).
-SEAM_FIX = 1
+# D23d: object units labeled on a tiled frame by the worker that completes seam-cut masks record seam_fix = SEAM_FIX.
+# An older unit with an unreviewed mask on a tile seam is work for Run again (seam_cut). 2 = D23e (the box prompt,
+# and masks whose outline runs straight on a seam)
+SEAM_FIX = 2
 KEY_SETTINGS = ("model", "confidence", "tile_px", "tile_overlap", "tile_above_px",
                 "min_mask_area_px")
 
@@ -219,8 +220,15 @@ def seam_cut(unit: dict, width: int | None, height: int | None) -> bool:
     def near(v, lines):
         return any(abs(v - L) <= e for L in lines)
 
+    xs, ys = sorted(lo_x | hi_x), sorted(lo_y | hi_y)
+
+    def straight(m):   # D23e: the outline runs straight on a seam inside the box (a cut piece joined to another)
+        if not m.get("rle"):
+            return False
+        return bool(tiles.seam_edge({"box": m["box"], "mask": decode_box(m["rle"], m["box"])}, xs, ys))
+
     return any(not m.get("reviewed") and (near(m["box"][0], lo_x) or near(m["box"][1], lo_y)
-                                          or near(m["box"][2], hi_x) or near(m["box"][3], hi_y))
+                                          or near(m["box"][2], hi_x) or near(m["box"][3], hi_y) or straight(m))
                for m in unit.get("masks", []))
 
 

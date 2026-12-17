@@ -23,10 +23,11 @@ MODES = ("all", "objects", "areas", "map", "none")   # none: the raw frame (Spac
 WIDTH = label.LARGE_WIDTH        # the viewer's picture; smaller frames stay as they are
 
 
-def frame_list(folder: Path, conn) -> list[dict]:
-    """Kept frames with SAM results, in name order: {file, accepted}."""
+def frame_list(folder: Path, conn, files=None) -> list[dict]:
+    """Kept frames with SAM results, in name order: {file, accepted}. With `files` (a dataset's split, Nick 2026-12-08:
+    review the test frames), those frames instead, whether or not their video is ticked on Media Ingest now."""
     out = []
-    for f in label.frames_to_label(conn):
+    for f in (sorted(files) if files is not None else label.frames_to_label(conn, folder)):
         if results.raw_path(folder, f).is_file():
             out.append({"file": f, "accepted": state.frame_state(conn, f)["accepted"]})
     return out
@@ -306,7 +307,7 @@ def to_check_total(folder: Path, conn, frames: list[str], class_list: list[dict]
 
 
 def filter_order(folder: Path, conn, class_list: list[dict], has: list[int], order: str = "",
-                 show: str = "") -> list[dict]:
+                 show: str = "", files=None) -> list[dict]:
     """Nick, 2026-11-30: the frames that hold every class in `has` (none: all frames), each with `count` = its
     objects of those classes (none: of every object class) after review, as the viewer shows them; an urchin
     type also counts its SAM prompt's untagged urchins (tagging may make them that type), once per prompt.
@@ -321,7 +322,7 @@ def filter_order(folder: Path, conn, class_list: list[dict], has: list[int], ord
         raise state.ReviewError(f"No object class with id {bad[0]} in this project.")
     want = list(dict.fromkeys(has)) or list(obj)
     rows = []
-    for f in frame_list(folder, conn):
+    for f in frame_list(folder, conn, files):
         counts, units = _frame_tally(folder, conn, f["file"], class_list)
 
         def n(i):

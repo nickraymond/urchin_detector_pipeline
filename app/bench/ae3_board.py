@@ -69,10 +69,19 @@ def rom_file_checked(path: Path) -> str:
     return have
 
 
+FLASH_STEM_MAX = 120          # the agent's FLASH_NAME: nb_ + 1 to 120 characters + .tflite
+
+
 def flash_name(name: str) -> str:
     """Our file's name on the AE3's /flash: nb_ and the card's model name made safe, ending in .tflite. The prefix keeps
-    it apart from every file the board already has (the backup's /flash holds 26)."""
-    return "nb_" + rom_name(name)
+    it apart from every file the board already has (the backup's /flash holds 26). A name longer than the agent's
+    120 characters (a model under a project's fit folder) keeps its last characters and a short hash of the whole name,
+    so it stays unique and readable (S13: the deploy station's card names its file by its whole path)."""
+    stem = rom_name(name)[:-len(".tflite")]
+    if len(stem) > FLASH_STEM_MAX:
+        tag = hashlib.sha256(name.encode()).hexdigest()[:8]
+        stem = stem[-(FLASH_STEM_MAX - len(tag) - 1):].lstrip("._-") + "_" + tag
+    return "nb_" + stem + ".tflite"
 
 
 class AE3Board(PiBoard):
@@ -251,6 +260,24 @@ class AE3Board(PiBoard):
         self.flash_names, self.image_on_board, self.reached, self.ended_in_exec = {}, False, True, True
         self.restores.append({"removed": names, "flash": listing, "in_exec": True})   # removed: asked, none left
         return t
+
+    def clear_ours(self) -> dict:
+        """D146: the nb_* files an earlier kept install left on /flash, listed in a fresh call and removed (a rig change,
+        logged), so a new install or test starts from the rig backup's /flash. Nothing listed: no change."""
+        if self.route == "romfs0":
+            return {"cleared": []}
+        self.connect()
+        listed = self.transport.request("remove", kind="ae3", flash_names=[])
+        left = sorted(n for n in listed["flash"] if n.startswith("nb_"))
+        if not left:
+            return {"cleared": []}
+        with riglog.change(self.data_dir, self.unit.name, self.kind, f"remove {', '.join(left)} (left by a kept install) "
+                           "from the AE3's /flash", REMOVE_UNDO, fake=self.unit.fake):
+            done = self.transport.request("remove", kind="ae3", flash_names=left)
+        still = sorted(n for n in done["flash"] if n in left)
+        if still:
+            raise BoardError(LOAD_FAILED, f"{', '.join(still)} could not be removed from the AE3's /flash: nothing loaded")
+        return {"cleared": left}
 
     def end_listing(self) -> dict:
         """QE PR 156: after an end in exec, the card's end step lists /flash in a new session on the freshly booted AE3

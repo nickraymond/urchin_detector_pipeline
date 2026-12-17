@@ -1,41 +1,41 @@
 {% extends "base.html" %}
-{% block title %}Datasets · {{ info.name }}{% endblock %}
+{% block title %}Dataset · {{ info.name }}{% endblock %}
 {% block content %}
 {% from "_job.html" import job_panel %}
-<h1>Datasets</h1>
+{% from "_studio.html" import dataset_icon %}
+<h1>Dataset</h1>
 {% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
-{# D125p: one band (the main action with its line, then the entry on a sub-line); lists as table.data; how-to text
-   under More #}
-<form method="post" action="/p/{{ info.name }}/datasets/freeze" id="freeze">
-<div class="band rg-band" id="ds-top"><div class="rg-row1">
-  <div class="run"><button class="primary" data-job-lock="queued running pausing"{% if not export %} disabled data-off-anyway{% endif %}{% if job.active %} disabled{% endif %}>Freeze a version</button>
-    <span class="est">{% if export %}export {{ export.at | replace('T', ' ') }} · {{ export.frames }} frames · {{ export.objects }} objects{% else %}{{ why_not }}{% endif %}</span></div>
-</div>
-<p class="rg-filters"><span class="lbl">Name</span> <input name="version_name" maxlength="{{ name_max }}" size="40" placeholder="optional"></p>
-</div>
-<h2>Outside data</h2>
-<table class="data" id="outside-sources">
-  <thead><tr><th>Add</th><th>Source</th><th>Licence</th><th>Record</th></tr></thead><tbody>
-  {% for o in outside %}<tr>
-    <td>{% if o.can_add %}<input type="checkbox" name="outside_keys" value="{{ o.key }}" aria-label="Add {{ o.name }}" checked>{% elif o.allowed %}not found{% else %}not allowed{% endif %}</td>
-    <td>{{ o.name }}{% if o.recorded %}<br><span class="hint">{{ "{:,}".format(o.recorded.images) }} images, {{ "{:,}".format(o.recorded.boxes) }} urchin boxes in the record</span>{% endif %}</td>
-    <td>{{ o.licence }}</td>
-    <td>{% if o.allowed %}{{ o.verdict }}. {{ o.licence_source }}.{% if o.note %} <b>Note:</b> {{ o.note }}{% endif %}{% else %}{{ o.why_not }}{% endif %}</td></tr>{% endfor %}
-</tbody></table>
-<p class="hint">Detector pre-training only; never the test split.{% if not outside_dir %} <b>No folder is set:</b> add <code>outside_data_dir</code> to <code>config.local.toml</code>.{% endif %}</p>
-</form>
-<div data-live="/p/{{ info.name }}/live/freeze?back={{ ('/p/' ~ info.name ~ '/datasets') | urlencode }}" data-reload-on="done error cancelled">{{ job_panel(job, "/p/" ~ info.name ~ "/datasets") }}</div>
+{# Nick, 2026-12-08: "Merge the Export and Dataset pages into one page": 1 Export the accepted frames, 2 Freeze a
+   version from that export, then the versions. D125p: each step one band; details under a fold #}
+{# Nick, 2026-12-08: the frozen datasets first, one row each: ID, Name, Date, what it holds, the classes it can train
+   (their Classes page colours), frames per split; the per-class detail under the row #}
+<section class="type-block" id="ds-list">
+<h2 class="type-head">{{ dataset_icon() }} Datasets{% if versions %} <span class="est">{{ versions | length }} frozen</span>{% endif %}</h2>
+{% if not versions %}<p>No dataset yet: press Create dataset below.</p>{% else %}
+<table class="data datasets" id="datasets">
+  <thead><tr><th>ID</th><th>Name</th><th>Date</th><th>Holds</th><th class="num">Videos</th><th>Classes</th>{% for sp in splits %}<th class="num">{{ sp | capitalize }}</th>{% endfor %}<th>Status</th></tr></thead>
+  {% for v in versions %}<tbody class="ds" id="v{{ v.number }}">
+  <tr><td class="mono"><strong>{{ v.code }}</strong></td><td>{{ v.label }}</td><td class="mono">{{ v.created[:10] }}</td>
+    <td>{{ v.holds }}{% if v.outside %} + outside{% endif %}</td>
+    <td class="num" title="{{ v.video_names | join(', ') }}">{{ v.video_names | length }}</td>
+    <td>{% for c in v.usable %}<span class="cls-chip"><i style="background:{{ c.colour }}"></i>{{ c.name }}</span>{% else %}—{% endfor %}</td>
+    {% for sp in splits %}<td class="num">{{ v.counts.frames[sp] }}</td>{% endfor %}
+    <td class="status">{% if loop.first %}<span class="st best">Newest</span> {% endif %}<span class="st done">Frozen</span>{% if v.grouped_by == "time in each video" %} <span class="st warn" title="Fewer than 3 dives: split by time in each video">Time split</span>{% endif %}</td></tr>
+  {% if v.grouped_by == "time in each video" %}<tr class="ds-note"><td></td><td colspan="{{ 6 + splits | length }}" class="hint by-time">Fewer than 3 dives: each video split by time (first 70 % train, next 20 % valid, last 10 % test). Scores may read a little high.</td></tr>{% endif %}
 
-<h2>Versions</h2>
-{% if not versions %}<p>No version yet.</p>{% endif %}
-{% for v in versions %}
-<section class="version" id="v{{ v.number }}">
-<h3>Version {{ v.number }}{% if v.name %}: {{ v.name }}{% endif %}</h3>
-<p class="hint">Frozen {{ v.created | replace('T', ' ') }} from the export of {{ (v.export.at or '?') | replace('T', ' ') }}
-  · hash <code title="{{ v.hash }}">{{ v.hash[:12] }}</code>
-  · {% if v.previous %}splits carried from version {{ v.previous }}{% else %}splits from the export{% endif %}
-  · grouped by {{ v.grouped_by }}</p>
-{% if v.split_warning and not v.previous %}<section class="warning"><p>{{ v.split_warning }}</p></section>{% endif %}
+  <tr class="ds-more"><td colspan="{{ 7 + splits | length }}"><details id="v{{ v.number }}-more"><summary>Per class, frames and objects</summary>
+    <p class="hint"><a href="/p/{{ info.name }}/labels?dataset={{ v.number }}&split=test" id="v{{ v.number }}-review-test">Review this dataset's {{ v.counts.frames.test }} test frames</a> on Review labels.</p>
+<table class="data counts per-class">
+  <thead><tr><th></th><th>Class</th>{% for sp in splits %}<th>{{ sp }}: objects (frames)</th>{% endfor %}<th>Total objects</th></tr></thead>
+  <tbody>
+  {% for c in v.counts.classes %}<tr><td class="sw"><i class="swatch" style="background:{{ v.colours[c.id] }}"></i></td><td>{{ c.name }}</td>{% for sp in splits %}<td>{{ c.objects[sp] }} ({{ c.frames[sp] }})</td>{% endfor %}<td>{{ c.objects.values() | sum }}</td></tr>{% endfor %}
+  <tr><td></td><td><b>Frames</b></td>{% for sp in splits %}<td><b>{{ v.counts.frames[sp] }}</b>{% if v.counts.detector_frames[sp] != v.counts.frames[sp] %} ({{ v.counts.detector_frames[sp] }} for the detector){% endif %}</td>{% endfor %}<td><b>{{ v.frames | length }}</b></td></tr>
+  </tbody>
+</table>
+<p class="hint">From {{ v.video_names | length }} video{{ "s" if v.video_names | length != 1 }}: {{ v.video_names | join(", ") }}.</p>
+<p class="hint">Splits {% if v.previous %}carried from Dataset {{ "%03d" | format(v.previous) }}{% else %}from the export{% endif %}, grouped by {{ v.grouped_by }}.</p>
+
+{% if v.split_warning and (not v.previous or v.grouped_by == "time in each video") %}<section class="warning"><p>{{ v.split_warning }}</p></section>{% endif %}
 {% set straddling = v.groups | selectattr("straddles") | list %}
 {% if straddling %}<section class="warning"><p>{{ straddling | length }} group(s) have frames in more than one
   split, because earlier versions grouped by video: {% for g in straddling %}<b>{{ g.group }}</b>
@@ -55,14 +55,14 @@
 {% if w.unseen %}<section class="problem zero-objects"><p><b>Training would see 0 objects of {{ w.unseen | join(", ") }}</b>:
   they are labeled, but no training frame is marked "fully checked" for them. On the
   <a href="/p/{{ info.name }}/labels">Review page</a>, tick "fully checked" for these classes on the frames you
-  reviewed, then Export and freeze a new version.</p></section>{% endif %}
+  reviewed, then Create dataset again.</p></section>{% endif %}
 {% if not w.frames.train.used and w.frames.train.boxes_only %}<section class="problem no-full-frames"><p><b>No training frame has every class picked above fully checked</b>
   ({{ w.frames.train.boxes_only }} have only some of them). A run of these classes trains on labeled boxes only: no frame teaches it
   "no object", so the detector may fire everywhere. Tick "fully checked" for the classes you reviewed on the
-  <a href="/p/{{ info.name }}/labels">Review page</a>, then Export and freeze a new version.</p></section>{% endif %}
+  <a href="/p/{{ info.name }}/labels">Review page</a>, then Create dataset again.</p></section>{% endif %}
 {% if w.frames.train.used and not w.frames.valid.used %}<section class="problem no-valid-frames"><p><b>No validation frame has every class picked above fully checked.</b>
   A run of these classes is refused: it could not be checked while it trains. Pick only the classes that are fully checked, or tick
-  "fully checked" for the others on the <a href="/p/{{ info.name }}/labels">Review page</a>, then Export and freeze a new version.</p></section>{% endif %}
+  "fully checked" for the others on the <a href="/p/{{ info.name }}/labels">Review page</a>, then Create dataset again.</p></section>{% endif %}
 <table class="data counts training-view">
   <thead><tr><th>Class</th>{% for s in splits %}<th>{{ s }}: objects (frames)</th>{% endfor %}<th>Total</th><th>Target {{ w.target[0] }}–{{ w.target[1] }}</th><th>Skipped: not fully checked</th></tr></thead>
   <tbody>
@@ -83,19 +83,72 @@
   {% for u in w.unchecked %}<tr><td>{{ u.file }}</td><td>{{ u.split }}</td><td>{{ u.classes | join(", ") }}</td></tr>{% endfor %}
 </tbody></table></details>{% endif %}
 {% else %}<p class="problem">{{ v.view_error }}</p>{% endif %}
-<h4>Everything in the version (all labels, before the review flags)</h4>
-<table class="data counts">
-  <thead><tr><th>Class</th>{% for s in splits %}<th>{{ s }}: objects (frames)</th>{% endfor %}<th>Total objects</th></tr></thead>
-  <tbody>
-  {% for c in v.counts.classes %}<tr><td>{{ c.name }}</td>{% for s in splits %}<td>{{ c.objects[s] }} ({{ c.frames[s] }})</td>{% endfor %}<td>{{ c.objects.values() | sum }}</td></tr>{% endfor %}
-  <tr><td><b>Frames</b></td>{% for s in splits %}<td><b>{{ v.counts.frames[s] }}</b>{% if v.counts.detector_frames[s] != v.counts.frames[s] %} ({{ v.counts.detector_frames[s] }} for the detector){% endif %}</td>{% endfor %}<td><b>{{ v.frames | length }}</b></td></tr>
-  </tbody>
-</table>
 <details><summary>{{ v.groups | length }} group(s)</summary>
 <table class="data"><thead><tr><th>Group</th><th>Split</th><th>Frames</th><th>Split from</th></tr></thead><tbody>
   {% for g in v.groups %}<tr><td>{{ g.group }}</td><td>{{ g.split }}</td><td>{{ g.frames }}</td><td>{{ {"export": "the export", "new": "new group, dealt"}.get(g.carried, "version " ~ g.carried[1:]) }}</td></tr>{% endfor %}
 </tbody></table></details>
+</details></td></tr>
+  </tbody>{% endfor %}
+</table>{% endif %}
 </section>
-{% endfor %}
+
+<section class="type-block">
+<h2 class="type-head" id="create">{{ dataset_icon(new=true) }} New dataset <span class="est">{{ accepted }} accepted frames</span></h2>
+{# Nick, 2026-12-08 5:19 PM ("if I want to export I want to freeze for this tool"): one Create dataset button exports
+   the accepted frames and freezes them as the next dataset, with its ID, in one job #}
+<form method="post" action="/p/{{ info.name }}/datasets/create" id="create-form">
+<div class="band rg-band" id="ds-top"><div class="rg-row1">
+  <div class="run"><button class="primary" data-job-lock="queued running pausing"{% if not accepted %} disabled data-off-anyway{% endif %}{% if export_job.active or job.active %} disabled{% endif %}>Create dataset</button>
+    <span class="est"><b>{{ accepted }}</b> accepted frames · from the videos checked on <a href="/p/{{ info.name }}/owl">Media Ingest</a></span></div>
+</div>
+<p class="rg-filters"><span class="lbl">Name</span> <input name="version_name" maxlength="{{ name_max }}" size="40" placeholder="optional"></p>
+<p class="rg-filters">{% if report %}<span class="lbl">Last export</span> {{ report.at | replace('T', ' ') }} ·
+  {% if report.ok %}<span class="pass">PASS</span>{% else %}<span class="fail">FAIL</span>{% endif %} · {{ report.frames }} frames · {{ report.objects }} objects
+  {% else %}No dataset made yet.{% endif %}</p>
+</div>
+<h3 id="outside">Outside data</h3>
+{% if outside %}<table class="data" id="outside-sources">
+  <thead><tr><th>Add</th><th>Source</th><th>Licence</th><th class="num">Images</th><th class="num">Boxes</th></tr></thead><tbody>
+  {% for o in outside %}<tr>
+    <td><input type="checkbox" name="outside_keys" value="{{ o.key }}" aria-label="Add {{ o.name }}" checked></td>
+    <td title="{{ o.verdict }}. {{ o.licence_source }}.{% if o.note %} {{ o.note }}{% endif %}">{{ o.name }}</td>
+    <td>{{ o.licence }}</td>
+    <td class="num">{% if o.recorded %}{{ "{:,}".format(o.recorded.images) }}{% endif %}</td><td class="num">{% if o.recorded %}{{ "{:,}".format(o.recorded.boxes) }}{% endif %}</td></tr>{% endfor %}
+</tbody></table>{% else %}<p class="hint" id="no-outside">No outside source found in the folder.</p>{% endif %}
+<p class="rg-filters"><button type="submit" class="small" formaction="/p/{{ info.name }}/datasets/outside-folder" formmethod="post" formnovalidate title="{{ outside_dir }}">Open outside data folder</button>
+  <span class="hint">Detector pre-training only; never the test split.</span></p>
+</form>
+</section>
+<div data-live="/p/{{ info.name }}/live/export?back={{ ('/p/' ~ info.name ~ '/datasets#create') | urlencode }}" data-reload-on="done error cancelled">{{ job_panel(export_job, "/p/" ~ info.name ~ "/datasets#create") }}</div>
+{% if job.active %}<div data-live="/p/{{ info.name }}/live/freeze?back={{ ('/p/' ~ info.name ~ '/datasets') | urlencode }}" data-reload-on="done error cancelled">{{ job_panel(job, "/p/" ~ info.name ~ "/datasets") }}</div>{% endif %}
+{% if report %}
+{% if report.failed %}<p class="problem">These checks failed, so <code>export/</code> was <b>not</b> replaced. The
+  failed export is kept beside it to look at.</p>{% endif %}
+<details class="more" id="export-details"{% if report.failed %} open{% endif %}><summary>Last export: {{ report.at | replace('T', ' ') }} · checks, splits and classes</summary>
+<table class="stages" id="export-checks">
+  <thead><tr><th>Check</th><th>Result</th><th>Details</th></tr></thead>
+  <tbody>{% for c in report.checks %}
+  <tr class="{{ 'state-done' if c.ok else 'state-failed' }}"><td>{{ c.name }}</td><td>{% if c.ok %}PASS{% else %}<b>FAIL</b>{% endif %}</td><td>{{ c.detail }}</td></tr>{% endfor %}
+  </tbody>
+</table>
+<p>{{ report.frames }} frames exported; {{ report.coco_images }} in COCO ({{ report.split_no }} left out by the split
+  check); {{ report.objects }} objects.</p>
+<h4>Splits (grouped by {{ report.grouped_by }})</h4>
+{% if report.split_warning %}<section class="warning"><p>{{ report.split_warning }}</p></section>{% endif %}
+<table class="stages" id="export-splits"><thead><tr><th>Split</th><th>Frames</th></tr></thead><tbody>
+  {% for sp, n in report.per_split.items() %}<tr><td>{{ sp }}</td><td>{{ n }}</td></tr>{% endfor %}</tbody></table>
+<h4>Objects per class in COCO</h4>
+<table class="stages" id="export-classes"><thead><tr><th>Class</th><th>Objects</th></tr></thead><tbody>
+  {% for c, n in report.per_class.items() %}<tr><td>{{ c }}</td><td>{{ n }}</td></tr>{% endfor %}</tbody></table>
+<table class="data" id="export-files">
+  <thead><tr><th>Writes</th><th>What</th></tr></thead>
+  <tbody><tr><td><code>detector_coco.json</code></td><td>objects: box, outline, class (split-check "no" frames left out)</td></tr>
+    <tr><td><code>seg_masks/</code></td><td>one PNG per frame, pixel = class id, <code>classes.json</code></td></tr>
+    <tr><td><code>splits/</code></td><td>train / valid / test by site and dive date</td></tr>
+    <tr><td><code>frame_metrics.csv</code></td><td>one row per frame</td></tr></tbody>
+</table>
+</details>
+{% endif %}
+
 <script src="{{ static('live.js') }}"></script>
 {% endblock %}

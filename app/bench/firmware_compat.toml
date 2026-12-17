@@ -1,0 +1,31 @@
+# Which OpenMV firmware our model files are known to run on (Nick, 2026-12-07: "a key or label we can set";
+# "I need a simple way to indicate which firmware works on which model"). `models` lists model types; none = all.
+# This laptop's own marks (the "Mark firmware as working" button) go to <data_dir>/bench/firmware_marks.toml.
+# One [[<board>]] entry per firmware. status: "compatible" (measured, with its evidence) or "untested".
+# The station pages say "Loading onto untested firmware" when no entry marks the board's firmware compatible for
+# the model's type. It never blocks.
+# Match: `openmv` equals the board's omv.version_string() (with or without a leading "v"), or `micropython` is in
+# its sys.version. Update docs/BOARD_FIRMWARE.md in the same change.
+
+[[n6]]
+openmv = "v5.0.0"
+micropython = "v1.28.0-49"
+models = ["yolox-nano-relu6-conv", "yoloxproto-nano-conv"]
+compiler = "ST Edge AI Core 4.0.0"
+status = "compatible"
+evidence = "m2 and m3 on the Pi 5 station's N6, cards 47 and 48, 2026-12-01"
+
+[[n6]]
+openmv = "v5.0.1"
+models = ["yolox-nano-relu6-conv", "yoloxproto-nano-conv"]
+compiler = "ST Edge AI Core 4.0.0"
+status = "compatible"
+evidence = "station installs on the Pi 5's N6 (stock v5.0.1), 2026-12-08: m2 card 15 (10.6 ms/tile), m3 card 16 (23.6 ms/tile), 10 of 10 frames same"
+
+[[ae3]]
+openmv = "v5.0.1"
+micropython = "v1.28.0-64"
+models = ["yolox-nano-relu6-conv", "yoloxproto-nano-conv"]
+compiler = "Arm Vela 5.0.0"
+status = "compatible"
+evidence = "m2 and m3 on the Pi 5 station's AE3, cards 58, 59, 62-64 (D127); station installs 2026-12-08: m2 card 13 (11.9 ms/tile), m3 card 14 (48.4 ms/tile), 10 of 10 frames same"
