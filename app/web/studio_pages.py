@@ -469,6 +469,14 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             if not todo and picked:
                 todo = picked[:1]                           # so the station names why (not built yet)
             to = walk_back(name, device, back)
+            per_model = PER_MODEL_BYTES.get(device)         # QC PR 330: the walkthrough's Too big, also here
+            if per_model and todo:
+                size = studio_deploy.sizes(folder, todo, device)
+                big = [m for m in todo if ((size.get(m) or {}).get("bytes") or 0) > per_model]
+                if big:
+                    return RedirectResponse(with_error(to, f"Too big for the {studio_models.DEVICES[device]}: "
+                                                       f"{', '.join(big)} (over ~{per_model / 1e6:.1f} MB a model)"),
+                                            status_code=303)
             try:
                 studio_station.start(cfg, jobctl(cfg), folder, todo, device, keep=test != "1")
             except (studio_station.StationError, JobError, models.ModelError) as e:

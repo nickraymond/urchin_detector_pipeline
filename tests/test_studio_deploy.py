@@ -151,3 +151,19 @@ def test_ae3_offers_no_model_larger_than_its_free_memory(setup):
     assert "Too big" in client.get("/p/p/studio/deploy?device=ae3&types=detector&step=3").text
     assert "Too big" not in client.get("/p/p/studio/deploy?device=n6&types=detector&step=3").text
     assert "24 MB · 4.1 MB a model" in client.get("/p/p/studio/deploy").text
+
+
+def test_install_post_refuses_a_model_too_big_for_the_ae3(setup, monkeypatch):
+    """QC PR 330 (nit): the install POST applies the AE3's per-model limit too, so an old page or a hand-made POST
+    never sends a 5 MB model to the AE3; nothing is queued."""
+    client, folder, _, mdir = setup
+    from app.studio import station
+    started = []
+    monkeypatch.setattr(station, "start", lambda *a, **k: started.append(a))
+    fdir = trained.fit_folder(mdir, deploy.arch(folder, mdir.name))
+    t = convert.fit_path(fdir, "ae3")
+    t.parent.mkdir(parents=True, exist_ok=True)
+    t.write_text(json.dumps({"converts": True, "file_bytes": 5_300_000}))
+    where = client.post("/p/p/studio/station/install", data={"device": "ae3", "models": [mdir.name]},
+                        follow_redirects=False).headers["location"]
+    assert "Too+big" in where and started == []
