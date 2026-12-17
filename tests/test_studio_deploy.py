@@ -137,3 +137,17 @@ def test_opening_deploy_queues_no_job(setup, monkeypatch):
     assert asked == []
     html = client.get("/p/p/studio/deploy?device=n6").text
     assert '<div class="wnext"><button id="types-next">Models →</button>' in html
+
+
+def test_ae3_offers_no_model_larger_than_its_free_memory(setup):
+    """UI review PR 330: the AE3's ROMFS0 holds 24 MiB of models, but each runs in ~4.1 MB of free memory (Dec 9: the
+    5.3 MB tiny models did not run), so a larger model is Too big there; the N6 still offers it."""
+    client, folder, _, mdir = setup
+    fdir = trained.fit_folder(mdir, deploy.arch(folder, mdir.name))
+    for cam in ("n6", "ae3"):
+        t = convert.fit_path(fdir, cam)
+        t.parent.mkdir(parents=True, exist_ok=True)
+        t.write_text(json.dumps({"converts": True, "file_bytes": 5_300_000}))
+    assert "Too big" in client.get("/p/p/studio/deploy?device=ae3&types=detector&step=3").text
+    assert "Too big" not in client.get("/p/p/studio/deploy?device=n6&types=detector&step=3").text
+    assert "24 MB · 4.1 MB a model" in client.get("/p/p/studio/deploy").text

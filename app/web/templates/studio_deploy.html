@@ -15,7 +15,8 @@
 {% set RUNS = {"pi": "CPU", "n6": "NPU", "ae3": "NPU"} %}
 {% set LINK = {"pi": "USB gadget", "n6": "USB", "ae3": "USB"} %}
 {# UI review PR 330 (mock's Space row): the boards' ROMFS0 model area, app/fit/n6.py and ae3.py MODEL_AREA_BYTES #}
-{% set SPACE = {"pi": "SD card", "n6": "24 MB", "ae3": "24 MB"} %}
+{# the AE3 also runs a model in its free memory, ~4.1 MB a model (app/fit/ae3.py MEMORY_REFERENCE; Dec 9 on the rig) #}
+{% set SPACE = {"pi": "SD card", "n6": "24 MB", "ae3": "24 MB · 4.1 MB a model"} %}
 {% set base = "/p/" ~ info.name ~ "/studio/deploy" %}
 {% set dev_name = devices[device] if device else "" %}
 <h1>Deploy</h1>
@@ -82,7 +83,7 @@
       <td class="num">{% if m.scoring %}<span class="st runn">Scoring</span>{% else %}{% set sc = m.scores %}{{ score(sc.mask_map50 if s.kind == "instance" else sc.map50, sc.mask_map50_ci if s.kind == "instance" else sc.map50_ci, why=notes.get(m.id, "")) }}{% endif %}</td>
       <td class="num">{% if m.ms %}<span class="score">{{ "%.1f" | format(m.ms) }}</span>{% else %}<span class="est" title="No bench run of this model type on the {{ dev_name }} yet">not timed</span>{% endif %}</td>
       <td class="num">{% if m.size.bytes %}<span{% if m.size.estimated %} title="Before a build: the size of a built model of the same architecture"{% endif %}>{{ "~" if m.size.estimated }}{{ "%.1f" | format(m.size.bytes / 1048576) }} MB</span>{% else %}<span class="est">—</span>{% endif %}</td>
-      <td class="board">{% if m.too_big %}<span class="st off" title="Larger than the {{ dev_name }}'s room for models">Too big</span>{% endif %}</td>
+      <td class="board">{% if m.too_big %}<span class="st off" title="{{ "Larger than the AE3's free memory for one model (~4.1 MB)" if device == "ae3" else "Larger than the " ~ dev_name ~ "'s room for models" }}">Too big</span>{% endif %}</td>
     </tr>{% endfor %}</tbody></table></div><span class="trk" data-trk="{{ s.kind }}"><i></i></span></div>
     <div class="more" data-more="{{ s.kind }}">↓ {{ [s.rows | length - 5, 0] | max }} more</div>
   </section>{% endfor %}

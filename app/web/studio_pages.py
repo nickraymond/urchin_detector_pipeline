@@ -28,6 +28,14 @@ from app.train import models, starting
 BUSY = ("scheduled", "queued", "running", "pausing", "paused", "interrupted")
 
 
+def _per_model_bytes() -> dict[str, int]:
+    from app.fit import ae3 as fit_ae3
+    return {"ae3": fit_ae3.MEMORY_REFERENCE["bytes"]}
+
+
+PER_MODEL_BYTES = _per_model_bytes()
+
+
 def register(app, templates, with_project, jobctl, job_view) -> None:
     @app.get("/p/{name}/studio/models", response_class=HTMLResponse)
     def studio_models_page(request: Request, name: str, sort: str = "date", stopped: str = "", error: str = ""):
@@ -352,10 +360,13 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             if not want and (step >= 3 or (busy and not step) or model or pick):
                 want = kinds                                 # a link straight to the models (or a running job) shows both
             vendor = fit_table.VENDOR_BYTES.get(device_, 0)
+            # UI review PR 330: the AE3 runs one model at a time in its free memory (~4.1 MB, the earlier work's
+            # reference; Dec 9: 5.3 MB tiny models did not run), so a larger model is never offered there either
+            per_model = PER_MODEL_BYTES.get(device_)
             for r in all_rows:                               # D149: a model larger than the board's room is never offered
                 b_ = r["size"].get("bytes") or 0
-                r["too_big"] = bool(size["_limit"]["bytes"] and b_ and b_ > size["_limit"]["bytes"] - vendor
-                                    and not r["on_board"])
+                r["too_big"] = bool(b_ and not r["on_board"] and (
+                    (size["_limit"]["bytes"] and b_ > size["_limit"]["bytes"] - vendor) or (per_model and b_ > per_model)))
             ids = {r["id"] for r in all_rows if not r["too_big"]}
             if pick:
                 ticked = [m for m in pick.split(",") if m in ids]
