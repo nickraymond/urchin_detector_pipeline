@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{# D194, Nick's reviewed mockup (https://claude.ai/artifact/GFsZgzNEQ56DeDpSB4CsMy): big numbers, Accuracy (x: masks,
+   days, version, epoch; OWL+SAM a flat line, the crossing in teal), Speed, Rounds. Style guide v2. #}
+{% block title %}Flywheel · {{ info.name }}{% endblock %}
+{% block crumb %} / {{ info.name }} / Flywheel{% endblock %}
+{% block content %}
+<style>
+.fw .big { display: flex; flex-wrap: wrap; margin: 18px 0 0; }
+.fw .big div { border-left: 1px solid var(--rule, #dcdce1); padding: 0 20px; }
+.fw .big div:first-child { border: 0; padding-left: 0; }
+.fw .big b { display: block; font-size: 26px; font-weight: 600; }
+.fw .sec { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 26px 0 10px; padding-top: 18px; border-top: 1px solid var(--rule, #dcdce1); }
+.fw h2 { font-size: 18px; font-weight: 600; margin: 0; }
+.fw .tog { display: flex; } .fw .tog button { font: 600 13px var(--sans, sans-serif); border: 1px solid var(--field, #bdbdc3); background: #fff; color: #141414; padding: 6px 12px; margin-left: -1px; cursor: pointer; }
+.fw .tog button.on { background: #141414; color: #fff; border-color: #141414; }
+.fw svg { width: 100%; display: block; } .fw svg text { font: 500 11px var(--mono, monospace); fill: #6b6b70; }
+.fw tr.hl td { background: var(--tint, #fae5fc); }
+.fw .chip { display: inline-block; width: 10px; height: 10px; margin-right: 7px; vertical-align: -1px; }
+.fw .bar { height: 8px; background: var(--rule, #dcdce1); position: relative; } .fw .bar i { position: absolute; left: 0; top: 0; bottom: 0; }
+.fw .st.done { background: var(--ok-tint, #d8eeef); color: var(--ok-ink, #07717a); }
+</style>
+<div class="fw">
+<h1>Flywheel</h1>
+{% set n = newest %}
+<div class="lbl mono">{{ rounds | length }} round{{ "s" if rounds | length != 1 }}{% if n %} · {{ "{:,}".format(n.masks) }} masks in {{ n.model }}{% endif %}</div>
+{% set scored = rounds | selectattr("scored") | list %}
+{% set last = scored[-1] if scored else None %}
+<div class="big">
+  <div><span class="lbl">OWL+SAM</span><b>{{ "%.2f" | format(last.owl.f1.value) if last else "—" }}</b></div>
+  <div><span class="lbl">{{ last.model if last else "Model" }}</span><b>{{ "%.2f" | format(last.model_s.f1.value) if last else "—" }}</b></div>
+  <div><span class="lbl">Crossed at</span><b id="fw-cross">—</b></div>
+  <div><span class="lbl">Status</span><b>{% if not last %}<span class="st">to review</span>{% elif last.model_s.f1.value >= last.owl.f1.value %}<span class="st done">overtaken</span>{% else %}<span class="st">behind</span>{% endif %}</b></div>
+</div>
+
+<div class="sec"><h2>Accuracy</h2>
+  <div class="tog" id="fw-x" style="margin-left: auto"><button class="on" data-x="masks">Masks</button><button data-x="days">Days</button><button data-x="ver">Version</button><button data-x="ep">Epoch</button></div>
+  <div class="tog" id="fw-m"><button class="on" data-m="f1">F1</button><button data-m="precision">Precision</button><button data-m="recall">Recall</button></div>
+</div>
+<svg id="fw-chart" height="330" role="img" aria-label="Accuracy chart"></svg>
+
+<div class="sec"><h2>Speed</h2></div>
+<table class="t">
+<thead><tr><th scope="col" style="width: 26%">Model</th><th scope="col" style="width: 12%">Device</th><th scope="col" class="r" style="width: 14%">Per still</th><th scope="col">Log scale</th></tr></thead>
+<tbody>{% for s in speed %}<tr title="{{ s.src }}"><td><span class="chip" style="background: {{ '#141414' if s.m == 'OWL+SAM' else '#c026d3' }}"></span>{{ s.m }}</td><td class="mono">{{ s.d }}</td>
+<td class="mono r">{{ "%.1f s" | format(s.ms / 1000) if s.ms >= 1000 else "%d ms" | format(s.ms) }}</td>
+<td><div class="bar"><i style="width: {{ [[((s.ms | log10) - 2) / 2.5 * 100, 2] | max, 100] | min }}%; background: {{ '#141414' if s.m == 'OWL+SAM' else '#c026d3' }}"></i></div></td></tr>{% endfor %}</tbody>
+</table>
+
+<div class="sec"><h2>Rounds</h2></div>
+<table class="t">
+<thead><tr><th scope="col" style="width: 8%">ID</th><th scope="col" style="width: 13%">Date</th><th scope="col" class="r">Stills</th><th scope="col" class="r">Ships</th><th scope="col" class="r">OWL+SAM</th><th scope="col" class="r">Model</th><th scope="col" style="width: 12%">Model</th><th scope="col" class="r" style="width: 12%">Masks</th><th scope="col" style="width: 13%">Status</th></tr></thead>
+<tbody>{% for r in rounds | reverse %}<tr id="fw-{{ r.round }}"><td class="mono"><b>{{ r.round }}</b></td><td class="mono">{{ r.date }}</td>
+<td class="mono r">{{ r.stills if r.stills is defined else "—" }}</td><td class="mono r">{{ r.ships if r.scored else "—" }}</td>
+<td class="mono r">{{ "%.2f" | format(r.owl.f1.value) if r.scored else "—" }}</td><td class="mono r">{{ "%.2f" | format(r.model_s.f1.value) if r.scored else "—" }}</td>
+<td class="mono"><b>{{ r.model }}</b></td><td class="mono r">{{ "{:,}".format(r.masks) }}</td>
+<td>{% if r.scored and not r.left %}<span class="st done">complete</span>{% elif r.scored %}<span class="st">{{ r.left }} left</span>{% else %}<span class="st">to review</span>{% endif %}</td></tr>{% endfor %}</tbody>
+</table>
+</div>
+<script id="fw-data" type="application/json">{{ data | safe }}</script>
+<script>
+{
+const D = JSON.parse(document.getElementById("fw-data").textContent);
+const C = {m: "#c026d3", owl: "#141414", ok: "#0b949e", okInk: "#07717a", rule: "#dcdce1", field: "#bdbdc3"};
+const R = D.rounds.filter(r => r.scored);
+let xk = "masks", mk = "f1";
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
+function series() {
+  if (xk === "ep") return {pts: D.epochs.map(e => ({x: e.ep, y: e[mk === "precision" ? "p" : mk === "recall" ? "r" : "f1"]})), owl: R.length ? R[R.length - 1].owl[mk].value : null, lab: "EPOCH · VALIDATION SPLIT"};
+  const pts = R.map((r, i) => ({x: xk === "ver" ? i : xk === "masks" ? r.masks : r.days, y: r.model_s[mk].value, lo: r.model_s[mk].low, hi: r.model_s[mk].high, round: r.round, v: r.model}));
+  const o = R.length ? R.reduce((a, r) => a + r.owl[mk].value, 0) / R.length : null;
+  return {pts, owl: o, lab: {masks: "MASKS IN TRAINING · LOG", days: "DAYS OF DATA", ver: "MODEL"}[xk]};
+}
+function draw() {
+  const svg = $("fw-chart"), W = svg.clientWidth, H = 330, L = 40, Rm = 92, T = 12, B = 34, S = series();
+  let s = "";
+  if (!S.pts.length) { svg.innerHTML = `<text x="${L}" y="${H / 2}">${xk === "ep" ? "No epochs yet" : "No reviewed round yet"}</text>`; $("fw-cross").textContent = "—"; return; }
+  const xs = S.pts.map(p => p.x), log = xk === "masks";
+  let x0 = Math.min(...xs), x1 = Math.max(...xs);
+  if (xk === "ver") { x0 = -0.5; x1 = S.pts.length - 0.5; } else if (log) { x0 = x0 / 1.5; x1 = x1 * 1.5; } else { const pad = (x1 - x0) * 0.08 || 1; x0 -= pad; x1 += pad; }
+  const X = v => L + (log ? (Math.log10(v) - Math.log10(x0)) / (Math.log10(x1) - Math.log10(x0)) : (v - x0) / (x1 - x0)) * (W - L - Rm);
+  const Y = v => T + (1 - v) * (H - T - B);
+  [0, .25, .5, .75, 1].forEach(t => { s += `<line x1="${L}" x2="${W - Rm}" y1="${Y(t)}" y2="${Y(t)}" stroke="${C.rule}"/><text x="${L - 8}" y="${Y(t) + 4}" text-anchor="end">${t.toFixed(2)}</text>`; });
+  S.pts.forEach((p, i) => { if (xk === "ep" && i % Math.ceil(S.pts.length / 8)) return; s += `<text x="${X(p.x)}" y="${H - B + 18}" text-anchor="middle">${xk === "ver" ? esc(p.v) : xk === "masks" ? (p.x >= 1000 ? (p.x / 1000).toFixed(1) + "k" : p.x) : p.x}</text>`; });
+  s += `<line x1="${L}" x2="${W - Rm}" y1="${H - B}" y2="${H - B}" stroke="#141414"/><text x="${W - Rm}" y="${H - 2}" text-anchor="end" style="letter-spacing:.1em">${S.lab}</text>`;
+  const labs = [];
+  let cross = "—";
+  if (S.owl != null) {
+    s += `<line x1="${L}" x2="${W - Rm}" y1="${Y(S.owl)}" y2="${Y(S.owl)}" stroke="${C.owl}" stroke-width="1.5" stroke-dasharray="6 4"/>`;
+    labs.push({y: Y(S.owl), name: "OWL+SAM", col: C.owl});
+    const ci = S.pts.findIndex((p, i) => i > 0 && p.y >= S.owl && S.pts[i - 1].y < S.owl);
+    if (ci > 0) {
+      const a = S.pts[ci - 1], b = S.pts[ci], t = (S.owl - a.y) / (b.y - a.y);
+      const v = log ? 10 ** (Math.log10(a.x) + t * (Math.log10(b.x) - Math.log10(a.x))) : a.x + t * (b.x - a.x), cx = X(v);
+      cross = xk === "ver" ? b.v : xk === "masks" ? "~" + (Math.round(v / 100) * 100).toLocaleString() + " masks" : xk === "days" ? "~" + Math.round(v) + " days" : "epoch ~" + Math.round(v);
+      s += `<line x1="${cx}" x2="${cx}" y1="${Y(S.owl)}" y2="${H - B}" stroke="${C.ok}" stroke-width="2"/><rect x="${cx - 6}" y="${Y(S.owl) - 6}" width="12" height="12" fill="#fff" stroke="${C.ok}" stroke-width="2"/>`;
+      s += `<rect x="${cx + 8}" y="${H - B - 24}" width="${cross.length * 7 + 16}" height="18" fill="#d8eeef"/><text x="${cx + 16}" y="${H - B - 11}" style="fill:${C.okInk};text-transform:uppercase">${esc(cross)}</text>`;
+    } else if (S.pts[0].y >= S.owl) cross = "from the start";
+  }
+  if (xk !== "ep") $("fw-cross").textContent = cross;
+  s += `<polyline fill="none" stroke="${C.m}" stroke-width="2" points="${S.pts.map(p => X(p.x) + "," + Y(p.y)).join(" ")}"/>`;
+  if (xk !== "ep") S.pts.forEach(p => {
+    const x = X(p.x);
+    if (p.lo != null) s += `<line x1="${x}" x2="${x}" y1="${Y(p.hi)}" y2="${Y(p.lo)}" stroke="${C.m}" opacity=".45"/>`;
+    s += `<rect x="${x - 4}" y="${Y(p.y) - 4}" width="8" height="8" fill="${C.m}" data-round="${esc(p.round)}" style="cursor:pointer"/>`;
+  });
+  labs.push({y: Y(S.pts[S.pts.length - 1].y), name: xk === "ep" ? "validation" : "model", col: C.m});
+  labs.sort((a, b) => a.y - b.y).forEach((a, i) => { if (i && a.y - labs[i - 1].y < 16) a.y = labs[i - 1].y + 16; s += `<rect x="${W - Rm + 8}" y="${a.y - 5}" width="10" height="10" fill="${a.col}"/><text x="${W - Rm + 22}" y="${a.y + 4}" style="fill:${a.col}">${a.name}</text>`; });
+  svg.innerHTML = s;
+}
+const tog = (id, f) => $(id).addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; [...$(id).children].forEach(x => x.classList.toggle("on", x === b)); f(b); draw(); });
+tog("fw-x", b => xk = b.dataset.x); tog("fw-m", b => mk = b.dataset.m);
+$("fw-chart").addEventListener("mouseover", e => { document.querySelectorAll(".fw tr.hl").forEach(r => r.classList.remove("hl")); const r = e.target.dataset && e.target.dataset.round; if (r) { const row = document.getElementById("fw-" + r); if (row) row.classList.add("hl"); } });
+const fwResize = new ResizeObserver(draw); fwResize.observe($("fw-chart"));
+}
+</script>
+{% endblock %}

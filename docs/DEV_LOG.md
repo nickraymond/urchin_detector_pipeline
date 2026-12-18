@@ -19,7 +19,7 @@ what broke, what's next.*
 
 ## 2026-12-17 — Ships — flywheel round 1: m3 from scratch vs OWL+SAM (D194)
 **Branch:** claude/project-thread-tiwaft
-**Done:** test_ships_01: Dataset s-001 (74 stills, 220 ships from Nick's phone review); m3 from scratch queued (300 epochs). ships_r1: 135 new CAM_0003 stills (Dec 15-18) imported, OWL+SAM queued. `app/flywheel/m3_review.py` (model masks into the review, blind) and `app/flywheel/score.py`; 3 tests.
+**Done:** test_ships_01: Dataset s-001 (74 stills, 220 ships from Nick's phone review); m3 from scratch queued (300 epochs). ships_r1: 135 new CAM_0003 stills (Dec 15-18) imported, OWL+SAM queued. `app/flywheel/m3_review.py` (model masks into the review, blind) and `app/flywheel/score.py`; 3 tests. Flywheel page (`/p/<project>/flywheel`, `app/flywheel/ledger.py`): checked in the browser pane on a 4-round demo ledger: chart, Masks/Epoch toggles, crossing mark, speed and rounds tables render, no console errors; 2 tests. An overnight chain (`~/NereusData/urchin_detector_pipeline/flywheel/round1_chain.sh`) runs m3 on ships_r1 once SAM and training finish and starts the phone review on :8952.
 **Broke/surprised us:** the Train page's estimate is a queued train job; it blocked the real run until cancelled.
 **Next:** run m3 on ships_r1, hand Nick the phone link, score the round.
 

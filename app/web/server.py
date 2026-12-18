@@ -35,7 +35,7 @@ from app import config, db, project, sidecars
 from app.annotate import owl_stills, phone, review_view
 from app.train import job as train_job
 from app.studio import score as studio_score
-from app.web import annotate_pages, datasets_pages, job_columns, models_pages, studio_pages, train_pages
+from app.web import annotate_pages, datasets_pages, flywheel_pages, job_columns, models_pages, studio_pages, train_pages
 from app.jobctl import JobControl, JobError
 from app.jobctl import limits as job_limits
 from app.jobctl import awake, schedule
@@ -83,6 +83,8 @@ def static_url(name: str) -> str:
 
 
 templates.env.globals["static"] = static_url
+templates.env.filters["file_exists"] = lambda p: Path(str(p)).is_file()   # D194: the rail's Flywheel link
+templates.env.filters["log10"] = lambda v: math.log10(max(float(v), 1e-9))   # D194: Speed bars
 
 
 @jinja2.pass_context
@@ -2347,6 +2349,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
     train_pages.register(app, templates, with_project, jobctl, job_view, read_schedule)
     models_pages.register(app, templates, with_project, jobctl, job_view)
     studio_pages.register(app, templates, with_project, jobctl, job_view)
+    flywheel_pages.register(app, templates, with_project)   # D194: only projects with a flywheel ledger link it
     return app
 
 
