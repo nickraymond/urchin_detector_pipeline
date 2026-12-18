@@ -17,6 +17,13 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-18 — Ships — flywheel round 2 started; merge, threshold and round driver (D196)
+**Branch:** claude/project-thread-tiwaft (PR 333)
+**Done:** round 1 scored on 610 of 615 answers: OWL+SAM F1 0.89, m3 (m2, 220 masks) F1 0.37. ships_r1 merged into test_ships_01 (135 stills, 610 reviews; Create dataset now takes 152 of 215 stills; 55 wait on Partly covered fixes). ships_r2 (CAM_0003 Dec 8-12, 126 stills) imported; `round.py` drives the rest detached (log ~/NereusData/urchin_detector_pipeline/flywheel/round2.log). 3 tests.
+**Next:** Nick reviews round 2; automate the trigger for round 3 (start when a round's review is complete).
+
+---
+
 ## 2026-12-18 — App — "SSD not connected" screen and an error log (D195)
 **Branch:** claude/project-thread-tiwaft (PR 333)
 **Done:** the :8795 app failed on every page after Nick's app shut down; its output went nowhere, so the cause is unknown (likely the SSD dropping). Restarted it with a log. `app/web/ssd_guard.py`: one "SSD not connected" screen on every page when the SSD is gone; unhandled errors logged off the SSD with a Restart button. 4 tests; checked the screen in the browser pane and a real Restart on :8797. Full suite: all pass except the clips/extract tests skipped for the container ffmpeg. m3_review now uses `sidecars.real` (test_sidecars caught my own `._` check).
