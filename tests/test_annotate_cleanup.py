@@ -387,9 +387,24 @@ def test_a_grid_card_can_go_to_the_fix_list_whole(cu):
     m.post(f"/m/{tok}/card", data={"what": "partial", "every": ids, "m": ids})
     assert [state.mask_rows(conn, x["file"])[x["mask"]]["deleted"] for x in card] == [0, 0]      # kept, to fix
     assert phone.to_fix(folder, conn) == {x["file"]: [x["mask"]] for x in card}
+    words = text_of(m.get(f"/m/{tok}").text)       # the end: a check, and where the partly covered ones are fixed
+    assert words.startswith("p 4 / 4 All reviewed 2 to fix · on the Mac: Clean up → Fix") and "<svg" in m.get(f"/m/{tok}").text
     m.post(f"/m/{tok}/undo")
     assert phone.to_fix(folder, conn) == {} and card[0]["mask"] not in state.mask_rows(conn, card[0]["file"])
     conn.close()
+
+
+def test_the_end_of_the_phone_review_says_all_reviewed(cu):
+    from fastapi.testclient import TestClient
+    client, folder = cu
+    tok = phone.token(folder)
+    m = TestClient(phone_server.make_app(folder.parent.parent))
+    conn = sqlite3.connect(folder / "state.sqlite")
+    conn.row_factory = sqlite3.Row
+    for x in phone.queue(folder, conn, files(folder)):
+        phone.answer(conn, folder, x["file"], x["mask"], "yes")
+    conn.close()
+    assert text_of(m.get(f"/m/{tok}").text) == "p 4 / 4 All reviewed Undo"       # nothing to fix: no second line
 
 
 def test_a_mask_inside_a_larger_one_of_its_class_gets_its_own_cards(tmp_path):

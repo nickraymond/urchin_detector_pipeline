@@ -60,6 +60,7 @@ def make_app(data_dir) -> FastAPI:
             stills = review_view.label_stills(folder, conn, every_s(info))
             names = {s["file"]: s["name"] for s in stills}
             left = phone.queue(folder, conn, [s["file"] for s in stills])
+            fix = 0 if left else sum(len(v) for v in phone.to_fix(folder, conn).values())
         finally:
             conn.close()
         cls = classes.read(folder)["data"]
@@ -77,7 +78,7 @@ def make_app(data_dir) -> FastAPI:
         return TEMPLATES.TemplateResponse(request, "phone_review.html", {
             "tok": tok, "name": info["name"], "cur": cur, "colour": colour, "done": done, "total": total,
             "pct": round(100 * done / total) if total else 100, "still": names.get(cur["file"], cur["file"]) if cur else "",
-            "others": others, "card": card if card and card["kind"] != "one" else None},
+            "others": others, "card": card if card and card["kind"] != "one" else None, "fix": fix},
             headers={"Cache-Control": "no-store"})
 
     @app.get("/m/{tok}/crop/{file}/{mask}.jpg")
