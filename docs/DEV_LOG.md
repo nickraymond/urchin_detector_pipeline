@@ -17,6 +17,29 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-18 — Ships — flywheel round 2 started; merge, threshold and round driver (D196)
+**Branch:** claude/project-thread-tiwaft (PR 333)
+**Done:** round 1 scored on 610 of 615 answers: OWL+SAM F1 0.89, m3 (m2, 220 masks) F1 0.37. ships_r1 merged into test_ships_01 (135 stills, 610 reviews; Create dataset now takes 152 of 215 stills; 55 wait on Partly covered fixes). ships_r2 (CAM_0003 Dec 8-12, 126 stills) imported; `round.py` drives the rest detached (log ~/NereusData/urchin_detector_pipeline/flywheel/round2.log). 3 tests.
+**Then:** Nick asked for the partly covered masks first: round 2 paused before Create dataset; model partials re-prompted in SAM from OWL's boxes (8 min), 42 of 54 were duplicates of kept SAM masks and were taken out, 45 stills on the Fix list. QE FAIL on PR 333 (6 items) fixed, 22 tests pass.
+**Next:** Nick fixes 45 stills; resume round 2 (round.py); automate the trigger for round 3.
+
+---
+
+## 2026-12-18 — App — "SSD not connected" screen and an error log (D195)
+**Branch:** claude/project-thread-tiwaft (PR 333)
+**Done:** the :8795 app failed on every page after Nick's app shut down; its output went nowhere, so the cause is unknown (likely the SSD dropping). Restarted it with a log. `app/web/ssd_guard.py`: one "SSD not connected" screen on every page when the SSD is gone; unhandled errors logged off the SSD with a Restart button. 4 tests; checked the screen in the browser pane and a real Restart on :8797. Full suite: all pass except the clips/extract tests skipped for the container ffmpeg. m3_review now uses `sidecars.real` (test_sidecars caught my own `._` check).
+**Next:** QE on PR 333.
+
+---
+
+## 2026-12-17 — Ships — flywheel round 1: m3 from scratch vs OWL+SAM (D194)
+**Branch:** claude/project-thread-tiwaft
+**Done:** test_ships_01: Dataset s-001 (74 stills, 220 ships from Nick's phone review); m3 from scratch queued (300 epochs). ships_r1: 135 new CAM_0003 stills (Dec 15-18) imported, OWL+SAM queued. `app/flywheel/m3_review.py` (model masks into the review, blind) and `app/flywheel/score.py`; 3 tests. Flywheel page (`/p/<project>/flywheel`, `app/flywheel/ledger.py`): checked in the browser pane on a 4-round demo ledger: chart, Masks/Epoch toggles, crossing mark, speed and rounds tables render, no console errors; 2 tests. An overnight chain (`~/NereusData/urchin_detector_pipeline/flywheel/round1_chain.sh`) runs m3 on ships_r1 once SAM and training finish and starts the phone review on :8952.
+**Broke/surprised us:** the Train page's estimate is a queued train job; it blocked the real run until cancelled. m1 (300 epochs, 15 min on the Mac) stopped while still learning (val precision 0.10, recall 0.60 at epoch 299, recall still rising): retrained as m2 for 1000 epochs, the form's limit. m2 (1000 epochs, 40 min) on its 7 test frames: mask AP50 0.71; at score 0.3 it added 1,684 masks to ships_r1, too many to review, so the round was redone at 0.7, the F1-best score on those test frames: 170 added, 79 matching SAM's 445. m3_review crashed on the SSD's `._` AppleDouble files beside each sam_raw json: now skipped (test added).
+**Next:** run m3 on ships_r1, hand Nick the phone link, score the round.
+
+---
+
 ## 2026-12-17 — v2 — Deploy walkthrough back in v2 (D192)
 
 Cause: PR chain 286 → 290 → 291 → 293 (station, UI reviews 1-2, walkthrough) was never merged; v2 = main never had it. Merged the chain into v2 (20 conflicts; AN wins on rail, project home, Export/Publish, job icon buttons). Rail Deploy → /studio/deploy; Deploy GET queues no scoring job; walkthrough restyled to v2 buttons. Checked steps 1-4 in Chromium on a fixture project (screenshots in the PR). Boards offline: nothing flashed.
