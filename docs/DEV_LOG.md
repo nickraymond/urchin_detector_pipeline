@@ -17,6 +17,14 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-17 — Ships — flywheel round 1: m3 from scratch vs OWL+SAM (D194)
+**Branch:** claude/project-thread-tiwaft
+**Done:** test_ships_01: Dataset s-001 (74 stills, 220 ships from Nick's phone review); m3 from scratch queued (300 epochs). ships_r1: 135 new CAM_0003 stills (Dec 15-18) imported, OWL+SAM queued. `app/flywheel/m3_review.py` (model masks into the review, blind) and `app/flywheel/score.py`; 3 tests.
+**Broke/surprised us:** the Train page's estimate is a queued train job; it blocked the real run until cancelled.
+**Next:** run m3 on ships_r1, hand Nick the phone link, score the round.
+
+---
+
 ## 2026-12-17 — v2 — Deploy walkthrough back in v2 (D192)
 
 Cause: PR chain 286 → 290 → 291 → 293 (station, UI reviews 1-2, walkthrough) was never merged; v2 = main never had it. Merged the chain into v2 (20 conflicts; AN wins on rail, project home, Export/Publish, job icon buttons). Rail Deploy → /studio/deploy; Deploy GET queues no scoring job; walkthrough restyled to v2 buttons. Checked steps 1-4 in Chromium on a fixture project (screenshots in the PR). Boards offline: nothing flashed.
