@@ -56,6 +56,18 @@ def test_new_mask_added_matching_mask_recorded(tmp_path, monkeypatch):
     assert (folder / "flywheel" / "r1_sam_raw_backup" / "a.jpg.json").is_file()
 
 
+def test_appledouble_files_skipped_and_earlier_backup_kept(tmp_path, monkeypatch):
+    folder, model = _project(tmp_path)
+    (folder / "sam_raw" / "._a.jpg.json").write_bytes(b"\x00\x05\x16\x07\xb0 not json")
+    backup = folder / "flywheel" / "r1_sam_raw_backup"
+    backup.mkdir(parents=True)
+    (backup / "a.jpg.json").write_text("untouched")
+    _fake(monkeypatch, ([], [], 4, {"masks": []}))
+    rec = m3_review.run(folder, model, "r1")
+    assert list(rec["stills"]) == ["a.jpg"]
+    assert (backup / "a.jpg.json").read_text() == "untouched"
+
+
 def test_same_round_twice_refused(tmp_path, monkeypatch):
     folder, model = _project(tmp_path)
     _fake(monkeypatch, ([], [], 4, {"masks": []}))

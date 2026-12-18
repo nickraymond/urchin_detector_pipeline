@@ -64,10 +64,12 @@ def run(folder: Path, model_dir: Path, round_name: str, min_score: float = 0.3) 
     canvas, overlap = int(recipe["arch"]["input"][0]), int(train["eval_overlap"])
     predictor = instance.Predictor(model_dir, recipe, {})
     raw_dir = folder / "sam_raw"
-    files = sorted(p.name[:-5] for p in raw_dir.glob("*.json"))
+    # skip macOS "._" AppleDouble files, which the exFAT SSD keeps beside each json
+    files = sorted(p.name[:-5] for p in raw_dir.glob("*.json") if not p.name.startswith("._"))
     out_dir.mkdir(exist_ok=True)
     backup = out_dir / f"{round_name}_sam_raw_backup"
-    shutil.copytree(raw_dir, backup)
+    if not backup.exists():  # a backup left by a failed earlier try holds the untouched results: keep it
+        shutil.copytree(raw_dir, backup)
     record = {"round": round_name, "model": model_dir.name, "model_dir": str(model_dir), "match_iou": MATCH_IOU,
               "min_score": min_score, "eval_factor": factor, "canvas": canvas, "eval_overlap": overlap,
               "started": time.strftime("%Y-%m-%dT%H:%M:%S"), "stills": {}}
