@@ -1284,6 +1284,8 @@ needs beyond it is asked, not added. A separate UI reviewer compares every page 
 - [x] bite 4a: Clean up: the rules (always, seconds) and the opt-in Pre-check (Gemma 4 26B, Nick 2026-12-15), the
       summary band, the class table, the Rules fold, Review here instead (D184)
 - [x] bite 4b: Clean up: the phone review page with its QR code and link, Copy link (D185)
+- [ ] bite 4d: phone review grid cards (D193): masks of one place as one card, one answer for the rest
+      *(built; Nick tries it on his remaining ship masks. Open: a better grouping for moving video)*
 - [~] follow-up (style guide v2, PR 319): fish navy #1e3a8a in the built-in sets and BRAND's third slot (D183, bite 3).
       Open: #0f9f8c (now slot six, anemone in Reef Check simplified) is close to done teal #0b949e; replace it once the
       style guide names a colour

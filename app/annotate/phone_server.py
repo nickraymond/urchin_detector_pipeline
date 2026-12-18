@@ -2,8 +2,8 @@
 (which stays on 127.0.0.1), that answers only /m/<token>/... for the project whose token matches. Started by the app
 the first time a Clean up page is shown, once per app process; it never serves any other page, file or project.
 
-Routes: GET /m/<token> (the next mask), GET /m/<token>/crop/<file>/<mask>.jpg, POST /m/<token>/answer,
-POST /m/<token>/undo."""
+Routes: GET /m/<token> (the next mask, or the next grid card, D193), GET /m/<token>/crop/<file>/<mask>.jpg,
+POST /m/<token>/answer, POST /m/<token>/card, POST /m/<token>/undo."""
 
 from __future__ import annotations
 
@@ -60,13 +60,15 @@ def make_app(data_dir) -> FastAPI:
             stills = review_view.label_stills(folder, conn, every_s(info))
             names = {s["file"]: s["name"] for s in stills}
             left = phone.queue(folder, conn, [s["file"] for s in stills])
+            fix = 0 if left else sum(len(v) for v in phone.to_fix(folder, conn).values())
         finally:
             conn.close()
         cls = classes.read(folder)["data"]
         class_list = cls["classes"] if cls else []
         done = phone.answered(folder)
         total = done + len(left)
-        cur = left[0] if left else None
+        card = (phone.cards(left, phone.taken_out(folder)) or [None])[0]
+        cur = card["masks"][0] if card else None
         colour = "#6b6b70"
         if cur:
             c = next((c for c in class_list if (c.get("sam_group") or c["name"]) == cur["unit"]), None)
@@ -76,16 +78,17 @@ def make_app(data_dir) -> FastAPI:
         return TEMPLATES.TemplateResponse(request, "phone_review.html", {
             "tok": tok, "name": info["name"], "cur": cur, "colour": colour, "done": done, "total": total,
             "pct": round(100 * done / total) if total else 100, "still": names.get(cur["file"], cur["file"]) if cur else "",
-            "others": others}, headers={"Cache-Control": "no-store"})
+            "others": others, "card": card if card and card["kind"] != "one" else None, "fix": fix},
+            headers={"Cache-Control": "no-store"})
 
     @app.get("/m/{tok}/crop/{file}/{mask}.jpg")
-    def crop(tok: str, file: str, mask: int, c: str = "#e0218a"):
+    def crop(tok: str, file: str, mask: int, c: str = "#e0218a", s: int = 720):
         folder = found(tok)
         if folder is None:
             return PlainTextResponse("Not found.", status_code=404)
         colour = c if len(c) == 7 and c.startswith("#") and all(x in "0123456789abcdefABCDEF" for x in c[1:]) else "#e0218a"
         try:
-            return Response(phone.closeup(folder, file, mask, colour), media_type="image/jpeg",
+            return Response(phone.closeup(folder, file, mask, colour, min(720, max(96, s))), media_type="image/jpeg",
                             headers={"Cache-Control": "no-store"})
         except (FileNotFoundError, OSError, ValueError):
             return PlainTextResponse("Not found.", status_code=404)
@@ -99,6 +102,28 @@ def make_app(data_dir) -> FastAPI:
         try:
             phone.answer(conn, folder, file, mask, what, int(class_id) if class_id.strip().isdigit() else None)
         except ValueError:      # ReviewError: a removed mask or class; the next mask is shown
+            pass
+        finally:
+            conn.close()
+        return RedirectResponse(f"/m/{tok}", status_code=303)
+
+    @app.post("/m/{tok}/card")
+    def card(tok: str, what: str = Form(...), every: list[str] = Form([]), m: list[str] = Form([])):
+        """A grid card's answer: `every` = all its squares, `m` = the ones still in, each "<mask id>:<still>";
+        what = yes, no, or one (the whole card one at a time)."""
+        folder, info, conn = opened(tok)
+        if folder is None:
+            return PlainTextResponse("Not found.", status_code=404)
+
+        def pairs(xs):
+            return [(f, int(i)) for i, _, f in (x.partition(":") for x in xs) if i.isdigit() and f]
+        try:
+            stills = review_view.label_stills(folder, conn, every_s(info))
+            left = phone.queue(folder, conn, [s["file"] for s in stills])
+            keep = [] if what == "one" else pairs(m)
+            out = [x for x in pairs(every) if x not in keep]
+            phone.answer_card(conn, folder, left, keep, out, "yes" if what == "one" else what)
+        except ValueError:
             pass
         finally:
             conn.close()

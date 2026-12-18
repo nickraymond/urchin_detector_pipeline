@@ -15,7 +15,15 @@ review action, so Undo on the label review page also takes them back:
 - Other class: the mask gets the class picked (state.set_class).
 
 Each answer is also written to <project>/phone/answers.jsonl ({file, mask, answer, class_id?, at}); Undo writes
-{"undo": true} and takes back the newest answer's action."""
+{"undo": true} and takes back the newest answer's action.
+
+Grid cards (D193; Nick, 2026-12-17: "I keep saying yes to the same three ships over and over again"): masks that
+belong together are shown as one card of small squares, and one Yes or No answers every square still in. `cards`
+groups the queue, without any model: masks of one class whose boxes overlap from still to still (the same object
+under a fixed camera), in cards of up to CARD; a mask with no such partner is shown alone, as before. Masks that lie mostly inside a
+larger mask of their class (a part or a duplicate, `inside`) get cards of their own, marked "inside another". A square tapped out is listed in
+<project>/phone/taken_out.jsonl and comes back alone, as before. A card's answers carry its "group" id in
+answers.jsonl, and one Undo takes the whole card back."""
 
 from __future__ import annotations
 
@@ -35,6 +43,11 @@ DIR = "phone"
 ANSWERS = {"yes": "Yes", "no": "No", "cant": "Can't tell", "merged": "Several merged", "partial": "Partly covered",
            "other": "Other class"}
 DELETES = ("no", "cant", "merged")
+CARD = 36          # squares on one grid card (6 x 6)
+INSIDE = 0.8       # this share of a mask within a larger mask of its class: "inside another" (a part or a duplicate)
+LARGER = 1.15      # how much larger that other mask must be
+_inside: dict[tuple, set[int]] = {}
+OVERLAP = 0.3      # box overlap (IoU) with the group's newest box that makes a mask the same place
 
 
 def token(folder: Path) -> str:
@@ -112,13 +125,97 @@ def queue(folder: Path, conn, files: list[str]) -> list[dict]:
             continue
         rows = state.mask_rows(conn, f)
         d = cleanup.read(folder, f) or {}
+        within = inside(folder, f, raw)
         for unit, m in cleanup.object_masks(raw):
             if m["mask_id"] in rows:
                 continue
             v = (d.get("masks") or {}).get(str(m["mask_id"]), {})
             out.append({"file": f, "mask": m["mask_id"], "unit": unit, "score": m.get("score"),
-                        "verdict": v.get("verdict")})
+                        "verdict": v.get("verdict"), "box": m["box"], "inside": m["mask_id"] in within})
     return out
+
+
+def inside(folder: Path, file: str, raw: dict) -> set[int]:
+    """The masks of a still that lie mostly (INSIDE) within a larger mask of the same class: the hull under a mask of
+    the whole ship (Nick, 2026-12-17). They get cards of their own; nothing is removed for him."""
+    found = [(unit, m) for unit, m in cleanup.object_masks(raw)]
+    key = (str(folder), file, tuple(m["mask_id"] for _, m in found))
+    if key in _inside:
+        return _inside[key]
+    area = {}
+
+    def px(m, box):
+        return results.decode_box(m["rle"], [int(v) for v in box])
+    out = set()
+    for unit, m in found:
+        box = m["box"]
+        for other, o in found:
+            if o is m or other != unit:
+                continue
+            ob = o["box"]
+            w, h = min(box[2], ob[2]) - max(box[0], ob[0]), min(box[3], ob[3]) - max(box[1], ob[1])
+            if w <= 0 or h <= 0:
+                continue
+            for x in (m, o):
+                if x["mask_id"] not in area:
+                    area[x["mask_id"]] = int(px(x, x["box"]).sum())
+            mine = area[m["mask_id"]]
+            if not mine or area[o["mask_id"]] < LARGER * mine:
+                continue
+            if int((px(m, box) & px(o, box)).sum()) >= INSIDE * mine:
+                out.add(m["mask_id"])
+                break
+    _inside[key] = out
+    return out
+
+
+def _iou(a, b) -> float:
+    """Overlap of two [x0, y0, x1, y1] boxes, 0 to 1."""
+    w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    if w <= 0 or h <= 0:
+        return 0.0
+    return w * h / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - w * h)
+
+
+def taken_out(folder: Path) -> set[tuple[str, int]]:
+    """The masks tapped out of a grid card: shown one at a time from then on."""
+    try:
+        rows = (Path(folder) / DIR / "taken_out.jsonl").read_text().splitlines()
+        return {(r["file"], r["mask"]) for r in map(json.loads, (x for x in rows if x.strip()))}
+    except (OSError, ValueError, KeyError):
+        return set()
+
+
+def cards(q: list[dict], out: set[tuple[str, int]] = frozenset()) -> list[dict]:
+    """The queue as cards, the masks in `out` first, then in queue order of each card's first mask: {"kind", "masks"}. "place" = one class, boxes
+    overlapping from still to still; "one" = a single mask: one with no such partner, and every mask in `out`.
+    Masks inside a larger mask of their class (`inside`) are grouped apart from the others, the same way."""
+    groups: list[list[int]] = []
+    alone = []
+    for i, x in enumerate(q):
+        if (x["file"], x["mask"]) in out:
+            alone.append(i)
+            continue
+        best, most = None, OVERLAP
+        for g in groups:
+            last = q[g[-1]]
+            if last["unit"] == x["unit"] and last["file"] != x["file"] and last.get("inside") == x.get("inside"):
+                v = _iou(last["box"], x["box"])
+                if v >= most:
+                    best, most = g, v
+        if best is None:
+            groups.append([i])
+        else:
+            best.append(i)
+    made = [("place", g[n:n + CARD]) for g in groups if len(g) > 1 for n in range(0, len(g), CARD)]
+    # Nick, 2026-12-17: a mask with no same-place partner is its own object and gets its own check, never a card
+    # of different objects of one class
+    made += [("one", g) for g in groups if len(g) == 1]
+    alone_ = set(alone)
+    made += [("one", [i]) for i in alone]
+    made.sort(key=lambda c: (c[1][0] not in alone_, c[1][0]))   # the squares taken out first, while the card is fresh
+    return [{"kind": kind, "masks": [q[i] for i in g], "inside": bool(q[g[0]].get("inside"))}
+            for kind, g in made]
 
 
 def answered(folder: Path) -> int:
@@ -191,8 +288,62 @@ def answer(conn, folder: Path, file: str, mask_id: int, what: str, class_id: int
                      **({"class_id": class_id} if what == "other" else {})})
 
 
+def answer_card(conn, folder: Path, q: list[dict], keep: list[tuple[str, int]], out: list[tuple[str, int]],
+                what: str) -> None:
+    """One answer (yes, no or partial: Partly covered, kept and listed to fix, D191) for every mask of a grid card
+    in `keep`; the masks in `out` were tapped out and come
+    back one at a time. Only masks still in the queue `q` and not taken out before count. One review action per still."""
+    from app.review import state
+    if what not in ("yes", "no", "partial"):
+        raise state.ReviewError("Unknown answer.")
+    left = {(x["file"], x["mask"]) for x in q} - taken_out(folder)     # a square taken out is answered alone
+    group = secrets.token_hex(4)
+    p = Path(folder) / DIR / "taken_out.jsonl"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with p.open("a") as fh:
+        for f, m in out:
+            if (f, m) in left:
+                fh.write(json.dumps({"file": f, "mask": m, "group": group}) + "\n")
+    by_still: dict[str, list[int]] = {}
+    for f, m in keep:
+        if (f, m) in left and (f, m) not in out and m not in by_still.get(f, []):
+            by_still.setdefault(f, []).append(m)
+    for f, ids in by_still.items():
+        (state.delete if what == "no" else state.keep)(conn, folder, f, ids)
+        for m in ids:
+            _append(folder, {"file": f, "mask": m, "answer": what, "group": group})
+
+
+def _undo_card(conn, folder: Path, open_: list[dict]) -> bool:
+    """Take back a whole grid card: each of its stills whose newest review action is still the card's."""
+    from app.review import state
+    group = open_[-1]["group"]
+    by_still: dict[str, list[int]] = {}
+    for line in reversed(open_):
+        if line.get("group") != group:
+            break
+        by_still.setdefault(line["file"], []).append(line["mask"])
+    n = 0
+    for f, ids in by_still.items():
+        r = conn.execute("SELECT before FROM label_review_log WHERE frame = ? ORDER BY id DESC LIMIT 1", (f,)).fetchone()
+        if r is None or sorted(json.loads(r[0]).get("masks", {})) != sorted(str(i) for i in ids):
+            return n > 0    # the laptop acted on this still since: it and the card's earlier stills stay answered
+        state.undo(conn, f)
+        for m in ids:
+            _append(folder, {"undo": True, "file": f, "mask": m, "group": group})
+        n += 1
+    p = Path(folder) / DIR / "taken_out.jsonl"      # the card is whole again: its tapped-out squares go back in
+    try:
+        rows = [x for x in p.read_text().splitlines() if x.strip() and json.loads(x).get("group") != group]
+        p.write_text("".join(x + "\n" for x in rows))
+    except (OSError, ValueError):
+        pass
+    return n > 0
+
+
 def undo(conn, folder: Path) -> bool:
-    """Take back the newest phone answer that is not undone yet (its still's newest review action)."""
+    """Take back the newest phone answer that is not undone yet (its still's newest review action); a grid card's
+    answer is taken back whole."""
     from app.review import state
     open_ = []
     for line in _lines(folder):
@@ -204,6 +355,8 @@ def undo(conn, folder: Path) -> bool:
     if not open_:
         return False
     last = open_[-1]
+    if last.get("group"):
+        return _undo_card(conn, folder, open_)
     r = conn.execute("SELECT before FROM label_review_log WHERE frame = ? ORDER BY id DESC LIMIT 1",
                      (last["file"],)).fetchone()
     if r is None or list(json.loads(r[0]).get("masks", {})) != [str(last["mask"])]:
@@ -213,8 +366,9 @@ def undo(conn, folder: Path) -> bool:
     return True
 
 
-def closeup(folder: Path, file: str, mask_id: int, colour: str) -> bytes:
-    """A JPEG close-up of one mask: its box with margin, the mask tinted and outlined in its class colour."""
+def closeup(folder: Path, file: str, mask_id: int, colour: str, size: int = 720) -> bytes:
+    """A JPEG close-up of one mask: its box with margin, the mask tinted and outlined in its class colour, `size` px
+    on its longer side (a grid card's squares ask for a small one)."""
     from PIL import Image
 
     from app import images
@@ -236,7 +390,7 @@ def closeup(folder: Path, file: str, mask_id: int, colour: str) -> bytes:
     sub = np.zeros((plain.height, plain.width), dtype=bool)
     part = results.decode_box(m["rle"], bx)
     sub[bx[1] - want[1]:bx[1] - want[1] + part.shape[0], bx[0] - want[0]:bx[0] - want[0] + part.shape[1]] = part
-    scale = 720 / max(plain.size)       # a phone-sized picture, small masks scaled up, so the outline stays thin
+    scale = size / max(plain.size)       # a phone-sized picture, small masks scaled up, so the outline stays thin
     size = (max(1, round(plain.width * scale)), max(1, round(plain.height * scale)))
     plain = plain.resize(size, Image.LANCZOS)
     sub = np.asarray(Image.fromarray(sub.astype(np.uint8) * 255).resize(size, Image.NEAREST)) > 0
