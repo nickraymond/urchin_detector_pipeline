@@ -17,6 +17,13 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-18 — Ships — "Training rounds" (D197); round 2 training; round 3 waits on its own
+**Branch:** claude/project-thread-tiwaft
+**Done:** page renamed for Nick; round 2 started (Create dataset, 1000-epoch train) after Nick's go; `auto.py` armed to start round 3 when ships_r2's review is complete. Deferred QE nits from PR 333 for a later bite: refix.py can queue twice if run twice; refix takes OWL boxes of any class and score; merge's undo-line handling. Phone view of the page (ops script, ~/NereusData/.../phone_view.py, not in git).
+**Next:** round 2 phone link; score; round 3.
+
+---
+
 ## 2026-12-18 — Ships — flywheel round 2 started; merge, threshold and round driver (D196)
 **Branch:** claude/project-thread-tiwaft (PR 333)
 **Done:** round 1 scored on 610 of 615 answers: OWL+SAM F1 0.89, m3 (m2, 220 masks) F1 0.37. ships_r1 merged into test_ships_01 (135 stills, 610 reviews; Create dataset now takes 152 of 215 stills; 55 wait on Partly covered fixes). ships_r2 (CAM_0003 Dec 8-12, 126 stills) imported; `round.py` drives the rest detached (log ~/NereusData/urchin_detector_pipeline/flywheel/round2.log). 3 tests.
