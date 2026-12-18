@@ -70,3 +70,10 @@ def test_refix_prompt_box():
     assert (box, n) == ([95, 170, 205, 232], 1)
     box, n = refix.prompt_box(hull, [[0, 0, 1000, 400]], 4056, 3040)
     assert n == 0 and box == [90, 188, 210, 230]          # 10 % each side, 40 % up
+
+
+def test_auto_counts_masks_left_to_review(tmp_path):
+    from app.flywheel import auto
+    b = _proj(tmp_path, "r2", ["a.jpg"])                      # mask 1 reviewed
+    (b / "sam_raw" / "a.jpg.json").write_text(json.dumps({"units": {"ship": {"masks": [{"mask_id": 1}, {"mask_id": 2}]}}}))
+    assert auto.left(b) == 1
