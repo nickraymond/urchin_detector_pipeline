@@ -20,7 +20,7 @@ what broke, what's next.*
 ## 2026-12-17 — v2 — Phone review: grid cards (D193)
 
 **Branch:** claude/project-thread-iknw3v-grid-card
-**Done:** Nick was answering Yes to the same moored ships on every still. The phone page now shows masks that belong together as one card of squares: tap out the odd ones, one Yes or No for the rest; Undo takes a card back whole. Grouping is by box overlap from still to still, then by class; no model. Measured first on his answers (ship project and the urchin run); grouping by look with DINOv2 did not beat it (numbers in D193). Tried in the browser at phone size on a copy of the ship project (130 masks left = 9 cards): tap out 2 of 20, Yes answers 18, the 2 come next alone, Undo twice gives the whole card back; 20 squares load in under a second.
+**Done:** Nick was answering Yes to the same moored ships on every still. The phone page now shows masks that belong together as one card of squares: tap out the odd ones, one Yes or No for the rest; Undo takes a card back whole. Grouping is by box overlap from still to still; no model. Measured first on his answers (ship project and the urchin run); grouping by look with DINOv2 did not beat it (numbers in D193). Tried in the browser at phone size on a copy of the ship project (130 masks left = 9 cards): tap out 2 of 20, Yes answers 18, the 2 come next alone, Undo twice gives the whole card back; 20 squares load in under a second.
 **Broke/surprised us:** my first count of ship groups (27) was wrong: I had read the boxes as x, y, w, h. They are x0, y0, x1, y1.
 **Next:** Nick tries the cards on his remaining ship masks; keep testing groupings for moving video on the urchin run.
 

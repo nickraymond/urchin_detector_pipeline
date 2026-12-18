@@ -20,7 +20,7 @@ Each answer is also written to <project>/phone/answers.jsonl ({file, mask, answe
 Grid cards (D193; Nick, 2026-12-17: "I keep saying yes to the same three ships over and over again"): masks that
 belong together are shown as one card of small squares, and one Yes or No answers every square still in. `cards`
 groups the queue, without any model: masks of one class whose boxes overlap from still to still (the same object
-under a fixed camera), then what is left by class, each in cards of up to CARD. Masks that lie mostly inside a
+under a fixed camera), in cards of up to CARD; a mask with no such partner is shown alone, as before. Masks that lie mostly inside a
 larger mask of their class (a part or a duplicate, `inside`) get cards of their own, marked "inside another". A square tapped out is listed in
 <project>/phone/taken_out.jsonl and comes back alone, as before. A card's answers carry its "group" id in
 answers.jsonl, and one Undo takes the whole card back."""
@@ -188,7 +188,7 @@ def taken_out(folder: Path) -> set[tuple[str, int]]:
 
 def cards(q: list[dict], out: set[tuple[str, int]] = frozenset()) -> list[dict]:
     """The queue as cards, the masks in `out` first, then in queue order of each card's first mask: {"kind", "masks"}. "place" = one class, boxes
-    overlapping from still to still; "class" = the rest of a class; "one" = a single mask (also every mask in `out`).
+    overlapping from still to still; "one" = a single mask: one with no such partner, and every mask in `out`.
     Masks inside a larger mask of their class (`inside`) are grouped apart from the others, the same way."""
     groups: list[list[int]] = []
     alone = []
@@ -208,14 +208,13 @@ def cards(q: list[dict], out: set[tuple[str, int]] = frozenset()) -> list[dict]:
         else:
             best.append(i)
     made = [("place", g[n:n + CARD]) for g in groups if len(g) > 1 for n in range(0, len(g), CARD)]
-    rest: dict[tuple, list[int]] = {}
-    for g in groups:
-        if len(g) == 1:
-            rest.setdefault((q[g[0]]["unit"], q[g[0]].get("inside")), []).append(g[0])
-    made += [("class", g[n:n + CARD]) for g in rest.values() for n in range(0, len(g), CARD)]
+    # Nick, 2026-12-17: a mask with no same-place partner is its own object and gets its own check, never a card
+    # of different objects of one class
+    made += [("one", g) for g in groups if len(g) == 1]
+    alone_ = set(alone)
     made += [("one", [i]) for i in alone]
-    made.sort(key=lambda c: (c[0] != "one", c[1][0]))      # the squares taken out first, while the card is fresh
-    return [{"kind": kind if len(g) > 1 else "one", "masks": [q[i] for i in g], "inside": bool(q[g[0]].get("inside"))}
+    made.sort(key=lambda c: (c[1][0] not in alone_, c[1][0]))   # the squares taken out first, while the card is fresh
+    return [{"kind": kind, "masks": [q[i] for i in g], "inside": bool(q[g[0]].get("inside"))}
             for kind, g in made]
 
 
