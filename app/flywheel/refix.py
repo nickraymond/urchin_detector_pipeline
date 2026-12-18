@@ -4,16 +4,23 @@ re-run through sam and owl if they came from the small model, then pass them bac
 For each such mask on the training project's fix list: the OWL box of that still that covers it most (OWL already ran on
 every still; its boxes are in owl_stills/) joined with the mask's own box give one box prompt; with no OWL box
 overlapping, the mask's box grows by 10 % each side and 40 % upwards (a ship's missed part is its superstructure). Each
-still gets one "Add a missed object" job (SAM 3 with a box, the app's own job), so the new masks land unreviewed in
-the still's labels and show on the phone review; the old mask stays until the review decides. Partly covered masks
-SAM drew are left for the Fix list as they are.
+still gets one "Add a missed object" job (SAM 3 with a box, the app's own job). That job files its mask as drawn by
+hand and already reviewed, which the phone review leaves out (QE PR 334), so once the jobs are done `adopt` moves each
+new mask into its class's SAM unit, unreviewed (source "refix"): the phone then asks about it like any SAM mask. The
+old mask stays until the review decides: `settle` takes the old one out once the new one got a Yes, which takes the
+still off the Fix list; after a No the still stays on the Fix list for the laptop. Partly covered masks SAM drew are
+left for the Fix list as they are. A project refixed before is refused (`flywheel/refix.json`), so nothing is queued
+twice.
 
     python -m app.flywheel.refix <app url> <project folder> <round json of the round that added model masks>...
+    python -m app.flywheel.refix adopt <project folder>
+    python -m app.flywheel.refix settle <project folder>
 """
 
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 import urllib.request
@@ -80,6 +87,57 @@ def plan(folder: Path, model_masks: set[tuple[str, int]]) -> list[dict]:
     return out
 
 
+def kept(folder: Path) -> list[tuple[str, dict]]:
+    """(still, item) of every new mask refix left for the review (not the duplicates taken out)."""
+    rec = json.loads((folder / "flywheel" / "refix.json").read_text())
+    return [(t["file"], i) for t in rec["stills"] for i in t["items"]
+            if i.get("new_mask") is not None and not i.get("action", "").startswith("partial and new mask taken out")]
+
+
+def adopt(folder: Path) -> int:
+    """Move refix's new masks from the hand-drawn unit into their class's SAM unit, unreviewed. Returns how many."""
+    n = 0
+    by_file: dict[str, list[dict]] = {}
+    for f, i in kept(folder):
+        by_file.setdefault(f, []).append(i)
+    for f, items in by_file.items():
+        p = folder / "sam_raw" / f"{f}.json"
+        raw = json.loads(p.read_text())
+        units = raw["units"]
+        for i in items:
+            src = next((u for u in units.values() if any(m["mask_id"] == i["new_mask"] and m.get("added_by_hand")
+                                                         for m in u.get("masks", []))), None)
+            dst = next((u for k, u in units.items() if u.get("kind") == "object" and not u.get("added_by_hand")
+                        and str(i["class_id"]) in u.get("classes", {})), None)
+            if src is None or dst is None:
+                continue                     # moved already, or no SAM unit for the class
+            m = next(m for m in src["masks"] if m["mask_id"] == i["new_mask"])
+            src["masks"].remove(m)
+            m.pop("added_by_hand", None)
+            m.update(reviewed=False, from_older_settings=False, source="refix", class_id=i["class_id"])
+            dst["masks"].append(m)
+            n += 1
+        for k in [k for k, u in units.items() if u.get("added_by_hand") and not u.get("masks")]:
+            del units[k]
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(raw))
+        os.replace(tmp, p)
+    return n
+
+
+def settle(folder: Path, conn) -> int:
+    """Take out the old partly covered mask of every refix mask the review said Yes to. Returns how many."""
+    from app.review import state
+    n = 0
+    for f, i in kept(folder):
+        rows = state.mask_rows(conn, f)
+        new, old = rows.get(i["new_mask"]), rows.get(i["mask"])
+        if new and new["reviewed"] and not new["deleted"] and not (old and old["deleted"]):
+            state.delete(conn, folder, f, [i["mask"]])
+            n += 1
+    return n
+
+
 def submit(url: str, project: str, todo: list[dict]) -> list[dict]:
     for t in todo:
         body = json.dumps({"items": [{"class_id": i["class_id"], "box": i["box"]} for i in t["items"]]}).encode()
@@ -91,9 +149,22 @@ def submit(url: str, project: str, todo: list[dict]) -> list[dict]:
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] in ("adopt", "settle"):
+        folder = Path(sys.argv[2])
+        if sys.argv[1] == "adopt":
+            print(f"{adopt(folder)} masks moved to the phone review")
+        else:
+            c = db.connect(folder / "state.sqlite")
+            try:
+                print(f"{settle(folder, c)} old masks taken out")
+            finally:
+                c.close()
+        raise SystemExit(0)
     if len(sys.argv) < 4:
         raise SystemExit(__doc__)
     url, folder = sys.argv[1].rstrip("/"), Path(sys.argv[2])
+    if (folder / "flywheel" / "refix.json").exists():
+        raise SystemExit(f"{folder.name} was refixed before ({folder / 'flywheel' / 'refix.json'}); nothing queued")
     model_masks = set()
     for p in sys.argv[3:]:
         rec = json.loads(Path(p).read_text())

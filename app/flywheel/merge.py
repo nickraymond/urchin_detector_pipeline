@@ -9,7 +9,8 @@ the review decides what is a ship, not who drew it), OWL's boxes (owl_stills/), 
 If a database insert fails, the database is left as it was but the copied files stay; a second run after the fix
 copies them again over themselves. Refuses before copying anything when a still of the round is already in the
 training project, the two projects use different classes, or the round was merged before (`flywheel/merged.json` in
-the training project). Only the answers about kept stills are appended (an undo line stays with them).
+the training project). Only the answers about kept stills are appended, each undo applied first (undo lines
+themselves are not copied: in the training project they would take back another round's answer).
 
     python -m app.flywheel.merge <training project folder> <round project folder> <round name>
 """
@@ -72,8 +73,16 @@ def run(train: Path, rnd: Path, round_name: str) -> dict:
     ans = rnd / "phone" / "answers.jsonl"
     n_ans = 0
     if ans.exists():
-        kept = set(files)
-        lines = [x for x in ans.read_text().splitlines() if x.strip() and (json.loads(x).get("undo") or json.loads(x).get("file") in kept)]
+        kept, live = set(files), []
+        for x in ans.read_text().splitlines():          # an undo takes back the answer before it, in the round
+            if not x.strip():
+                continue
+            if json.loads(x).get("undo"):
+                if live:
+                    live.pop()
+            else:
+                live.append(x)
+        lines = [x for x in live if json.loads(x).get("file") in kept]
         (train / "phone").mkdir(exist_ok=True)
         with open(train / "phone" / "answers.jsonl", "a") as f:
             f.write("".join(x + "\n" for x in lines))

@@ -72,8 +72,50 @@ def test_refix_prompt_box():
     assert n == 0 and box == [90, 188, 210, 230]          # 10 % each side, 40 % up
 
 
-def test_auto_counts_masks_left_to_review(tmp_path):
+def _raw(masks, added=()):
+    units = {"ship": {"kind": "object", "classes": {"8": "ship"}, "masks": [{"mask_id": m, "class_id": 8} for m in masks]}}
+    if added:
+        units["added"] = {"kind": "object", "added_by_hand": True,
+                          "masks": [{"mask_id": m, "class_id": 8, "added_by_hand": True, "reviewed": True} for m in added]}
+    return {"units": units, "width": 100, "height": 100, "next_mask_id": 9}
+
+
+def test_auto_counts_what_the_phone_shows(tmp_path, monkeypatch):
+    from app.annotate import review_view
     from app.flywheel import auto
-    b = _proj(tmp_path, "r2", ["a.jpg"])                      # mask 1 reviewed
-    (b / "sam_raw" / "a.jpg.json").write_text(json.dumps({"units": {"ship": {"masks": [{"mask_id": 1}, {"mask_id": 2}]}}}))
-    assert auto.left(b) == 1
+    b = _proj(tmp_path, "r2", ["a.jpg"])                      # mask 1 answered
+    monkeypatch.setattr(auto.project, "open_project", lambda d, n: {"settings": {}})
+    monkeypatch.setattr(review_view, "label_stills", lambda f, c, e: [{"file": "a.jpg", "name": "a.jpg"}])
+    (b / "sam_raw" / "a.jpg.json").write_text(json.dumps(_raw([1, 2], added=[3])))
+    assert auto.left(tmp_path, b) == 1                       # mask 2; a mask drawn by hand never waits (QE PR 334)
+    (b / "sam_raw" / "a.jpg.json").write_text(json.dumps(_raw([1], added=[3])))
+    assert auto.left(tmp_path, b) == 0
+
+
+def test_refix_masks_reach_the_phone_and_settle(tmp_path):
+    from app.annotate import phone
+    from app.flywheel import refix
+    from app.review import state
+    t = _proj(tmp_path, "train", ["a.jpg"])                  # mask 1: the partly covered one, kept and reviewed
+    (t / "sam_raw" / "a.jpg.json").write_text(json.dumps(_raw([1], added=[8])))
+    (t / "flywheel").mkdir()
+    (t / "flywheel" / "refix.json").write_text(json.dumps({"stills": [{"file": "a.jpg", "items": [
+        {"mask": 1, "class_id": 8, "new_mask": 8, "action": "new SAM mask kept for Nick to check on the Fix list"}]}]}))
+    assert refix.adopt(t) == 1 and refix.adopt(t) == 0
+    raw = json.loads((t / "sam_raw" / "a.jpg.json").read_text())
+    assert list(raw["units"]) == ["ship"] and raw["units"]["ship"]["masks"][1]["source"] == "refix"
+    conn = db.connect(t / "state.sqlite")
+    assert [q["mask"] for q in phone.queue(t, conn, ["a.jpg"])] == [8]
+    assert refix.settle(t, conn) == 0                         # no answer yet
+    phone.answer(conn, t, "a.jpg", 8, "yes")
+    assert refix.settle(t, conn) == 1 and state.mask_rows(conn, "a.jpg")[1]["deleted"] == 1
+    conn.close()
+
+
+def test_merge_applies_undo_before_copying(tmp_path):
+    train = _proj(tmp_path, "train", ["a.jpg"])
+    rnd = _proj(tmp_path, "r1", ["b.jpg"])
+    lines = [{"file": "b.jpg", "mask": 1, "answer": "partial"}, {"file": "b.jpg", "mask": 2, "answer": "no"}, {"undo": True}]
+    (rnd / "phone" / "answers.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines))
+    assert merge.run(train, rnd, "r1")["answers"] == 1
+    assert "undo" not in (train / "phone" / "answers.jsonl").read_text()

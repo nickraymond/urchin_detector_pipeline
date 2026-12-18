@@ -13,31 +13,26 @@ The next batch's camera and dates are given (Lead call, D196 e: round 3 is CAM_0
 from __future__ import annotations
 
 import json
-import sqlite3
 import sys
 import time
 from pathlib import Path
 
-from app.flywheel import merge, round as rnd, score
+from app import db, project
+from app.annotate import phone, review_view
+from app.flywheel import merge, refix, round as rnd, score
 
 POLL_S = 120
 
 
-def left(batch: Path) -> int:
-    """Masks of the batch with no review yet (what the phone still shows)."""
-    con = sqlite3.connect(f"file:{batch / 'state.sqlite'}?mode=ro", uri=True)
+def left(data: Path, batch: Path) -> int:
+    """Masks the batch's phone review still shows: the phone server's own stills and queue (QE PR 334)."""
+    info = project.open_project(data, batch.name)
+    every = float({**project.DEFAULT_SETTINGS, **info.get("settings", {})}["seconds_between_samples"])
+    conn = db.connect(batch / "state.sqlite")
     try:
-        seen = {(r[0], r[1]) for r in con.execute("select frame, mask_id from mask_review where reviewed = 1")}
-        kept = {r[0] for r in con.execute("select file from frames where status = 'kept'")}
+        return len(phone.queue(batch, conn, [s["file"] for s in review_view.label_stills(batch, conn, every)]))
     finally:
-        con.close()
-    n = 0
-    for f in kept:
-        p = batch / "sam_raw" / f"{f}.json"
-        if p.exists():
-            d = json.loads(p.read_text())
-            n += sum(1 for u in d.get("units", {}).values() for m in u.get("masks", []) if (f, m["mask_id"]) not in seen)
-    return n
+        conn.close()
 
 
 def run(url, data_dir, train, name, batch, org, camera, next_name, days, date_from, date_to) -> dict:
@@ -45,14 +40,21 @@ def run(url, data_dir, train, name, batch, org, camera, next_name, days, date_fr
     tdir, bdir = data / "projects" / train, data / "projects" / batch
     r = rnd.Round(url, data, train, next_name, f"ships_{next_name}")
     r.say(f"waiting for the review of {batch} to finish")
-    while left(bdir):
+    while left(data, bdir):
         time.sleep(POLL_S)
     s = score.score(bdir, name)
     (bdir / "flywheel" / f"{name}_score.json").write_text(json.dumps(s, indent=1))
     r.say(f"{name} scored: OWL+SAM F1 {s['owl_sam']['f1']['value']:.2f}, model F1 {s['model']['f1']['value']:.2f}")
-    if not any(x["round"] == name for x in json.loads((tdir / "flywheel" / "merged.json").read_text())["rounds"]):
+    merged = tdir / "flywheel" / "merged.json"
+    if not merged.exists() or not any(x["round"] == name for x in json.loads(merged.read_text())["rounds"]):
         e = merge.run(tdir, bdir, name)
         r.say(f"{batch} merged: {e['stills']} stills")
+    if (tdir / "flywheel" / "refix.json").exists():
+        conn = db.connect(tdir / "state.sqlite")
+        try:
+            r.say(f"refix: {refix.settle(tdir, conn)} old partly covered masks taken out after a Yes")
+        finally:
+            conn.close()
     return rnd.run(url, data, train, next_name, f"ships_{next_name}", org, camera, date_from, date_to, days)
 
 
