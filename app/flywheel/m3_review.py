@@ -23,6 +23,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from app import sidecars
 from app.evaluate import instance
 from app.evaluate import run as runs
 from app.sam import results
@@ -64,8 +65,7 @@ def run(folder: Path, model_dir: Path, round_name: str, min_score: float = 0.3) 
     canvas, overlap = int(recipe["arch"]["input"][0]), int(train["eval_overlap"])
     predictor = instance.Predictor(model_dir, recipe, {})
     raw_dir = folder / "sam_raw"
-    # skip macOS "._" AppleDouble files, which the exFAT SSD keeps beside each json
-    files = sorted(p.name[:-5] for p in raw_dir.glob("*.json") if not p.name.startswith("._"))
+    files = sorted(p.name[:-5] for p in sidecars.real(raw_dir.glob("*.json")))   # no macOS "._" files
     out_dir.mkdir(exist_ok=True)
     backup = out_dir / f"{round_name}_sam_raw_backup"
     if not backup.exists():  # a backup left by a failed earlier try holds the untouched results: keep it

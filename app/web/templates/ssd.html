@@ -1,0 +1,37 @@
+<!doctype html>
+{# ssd_guard (Nick, 2026-12-18): one screen in place of a failed page. kind "ssd": the SSD is unplugged, reload
+   every 5 s until it is back. kind "error": an error no page handled; the error line, the log, Restart. #}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{% if kind == "ssd" %}<meta http-equiv="refresh" content="5">{% endif %}
+<title>{{ "SSD not connected" if kind == "ssd" else "Error" }} · Urchin Detector</title>
+<link rel="stylesheet" href="{{ static('style.css') }}">
+<style>
+  .halt { max-width: 640px; margin: 12vh auto 0; padding: 0 24px; }
+  .halt .bar { height: 4px; background: var(--pri, #c026d3); margin-bottom: 24px; }
+  .halt h1 { font-size: 30px; margin: 6px 0 12px; }
+  .halt dl { display: grid; grid-template-columns: 96px 1fr; gap: 6px 12px; margin: 0 0 24px;
+             border-top: 1px solid var(--rule, #dcdce1); padding-top: 14px; font-size: 14px; }
+  .halt dt { font: 500 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--mut, #6b6b70); padding-top: 3px; }
+  .halt dd { margin: 0; font-family: var(--mono); word-break: break-all; }
+</style>
+</head>
+<body>
+<header><a href="/">Urchin Detector</a></header>
+<main class="halt">
+  <div class="bar"></div>
+  {% if kind == "ssd" %}
+  <div class="lbl">SSD</div>
+  <h1 id="halt-title">SSD not connected</h1>
+  <dl><dt>Plug in</dt><dd>{{ volume }}</dd><dt>Needs</dt><dd>{{ path }}</dd><dt>Then</dt><dd>this page reloads by itself</dd></dl>
+  {% else %}
+  <div class="lbl">Error</div>
+  <h1 id="halt-title">This page failed</h1>
+  <dl><dt>Error</dt><dd>{{ error }}</dd><dt>Log</dt><dd>{{ log }}</dd></dl>
+  <form method="post" action="/app/restart" class="foot"><button class="pri">Restart app</button></form>
+  {% endif %}
+</main>
+</body>
+</html>

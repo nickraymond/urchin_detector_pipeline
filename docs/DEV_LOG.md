@@ -17,6 +17,13 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-18 — App — "SSD not connected" screen and an error log (D195)
+**Branch:** claude/project-thread-tiwaft (PR 333)
+**Done:** the :8795 app failed on every page after Nick's app shut down; its output went nowhere, so the cause is unknown (likely the SSD dropping). Restarted it with a log. `app/web/ssd_guard.py`: one "SSD not connected" screen on every page when the SSD is gone; unhandled errors logged off the SSD with a Restart button. 4 tests; checked the screen in the browser pane and a real Restart on :8797. Full suite: all pass except the clips/extract tests skipped for the container ffmpeg. m3_review now uses `sidecars.real` (test_sidecars caught my own `._` check).
+**Next:** QE on PR 333.
+
+---
+
 ## 2026-12-17 — Ships — flywheel round 1: m3 from scratch vs OWL+SAM (D194)
 **Branch:** claude/project-thread-tiwaft
 **Done:** test_ships_01: Dataset s-001 (74 stills, 220 ships from Nick's phone review); m3 from scratch queued (300 epochs). ships_r1: 135 new CAM_0003 stills (Dec 15-18) imported, OWL+SAM queued. `app/flywheel/m3_review.py` (model masks into the review, blind) and `app/flywheel/score.py`; 3 tests. Flywheel page (`/p/<project>/flywheel`, `app/flywheel/ledger.py`): checked in the browser pane on a 4-round demo ledger: chart, Masks/Epoch toggles, crossing mark, speed and rounds tables render, no console errors; 2 tests. An overnight chain (`~/NereusData/urchin_detector_pipeline/flywheel/round1_chain.sh`) runs m3 on ships_r1 once SAM and training finish and starts the phone review on :8952.
