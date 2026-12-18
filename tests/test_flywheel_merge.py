@@ -55,3 +55,18 @@ def test_threshold_table_picks_f1_best():
     preds = [{"file": "a.jpg", "boxes": [[8, 0, 0, 10, 10, 0.95], [8, 50, 50, 10, 10, 0.75], [8, 90, 90, 5, 5, 0.45]]}]
     rows = {r["t"]: r for r in threshold.table(preds, truth)}
     assert rows[0.4]["fp"] == 1 and rows[0.5]["f1"] == 1.0 and rows[0.8]["r"] == 0.5
+
+
+def test_round_ends_on_every_finished_state():
+    from app.flywheel import round as rnd
+    assert {"done", "error", "missed", "cancelled"} <= set(rnd.END)
+
+
+def test_refix_prompt_box():
+    from app.flywheel import refix
+    hull = [100, 200, 200, 230]
+    # an OWL box over the whole ship (deck above the hull) joins the hull's box; one around a fleet does not count
+    box, n = refix.prompt_box(hull, [[95, 170, 205, 232], [0, 0, 1000, 400]], 4056, 3040)
+    assert (box, n) == ([95, 170, 205, 232], 1)
+    box, n = refix.prompt_box(hull, [[0, 0, 1000, 400]], 4056, 3040)
+    assert n == 0 and box == [90, 188, 210, 230]          # 10 % each side, 40 % up

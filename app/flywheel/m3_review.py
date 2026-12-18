@@ -91,8 +91,12 @@ def run(folder: Path, model_dir: Path, round_name: str, min_score: float = 0.3) 
             full = results.decode(m["rle"])
             x0, y0, x1, y1 = m["box"]
             sam.append((m["mask_id"], m["box"], full[y0:y1, x0:x1]))
-        next_id = max([m["mask_id"] for m in unit["masks"]] + [0]) + 1
+        # ids are never reused (results.py): the file's counter, and past every id of every unit
+        every = [m["mask_id"] for u in units.values() for m in u.get("masks", [])]
+        next_id = max([data.get("next_mask_id", 1)] + [i + 1 for i in every])
         prompt = unit["masks"][0]["prompt"] if unit["masks"] else "ship"
+        single = list(unit.get("classes") or {})
+        class_id = int(single[0]) if len(single) == 1 else None     # as results.write_frame sets it
         rows = {"sam": [s[0] for s in sam], "model_added": [], "matched": [], "model_below_score": 0}
         for b, mxy in zip(boxes, pic["masks"]):
             score = float(b[5])
@@ -109,10 +113,12 @@ def run(folder: Path, model_dir: Path, round_name: str, min_score: float = 0.3) 
                 continue
             rle = results.encode({"box": box, "mask": m.astype(np.uint8)}, width, height)
             unit["masks"].append({"mask_id": next_id, "prompt": prompt, "score": round(score, 4), "box": box,
-                                  "area": int(m.sum()), "rle": rle})
+                                  "area": int(m.sum()), "rle": rle, "class_id": class_id, "reviewed": False,
+                                  "from_older_settings": False})
             rows["model_added"].append({"mask_id": next_id, "score": round(score, 4)})
             sam.append((next_id, box, m))           # two model masks on one ship: the second matches the first
             next_id += 1
+        data["next_mask_id"] = next_id
         tmp = raw_dir / f".{frame}.json.tmp"
         tmp.write_text(json.dumps(data))
         tmp.replace(raw_dir / f"{frame}.json")

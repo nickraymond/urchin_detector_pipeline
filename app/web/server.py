@@ -146,10 +146,10 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
 
     @app.exception_handler(Exception)
     async def any_error(request: Request, exc: Exception):
+        gone = ssd_guard.missing_ssd(config_path)          # first: with the SSD gone, nothing else is safe
         log = ssd_guard.log_error(request.url.path, exc)
-        gone = ssd_guard.missing_ssd(config_path)
         ctx = {"kind": "ssd", **gone} if gone else {
-            "kind": "error", "error": f"{type(exc).__name__}: {exc}"[:400], "log": str(log)}
+            "kind": "error", "error": f"{type(exc).__name__}: {exc}"[:400], "log": str(log or "not written")}
         return templates.TemplateResponse(request, "ssd.html", ctx, status_code=503 if gone else 500)
 
     @app.post("/app/restart")

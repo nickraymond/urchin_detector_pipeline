@@ -20,7 +20,8 @@ what broke, what's next.*
 ## 2026-12-18 — Ships — flywheel round 2 started; merge, threshold and round driver (D196)
 **Branch:** claude/project-thread-tiwaft (PR 333)
 **Done:** round 1 scored on 610 of 615 answers: OWL+SAM F1 0.89, m3 (m2, 220 masks) F1 0.37. ships_r1 merged into test_ships_01 (135 stills, 610 reviews; Create dataset now takes 152 of 215 stills; 55 wait on Partly covered fixes). ships_r2 (CAM_0003 Dec 8-12, 126 stills) imported; `round.py` drives the rest detached (log ~/NereusData/urchin_detector_pipeline/flywheel/round2.log). 3 tests.
-**Next:** Nick reviews round 2; automate the trigger for round 3 (start when a round's review is complete).
+**Then:** Nick asked for the partly covered masks first: round 2 paused before Create dataset; model partials re-prompted in SAM from OWL's boxes (8 min), 42 of 54 were duplicates of kept SAM masks and were taken out, 45 stills on the Fix list. QE FAIL on PR 333 (6 items) fixed, 22 tests pass.
+**Next:** Nick fixes 45 stills; resume round 2 (round.py); automate the trigger for round 3.
 
 ---
 

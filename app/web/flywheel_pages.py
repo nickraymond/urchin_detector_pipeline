@@ -26,7 +26,7 @@ def _job_seconds(data_dir: Path, project: Path, kinds: tuple[str, ...]) -> float
     try:
         total = 0.0
         for k in kinds:
-            row = conn.execute("SELECT started, finished FROM jobs WHERE kind = ? AND project = ? AND state = 'done' "
+            row = conn.execute("SELECT started, ended FROM jobs WHERE kind = ? AND project = ? AND state = 'done' "
                                "ORDER BY id DESC LIMIT 1", (k, str(project))).fetchone()
             if not row or not row[0] or not row[1]:
                 return None

@@ -48,7 +48,7 @@
 
 <div class="sec"><h2>Rounds</h2></div>
 <table class="t">
-<thead><tr><th scope="col" style="width: 8%">ID</th><th scope="col" style="width: 13%">Date</th><th scope="col" class="r">Stills</th><th scope="col" class="r">Ships</th><th scope="col" class="r">OWL+SAM</th><th scope="col" class="r">Model</th><th scope="col" style="width: 12%">Model</th><th scope="col" class="r" style="width: 12%">Masks</th><th scope="col" style="width: 13%">Status</th></tr></thead>
+<thead><tr><th scope="col" style="width: 8%">ID</th><th scope="col" style="width: 13%">Date</th><th scope="col" class="r">Stills</th><th scope="col" class="r">Ships</th><th scope="col" class="r">OWL+SAM F1</th><th scope="col" class="r">Model F1</th><th scope="col" style="width: 12%">Model</th><th scope="col" class="r" style="width: 12%">Masks</th><th scope="col" style="width: 13%">Status</th></tr></thead>
 <tbody>{% for r in rounds | reverse %}<tr id="fw-{{ r.round }}"><td class="mono"><b>{{ r.round }}</b></td><td class="mono">{{ r.date }}</td>
 <td class="mono r">{{ r.stills if r.stills is defined else "—" }}</td><td class="mono r">{{ r.ships if r.scored else "—" }}</td>
 <td class="mono r">{{ "%.2f" | format(r.owl.f1.value) if r.scored else "—" }}</td><td class="mono r">{{ "%.2f" | format(r.model_s.f1.value) if r.scored else "—" }}</td>

@@ -32,6 +32,14 @@ def test_page_with_a_scored_round(tmp_path):
     ledger.add(train, {"round": "r1", "project": "ships_r1", "model": "m1-yoloxproto-nano-conv-256-c1",
                        "masks": 220, "days": 2, "date": "2026-12-18"})
     c = client_for(write_config(tmp_path, data))
+    assert c.get("/jobs").status_code == 200          # the app makes its job store
+    js = sqlite3.connect(data / "jobs" / "jobs.sqlite")  # the round's OWL (60 s) and SAM (300 s) jobs, done
+    for kind, a, b in (("owl_stills", "10:00:00", "10:01:00"), ("sam", "10:01:00", "10:06:00")):
+        js.execute("INSERT INTO jobs (kind, project, params, state, created, started, ended) VALUES "
+                   "(?, ?, '{}', 'done', ?, ?, ?)", (kind, str(data / "projects" / "ships_r1"),
+                                                     "2026-12-18T" + a, "2026-12-18T" + a, "2026-12-18T" + b))
+    js.commit()
+    js.close()
     page = c.get("/p/ships/flywheel")
     assert page.status_code == 200
     t = page.text
@@ -44,6 +52,8 @@ def test_page_with_a_scored_round(tmp_path):
     assert round(r["owl"]["precision"]["value"], 4) == round(2 / 3, 4)
     assert r["model_s"]["precision"]["value"] == 1.0
     assert any(s["d"] == "N6" for s in data_json["speed"])
+    owl = [s for s in data_json["speed"] if s["m"] == "OWL+SAM"]
+    assert owl and owl[0]["ms"] == 360 / 2 * 1000      # 360 s over the round's 2 stills (QE on PR 333)
 
 
 def test_no_ledger_no_rail_link(tmp_path):

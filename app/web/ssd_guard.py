@@ -18,7 +18,8 @@ from pathlib import Path
 
 from app import config
 
-ERROR_LOG = Path.home() / "NereusData" / "urchin_detector_pipeline" / "logs" / "app_errors.log"
+# On the Mac's own disk: ~/NereusData links into the SSD's disk image (2026-12-16), so a log there is gone with it
+ERROR_LOG = Path.home() / "Library" / "Logs" / "UrchinDetector" / "app_errors.log"
 
 
 def volume(p: Path | None) -> Path | None:
@@ -33,21 +34,26 @@ def missing_ssd(config_path: Path) -> dict | None:
     """{volume, path} when the SSD holding the data folder (or the settings file) is not plugged in, else None."""
     cfg = config.load(config_path)
     for p in (cfg.data_dir, cfg.path):
-        v = volume(p)
-        if v is not None and not v.is_dir():
-            return {"volume": v.name, "path": str(p)}
+        # the path itself, or where its links lead (~/NereusData links into a disk image on the SSD)
+        for v in {volume(p), volume(Path(os.path.realpath(p))) if p is not None else None} - {None}:
+            if not v.is_dir():
+                return {"volume": v.name, "path": str(p)}
         if p is not None:
             return None   # the data folder (or, without one, the settings file) decides
     return None
 
 
-def log_error(request_path: str, exc: BaseException, log: Path | None = None) -> Path:
+def log_error(request_path: str, exc: BaseException, log: Path | None = None) -> Path | None:
+    """Append the error and its traceback to the log; None when the log cannot be written (the page still shows)."""
     log = log or ERROR_LOG
-    log.parent.mkdir(parents=True, exist_ok=True)
-    with open(log, "a") as f:
-        f.write(f"--- {time.strftime('%Y-%m-%d %H:%M:%S')} {request_path}\n")
-        f.write("".join(traceback.format_exception(exc)))
-    return log
+    try:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with open(log, "a") as f:
+            f.write(f"--- {time.strftime('%Y-%m-%d %H:%M:%S')} {request_path}\n")
+            f.write("".join(traceback.format_exception(exc)))
+        return log
+    except OSError:
+        return None
 
 
 def restart_soon(delay: float = 0.5) -> None:

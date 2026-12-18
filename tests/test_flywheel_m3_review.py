@@ -19,10 +19,13 @@ def _project(tmp_path):
     Image.new("RGB", (W, H)).save(folder / "frames" / "a.jpg")
     m = np.zeros((20, 40), np.uint8)
     m[:] = 1
+    # a real SAM mask's fields (results.write_frame); id 2 was a SAM mask since replaced, so next_mask_id is 3
     sam_mask = {"mask_id": 1, "prompt": "ship", "score": 0.9, "box": [10, 10, 50, 30], "area": 800,
-                "rle": results.encode({"box": [10, 10, 50, 30], "mask": m}, W, H)}
+                "rle": results.encode({"box": [10, 10, 50, 30], "mask": m}, W, H),
+                "class_id": 8, "reviewed": False, "from_older_settings": False}
     (folder / "sam_raw" / "a.jpg.json").write_text(json.dumps(
-        {"format": 1, "frame": "a.jpg", "units": {"ship": {"masks": [sam_mask]}}}))
+        {"format": 1, "frame": "a.jpg", "next_mask_id": 3,
+         "units": {"ship": {"classes": {"8": {"name": "ship"}}, "masks": [sam_mask]}}}))
     model = tmp_path / "m1"
     model.mkdir()
     (model / "recipe.json").write_text(json.dumps(
@@ -45,10 +48,12 @@ def test_new_mask_added_matching_mask_recorded(tmp_path, monkeypatch):
     rec = m3_review.run(folder, model, "r1")
     still = rec["stills"]["a.jpg"]
     assert still["matched"] == [{"sam_mask": 1, "iou": 1.0, "score": 0.8}]
-    assert still["model_added"] == [{"mask_id": 2, "score": 0.7}]
+    assert still["model_added"] == [{"mask_id": 3, "score": 0.7}]          # never id 2: ids are not reused
     assert still["model_below_score"] == 1
-    masks = json.loads((folder / "sam_raw" / "a.jpg.json").read_text())["units"]["ship"]["masks"]
-    assert [m["mask_id"] for m in masks] == [1, 2]
+    data = json.loads((folder / "sam_raw" / "a.jpg.json").read_text())
+    masks = data["units"]["ship"]["masks"]
+    assert [m["mask_id"] for m in masks] == [1, 3] and data["next_mask_id"] == 4
+    assert masks[1]["class_id"] == 8 and masks[1]["reviewed"] is False
     added = masks[1]
     assert added["box"] == [140, 60, 160, 80] and added["prompt"] == "ship" and added["area"] == 400
     assert results.decode(added["rle"])[60:80, 140:160].all()

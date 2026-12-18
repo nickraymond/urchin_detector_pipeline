@@ -29,8 +29,7 @@ import urllib.request
 from pathlib import Path
 
 from app.flywheel import ledger, m3_review, threshold
-
-END = ("done", "failed", "cancelled")
+from app.jobctl.store import FINISHED as END     # done, cancelled, error, missed
 POLL_S = 30
 
 
@@ -138,15 +137,24 @@ class Round:
             self.say(f"training queued ({urllib.parse.unquote(loc.split('model=')[-1]) if 'model=' in loc else loc})")
         j = self.wait("train", self.tdir, "training")
         model = Path(j["params"]["model_dir"])
-        deadline = time.time() + 3600
+        # the app queues the score when training ends (studio/score.after_train) or when the Models page opens:
+        # open it once if none is queued for this model after a minute (QE on PR 333)
+        deadline, nudged = time.time() + 3600, False
         while True:
             e = self.latest("evaluate", self.tdir)
-            if e and e["params"].get("model_id") == model.name and e["state"] in END:
+            mine = e is not None and e["params"].get("model_id") == model.name
+            if mine and e["state"] in END:
                 break
+            if not mine and not nudged and time.time() > deadline - 3540:
+                urllib.request.urlopen(f"{self.url}/p/{self.train}/studio/models", timeout=120).read()
+                nudged = True
+                self.say("opened the Models page to queue the score")
             if time.time() > deadline:
                 raise RoundError(f"no evaluate result for {model.name} within an hour of training")
             time.sleep(POLL_S)
-        self.say(f"evaluate {e['state']} (job {e['id']})")
+        if e["state"] != "done":
+            raise RoundError(f"evaluate of {model.name} (job {e['id']}) {e['state']}: {e['message']}")
+        self.say(f"evaluate done (job {e['id']})")
         return model
 
     @staticmethod

@@ -58,3 +58,26 @@ def test_unhandled_error_is_logged_and_offers_restart(tmp_path, monkeypatch):
     monkeypatch.setattr(ssd_guard, "restart_soon", lambda: started.append(1))
     r = c.post("/app/restart", headers={"Origin": BASE})
     assert r.status_code == 200 and started == [1]
+
+
+def test_error_page_shows_when_the_log_cannot_be_written(tmp_path, monkeypatch):
+    link = tmp_path / "logs"
+    link.symlink_to("/Volumes/No_Such_SSD_x7/logs")          # a log folder that went with the SSD (QE on PR 333)
+    monkeypatch.setattr(ssd_guard, "ERROR_LOG", link / "app_errors.log")
+    data = tmp_path / "data"
+    data.mkdir()
+    app, c = _client(tmp_path, str(data))
+
+    def boom():
+        raise RuntimeError("stale handle")
+    app.add_api_route("/boom", boom)
+    r = c.get("/boom")
+    assert r.status_code == 500 and "This page failed" in r.text and "not written" in r.text
+
+
+def test_data_folder_linked_into_an_unplugged_ssd(tmp_path):
+    link = tmp_path / "NereusData"
+    link.symlink_to("/Volumes/No_Such_SSD_x7/image/NereusData")
+    _, c = _client(tmp_path, str(link / "data3"))
+    r = c.get("/")
+    assert r.status_code == 503 and "No_Such_SSD_x7" in r.text

@@ -6,8 +6,10 @@ the review decides what is a ship, not who drew it), OWL's boxes (owl_stills/), 
 `mask_review` and `frame_review`; the round's phone answers are appended to the training project's, so a mask answered
 "Partly covered" stays on its fix list there. Nothing in the round's project changes.
 
-Refuses before copying anything when a still of the round is already in the training project, the two projects use
-different classes, or the round was merged before (`flywheel/merged.json` in the training project).
+If a database insert fails, the database is left as it was but the copied files stay; a second run after the fix
+copies them again over themselves. Refuses before copying anything when a still of the round is already in the
+training project, the two projects use different classes, or the round was merged before (`flywheel/merged.json` in
+the training project). Only the answers about kept stills are appended (an undo line stays with them).
 
     python -m app.flywheel.merge <training project folder> <round project folder> <round name>
 """
@@ -70,7 +72,8 @@ def run(train: Path, rnd: Path, round_name: str) -> dict:
     ans = rnd / "phone" / "answers.jsonl"
     n_ans = 0
     if ans.exists():
-        lines = [x for x in ans.read_text().splitlines() if x.strip()]
+        kept = set(files)
+        lines = [x for x in ans.read_text().splitlines() if x.strip() and (json.loads(x).get("undo") or json.loads(x).get("file") in kept)]
         (train / "phone").mkdir(exist_ok=True)
         with open(train / "phone" / "answers.jsonl", "a") as f:
             f.write("".join(x + "\n" for x in lines))
