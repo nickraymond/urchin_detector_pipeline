@@ -17,6 +17,13 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-17 — v2 — Phone review: grid cards (D193)
+
+**Branch:** claude/project-thread-iknw3v-grid-card
+**Done:** Nick was answering Yes to the same moored ships on every still. The phone page now shows masks that belong together as one card of squares: tap out the odd ones, one Yes or No for the rest; Undo takes a card back whole. Grouping is by box overlap from still to still, then by class; no model. Measured first on his answers (ship project and the urchin run); grouping by look with DINOv2 did not beat it (numbers in D193). Tried in the browser at phone size on a copy of the ship project (130 masks left = 9 cards): tap out 2 of 20, Yes answers 18, the 2 come next alone, Undo twice gives the whole card back; 20 squares load in under a second.
+**Broke/surprised us:** my first count of ship groups (27) was wrong: I had read the boxes as x, y, w, h. They are x0, y0, x1, y1.
+**Next:** Nick tries the cards on his remaining ship masks; keep testing groupings for moving video on the urchin run.
+
 ## 2026-12-17 — v2 — Deploy walkthrough back in v2 (D192)
 
 Cause: PR chain 286 → 290 → 291 → 293 (station, UI reviews 1-2, walkthrough) was never merged; v2 = main never had it. Merged the chain into v2 (20 conflicts; AN wins on rail, project home, Export/Publish, job icon buttons). Rail Deploy → /studio/deploy; Deploy GET queues no scoring job; walkthrough restyled to v2 buttons. Checked steps 1-4 in Chromium on a fixture project (screenshots in the PR). Boards offline: nothing flashed.

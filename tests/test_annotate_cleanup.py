@@ -201,10 +201,12 @@ def test_the_phone_block_and_the_phone_review(cu):
     m = TestClient(phone_server.make_app(data_dir))
     assert m.get("/m/wrong-token-000").status_code == 404
     assert m.get("/p/p/annotate/cleanup").status_code == 404          # the phone server serves nothing else
-    first = text_of(m.get(f"/m/{tok}").text)
-    assert first.startswith("p 0 / 4 urchin? SAM 0.") and "Can't tell Several merged Partly covered Other class" in first
     q = phone.queue(folder, None or __import__("app.db", fromlist=["db"]).connect(folder / "state.sqlite"), files(folder))
     assert len(q) == 4
+    assert text_of(m.get(f"/m/{tok}").text).startswith("p 0 / 4 urchin? 2")        # D193: a grid card comes first
+    m.post(f"/m/{tok}/card", data={"what": "one", "every": [f"{x['mask']}:{x['file']}" for x in q]})
+    first = text_of(m.get(f"/m/{tok}").text)
+    assert first.startswith("p 0 / 4 urchin? SAM 0.") and "Can't tell Several merged Partly covered Other class" in first
     r = m.get(f"/m/{tok}/crop/{q[0]['file']}/{q[0]['mask']}.jpg?c=%23e0218a")
     assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
     m.post(f"/m/{tok}/answer", data={"file": q[0]["file"], "mask": q[0]["mask"], "what": "yes"})
@@ -311,4 +313,57 @@ def test_partly_covered_lists_the_still_to_fix_until_its_mask_is_gone(cu):
     state.accept(conn, folder, q[1]["file"], data,
                  tag_rest=next(c["id"] for c in data if c.get("sam_group") == "urchin"))                             # accepted = done (QC PR 329)
     assert phone.to_fix(folder, conn) == {}
+    conn.close()
+
+
+def test_cards_group_the_same_place_then_the_rest_of_a_class():
+    def q(n, box, unit="ship", mask=1):
+        return {"file": f"s{n:02d}.jpg", "mask": mask, "unit": unit, "box": box, "score": 0.9, "verdict": None}
+    moored = [q(n, [100 + n, 100, 300 + n, 200]) for n in range(40)]            # drifts a pixel a still
+    queue = sorted(moored + [q(3, [900, 900, 950, 950], mask=2), q(7, [10, 10, 40, 40], mask=2),
+                             q(5, [100, 100, 300, 200], unit="buoy", mask=3)], key=lambda x: (x["file"], x["mask"]))
+    cards = phone.cards(queue)
+    assert [(c["kind"], len(c["masks"])) for c in cards] == [("place", 36), ("class", 2), ("one", 1), ("place", 4)]
+    assert {x["unit"] for x in cards[0]["masks"]} == {"ship"} and cards[2]["masks"][0]["unit"] == "buoy"
+    assert [x["file"] for x in cards[1]["masks"]] == ["s03.jpg", "s07.jpg"]   # passing ships: no place, same class
+    out = {("s00.jpg", 1), ("s03.jpg", 2)}                                     # tapped out: alone from then on
+    cards = phone.cards(queue, out)
+    assert [(c["kind"], len(c["masks"])) for c in cards] == [("one", 1), ("one", 1), ("place", 36), ("one", 1),
+                                                             ("one", 1), ("place", 3)]
+    assert phone._iou([0, 0, 10, 10], [5, 0, 15, 10]) == pytest.approx(1 / 3) and phone._iou([0, 0, 1, 1], [1, 1, 2, 2]) == 0
+
+
+def test_a_grid_card_answers_the_rest_and_undo_takes_it_back_whole(cu):
+    from fastapi.testclient import TestClient
+    client, folder = cu
+    tok = phone.token(folder)
+    m = TestClient(phone_server.make_app(folder.parent.parent))
+    conn = sqlite3.connect(folder / "state.sqlite")
+    conn.row_factory = sqlite3.Row
+    q = phone.queue(folder, conn, files(folder))
+    card = phone.cards(q)[0]["masks"]
+    assert len(card) == 2 and card[0]["file"] != card[1]["file"]
+    page = m.get(f"/m/{tok}").text
+    assert page.count('name="m"') == 2 and page.count("&amp;s=200") == 2 and "One by one" in page
+    r = m.get(f"/m/{tok}/crop/{card[0]['file']}/{card[0]['mask']}.jpg?s=200")
+    assert r.status_code == 200 and max(Image.open(__import__("io").BytesIO(r.content)).size) == 200
+    ids = [f"{x['mask']}:{x['file']}" for x in card]
+    m.post(f"/m/{tok}/card", data={"what": "yes", "every": ids, "m": ids[1:]})   # the first square was tapped out
+    assert state.mask_rows(conn, card[1]["file"])[card[1]["mask"]]["reviewed"] == 1
+    assert card[0]["mask"] not in state.mask_rows(conn, card[0]["file"])
+    assert phone.taken_out(folder) == {(card[0]["file"], card[0]["mask"])} and phone.answered(folder) == 1
+    assert text_of(m.get(f"/m/{tok}").text).startswith("p 1 / 4 urchin? SAM 0.")   # the square taken out, alone
+    m.post(f"/m/{tok}/card", data={"what": "yes", "every": ids, "m": ids})         # a second tap: nothing new
+    assert phone.answered(folder) == 1
+    m.post(f"/m/{tok}/undo")                                                       # the card is whole again
+    assert card[1]["mask"] not in state.mask_rows(conn, card[1]["file"])
+    assert phone.taken_out(folder) == set() and phone.answered(folder) == 0
+    assert text_of(m.get(f"/m/{tok}").text).startswith("p 0 / 4 urchin? 2")
+    m.post(f"/m/{tok}/card", data={"what": "no", "every": ids, "m": ids})
+    assert [state.mask_rows(conn, x["file"])[x["mask"]]["deleted"] for x in card] == [1, 1]
+    state.keep(conn, folder, card[1]["file"], [x["mask"] for x in q if x["file"] == card[1]["file"] and x not in card])
+    m.post(f"/m/{tok}/undo")       # the laptop acted on one still since: that still stays, the other comes back
+    assert card[0]["mask"] not in state.mask_rows(conn, card[0]["file"]) or \
+        state.mask_rows(conn, card[1]["file"])[card[1]["mask"]]["deleted"] == 1
+    assert m.post(f"/m/{tok}/card", data={"what": "merged", "every": ids, "m": ids}).status_code in (200, 303)
     conn.close()

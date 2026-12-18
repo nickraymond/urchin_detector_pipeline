@@ -1,6 +1,7 @@
 <!doctype html>
 {# Phone review (D185), as Nick's approved Phone board draws it: one mask at a time; Yes / No, four other answers,
-   swipe, Undo. Served only by the phone server (app/annotate/phone_server.py). #}
+   swipe, Undo. A grid card (D193) shows masks that belong together as squares: a tap takes one out, Yes or No
+   answers the rest. Served only by the phone server (app/annotate/phone_server.py). #}
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -31,6 +32,14 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
 .other[hidden]{display:none}.other{display:flex;flex-direction:column;gap:6px;max-height:40vh;overflow:auto}
 .other button{text-align:left;padding:12px}
 .none{padding:40px 16px;font-size:17px}
+.big{padding:10px 16px 0;flex:0 0 32vh;min-height:0;display:flex;justify-content:center}.big img{display:block;max-width:100%;max-height:100%;aspect-ratio:1;object-fit:contain;background:#35514f}
+.grid{flex:1 1 auto;min-height:0;overflow:auto;margin:8px 16px 0;display:grid;grid-template-columns:repeat(6,1fr);gap:4px;align-content:start}
+.grid label{display:block;position:relative;cursor:pointer}
+.grid img{display:block;width:100%;aspect-ratio:1;object-fit:cover;background:#35514f}
+.grid input:not(:checked)+img{opacity:.25}
+.grid input:not(:checked)~span{display:flex}
+.grid span{display:none;position:absolute;inset:0;align-items:center;justify-content:center;font-size:20px;color:#141414}
+.grid label.on img{outline:2px solid #c026d3;outline-offset:-2px}
 </style>
 </head>
 <body>
@@ -39,7 +48,18 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
 <div class="row"><span class="nm"><svg width="14" height="14" aria-hidden="true"><rect width="14" height="5" fill="#e0218a"></rect><rect y="5" width="14" height="5" fill="#7c3aed"></rect><rect y="9" width="14" height="5" fill="#0b949e"></rect></svg>{{ name }}</span><span class="mono" style="font-size: 12px; color: #6b6b70">{{ "{:,}".format(done) }} / {{ "{:,}".format(total) }}</span></div>
 <span class="bar"><span style="width: {{ pct }}%"></span></span>
 </div>
-{% if cur %}
+{% if card %}
+<div class="q"><span class="c"><span style="background: {{ colour }}"></span>{{ cur.unit }}?</span><span class="mono" style="font-size: 12px; color: #6b6b70">{{ card.masks | length }}{% if card.kind == "place" %} · same place{% endif %}</span></div>
+<div class="big"><img id="big" src="/m/{{ tok }}/crop/{{ cur.file }}/{{ cur.mask }}.jpg?c={{ colour | urlencode }}" alt="Close-up of the square tapped last"></div>
+<form method="post" action="/m/{{ tok }}/card" id="card" class="grid">
+{% for x in card.masks %}<label><input type="checkbox" name="m" value="{{ x.mask }}:{{ x.file }}" checked hidden><img loading="lazy" src="/m/{{ tok }}/crop/{{ x.file }}/{{ x.mask }}.jpg?c={{ colour | urlencode }}&amp;s=200" alt=""><span>✕</span><input type="hidden" name="every" value="{{ x.mask }}:{{ x.file }}"></label>
+{% endfor %}</form>
+<div class="act">
+<div class="two"><button form="card" name="what" value="no" id="gno">✕ No · <span class="n">{{ card.masks | length }}</span></button><button form="card" name="what" value="yes" class="pri" id="gyes">✓ Yes · <span class="n">{{ card.masks | length }}</span></button></div>
+<form method="post" action="/m/{{ tok }}/undo" id="undo"></form>
+<div class="foot est"><span></span><button form="undo">Undo</button><button form="card" name="what" value="one">One by one</button></div>
+</div>
+{% elif cur %}
 <div class="q"><span class="c"><span style="background: {{ colour }}"></span>{{ cur.unit }}?</span><span class="mono" style="font-size: 12px; color: #6b6b70">{% if cur.score is not none %}SAM {{ "%.2f" | format(cur.score) }}{% endif %}{% if cur.verdict %} · Pre-check {{ cur.verdict }}{% endif %}</span></div>
 <div class="pic"><img id="pic" src="/m/{{ tok }}/crop/{{ cur.file }}/{{ cur.mask }}.jpg?c={{ colour | urlencode }}" alt="Close-up of the mask"></div>
 <div class="mono file">{{ still }}</div>
@@ -74,5 +94,22 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
   }, {passive: true});
 })();
 </script>
+{% if card %}<script>
+(function () {
+  var big = document.getElementById("big"), labels = document.querySelectorAll(".grid label");
+  function count() {
+    var n = document.querySelectorAll(".grid input[name=m]:checked").length;
+    document.querySelectorAll(".two .n").forEach(function (s) { s.textContent = n; });
+  }
+  labels.forEach(function (l) {
+    l.querySelector("input[name=m]").addEventListener("change", function () {
+      labels.forEach(function (o) { o.classList.toggle("on", o === l); });
+      big.src = l.querySelector("img").src.replace(/&s=\d+/, "");
+      count();
+    });
+  });
+  count();
+})();
+</script>{% endif %}
 </body>
 </html>
