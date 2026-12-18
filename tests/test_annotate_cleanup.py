@@ -367,3 +367,26 @@ def test_a_grid_card_answers_the_rest_and_undo_takes_it_back_whole(cu):
         state.mask_rows(conn, card[1]["file"])[card[1]["mask"]]["deleted"] == 1
     assert m.post(f"/m/{tok}/card", data={"what": "merged", "every": ids, "m": ids}).status_code in (200, 303)
     conn.close()
+
+
+def test_a_mask_inside_a_larger_one_of_its_class_gets_its_own_cards(tmp_path):
+    import numpy as np
+    from app.sam import results
+
+    def m(i, x0, y0, x1, y1):
+        a = np.zeros((100, 200), dtype=bool)
+        a[y0:y1, x0:x1] = True
+        rle = results.encode({"box": [x0, y0, x1, y1], "mask": a[y0:y1, x0:x1]}, 200, 100)
+        return {"mask_id": i, "box": [x0, y0, x1, y1], "rle": rle, "score": 0.9, "source": "text"}
+    raw_ = raw(ship=[m(1, 10, 10, 110, 60), m(2, 10, 40, 110, 60), m(3, 150, 10, 190, 30), m(4, 100, 50, 130, 70)],
+               buoy=[m(5, 20, 45, 30, 55)])
+    assert {mm["mask_id"] for _, mm in cleanup.object_masks(raw_)} == {1, 2, 3, 4, 5}
+    assert phone.inside(tmp_path, "s.jpg", raw_) == {2}       # the hull under the whole ship; not the buoy, not 4
+
+    def q(n, mask, box, inside):
+        return {"file": f"s{n}.jpg", "mask": mask, "unit": "ship", "box": box, "inside": inside, "score": 0.9,
+                "verdict": None}
+    queue = [x for n in range(3) for x in (q(n, 1, [10, 10, 110, 60], False), q(n, 2, [10, 40, 110, 60], True))]
+    cards = phone.cards(queue)
+    assert [(c["kind"], c["inside"], [x["mask"] for x in c["masks"]]) for c in cards] == [
+        ("place", False, [1, 1, 1]), ("place", True, [2, 2, 2])]

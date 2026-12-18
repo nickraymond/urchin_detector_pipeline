@@ -20,7 +20,8 @@ Each answer is also written to <project>/phone/answers.jsonl ({file, mask, answe
 Grid cards (D193; Nick, 2026-12-17: "I keep saying yes to the same three ships over and over again"): masks that
 belong together are shown as one card of small squares, and one Yes or No answers every square still in. `cards`
 groups the queue, without any model: masks of one class whose boxes overlap from still to still (the same object
-under a fixed camera), then what is left by class, each in cards of up to CARD. A square tapped out is listed in
+under a fixed camera), then what is left by class, each in cards of up to CARD. Masks that lie mostly inside a
+larger mask of their class (a part or a duplicate, `inside`) get cards of their own, marked "inside another". A square tapped out is listed in
 <project>/phone/taken_out.jsonl and comes back alone, as before. A card's answers carry its "group" id in
 answers.jsonl, and one Undo takes the whole card back."""
 
@@ -43,6 +44,9 @@ ANSWERS = {"yes": "Yes", "no": "No", "cant": "Can't tell", "merged": "Several me
            "other": "Other class"}
 DELETES = ("no", "cant", "merged")
 CARD = 36          # squares on one grid card (6 x 6)
+INSIDE = 0.8       # this share of a mask within a larger mask of its class: "inside another" (a part or a duplicate)
+LARGER = 1.15      # how much larger that other mask must be
+_inside: dict[tuple, set[int]] = {}
 OVERLAP = 0.3      # box overlap (IoU) with the group's newest box that makes a mask the same place
 
 
@@ -121,12 +125,47 @@ def queue(folder: Path, conn, files: list[str]) -> list[dict]:
             continue
         rows = state.mask_rows(conn, f)
         d = cleanup.read(folder, f) or {}
+        within = inside(folder, f, raw)
         for unit, m in cleanup.object_masks(raw):
             if m["mask_id"] in rows:
                 continue
             v = (d.get("masks") or {}).get(str(m["mask_id"]), {})
             out.append({"file": f, "mask": m["mask_id"], "unit": unit, "score": m.get("score"),
-                        "verdict": v.get("verdict"), "box": m["box"]})
+                        "verdict": v.get("verdict"), "box": m["box"], "inside": m["mask_id"] in within})
+    return out
+
+
+def inside(folder: Path, file: str, raw: dict) -> set[int]:
+    """The masks of a still that lie mostly (INSIDE) within a larger mask of the same class: the hull under a mask of
+    the whole ship (Nick, 2026-12-17). They get cards of their own; nothing is removed for him."""
+    found = [(unit, m) for unit, m in cleanup.object_masks(raw)]
+    key = (str(folder), file, tuple(m["mask_id"] for _, m in found))
+    if key in _inside:
+        return _inside[key]
+    area = {}
+
+    def px(m, box):
+        return results.decode_box(m["rle"], [int(v) for v in box])
+    out = set()
+    for unit, m in found:
+        box = m["box"]
+        for other, o in found:
+            if o is m or other != unit:
+                continue
+            ob = o["box"]
+            w, h = min(box[2], ob[2]) - max(box[0], ob[0]), min(box[3], ob[3]) - max(box[1], ob[1])
+            if w <= 0 or h <= 0:
+                continue
+            for x in (m, o):
+                if x["mask_id"] not in area:
+                    area[x["mask_id"]] = int(px(x, x["box"]).sum())
+            mine = area[m["mask_id"]]
+            if not mine or area[o["mask_id"]] < LARGER * mine:
+                continue
+            if int((px(m, box) & px(o, box)).sum()) >= INSIDE * mine:
+                out.add(m["mask_id"])
+                break
+    _inside[key] = out
     return out
 
 
@@ -149,7 +188,8 @@ def taken_out(folder: Path) -> set[tuple[str, int]]:
 
 def cards(q: list[dict], out: set[tuple[str, int]] = frozenset()) -> list[dict]:
     """The queue as cards, the masks in `out` first, then in queue order of each card's first mask: {"kind", "masks"}. "place" = one class, boxes
-    overlapping from still to still; "class" = the rest of a class; "one" = a single mask (also every mask in `out`)."""
+    overlapping from still to still; "class" = the rest of a class; "one" = a single mask (also every mask in `out`).
+    Masks inside a larger mask of their class (`inside`) are grouped apart from the others, the same way."""
     groups: list[list[int]] = []
     alone = []
     for i, x in enumerate(q):
@@ -159,7 +199,7 @@ def cards(q: list[dict], out: set[tuple[str, int]] = frozenset()) -> list[dict]:
         best, most = None, OVERLAP
         for g in groups:
             last = q[g[-1]]
-            if last["unit"] == x["unit"] and last["file"] != x["file"]:
+            if last["unit"] == x["unit"] and last["file"] != x["file"] and last.get("inside") == x.get("inside"):
                 v = _iou(last["box"], x["box"])
                 if v >= most:
                     best, most = g, v
@@ -168,14 +208,15 @@ def cards(q: list[dict], out: set[tuple[str, int]] = frozenset()) -> list[dict]:
         else:
             best.append(i)
     made = [("place", g[n:n + CARD]) for g in groups if len(g) > 1 for n in range(0, len(g), CARD)]
-    rest: dict[str, list[int]] = {}
+    rest: dict[tuple, list[int]] = {}
     for g in groups:
         if len(g) == 1:
-            rest.setdefault(q[g[0]]["unit"], []).append(g[0])
+            rest.setdefault((q[g[0]]["unit"], q[g[0]].get("inside")), []).append(g[0])
     made += [("class", g[n:n + CARD]) for g in rest.values() for n in range(0, len(g), CARD)]
     made += [("one", [i]) for i in alone]
     made.sort(key=lambda c: (c[0] != "one", c[1][0]))      # the squares taken out first, while the card is fresh
-    return [{"kind": kind if len(g) > 1 else "one", "masks": [q[i] for i in g]} for kind, g in made]
+    return [{"kind": kind if len(g) > 1 else "one", "masks": [q[i] for i in g], "inside": bool(q[g[0]].get("inside"))}
+            for kind, g in made]
 
 
 def answered(folder: Path) -> int:
