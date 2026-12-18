@@ -9,7 +9,7 @@ path as its evaluation, `evaluate.instance.found`). Each model mask is compared 
 Which method made each mask is kept only in `<project>/flywheel/<round>.json`; the sam_raw files are backed up
 first to `<project>/flywheel/<round>_sam_raw_backup/`. Running it again for the same round refuses (no double adds).
 
-    python -m app.flywheel.m3_review <project folder> <model folder> <round name>
+    python -m app.flywheel.m3_review <project folder> <model folder> <round name> [min score, default 0.3]
 """
 
 from __future__ import annotations
@@ -125,9 +125,9 @@ def run(folder: Path, model_dir: Path, round_name: str, min_score: float = 0.3) 
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
+    if len(sys.argv) not in (4, 5):
         raise SystemExit(__doc__)
-    r = run(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])
+    r = run(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], *(float(a) for a in sys.argv[4:]))
     s = r["stills"].values()
     print(f"done in {r['seconds']} s: {len(r['stills'])} stills, sam {sum(len(v['sam']) for v in s)}, "
           f"model added {sum(len(v['model_added']) for v in s)}, matched {sum(len(v['matched']) for v in s)}")
