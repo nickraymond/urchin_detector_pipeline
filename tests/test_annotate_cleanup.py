@@ -371,6 +371,27 @@ def test_a_grid_card_answers_the_rest_and_undo_takes_it_back_whole(cu):
     conn.close()
 
 
+def test_a_grid_card_can_go_to_the_fix_list_whole(cu):
+    from fastapi.testclient import TestClient
+    client, folder = cu
+    tok = phone.token(folder)
+    m = TestClient(phone_server.make_app(folder.parent.parent))
+    conn = sqlite3.connect(folder / "state.sqlite")
+    conn.row_factory = sqlite3.Row
+    card = next(c for c in phone.cards(phone.queue(folder, conn, files(folder))) if c["kind"] == "place")["masks"]
+    for x in phone.queue(folder, conn, files(folder)):
+        if x not in card:
+            phone.answer(conn, folder, x["file"], x["mask"], "yes")
+    assert "Partly covered · 2" in text_of(m.get(f"/m/{tok}").text)
+    ids = [f"{x['mask']}:{x['file']}" for x in card]
+    m.post(f"/m/{tok}/card", data={"what": "partial", "every": ids, "m": ids})
+    assert [state.mask_rows(conn, x["file"])[x["mask"]]["deleted"] for x in card] == [0, 0]      # kept, to fix
+    assert phone.to_fix(folder, conn) == {x["file"]: [x["mask"]] for x in card}
+    m.post(f"/m/{tok}/undo")
+    assert phone.to_fix(folder, conn) == {} and card[0]["mask"] not in state.mask_rows(conn, card[0]["file"])
+    conn.close()
+
+
 def test_a_mask_inside_a_larger_one_of_its_class_gets_its_own_cards(tmp_path):
     import numpy as np
     from app.sam import results

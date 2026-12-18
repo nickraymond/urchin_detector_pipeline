@@ -55,6 +55,7 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
 {% for x in card.masks %}<label><input type="checkbox" name="m" value="{{ x.mask }}:{{ x.file }}" checked hidden><img loading="lazy" src="/m/{{ tok }}/crop/{{ x.file }}/{{ x.mask }}.jpg?c={{ colour | urlencode }}&amp;s=200" alt=""><span>✕</span><input type="hidden" name="every" value="{{ x.mask }}:{{ x.file }}"></label>
 {% endfor %}</form>
 <div class="act">
+<div class="four"><button form="card" name="what" value="partial">Partly covered · <span class="n">{{ card.masks | length }}</span></button></div>
 <div class="two"><button form="card" name="what" value="no" id="gno">✕ No · <span class="n">{{ card.masks | length }}</span></button><button form="card" name="what" value="yes" class="pri" id="gyes">✓ Yes · <span class="n">{{ card.masks | length }}</span></button></div>
 <form method="post" action="/m/{{ tok }}/undo" id="undo"></form>
 <div class="foot est"><span></span><button form="undo">Undo</button><button form="card" name="what" value="one">One by one</button></div>
@@ -99,7 +100,7 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
   var big = document.getElementById("big"), labels = document.querySelectorAll(".grid label");
   function count() {
     var n = document.querySelectorAll(".grid input[name=m]:checked").length;
-    document.querySelectorAll(".two .n").forEach(function (s) { s.textContent = n; });
+    document.querySelectorAll(".act .n").forEach(function (s) { s.textContent = n; });
   }
   labels.forEach(function (l) {
     l.querySelector("input[name=m]").addEventListener("change", function () {

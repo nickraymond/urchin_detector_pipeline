@@ -290,10 +290,11 @@ def answer(conn, folder: Path, file: str, mask_id: int, what: str, class_id: int
 
 def answer_card(conn, folder: Path, q: list[dict], keep: list[tuple[str, int]], out: list[tuple[str, int]],
                 what: str) -> None:
-    """One answer (yes or no) for every mask of a grid card in `keep`; the masks in `out` were tapped out and come
+    """One answer (yes, no or partial: Partly covered, kept and listed to fix, D191) for every mask of a grid card
+    in `keep`; the masks in `out` were tapped out and come
     back one at a time. Only masks still in the queue `q` and not taken out before count. One review action per still."""
     from app.review import state
-    if what not in ("yes", "no"):
+    if what not in ("yes", "no", "partial"):
         raise state.ReviewError("Unknown answer.")
     left = {(x["file"], x["mask"]) for x in q} - taken_out(folder)     # a square taken out is answered alone
     group = secrets.token_hex(4)
@@ -308,7 +309,7 @@ def answer_card(conn, folder: Path, q: list[dict], keep: list[tuple[str, int]], 
         if (f, m) in left and (f, m) not in out and m not in by_still.get(f, []):
             by_still.setdefault(f, []).append(m)
     for f, ids in by_still.items():
-        (state.keep if what == "yes" else state.delete)(conn, folder, f, ids)
+        (state.delete if what == "no" else state.keep)(conn, folder, f, ids)
         for m in ids:
             _append(folder, {"file": f, "mask": m, "answer": what, "group": group})
 
