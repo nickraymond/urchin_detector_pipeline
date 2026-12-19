@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {# D194, Nick's reviewed mockup (https://claude.ai/artifact/GFsZgzNEQ56DeDpSB4CsMy): big numbers, Accuracy (x: masks,
    days, version, epoch; OWL+SAM a flat line, the crossing in teal), Speed, Rounds. Style guide v2. #}
-{% block title %}Flywheel · {{ info.name }}{% endblock %}
-{% block crumb %} / {{ info.name }} / Flywheel{% endblock %}
+{% block title %}Training rounds · {{ info.name }}{% endblock %}
+{% block crumb %} / {{ info.name }} / Training rounds{% endblock %}
 {% block content %}
 <style>
 .fw .big { display: flex; flex-wrap: wrap; margin: 18px 0 0; }
@@ -20,7 +20,7 @@
 .fw .st.done { background: var(--ok-tint, #d8eeef); color: var(--ok-ink, #07717a); }
 </style>
 <div class="fw">
-<h1>Flywheel</h1>
+<h1>Training rounds</h1>
 {% set n = newest %}
 <div class="lbl mono">{{ rounds | length }} round{{ "s" if rounds | length != 1 }}{% if n %} · {{ "{:,}".format(n.masks) }} masks in {{ n.model }}{% endif %}</div>
 {% set scored = rounds | selectattr("scored") | list %}

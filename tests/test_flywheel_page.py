@@ -43,7 +43,7 @@ def test_page_with_a_scored_round(tmp_path):
     page = c.get("/p/ships/flywheel")
     assert page.status_code == 200
     t = page.text
-    assert "<h1>Flywheel</h1>" in t and 'href="/p/ships/flywheel" class="on"' in t
+    assert "<h1>Training rounds</h1>" in t and "Training rounds</a>" in t and 'href="/p/ships/flywheel" class="on"' in t
     assert "m1-yoloxproto-nano-conv-256-c1" in t and "220" in t
     data_json = json.loads(t.split('<script id="fw-data" type="application/json">')[1].split("</script>")[0])
     r = data_json["rounds"][0]

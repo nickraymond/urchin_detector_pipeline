@@ -112,7 +112,8 @@ class Round:
         merged = self.tdir / "flywheel" / "merged.json"
         last_merge = json.loads(merged.read_text())["rounds"][-1]["at"] if merged.exists() else ""
         j = self.latest("dataset", self.tdir)
-        if j is None or (j["state"] in END and self._ended(j["id"]) < last_merge):
+        # a new one unless one is waiting or running, or the last one is done and newer than the last merge
+        if j is None or (j["state"] in END and (j["state"] != "done" or self._ended(j["id"]) < last_merge)):
             self.post(f"/p/{self.train}/annotate/dataset/run", ds_name=f"flywheel {self.name}")
             self.say("Create dataset queued")
         self.wait("dataset", self.tdir, "dataset")
