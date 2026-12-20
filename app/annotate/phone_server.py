@@ -98,7 +98,7 @@ def make_app(data_dir, jobs=lambda: None) -> FastAPI:
         colour = c if len(c) == 7 and c.startswith("#") and all(x in "0123456789abcdefABCDEF" for x in c[1:]) else "#e0218a"
         try:
             return Response(phone.closeup(folder, file, mask, colour, 1600 if wide else min(720, max(96, s)),
-                                          FIX_MARGIN if wide else 0.75), media_type="image/jpeg",
+                                          {1: FIX_MARGIN, 2: 1.0}.get(wide, 0.75)), media_type="image/jpeg",
                             headers={"Cache-Control": "no-store"})
         except (FileNotFoundError, OSError, ValueError):
             return PlainTextResponse("Not found.", status_code=404)
@@ -174,7 +174,8 @@ def make_app(data_dir, jobs=lambda: None) -> FastAPI:
             "new": [x for x in todo if x["state"] == "check"], "wide": FIX_MARGIN,
             "still": names.get(cur["file"], cur["file"]) if cur else "",
             "square": phone.square(cur["box"], FIX_MARGIN) if cur else None,
-            "view": phone.square(cur["box"], 1.0) if cur else None}, headers={"Cache-Control": "no-store"})
+            "near": phone.square(cur["box"], 1.0) if cur else None,
+            "view": phone.square(cur["start"], 1.0) if cur else None}, headers={"Cache-Control": "no-store"})
 
     @app.post("/m/{tok}/fix")
     def fix_act(tok: str, what: str = Form(...), file: str = Form(""), mask: int = Form(0), box: str = Form(""),

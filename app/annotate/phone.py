@@ -314,6 +314,12 @@ def answer_card(conn, folder: Path, q: list[dict], keep: list[tuple[str, int]], 
             _append(folder, {"file": f, "mask": m, "answer": what, "group": group})
 
 
+def _action(answer_: str) -> str:
+    """The review action an answer makes. Undo checks it: Fix deletes the very mask a Partly covered kept (D198), and
+    the review's Undo must not take that deletion back for the answer (QE PR 335)."""
+    return {"yes": "keep", "partial": "keep", "other": "class"}.get(answer_, "delete")
+
+
 def _undo_card(conn, folder: Path, open_: list[dict]) -> bool:
     """Take back a whole grid card: each of its stills whose newest review action is still the card's."""
     from app.review import state
@@ -325,8 +331,9 @@ def _undo_card(conn, folder: Path, open_: list[dict]) -> bool:
         by_still.setdefault(line["file"], []).append(line["mask"])
     n = 0
     for f, ids in by_still.items():
-        r = conn.execute("SELECT before FROM label_review_log WHERE frame = ? ORDER BY id DESC LIMIT 1", (f,)).fetchone()
-        if r is None or sorted(json.loads(r[0]).get("masks", {})) != sorted(str(i) for i in ids):
+        r = conn.execute("SELECT before, action FROM label_review_log WHERE frame = ? ORDER BY id DESC LIMIT 1", (f,)).fetchone()
+        if r is None or r["action"].split()[0] != _action(open_[-1]["answer"]) \
+                or sorted(json.loads(r[0]).get("masks", {})) != sorted(str(i) for i in ids):
             return n > 0    # the laptop acted on this still since: it and the card's earlier stills stay answered
         state.undo(conn, f)
         for m in ids:
@@ -357,9 +364,10 @@ def undo(conn, folder: Path) -> bool:
     last = open_[-1]
     if last.get("group"):
         return _undo_card(conn, folder, open_)
-    r = conn.execute("SELECT before FROM label_review_log WHERE frame = ? ORDER BY id DESC LIMIT 1",
+    r = conn.execute("SELECT before, action FROM label_review_log WHERE frame = ? ORDER BY id DESC LIMIT 1",
                      (last["file"],)).fetchone()
-    if r is None or list(json.loads(r[0]).get("masks", {})) != [str(last["mask"])]:
+    if r is None or r["action"].split()[0] != _action(last["answer"]) \
+            or list(json.loads(r[0]).get("masks", {})) != [str(last["mask"])]:
         return False        # QC PR 324: the still's newest action is not this answer (the laptop acted since)
     state.undo(conn, last["file"])
     _append(folder, {"undo": True, "file": open_[-1]["file"], "mask": open_[-1]["mask"]})

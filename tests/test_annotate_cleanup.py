@@ -479,6 +479,8 @@ def test_a_partly_covered_mask_is_redrawn_on_the_phone(cu, monkeypatch):
     assert lst()[0]["state"] == "boxed" and "1 boxes drawn" in m.get(f"/m/{tok}/fix").text and not jc.store.all()
     m.post(f"/m/{tok}/fix/undo")
     assert lst()[0]["state"] == "draw"
+    assert ",".join(str(v) for v in lst()[0]["start"]) == wide(box)                 # his box is there again
+    assert m.get(f"/m/{tok}/crop/{f}/{old}.jpg?wide=2").status_code == 200
 
     # three masks, the boxes drawn one by one, one run, one answer for all of them
     for x in q[1:3]:
@@ -489,6 +491,7 @@ def test_a_partly_covered_mask_is_redrawn_on_the_phone(cu, monkeypatch):
     boom = SimpleNamespace(store=jc.store, submit=lambda *a, **k: 1 / 0)
     phone_fix.run(folder, conn, boom)
     assert {(x["state"], x["note"]) for x in lst()} == {("boxed", "App not running on the Mac")}
+    assert len(phone_fix._read(folder)["done"]) == 3                                # what did not queue keeps its Undo
     post(what="run")
     assert len(jc.store.all()) == len({x["file"] for x in q[:3]})                   # one job per still
     wait_for(lambda: {x["state"] for x in lst()} == {"check"})
@@ -503,6 +506,7 @@ def test_a_partly_covered_mask_is_redrawn_on_the_phone(cu, monkeypatch):
         kept, gone = (k[1], new[k]) if x is q[2] else (new[k], k[1])
         assert rows[gone]["deleted"] == 1 and not (rows.get(kept) or {}).get("deleted")
     assert [(x["file"], x["mask"], x["state"]) for x in lst()] == [(q[2]["file"], q[2]["mask"], "draw")]
+    assert ",".join(str(v) for v in lst()[0]["start"]) == wide(q[2]["box"])
     m.post(f"/m/{tok}/fix/undo")
     assert {x["state"] for x in lst()} == {"check"} and len(lst()) == 3
     state.keep(conn, folder, f, [new[f, old]])
@@ -516,4 +520,32 @@ def test_a_partly_covered_mask_is_redrawn_on_the_phone(cu, monkeypatch):
         if x["unit"] == "urchin":
             state.set_class(conn, folder, x["file"], [x["mask"]], 1, cl)
     assert f in dataset.included(folder, conn, files(folder), cl)
+    conn.close()
+
+
+@pytest.mark.parametrize("card", [False, True])
+def test_the_reviews_undo_leaves_a_fix_alone(cu, card):
+    """QE PR 335: Partly covered and Fix act on the same mask; the review's Undo took the Fix back and left the old
+    mask and the new one on one object."""
+    from types import SimpleNamespace
+    from app.annotate import phone_fix
+    client, folder = cu
+    conn = sqlite3.connect(folder / "state.sqlite")
+    conn.row_factory = sqlite3.Row
+    jobs = SimpleNamespace(store=SimpleNamespace(get=lambda i: None))
+    q = phone.queue(folder, conn, files(folder))
+    f, old = q[0]["file"], q[0]["mask"]
+    if card:
+        phone.answer_card(conn, folder, q, [(f, old)], [], "partial")
+    else:
+        phone.answer(conn, folder, f, old, "partial")
+    phone_fix.one(folder, conn, jobs, f, old, "remove")
+    assert phone.undo(conn, folder) is False and state.mask_rows(conn, f)[old]["deleted"] == 1
+    assert phone_fix.undo(folder, conn) is True and phone.to_fix(folder, conn) == {f: [old]}
+    assert phone.undo(conn, folder) is True and old not in state.mask_rows(conn, f)      # now the answer's own turn
+    other = next(x for x in phone.queue(folder, conn, files(folder)))
+    cl = __import__("app.sam.classes", fromlist=["x"]).read(folder)["data"]["classes"]
+    for what in ("no", "cant", "merged", "yes", "other"):
+        phone.answer(conn, folder, other["file"], other["mask"], what, next(c["id"] for c in cl if c["kind"] == "object"))
+        assert phone.undo(conn, folder) is True, what
     conn.close()

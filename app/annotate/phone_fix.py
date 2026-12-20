@@ -9,6 +9,7 @@ and then review the results as a batch"; D198). Four steps over the fix list (ph
    Dataset takes them again; a new mask tapped out leaves the labels and its box is drawn again.
 
 The boxes and jobs are kept in <project>/phone/fix.json ({"items": {"<mask>:<still>": {"box", "class_id", "job", "i",
+"last",
 "later", "note"}}, "done": [what Undo takes back]}), so a closed phone or a restart loses nothing. Every change to the
 labels is a normal review action."""
 
@@ -81,6 +82,7 @@ def listing(folder: Path, conn, jobs) -> list[dict]:
             group = {int(k): v for k, v in (unit.get("classes") or {}).items()}
             cid = rows[mid].get("class_id") or m.get("class_id") or (next(iter(group)) if len(group) == 1 else None)
             out.append({"file": f, "mask": mid, "unit": key, "state": what, "new": new, "note": note, "box": m["box"],
+                        "start": e.get("last") or m["box"],      # the box he drew last opens again
                         "class_id": int(cid) if cid is not None else None, "pick": group if cid is None else {},
                         "later": e.get("later", 0)})
     out.sort(key=lambda x: x["later"])
@@ -108,7 +110,7 @@ def one(folder: Path, conn, jobs, file: str, mask: int, what: str, box: list[int
         d = _read(folder)
         key = f"{mask}:{file}"
         entry = d["items"].get(key, {})
-        later = {"later": entry.get("later", 0)}
+        later = {"later": entry.get("later", 0), **({"last": entry["last"]} if entry.get("last") else {})}
         undo_ = {"items": {key: later}, "gone": {}}
         if what == "later":
             d["items"][key] = {**entry, "later": max([e.get("later", 0) for e in d["items"].values()], default=0) + 1}
@@ -123,10 +125,10 @@ def one(folder: Path, conn, jobs, file: str, mask: int, what: str, box: list[int
             except ValueError:
                 note = "Box too small"
             if note:
-                d["items"][key] = {**later, "note": note}
+                d["items"][key] = {**later, "note": note, **({} if note == "Box too small" else {"last": box})}
             else:
-                d["items"][key] = {**later, "box": box, "class_id": cid}
-                d["done"].append(undo_)
+                d["items"][key] = {**later, "last": box, "box": box, "class_id": cid}
+                d["done"].append({**undo_, "items": {key: {**later, "last": box}}})
         elif what == "remove":
             state.delete(conn, folder, file, [mask])
             d["items"].pop(key, None)
@@ -156,8 +158,9 @@ def run(folder: Path, conn, jobs) -> None:
                     d["items"][k]["note"] = "App not running on the Mac"
                 continue
             for i, k in enumerate(keys):
-                d["items"][k] = {"later": d["items"][k].get("later", 0), "job": job, "i": i}
-            d["done"] = [u for u in d["done"] if u["gone"]]      # a box SAM works on is not taken back
+                d["items"][k] = {"later": d["items"][k].get("later", 0), "last": d["items"][k]["box"], "job": job, "i": i}
+            # a box SAM works on is not taken back
+            d["done"] = [u for u in d["done"] if u["gone"] or not set(u["items"]) & set(keys)]
             _write(folder, d)
         _write(folder, d)
 
@@ -177,7 +180,7 @@ def check(folder: Path, conn, jobs, keep: list[tuple[str, int]], out: list[tuple
             entry = d["items"].pop(key)
             step_["items"][key] = entry
             if (f, m) in out:
-                d["items"][key] = {"later": entry.get("later", 0)}
+                d["items"][key] = {"later": entry.get("later", 0), "last": entry.get("last")}
             step_["gone"].setdefault(f, []).append(new[f, m]["new"] if (f, m) in out else m)
         if not step_["gone"]:
             return
@@ -196,9 +199,9 @@ def undo(folder: Path, conn) -> bool:
             return False
         last = d["done"][-1]
         for f, ids in last["gone"].items():
-            r = conn.execute("SELECT before FROM label_review_log WHERE frame = ? ORDER BY id DESC LIMIT 1",
+            r = conn.execute("SELECT before, action FROM label_review_log WHERE frame = ? ORDER BY id DESC LIMIT 1",
                              (f,)).fetchone()
-            if r is None or sorted(json.loads(r[0]).get("masks", {})) != sorted(str(i) for i in ids):
+            if r is None or r["action"] != "delete" or sorted(json.loads(r[0]).get("masks", {})) != sorted(str(i) for i in ids):
                 return False
         for f in last["gone"]:
             state.undo(conn, f)
