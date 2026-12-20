@@ -35,7 +35,8 @@ from app import config, db, project, sidecars
 from app.annotate import owl_stills, phone, review_view
 from app.train import job as train_job
 from app.studio import score as studio_score
-from app.web import annotate_pages, datasets_pages, job_columns, models_pages, studio_pages, train_pages
+from app.web import (annotate_pages, datasets_pages, flywheel_pages, job_columns, models_pages, ssd_guard, studio_pages,
+                     train_pages)
 from app.jobctl import JobControl, JobError
 from app.jobctl import limits as job_limits
 from app.jobctl import awake, schedule
@@ -83,6 +84,8 @@ def static_url(name: str) -> str:
 
 
 templates.env.globals["static"] = static_url
+templates.env.filters["file_exists"] = lambda p: Path(str(p)).is_file()   # D194: the rail's Flywheel link
+templates.env.filters["log10"] = lambda v: math.log10(max(float(v), 1e-9))   # D194: Speed bars
 
 
 @jinja2.pass_context
@@ -129,6 +132,39 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         if request.url.path.startswith("/static/"):
             response.headers["Cache-Control"] = "no-cache"  # ask the app before reusing a copy
         return response
+
+    # ssd_guard (Nick, 2026-12-18): the SSD unplugged shows one plain screen on every page, not a failure
+    @app.middleware("http")
+    async def ssd_present(request: Request, call_next):
+        if not request.url.path.startswith("/static/"):
+            gone = ssd_guard.missing_ssd(config_path)
+            if gone:
+                if request.method in ("GET", "HEAD"):
+                    return templates.TemplateResponse(request, "ssd.html", {"kind": "ssd", **gone}, status_code=503)
+                return PlainTextResponse(f"SSD not connected: plug in {gone['volume']}.", status_code=503)
+        return await call_next(request)
+
+    @app.exception_handler(Exception)
+    async def any_error(request: Request, exc: Exception):
+        gone = ssd_guard.missing_ssd(config_path)          # first: with the SSD gone, nothing else is safe
+        log = ssd_guard.log_error(request.url.path, exc)
+        ctx = {"kind": "ssd", **gone} if gone else {
+            "kind": "error", "error": f"{type(exc).__name__}: {exc}"[:400], "log": str(log or "not written")}
+        return templates.TemplateResponse(request, "ssd.html", ctx, status_code=503 if gone else 500)
+
+    @app.post("/app/restart")
+    def restart_app(request: Request):
+        cfg = config.load(config_path)
+        try:
+            busy = [j for j in jobctl(cfg).list() if j["state"] in ("running", "pausing")] if cfg.ok else []
+        except Exception:   # the job list itself on a stale SSD: nothing can be running then
+            busy = []
+        if busy:
+            return PlainTextResponse(f"Not restarted: job {busy[0]['id']} is running. Wait for it, or pause it "
+                                     "on the Jobs page, then press Restart again.", status_code=409)
+        ssd_guard.restart_soon()
+        return HTMLResponse('<!doctype html><meta http-equiv="refresh" content="4;url=/">'
+                            '<p style="font-family:sans-serif">Restarting…</p>')
 
     # Added last so it runs first: a request with a foreign Host never reaches a page.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
@@ -2347,6 +2383,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
     train_pages.register(app, templates, with_project, jobctl, job_view, read_schedule)
     models_pages.register(app, templates, with_project, jobctl, job_view)
     studio_pages.register(app, templates, with_project, jobctl, job_view)
+    flywheel_pages.register(app, templates, with_project)   # D194: only projects with a flywheel ledger link it
     return app
 
 

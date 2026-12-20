@@ -22,6 +22,8 @@
   <a href="/p/{{ _proj }}/annotate/{{ k }}" class="sub{% if _p.startswith('/p/' ~ _proj ~ '/annotate/' ~ k) %} here{% endif %}">{{ t }}</a>{% endfor %}
   {% endif %}
   {% endfor %}
+  {% if info.folder is defined and (info.folder ~ "/flywheel/ledger.json") | file_exists %}{# D194: the flywheel's own step #}
+  <a href="/p/{{ _proj }}/flywheel" {% if _p.startswith("/p/" ~ _proj ~ "/flywheel") %}class="on"{% endif %}><b>04</b>Training rounds</a>{% endif %}
   <div class="grp">Workspace</div>
   <a href="/"><b>·</b>Projects</a><a href="/jobs?p={{ _proj | urlencode }}" {% if _p == "/jobs" %}class="on"{% endif %}><b>·</b>Jobs</a>
   <a href="/p/{{ _proj }}/advanced" {% if _p.startswith("/p/" ~ _proj ~ "/advanced") %}class="on"{% endif %}><b>·</b>Advanced</a>
