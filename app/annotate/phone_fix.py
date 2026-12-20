@@ -1,0 +1,208 @@
+"""Fix partly covered masks on the phone (Nick, 2026-12-20: "I can draw the new bounding boxes all together, hit run,
+and then review the results as a batch"; D198). Four steps over the fix list (phone.to_fix):
+
+1. draw: one mask at a time, a box round the whole object (the picture zooms and pans). Remove takes a mask out of the
+   labels with nothing in its place; Later puts it at the end.
+2. run: all boxes at once, as the laptop's own "Add a missed object" jobs (sam_add), one job per still.
+3. wait: until SAM is done with every box.
+4. check: the new masks as one card. Yes takes the partly covered masks out, so their stills leave the fix list and
+   Dataset takes them again; a new mask tapped out leaves the labels and its box is drawn again.
+
+The boxes and jobs are kept in <project>/phone/fix.json ({"items": {"<mask>:<still>": {"box", "class_id", "job", "i",
+"later", "note"}}, "done": [what Undo takes back]}), so a closed phone or a restart loses nothing. Every change to the
+labels is a normal review action."""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+from pathlib import Path
+
+from app.annotate import phone
+from app.jobctl.store import FINISHED
+from app.sam import overlap, results
+
+_lock = threading.RLock()
+
+
+def _path(folder: Path) -> Path:
+    return Path(folder) / phone.DIR / "fix.json"
+
+
+def _read(folder: Path) -> dict:
+    try:
+        d = json.loads(_path(folder).read_text())
+        return {"items": dict(d["items"]), "done": list(d["done"])}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"items": {}, "done": []}
+
+
+def _write(folder: Path, d: dict) -> None:
+    p = _path(folder)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(d))
+    os.replace(tmp, p)
+
+
+def _progress(folder: Path, file: str, rows: dict, entry: dict, jobs) -> tuple[str, int | None, str]:
+    """(draw / boxed / wait / check, the new mask's id, a note) of one mask of the list."""
+    if entry.get("job") is None:
+        return "boxed" if entry.get("box") else "draw", None, entry.get("note", "")
+    job = jobs.store.get(entry["job"])
+    if job is None:
+        return "draw", None, "SAM stopped"
+    request = job["params"]["items"][entry["i"]]["request"]
+    added = (results.read(folder, file) or {}).get("units", {}).get(overlap.ADDED, {}).get("masks", [])
+    new = next((m["mask_id"] for m in added if m.get("request") == request), None)
+    if new is not None and not (rows.get(new) or {}).get("deleted"):
+        return "check", new, ""
+    if job["state"] in FINISHED:
+        return "draw", None, "SAM found nothing" if job["state"] == "done" else "SAM stopped"
+    return "wait", None, ""
+
+
+def listing(folder: Path, conn, jobs) -> list[dict]:
+    """The fix list, the masks put off with Later last."""
+    from app.review import state
+    items = _read(folder)["items"]
+    out = []
+    for f, ids in phone.to_fix(folder, conn).items():
+        rows = state.mask_rows(conn, f)
+        raw = results.read(folder, f) or {}
+        masks = {m["mask_id"]: (k, u, m) for k, u in raw.get("units", {}).items() for m in u.get("masks", [])}
+        for mid in ids:
+            if mid not in masks:
+                continue
+            key, unit, m = masks[mid]
+            e = items.get(f"{mid}:{f}", {})
+            what, new, note = _progress(folder, f, rows, e, jobs)
+            group = {int(k): v for k, v in (unit.get("classes") or {}).items()}
+            cid = rows[mid].get("class_id") or m.get("class_id") or (next(iter(group)) if len(group) == 1 else None)
+            out.append({"file": f, "mask": mid, "unit": key, "state": what, "new": new, "note": note, "box": m["box"],
+                        "class_id": int(cid) if cid is not None else None, "pick": group if cid is None else {},
+                        "later": e.get("later", 0)})
+    out.sort(key=lambda x: x["later"])
+    return out
+
+
+def step(todo: list[dict]) -> str:
+    """Which of the four steps the page shows: "" when the list is empty."""
+    has = {x["state"] for x in todo}
+    if "check" in has and "wait" not in has:
+        return "check"
+    return next((s for s in ("draw", "boxed", "wait") if s in has), "")
+
+
+def one(folder: Path, conn, jobs, file: str, mask: int, what: str, box: list[int] | None = None,
+        class_id: int | None = None) -> None:
+    """A tap on the draw page: what = box, remove or later. `class_id`: the type picked for a mask that has none yet
+    (an urchin). A mask that left the list or the step meanwhile (the laptop, a second tap) changes nothing."""
+    from app.review import state
+    from app.sam import add
+    with _lock:
+        x = next((x for x in listing(folder, conn, jobs) if (x["file"], x["mask"]) == (file, mask)), None)
+        if x is None or x["state"] != "draw":
+            return
+        d = _read(folder)
+        key = f"{mask}:{file}"
+        entry = d["items"].get(key, {})
+        later = {"later": entry.get("later", 0)}
+        undo_ = {"items": {key: later}, "gone": {}}
+        if what == "later":
+            d["items"][key] = {**entry, "later": max([e.get("later", 0) for e in d["items"].values()], default=0) + 1}
+        elif what == "box" and box:
+            raw = results.read(folder, file)
+            w, h = raw["width"], raw["height"]
+            box = [min(max(v, 0), w if i % 2 == 0 else h) for i, v in enumerate(box)]
+            cid = x["class_id"] or (class_id if class_id in x["pick"] else None)
+            try:
+                add.check_request(w, h, box=box)
+                note = "" if cid is not None else "Pick a type"
+            except ValueError:
+                note = "Box too small"
+            if note:
+                d["items"][key] = {**later, "note": note}
+            else:
+                d["items"][key] = {**later, "box": box, "class_id": cid}
+                d["done"].append(undo_)
+        elif what == "remove":
+            state.delete(conn, folder, file, [mask])
+            d["items"].pop(key, None)
+            d["done"].append({**undo_, "gone": {file: [mask]}})
+        else:
+            return
+        _write(folder, d)
+
+
+def run(folder: Path, conn, jobs) -> None:
+    """Every box drawn goes to SAM, one job per still. What cannot be queued (the app that runs SAM is closed) keeps
+    its box."""
+    from app.stages import label
+    with _lock:
+        d = _read(folder)
+        by_still: dict[str, list[str]] = {}
+        for x in listing(folder, conn, jobs):
+            if x["state"] == "boxed":
+                by_still.setdefault(x["file"], []).append(f"{x['mask']}:{x['file']}")
+        for f, keys in by_still.items():
+            items = [{"class_id": d["items"][k]["class_id"], "box": d["items"][k]["box"]} for k in keys]
+            try:
+                job = jobs.submit("sam_add", label.add_params(folder, f, items), project=str(folder))
+            except Exception as e:
+                print(f"phone fix: {f} not queued: {type(e).__name__}: {e}", flush=True)
+                for k in keys:
+                    d["items"][k]["note"] = "App not running on the Mac"
+                continue
+            for i, k in enumerate(keys):
+                d["items"][k] = {"later": d["items"][k].get("later", 0), "job": job, "i": i}
+            d["done"] = [u for u in d["done"] if u["gone"]]      # a box SAM works on is not taken back
+            _write(folder, d)
+        _write(folder, d)
+
+
+def check(folder: Path, conn, jobs, keep: list[tuple[str, int]], out: list[tuple[str, int]]) -> None:
+    """The batch's answer, (still, partly covered mask) pairs: `keep` = the new mask is right, the partly covered one
+    goes; `out` = the new one goes and the box is drawn again. One review action per still."""
+    from app.review import state
+    with _lock:
+        new = {(x["file"], x["mask"]): x for x in listing(folder, conn, jobs) if x["state"] == "check"}
+        d = _read(folder)
+        step_ = {"items": {}, "gone": {}}
+        for f, m in dict.fromkeys([*keep, *out]):
+            if (f, m) not in new:
+                continue
+            key = f"{m}:{f}"
+            entry = d["items"].pop(key)
+            step_["items"][key] = entry
+            if (f, m) in out:
+                d["items"][key] = {"later": entry.get("later", 0)}
+            step_["gone"].setdefault(f, []).append(new[f, m]["new"] if (f, m) in out else m)
+        if not step_["gone"]:
+            return
+        for f, ids in step_["gone"].items():
+            state.delete(conn, folder, f, ids)
+        d["done"].append(step_)
+        _write(folder, d)
+
+
+def undo(folder: Path, conn) -> bool:
+    """Take back the newest box, Remove or batch answer, unless one of its stills was changed since (the laptop)."""
+    from app.review import state
+    with _lock:
+        d = _read(folder)
+        if not d["done"]:
+            return False
+        last = d["done"][-1]
+        for f, ids in last["gone"].items():
+            r = conn.execute("SELECT before FROM label_review_log WHERE frame = ? ORDER BY id DESC LIMIT 1",
+                             (f,)).fetchone()
+            if r is None or sorted(json.loads(r[0]).get("masks", {})) != sorted(str(i) for i in ids):
+                return False
+        for f in last["gone"]:
+            state.undo(conn, f)
+        d["done"].pop()
+        d["items"].update(last["items"])
+        _write(folder, d)
+        return True

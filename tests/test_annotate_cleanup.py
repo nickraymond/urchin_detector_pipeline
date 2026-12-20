@@ -428,3 +428,92 @@ def test_a_mask_inside_a_larger_one_of_its_class_gets_its_own_cards(tmp_path):
     cards = phone.cards(queue)
     assert [(c["kind"], c["inside"], [x["mask"] for x in c["masks"]]) for c in cards] == [
         ("place", False, [1, 1, 1]), ("place", True, [2, 2, 2])]
+
+
+def test_a_partly_covered_mask_is_redrawn_on_the_phone(cu, monkeypatch):
+    """Nick, 2026-12-20 (D198): box, new mask by SAM, Yes; the still leaves the fix list and Dataset takes it again."""
+    from types import SimpleNamespace
+    from fastapi.testclient import TestClient
+    from app.annotate import dataset, phone_fix
+    from app.jobctl import JobControl
+    from app.sam import results
+    client, folder = cu
+    data_dir = folder.parent.parent
+    monkeypatch.setattr(label, "ADD_PREDICTOR", "tests.fake_sam:FakeClickPredictor")
+    jc = JobControl(data_dir / "fixjobs")
+    jc.register(label.add_kind())
+    tok = phone.token(folder)
+    m = TestClient(phone_server.make_app(data_dir, lambda: jc))
+    conn = sqlite3.connect(folder / "state.sqlite")
+    conn.row_factory = sqlite3.Row
+    q = phone.queue(folder, conn, files(folder))
+    f, old, box = q[0]["file"], q[0]["mask"], q[0]["box"]
+    phone.answer(conn, folder, f, old, "partial")
+    for x in q[1:]:
+        phone.answer(conn, folder, x["file"], x["mask"], "yes")
+    assert f'href="/m/{tok}/fix">Fix · 1</a>' in m.get(f"/m/{tok}").text
+    no_jobs = TestClient(phone_server.make_app(data_dir))
+    assert "on the Mac: Clean up" in no_jobs.get(f"/m/{tok}").text                  # without SAM: as before
+    assert "All reviewed" in no_jobs.get(f"/m/{tok}/fix").text
+    page = m.get(f"/m/{tok}/fix").text
+    assert "0 / 1" in page and "Next →" in page and f'data-box="{",".join(str(v) for v in box)}"' in page
+    assert m.get(f"/m/{tok}/crop/{f}/{old}.jpg?wide=1").status_code == 200
+    assert m.get("/m/wrong/fix").status_code == 404
+
+    def post(f=f, old=old, **k):
+        return m.post(f"/m/{tok}/fix", data={"file": f, "mask": old, **k})
+
+    def lst():
+        return phone_fix.listing(folder, conn, jc)
+
+    def wide(b):
+        return ",".join(str(v) for v in (b[0] - 8, b[1] - 8, b[2] + 8, b[3] + 8))
+    post(what="box", box="5,5,6,6", class_id="1")
+    assert lst()[0]["note"] == "Box too small"
+    post(what="box", box=wide(box))
+    assert lst()[0]["note"] == "Pick a type" and '<option value="1">purple urchin' in m.get(f"/m/{tok}/fix").text
+    post(what="run")
+    post(what="yes", every=f"{old}:{f}", m=f"{old}:{f}")                            # nothing drawn: nothing happens
+    assert lst()[0]["state"] == "draw" and not jc.store.all()
+    post(what="box", box=wide(box), class_id="1")
+    assert lst()[0]["state"] == "boxed" and "1 boxes drawn" in m.get(f"/m/{tok}/fix").text and not jc.store.all()
+    m.post(f"/m/{tok}/fix/undo")
+    assert lst()[0]["state"] == "draw"
+
+    # three masks, the boxes drawn one by one, one run, one answer for all of them
+    for x in q[1:3]:
+        phone._append(folder, {"file": x["file"], "mask": x["mask"], "answer": "partial"})
+    for x in q[:3]:
+        post(x["file"], x["mask"], what="box", box=wide(x["box"]), class_id="1")
+    assert {x["state"] for x in lst()} == {"boxed"}
+    boom = SimpleNamespace(store=jc.store, submit=lambda *a, **k: 1 / 0)
+    phone_fix.run(folder, conn, boom)
+    assert {(x["state"], x["note"]) for x in lst()} == {("boxed", "App not running on the Mac")}
+    post(what="run")
+    assert len(jc.store.all()) == len({x["file"] for x in q[:3]})                   # one job per still
+    wait_for(lambda: {x["state"] for x in lst()} == {"check"})
+    new = {(x["file"], x["mask"]): x["new"] for x in lst()}
+    assert len(set(new.items())) == 3 and "New masks" in m.get(f"/m/{tok}/fix").text
+    assert all(m.get(f"/m/{tok}/crop/{k[0]}/{v}.jpg").status_code == 200 for k, v in new.items())
+    every = [f"{x['mask']}:{x['file']}" for x in q[:3]]
+    post(what="yes", every=every, m=every[:2])                                      # the third one tapped out
+    for x in q[:3]:
+        k = (x["file"], x["mask"])
+        rows = state.mask_rows(conn, x["file"])
+        kept, gone = (k[1], new[k]) if x is q[2] else (new[k], k[1])
+        assert rows[gone]["deleted"] == 1 and not (rows.get(kept) or {}).get("deleted")
+    assert [(x["file"], x["mask"], x["state"]) for x in lst()] == [(q[2]["file"], q[2]["mask"], "draw")]
+    m.post(f"/m/{tok}/fix/undo")
+    assert {x["state"] for x in lst()} == {"check"} and len(lst()) == 3
+    state.keep(conn, folder, f, [new[f, old]])
+    post(what="yes", every=every, m=every[:2])
+    state.keep(conn, folder, f, [new[f, old]])
+    assert phone_fix.undo(folder, conn) is False                                    # the laptop acted on a still since
+    post(q[2]["file"], q[2]["mask"], what="remove")
+    assert phone.to_fix(folder, conn) == {} and "All fixed" in m.get(f"/m/{tok}/fix").text
+    cl = __import__("app.sam.classes", fromlist=["x"]).read(folder)["data"]["classes"]
+    for x in q[3:]:
+        if x["unit"] == "urchin":
+            state.set_class(conn, folder, x["file"], [x["mask"]], 1, cl)
+    assert f in dataset.included(folder, conn, files(folder), cl)
+    conn.close()

@@ -17,6 +17,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-20 — Ships — round 3 scored; fix partly covered masks on the phone (D198)
+**Branch:** claude/project-thread-tiwaft (on PR 332's branch)
+**Done:** round 3 (51 stills, 149 answers): OWL+SAM F1 0.84, m4 0.67 (round 2: 0.89, 0.33). Phone fix page: draw boxes, Run, check as a batch. Nick tries it on his 42 partly covered masks with Run held until his OK.
+**Broke/surprised us:** older rounds' batches ran backwards in time; Nick's plan is stills from Dec 12 on, a round every 3 days.
+**Next:** his OK, then Run; a crop per camera (his ask, mockup shown); auto.py picks the next 3 days itself.
+
 ## 2026-12-17 — v2 — Phone review: grid cards (D193)
 
 **Branch:** claude/project-thread-iknw3v-grid-card

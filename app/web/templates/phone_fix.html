@@ -1,0 +1,170 @@
+<!doctype html>
+{# Fix on the phone (D198): a box per partly covered mask (one finger draws or drags a corner, two fingers zoom and
+   pan), Run, then the new masks as one card. Same board as phone_review.html. Served only by app/annotate/phone_server.py. #}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{% if step == "wait" %}<meta http-equiv="refresh" content="3">{% endif %}
+<title>{{ name }}</title>
+<style>
+body{margin:0;font-family:Inter,-apple-system,"SF Pro Text",system-ui,sans-serif;color:#141414;font-variant-numeric:tabular-nums;background:#fff}
+button{font:600 14px Inter,-apple-system,system-ui,sans-serif;border:1px solid #bdbdc3;background:#fff;color:#141414;padding:8px 16px;border-radius:0;cursor:pointer}
+.pri{background:#c026d3;border-color:#c026d3;color:#fff}
+.mono{font-family:"SF Mono",ui-monospace,Menlo,monospace}
+.est{font:12px "SF Mono",ui-monospace,Menlo,monospace;color:#6b6b70}
+main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;box-sizing:border-box;display:flex;flex-direction:column}
+.top{background:#f3f3f5;border-bottom:1px solid #dcdce1;padding:14px 16px 12px;display:flex;flex-direction:column;gap:8px}
+.top .row{display:flex;justify-content:space-between;align-items:baseline}
+.top .nm{font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px}
+.q{padding:14px 16px 0;display:flex;justify-content:space-between;align-items:center}
+.q .c{display:inline-flex;align-items:center;gap:8px;font-size:22px;font-weight:600}
+.q .c span{width:12px;height:12px}
+.file{padding:6px 16px 0;font-size:12px;color:#6b6b70}
+.act{margin-top:auto;padding:12px 16px 16px;display:flex;flex-direction:column;gap:10px}
+.act form{margin:0;display:contents}
+.two{display:flex;gap:10px}.two button{flex:1;padding:18px 0;font-size:17px}
+.foot{display:flex;justify-content:space-between}
+.foot button{border:0;padding:0;font:12px "SF Mono",ui-monospace,Menlo,monospace;color:#6b6b70;text-decoration:underline;text-underline-offset:3px;background:none}
+.none{padding:64px 16px 0;display:flex;flex-direction:column;align-items:center;gap:16px}
+.none .all{font-size:22px;font-weight:600}.go{padding:18px 48px;font-size:17px;font-weight:600;text-decoration:none}
+.pic{margin:12px 16px 0;flex:1 1 auto;min-height:0;position:relative;background:#35514f}
+.pic svg{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.zoom{position:absolute;right:8px;bottom:8px;display:flex;gap:8px}.zoom button{width:44px;height:44px;padding:0;font-size:20px}
+select{font:600 16px Inter,-apple-system,system-ui,sans-serif;padding:12px;border:1px solid #bdbdc3;border-radius:0;background:#fff;color:#141414;width:100%}
+.grid{flex:1 1 auto;min-height:0;overflow:auto;margin:12px 16px 0;display:grid;grid-template-columns:repeat(2,1fr);gap:6px;align-content:start}
+.grid label{display:block;position:relative;cursor:pointer}
+.grid img{display:block;width:100%;aspect-ratio:1;object-fit:cover;background:#35514f}
+.grid input:not(:checked)+img{opacity:.25}
+.grid input:not(:checked)~span{display:flex}
+.grid span{display:none;position:absolute;inset:0;align-items:center;justify-content:center;font-size:32px}
+.foot a{color:inherit}
+</style>
+</head>
+<body>
+<main>
+<div class="top">
+<div class="row"><span class="nm"><svg width="14" height="14" aria-hidden="true"><rect width="14" height="5" fill="#e0218a"></rect><rect y="5" width="14" height="5" fill="#7c3aed"></rect><rect y="9" width="14" height="5" fill="#0b949e"></rect></svg>{{ name }}</span><span class="mono" style="font-size: 12px; color: #6b6b70">{% if step == "draw" %}{{ count.boxed }} / {{ n }}{% else %}{{ n }} to fix{% endif %}</span></div>
+</div>
+{% if step == "draw" %}
+<div class="q"><span class="c"><span style="background: {{ cur.colour }}"></span>{{ cur.name }}</span><span class="mono" style="font-size: 12px; color: #6b6b70">{% if cur.note %}{{ cur.note }}{% elif count.wait %}{{ count.wait }} with SAM{% endif %}</span></div>
+<div class="pic"><svg id="draw" data-view="{{ view | join(',') }}" data-square="{{ square | join(',') }}" data-box="{{ cur.box | join(',') }}"><image href="/m/{{ tok }}/crop/{{ cur.file }}/{{ cur.mask }}.jpg?c={{ cur.colour | urlencode }}&amp;wide=1" x="{{ square[0] }}" y="{{ square[1] }}" width="{{ square[2] - square[0] }}" height="{{ square[3] - square[1] }}"></image><rect id="r" fill="none" stroke="#c026d3" stroke-width="2" vector-effect="non-scaling-stroke"></rect><g id="h" fill="#c026d3"><rect></rect><rect></rect><rect></rect><rect></rect></g></svg>
+<div class="zoom"><button type="button" id="out" aria-label="Zoom out">−</button><button type="button" id="in" aria-label="Zoom in">+</button></div></div>
+<div class="mono file">{{ still }}</div>
+<div class="act">
+<form method="post" action="/m/{{ tok }}/fix" id="fix">
+<input type="hidden" name="file" value="{{ cur.file }}"><input type="hidden" name="mask" value="{{ cur.mask }}"><input type="hidden" name="box" id="box" value="">
+{% if cur.pick %}<select name="class_id" aria-label="Type"><option value="">Type</option>{% for i, n in cur.pick.items() %}<option value="{{ i }}">{{ n }}</option>{% endfor %}</select>{% endif %}
+<div class="two"><button name="what" value="remove">✕ Remove</button><button name="what" value="box" class="pri">Next →</button></div>
+</form>
+<form method="post" action="/m/{{ tok }}/fix/undo" id="undo"></form>
+<div class="foot est"><button form="undo">Undo</button><button form="fix" name="what" value="later">Later</button>{% if count.boxed %}<button form="fix" name="what" value="run">Run · {{ count.boxed }}</button>{% else %}<a href="/m/{{ tok }}">Review</a>{% endif %}</div>
+</div>
+{% elif step == "boxed" %}
+<div class="none"><div class="all">{{ count.boxed }} boxes drawn</div>{% if cur.note %}<div class="est">{{ cur.note }}</div>{% endif %}</div>
+<div class="act"><form method="post" action="/m/{{ tok }}/fix"><div class="two"><button name="what" value="run" class="pri">Run · {{ count.boxed }}</button></div></form>
+<form method="post" action="/m/{{ tok }}/fix/undo" id="undo"></form><div class="foot est"><a href="/m/{{ tok }}">Review</a><button form="undo">Undo</button><span></span></div></div>
+{% elif step == "wait" %}
+<div class="none"><div class="all">SAM {{ count.check }} / {{ count.check + count.wait }}</div></div>
+<div class="act"><div class="foot est"><a href="/m/{{ tok }}">Review</a><span></span><span></span></div></div>
+{% elif step == "check" %}
+<div class="q"><span class="c">New masks</span><span class="mono" style="font-size: 12px; color: #6b6b70">{{ new | length }}</span></div>
+<form method="post" action="/m/{{ tok }}/fix" id="card" class="grid">
+{% for x in new %}<label><input type="checkbox" name="m" value="{{ x.mask }}:{{ x.file }}" checked hidden><img loading="lazy" src="/m/{{ tok }}/crop/{{ x.file }}/{{ x.new }}.jpg?c={{ x.colour | urlencode }}&amp;s=480" alt=""><span>✕</span><input type="hidden" name="every" value="{{ x.mask }}:{{ x.file }}"></label>
+{% endfor %}</form>
+<div class="act"><div class="two"><button form="card" name="what" value="yes" class="pri">✓ Yes · <span id="yes">{{ new | length }}</span></button></div>
+<form method="post" action="/m/{{ tok }}/fix/undo" id="undo"></form><div class="foot est"><span>tap ✕ to redraw</span><button form="undo">Undo</button><a href="/m/{{ tok }}">Review</a></div></div>
+{% else %}
+<div class="none"><svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true"><rect width="96" height="96" fill="#0b949e"></rect><path d="M24 50l16 16 32-36" fill="none" stroke="#fff" stroke-width="9"></path></svg>
+<div class="all">All fixed</div></div>
+<div class="act"><form method="post" action="/m/{{ tok }}/fix/undo" id="undo"></form><div class="foot est"><a href="/m/{{ tok }}" style="color: inherit">Review</a><button form="undo">Undo</button><span></span></div></div>
+{% endif %}
+</main>
+{% if step == "check" %}<script>
+document.getElementById("card").addEventListener("change", function () {
+  document.getElementById("yes").textContent = document.querySelectorAll(".grid input[name=m]:checked").length;
+});
+</script>{% elif step == "draw" %}<script>
+(function () {
+  var svg = document.getElementById("draw"), r = document.getElementById("r"), hs = document.getElementById("h").children;
+  var out = document.getElementById("box"), nums = function (k) { return svg.dataset[k].split(",").map(Number); };
+  var sq = nums("square"), side = sq[2] - sq[0], v = nums("view"), b = nums("box");      // all in picture pixels
+  var cx = (v[0] + v[2]) / 2, cy = (v[1] + v[3]) / 2, w = v[2] - v[0];      // what is shown: a centre and a width
+  var fingers = new Map(), fixed = null, before = null, pinch = null;
+  function look() {
+    w = Math.min(side, Math.max(40, w));
+    cx = Math.min(sq[2], Math.max(sq[0], cx)); cy = Math.min(sq[3], Math.max(sq[1], cy));
+    svg.setAttribute("viewBox", [cx - w / 2, cy - w / 2, w, w].join(" "));
+    show();
+  }
+  function show() {
+    var x0 = Math.min(b[0], b[2]), x1 = Math.max(b[0], b[2]), y0 = Math.min(b[1], b[3]), y1 = Math.max(b[1], b[3]);
+    r.setAttribute("x", x0); r.setAttribute("y", y0);
+    r.setAttribute("width", x1 - x0); r.setAttribute("height", y1 - y0);
+    var s = 12 / svg.getScreenCTM().a;      // corners stay 12 px on the screen
+    [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].forEach(function (p, i) {
+      hs[i].setAttribute("x", p[0] - s / 2); hs[i].setAttribute("y", p[1] - s / 2);
+      hs[i].setAttribute("width", s); hs[i].setAttribute("height", s);
+    });
+    out.value = [x0, y0, x1, y1].map(Math.round).join(",");
+  }
+  function at(p) {
+    var q = new DOMPoint(p.x, p.y).matrixTransform(svg.getScreenCTM().inverse());
+    return [q.x, q.y];
+  }
+  function two() {
+    var f = Array.from(fingers.values());
+    return {mid: {x: (f[0].x + f[1].x) / 2, y: (f[0].y + f[1].y) / 2},
+            d: Math.max(1, Math.hypot(f[0].x - f[1].x, f[0].y - f[1].y))};
+  }
+  svg.addEventListener("pointerdown", function (e) {
+    e.preventDefault();
+    svg.setPointerCapture(e.pointerId);
+    fingers.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    if (fingers.size === 2) {      // the first finger was the start of a pinch, not of a box
+      if (before) b = before;
+      fixed = before = null;
+      var t = two();
+      pinch = {at: at(t.mid), d: t.d, w: w};
+      show();
+    } else if (fingers.size === 1) {
+      var p = at({x: e.clientX, y: e.clientY}), near = 32 / svg.getScreenCTM().a;
+      before = b.slice(); fixed = p;
+      [[0, 1, 2, 3], [2, 1, 0, 3], [2, 3, 0, 1], [0, 3, 2, 1]].forEach(function (c) {
+        var d = Math.hypot(before[c[0]] - p[0], before[c[1]] - p[1]);
+        if (d < near) { near = d; fixed = [before[c[2]], before[c[3]]]; }
+      });
+    }
+  });
+  svg.addEventListener("pointermove", function (e) {
+    if (!fingers.has(e.pointerId)) return;
+    fingers.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    if (pinch && fingers.size === 2) {
+      var t = two();
+      w = pinch.w * pinch.d / t.d;
+      look();
+      var now = at(t.mid);      // the spot between the fingers stays between them
+      cx += pinch.at[0] - now[0]; cy += pinch.at[1] - now[1];
+      look();
+    } else if (fixed) {
+      var p = at({x: e.clientX, y: e.clientY});
+      b = [fixed[0], fixed[1], p[0], p[1]];
+      show();
+    }
+  });
+  function up(e) {
+    fingers.delete(e.pointerId);
+    if (before && Math.hypot(b[2] - b[0], b[3] - b[1]) * svg.getScreenCTM().a < 12) { b = before; show(); }      // a tap
+    fixed = before = null;
+    if (fingers.size < 2) pinch = null;
+  }
+  svg.addEventListener("pointerup", up);
+  svg.addEventListener("pointercancel", up);
+  document.getElementById("in").addEventListener("click", function () { w /= 1.5; look(); });
+  document.getElementById("out").addEventListener("click", function () { w *= 1.5; look(); });
+  window.addEventListener("resize", show);
+  look();
+})();
+</script>{% endif %}
+</body>
+</html>

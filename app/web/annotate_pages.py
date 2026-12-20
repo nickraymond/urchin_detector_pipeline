@@ -557,7 +557,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                     st["line"] = f"{s['to_check']:,} to check" if s["stills"] else "–"
                     st["done"] = complete and not s["to_check"] and not st["on"]
             page["sub"] = f"{s['masks']:,} masks · {s['to_check']:,} left to check"
-            problem = phone_server.ensure(cfg.data_dir)      # the phone review's own listener (D185)
+            problem = phone_server.ensure(cfg.data_dir, jobctl(cfg))      # the phone review's own listener (D185)
             link = f"http://{phone_server.host()}:{phone_server.PORT}/m/{phone.token(info['folder'])}"
             return templates.TemplateResponse(request, "annotate_cleanup.html", {
                 "phone": {"link": link, "qr": phone.qr_svg(link), "problem": problem},

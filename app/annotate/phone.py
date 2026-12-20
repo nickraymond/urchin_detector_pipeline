@@ -366,7 +366,15 @@ def undo(conn, folder: Path) -> bool:
     return True
 
 
-def closeup(folder: Path, file: str, mask_id: int, colour: str, size: int = 720) -> bytes:
+def square(box: list, margin: float = 0.75) -> list[int]:
+    """The square a close-up shows, in picture pixels: centred on the mask, it may reach past the picture's edge."""
+    x0, y0, x1, y1 = box
+    half = int(max(x1 - x0, y1 - y0, 107) * margin)
+    cx, cy = int((x0 + x1) / 2), int((y0 + y1) / 2)
+    return [cx - half, cy - half, cx + half, cy + half]
+
+
+def closeup(folder: Path, file: str, mask_id: int, colour: str, size: int = 720, margin: float = 0.75) -> bytes:
     """A JPEG close-up of one mask: its box with margin, the mask tinted and outlined in its class colour, `size` px
     on its longer side (a grid card's squares ask for a small one)."""
     from PIL import Image
@@ -374,16 +382,14 @@ def closeup(folder: Path, file: str, mask_id: int, colour: str, size: int = 720)
     from app import images
     from app.stages import extract
     raw = results.read(folder, file)
-    m = next((m for _, m in cleanup.object_masks(raw or {}) if m["mask_id"] == mask_id), None)
+    m = next((m for u in (raw or {}).get("units", {}).values() if u.get("kind") == "object"
+              for m in u.get("masks", []) if m["mask_id"] == mask_id), None)     # one added by hand too (phone_fix)
     p = extract.find_file(folder, file)
     if m is None or p is None:
         raise FileNotFoundError(f"{file} mask {mask_id}")
     img = images.open_upright(Path(p)).convert("RGB")
-    x0, y0, x1, y1 = m["box"]
-    half = int(max(x1 - x0, y1 - y0, 107) * 0.75)
-    cx, cy = int((x0 + x1) / 2), int((y0 + y1) / 2)
     # UI review PR 324: a square centred on the mask; past the picture's edge the square is filled, not shifted
-    want = [cx - half, cy - half, cx + half, cy + half]
+    want = square(m["box"], margin)
     bx = [max(0, want[0]), max(0, want[1]), min(img.width, want[2]), min(img.height, want[3])]
     plain = Image.new("RGB", (want[2] - want[0], want[3] - want[1]), (53, 81, 79))
     plain.paste(img.crop(bx), (bx[0] - want[0], bx[1] - want[1]))
