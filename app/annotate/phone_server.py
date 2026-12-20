@@ -4,21 +4,25 @@ the first time a Clean up page is shown, once per app process; it never serves a
 
 Routes: GET /m/<token> (the next mask, or the next grid card, D193), GET /m/<token>/crop/<file>/<mask>.jpg,
 POST /m/<token>/answer, POST /m/<token>/card, POST /m/<token>/undo; GET and POST /m/<token>/fix and POST
-/m/<token>/fix/undo (redraw partly covered masks, D198)."""
+/m/<token>/fix/undo (redraw partly covered masks, D198); GET and POST /m/<token>/area and GET /m/<token>/area.jpg (a
+camera's crop, D199)."""
 
 from __future__ import annotations
 
+import io
 import threading
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from app import db, project
-from app.annotate import phone, phone_fix, review_view
+from app import db, images, project
+from app.annotate import crops, phone, phone_fix, review_view
 from app.sam import classes
+from app.stages import extract
 
 PORT = 8941
 START = True       # tests: False, so no listener is opened on the network
@@ -68,6 +72,7 @@ def make_app(data_dir, jobs=lambda: None) -> FastAPI:
             stills = review_view.label_stills(folder, conn, every_s(info))
             names = {s["file"]: s["name"] for s in stills}
             left = phone.queue(folder, conn, [s["file"] for s in stills])
+            cams = {} if left else crops.cameras(folder, list(names))
             fix = 0 if left else sum(len(v) for v in phone.to_fix(folder, conn).values())
         finally:
             conn.close()
@@ -87,7 +92,7 @@ def make_app(data_dir, jobs=lambda: None) -> FastAPI:
             "tok": tok, "name": info["name"], "cur": cur, "colour": colour, "done": done, "total": total,
             "pct": round(100 * done / total) if total else 100, "still": names.get(cur["file"], cur["file"]) if cur else "",
             "others": others, "card": card if card and card["kind"] != "one" else None, "fix": fix,
-            "can_fix": jobs() is not None},
+            "can_fix": jobs() is not None, "crop": bool(cams)},
             headers={"Cache-Control": "no-store"})
 
     @app.get("/m/{tok}/crop/{file}/{mask}.jpg")
@@ -216,6 +221,79 @@ def make_app(data_dir, jobs=lambda: None) -> FastAPI:
         finally:
             conn.close()
         return RedirectResponse(f"/m/{tok}/fix", status_code=303)
+
+    def stills_of(folder, info, conn) -> dict[str, tuple[str, list[tuple[str, str]]]]:
+        """{camera: (name, its newest kept stills [(captured at, file)], oldest first)}."""
+        out: dict[str, tuple[str, list[tuple[str, str]]]] = {}
+        files = [s["file"] for s in review_view.label_stills(folder, conn, every_s(info))]
+        for f, (cam, cam_name, at) in crops.cameras(folder, files).items():
+            if at:
+                out.setdefault(cam, (cam_name, []))[1].append((at, f))
+        return {cam: (n, sorted(xs)[-crops.RECENT:]) for cam, (n, xs) in out.items()}
+
+    @app.get("/m/{tok}/area", response_class=HTMLResponse)
+    def area(request: Request, tok: str, cam: str = "", saved: str = ""):
+        folder, info, conn = opened(tok)
+        if folder is None:
+            return PlainTextResponse("Not found.", status_code=404)
+        try:
+            cams = stills_of(folder, info, conn)
+            cam = cam if cam in cams else next(iter(cams), "")
+            ctx = {"tok": tok, "name": info["name"], "cam": cam, "cam_name": "", "saved": saved}
+            if cam:
+                cam_name, newest = cams[cam]
+                file, box = crops.example(folder, conn, [f for _, f in newest])
+                entries = crops.read(where()).get(cam, [])
+                if any(e["from"] <= newest[-1][0] for e in entries):
+                    box = crops.at_time(entries, newest[-1][0]) or crops.WHOLE
+                path = extract.find_file(folder, file)
+                if path is None:
+                    return PlainTextResponse(f"The file of still {file} is missing.", status_code=404)
+                w, h = images.upright_size(path)
+                side, st = max(w, h), classes.ensure(folder)["settings"]
+                x, y = (w - side) // 2, (h - side) // 2
+                ctx.update(cam_name=cam_name, since=newest[0][0][:10], file=file, w=w, h=h, box=crops.pixels(box, w, h),
+                           view=(x, y, x + side, y + side), tile=st["tile_px"], above=st["tile_above_px"],
+                           step=max(1, int(st["tile_px"] * (1 - st["tile_overlap"]))),
+                           others={k: n for k, (n, _) in cams.items() if k != cam})
+        finally:
+            conn.close()
+        return TEMPLATES.TemplateResponse(request, "phone_area.html", ctx, headers={"Cache-Control": "no-store"})
+
+    @app.get("/m/{tok}/area.jpg")
+    def area_jpg(tok: str, file: str):
+        folder = found(tok)
+        path = extract.find_file(folder, file) if folder is not None and file == Path(file).name else None
+        if path is None:
+            return PlainTextResponse("Not found.", status_code=404)
+        im = images.open_upright(path).convert("RGB")
+        im.thumbnail((2400, 2400))
+        out = io.BytesIO()
+        im.save(out, "JPEG", quality=85)
+        return Response(out.getvalue(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+    @app.post("/m/{tok}/area")
+    def area_save(tok: str, cam: str = Form(...), what: str = Form(...), box: str = Form(""), w: int = Form(0),
+                  h: int = Form(0)):
+        """what = save (`box` in pixels of the w x h picture) or whole. A crop too small to mean is not saved."""
+        folder, info, conn = opened(tok)
+        if folder is None:
+            return PlainTextResponse("Not found.", status_code=404)
+        try:
+            cams = stills_of(folder, info, conn)
+        finally:
+            conn.close()
+        if cam not in cams or what not in ("save", "whole"):
+            return RedirectResponse(f"/m/{tok}/area", status_code=303)
+        ok = 1
+        try:
+            x = [float(v) for v in box.split(",")] if what == "save" else []
+            crops.save(where(), cam, cams[cam][0],
+                       [x[0] / w, x[1] / h, x[2] / w, x[3] / h] if what == "save" else None,
+                       cams[cam][1][0][0], cams[cam][1][-1][0])
+        except (ValueError, IndexError, ZeroDivisionError):
+            ok = 0
+        return RedirectResponse(f"/m/{tok}/area?cam={quote(cam)}&saved={ok}", status_code=303)
 
     return app
 

@@ -209,7 +209,7 @@ def seam_cut(unit: dict, width: int | None, height: int | None) -> bool:
     tiles.touches_inner_edge, from the box alone). Such masks may be cut; Run does that class on that frame again."""
     st = unit.get("settings") or {}
     if (unit.get("kind") != "object" or unit.get("seam_fix", 0) >= SEAM_FIX or not width or not height
-            or not st.get("tile_px") or max(width, height) <= (st.get("tile_above_px") or 0)):
+            or not st.get("tile_px") or unit.get("crop") or max(width, height) <= (st.get("tile_above_px") or 0)):
         return False
     from app.sam import tiles
     grid = tiles.tile_grid(width, height, st["tile_px"], st.get("tile_overlap") or 0)
@@ -234,7 +234,9 @@ def seam_cut(unit: dict, width: int | None, height: int | None) -> bool:
 
 def to_run(folder: Path, frame: str, units: list[dict], settings: dict) -> list[dict]:
     """The units whose saved settings key for this frame differs or is missing, or whose saved masks may be cut at a
-    tile seam by a worker from before D23d (seam_cut; never when that unit has a reviewed mask on this frame)."""
+    tile seam by a worker from before D23d (seam_cut; never when that unit has a reviewed mask on this frame), or that
+    SAM looked for in a crop that does not hold the camera's crop of now (D199)."""
+    from app.annotate import crops
     settings = frame_settings(folder, frame, settings)
     data = read(folder, frame) or {}
     saved = data.get("units", {})
@@ -242,6 +244,8 @@ def to_run(folder: Path, frame: str, units: list[dict], settings: dict) -> list[
     for u in units:
         s = saved.get(u["key"], {})
         if s.get("settings_key") != settings_key(u, settings):
+            out.append(u)
+        elif s.get("crop") and not crops.covers(s["crop"], crops.for_files(folder, [frame]).get(frame)):
             out.append(u)
         elif seam_cut(s, data.get("width"), data.get("height")):
             if reviewed is None:
@@ -287,6 +291,7 @@ def write_frame(folder: Path, frame: str, width: int, height: int, settings: dic
             **({"wide_boxes": res["wide_boxes"]} if res.get("wide_boxes") else {}),
             **({"relook_clicks": res["relook_clicks"]} if res.get("relook_clicks") else {}),   # D23d
             **({"seam_fix": res["seam_fix"]} if res.get("seam_fix") else {}),
+            **({"crop": res["crop"]} if res.get("crop") else {}),      # D199: where SAM looked; absent = everywhere
             "run_at": datetime.now().isoformat(timespec="seconds"), "masks": masks}
     _atomic(raw_path(folder, frame), data)
     note_class_ids(folder, done)

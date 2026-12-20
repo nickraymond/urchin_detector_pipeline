@@ -19,3 +19,10 @@ def open_upright(path: Path) -> Image.Image:
 def upright(im: Image.Image) -> Image.Image:
     """The same for an image that is already open."""
     return ImageOps.exif_transpose(im)
+
+
+def upright_size(path: Path) -> tuple[int, int]:
+    """(width, height) of the upright image, from the file's header alone."""
+    with Image.open(path) as im:
+        turned = im.getexif().get(0x0112) in (5, 6, 7, 8)
+        return (im.height, im.width) if turned else im.size

@@ -1,0 +1,50 @@
+<!doctype html>
+{# The crop of one camera on the phone (D199): one finger draws or drags a corner, two fingers zoom and pan. OWL and
+   SAM look only inside it. Same board as phone_fix.html. Served only by app/annotate/phone_server.py. #}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crop</title>
+<style>
+{% include "_phone_draw.css" %}
+</style>
+</head>
+<body>
+<main>
+<div class="top">
+<div class="row"><span class="nm"><svg width="14" height="14" aria-hidden="true"><rect width="14" height="5" fill="#e0218a"></rect><rect y="5" width="14" height="5" fill="#7c3aed"></rect><rect y="9" width="14" height="5" fill="#0b949e"></rect></svg>{{ cam_name or name }}</span>{% if saved == "1" %}<span class="mono" style="font-size: 12px; color: #0b949e">✓ Saved</span>{% elif saved == "0" %}<span class="mono" style="font-size: 12px; color: #c026d3">Too small</span>{% endif %}</div>
+</div>
+{% if cam %}
+<div class="q"><span class="c">Crop</span><span class="mono" style="font-size: 12px; color: #6b6b70" id="n"></span></div>
+<div class="pic"><svg id="draw" data-min="{{ w // 10 }}" data-view="{{ view | join(',') }}" data-square="{{ view | join(',') }}" data-box="{{ box | join(',') }}"><image href="/m/{{ tok }}/area.jpg?file={{ file | urlencode }}" x="0" y="0" width="{{ w }}" height="{{ h }}"></image><rect id="r" fill="none" stroke="#c026d3" stroke-width="2" vector-effect="non-scaling-stroke"></rect><g id="h" fill="#c026d3"><rect></rect><rect></rect><rect></rect><rect></rect></g></svg>
+<div class="zoom"><button type="button" id="out" aria-label="Zoom out">−</button><button type="button" id="in" aria-label="Zoom in">+</button></div></div>
+<div class="act">
+<form method="post" action="/m/{{ tok }}/area">
+<input type="hidden" name="cam" value="{{ cam }}"><input type="hidden" name="w" value="{{ w }}"><input type="hidden" name="h" value="{{ h }}"><input type="hidden" name="box" id="box" value="">
+<div class="two"><button name="what" value="whole">Whole picture</button><button name="what" value="save" class="pri">Save crop</button></div>
+</form>
+<div class="foot est"><a href="/m/{{ tok }}">Review</a><span>from {{ since }}</span>{% for k, n in others.items() %}<a href="/m/{{ tok }}/area?cam={{ k | urlencode }}">{{ n }}</a>{% endfor %}</div>
+</div>
+{% else %}
+<div class="none"><div class="all">No camera</div></div>
+<div class="act"><div class="foot est"><a href="/m/{{ tok }}">Review</a></div></div>
+{% endif %}
+</main>
+{% if cam %}<script>
+{% include "_phone_draw.js" %}
+(function () {
+  var W = {{ w }}, H = {{ h }}, T = {{ tile }}, step = {{ step }}, above = {{ above }};
+  function side(a) { return a <= T ? 1 : Math.ceil((a - T) / step) + 1; }
+  function tiles(a, b) { return Math.max(a, b) <= above ? 1 : side(a) * side(b); }      // as tiles.tile_grid
+  function count() {
+    var b = document.getElementById("box").value.split(",").map(Number);
+    var c = [Math.max(0, b[0]), Math.max(0, b[1]), Math.min(W, b[2]), Math.min(H, b[3])];
+    document.getElementById("n").textContent = tiles(W, H) + " → " + tiles(c[2] - c[0], c[3] - c[1]) + " tiles";
+  }
+  new MutationObserver(count).observe(document.getElementById("r"), {attributes: true});
+  count();
+})();
+</script>{% endif %}
+</body>
+</html>
