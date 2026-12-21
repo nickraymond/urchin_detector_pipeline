@@ -73,10 +73,14 @@ def test_refix_prompt_box():
 
 
 def _raw(masks, added=()):
-    units = {"ship": {"kind": "object", "classes": {"8": "ship"}, "masks": [{"mask_id": m, "class_id": 8} for m in masks]}}
+    def box(m):                                                # apart from each other, as real masks have one
+        return [10 * m, 0, 10 * m + 8, 8]
+    units = {"ship": {"kind": "object", "classes": {"8": "ship"},
+                      "masks": [{"mask_id": m, "class_id": 8, "box": box(m)} for m in masks]}}
     if added:
         units["added"] = {"kind": "object", "added_by_hand": True,
-                          "masks": [{"mask_id": m, "class_id": 8, "added_by_hand": True, "reviewed": True} for m in added]}
+                          "masks": [{"mask_id": m, "class_id": 8, "box": box(m), "added_by_hand": True, "reviewed": True}
+                                    for m in added]}
     return {"units": units, "width": 100, "height": 100, "next_mask_id": 9}
 
 

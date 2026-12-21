@@ -2,8 +2,9 @@
 (which stays on 127.0.0.1), that answers only /m/<token>/... for the project whose token matches. Started by the app
 the first time a Clean up page is shown, once per app process; it never serves any other page, file or project.
 
-Routes: GET /m/<token> (the next mask), GET /m/<token>/crop/<file>/<mask>.jpg, POST /m/<token>/answer,
-POST /m/<token>/undo."""
+Routes: GET /m/<token> (the next mask, or the next grid card, D193), GET /m/<token>/crop/<file>/<mask>.jpg,
+POST /m/<token>/answer, POST /m/<token>/card, POST /m/<token>/undo; GET and POST /m/<token>/fix and POST
+/m/<token>/fix/undo (redraw partly covered masks, D198)."""
 
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse,
 from fastapi.templating import Jinja2Templates
 
 from app import db, project
-from app.annotate import phone, review_view
+from app.annotate import phone, phone_fix, review_view
 from app.sam import classes
 
 PORT = 8941
@@ -27,8 +28,12 @@ _state: dict[str, object] = {}   # "data_dir": the folder it serves now; "status
 _lock = threading.Lock()
 
 
-def make_app(data_dir) -> FastAPI:
-    """`data_dir`: the data folder, or a function giving it (the running server follows the app's config)."""
+FIX_MARGIN = 4.0   # the fix page's picture reaches this far round the mask, so there is room to zoom out and pan
+
+
+def make_app(data_dir, jobs=lambda: None) -> FastAPI:
+    """`data_dir`: the data folder, or a function giving it (the running server follows the app's config). `jobs`: a
+    function giving the app's JobControl, which runs SAM for the fix page; with None there is no fix page."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     where = data_dir if callable(data_dir) else (lambda: Path(data_dir))
 
@@ -51,6 +56,9 @@ def make_app(data_dir) -> FastAPI:
     def every_s(info) -> float:
         return float({**project.DEFAULT_SETTINGS, **info.get("settings", {})}["seconds_between_samples"])
 
+    def pairs(xs) -> list[tuple[str, int]]:
+        return [(f, int(i)) for i, _, f in (x.partition(":") for x in xs) if i.isdigit() and f]
+
     @app.get("/m/{tok}", response_class=HTMLResponse)
     def page(request: Request, tok: str):
         folder, info, conn = opened(tok)
@@ -60,13 +68,15 @@ def make_app(data_dir) -> FastAPI:
             stills = review_view.label_stills(folder, conn, every_s(info))
             names = {s["file"]: s["name"] for s in stills}
             left = phone.queue(folder, conn, [s["file"] for s in stills])
+            fix = 0 if left else sum(len(v) for v in phone.to_fix(folder, conn).values())
         finally:
             conn.close()
         cls = classes.read(folder)["data"]
         class_list = cls["classes"] if cls else []
         done = phone.answered(folder)
         total = done + len(left)
-        cur = left[0] if left else None
+        card = (phone.cards(left, phone.taken_out(folder)) or [None])[0]
+        cur = card["masks"][0] if card else None
         colour = "#6b6b70"
         if cur:
             c = next((c for c in class_list if (c.get("sam_group") or c["name"]) == cur["unit"]), None)
@@ -76,16 +86,19 @@ def make_app(data_dir) -> FastAPI:
         return TEMPLATES.TemplateResponse(request, "phone_review.html", {
             "tok": tok, "name": info["name"], "cur": cur, "colour": colour, "done": done, "total": total,
             "pct": round(100 * done / total) if total else 100, "still": names.get(cur["file"], cur["file"]) if cur else "",
-            "others": others}, headers={"Cache-Control": "no-store"})
+            "others": others, "card": card if card and card["kind"] != "one" else None, "fix": fix,
+            "can_fix": jobs() is not None},
+            headers={"Cache-Control": "no-store"})
 
     @app.get("/m/{tok}/crop/{file}/{mask}.jpg")
-    def crop(tok: str, file: str, mask: int, c: str = "#e0218a"):
+    def crop(tok: str, file: str, mask: int, c: str = "#e0218a", s: int = 720, wide: int = 0):
         folder = found(tok)
         if folder is None:
             return PlainTextResponse("Not found.", status_code=404)
         colour = c if len(c) == 7 and c.startswith("#") and all(x in "0123456789abcdefABCDEF" for x in c[1:]) else "#e0218a"
         try:
-            return Response(phone.closeup(folder, file, mask, colour), media_type="image/jpeg",
+            return Response(phone.closeup(folder, file, mask, colour, 1600 if wide else min(720, max(96, s)),
+                                          {1: FIX_MARGIN, 2: 1.0}.get(wide, 0.75)), media_type="image/jpeg",
                             headers={"Cache-Control": "no-store"})
         except (FileNotFoundError, OSError, ValueError):
             return PlainTextResponse("Not found.", status_code=404)
@@ -104,6 +117,25 @@ def make_app(data_dir) -> FastAPI:
             conn.close()
         return RedirectResponse(f"/m/{tok}", status_code=303)
 
+    @app.post("/m/{tok}/card")
+    def card(tok: str, what: str = Form(...), every: list[str] = Form([]), m: list[str] = Form([])):
+        """A grid card's answer: `every` = all its squares, `m` = the ones still in, each "<mask id>:<still>";
+        what = yes, no, or one (the whole card one at a time)."""
+        folder, info, conn = opened(tok)
+        if folder is None:
+            return PlainTextResponse("Not found.", status_code=404)
+        try:
+            stills = review_view.label_stills(folder, conn, every_s(info))
+            left = phone.queue(folder, conn, [s["file"] for s in stills])
+            keep = [] if what == "one" else pairs(m)
+            out = [x for x in pairs(every) if x not in keep]
+            phone.answer_card(conn, folder, left, keep, out, "yes" if what == "one" else what)
+        except ValueError:
+            pass
+        finally:
+            conn.close()
+        return RedirectResponse(f"/m/{tok}", status_code=303)
+
     @app.post("/m/{tok}/undo")
     def undo(tok: str):
         folder, info, conn = opened(tok)
@@ -114,6 +146,76 @@ def make_app(data_dir) -> FastAPI:
         finally:
             conn.close()
         return RedirectResponse(f"/m/{tok}", status_code=303)
+
+    @app.get("/m/{tok}/fix", response_class=HTMLResponse)
+    def fix_page(request: Request, tok: str):
+        folder, info, conn = opened(tok)
+        if folder is None:
+            return PlainTextResponse("Not found.", status_code=404)
+        try:
+            if jobs() is None:
+                return RedirectResponse(f"/m/{tok}", status_code=303)
+            todo = phone_fix.listing(folder, conn, jobs())
+            names = {s["file"]: s["name"] for s in review_view.label_stills(folder, conn, every_s(info))}
+        finally:
+            conn.close()
+        cls = classes.read(folder)["data"]
+        class_list = cls["classes"] if cls else []
+        step = phone_fix.step(todo)
+        colours = {c["id"]: classes.colour(c["id"], class_list) for c in class_list}
+        cls_names = {c["id"]: c["name"] for c in class_list}
+        for x in todo:
+            x["colour"] = colours.get(x["class_id"], "#6b6b70")
+            x["name"] = cls_names.get(x["class_id"], x["unit"])
+        cur = next((x for x in todo if x["state"] == step), None)
+        count = {k: sum(x["state"] == k for x in todo) for k in ("draw", "boxed", "wait", "check")}
+        return TEMPLATES.TemplateResponse(request, "phone_fix.html", {
+            "tok": tok, "name": info["name"], "step": step, "cur": cur, "n": len(todo), "count": count,
+            "new": [x for x in todo if x["state"] == "check"], "wide": FIX_MARGIN,
+            "still": names.get(cur["file"], cur["file"]) if cur else "",
+            "square": phone.square(cur["box"], FIX_MARGIN) if cur else None,
+            "near": phone.square(cur["box"], 1.0) if cur else None,
+            "view": phone.square(cur["start"], 1.0) if cur else None}, headers={"Cache-Control": "no-store"})
+
+    @app.post("/m/{tok}/fix")
+    def fix_act(tok: str, what: str = Form(...), file: str = Form(""), mask: int = Form(0), box: str = Form(""),
+                class_id: str = Form(""), every: list[str] = Form([]), m: list[str] = Form([])):
+        """what = box, remove or later (one mask), run, or yes (the batch: `every` = all its squares, `m` = the ones
+        still in, each "<mask id>:<still>", the partly covered mask's id)."""
+        folder, info, conn = opened(tok)
+        if folder is None:
+            return PlainTextResponse("Not found.", status_code=404)
+        try:
+            if jobs() is None:
+                pass
+            elif what == "run":
+                phone_fix.run(folder, conn, jobs())
+            elif what == "yes":
+                keep = pairs(m)
+                phone_fix.check(folder, conn, jobs(), keep, [x for x in pairs(every) if x not in keep])
+            else:
+                try:
+                    xs = [round(float(v)) for v in box.split(",")] if box else []
+                except (ValueError, OverflowError):
+                    xs = []
+                phone_fix.one(folder, conn, jobs(), file, mask, what, xs if len(xs) == 4 else None,
+                              int(class_id) if class_id.strip().isdigit() else None)
+        except ValueError:      # ReviewError: a removed mask; the next one is shown
+            pass
+        finally:
+            conn.close()
+        return RedirectResponse(f"/m/{tok}/fix", status_code=303)
+
+    @app.post("/m/{tok}/fix/undo")
+    def fix_undo(tok: str):
+        folder, info, conn = opened(tok)
+        if folder is None:
+            return PlainTextResponse("Not found.", status_code=404)
+        try:
+            phone_fix.undo(folder, conn)
+        finally:
+            conn.close()
+        return RedirectResponse(f"/m/{tok}/fix", status_code=303)
 
     return app
 
@@ -139,7 +241,7 @@ def config(app):
     return uvicorn.Config(app, log_config=None)
 
 
-def ensure(data_dir: Path) -> str:
+def ensure(data_dir: Path, jobs=None) -> str:
     """Start the phone server once (later calls only point it at `data_dir`); "" when it is running, else why not
     (the page then shows that instead of the QR code and link). QC PR 324 and the lead's call: it listens on this
     Mac's home-network address and its Tailscale address only (not every interface), and stops after IDLE_S with no
@@ -147,6 +249,7 @@ def ensure(data_dir: Path) -> str:
     gives its project a new link (UI review PR 324: no extra control on the page)."""
     with _lock:
         _state["data_dir"] = Path(data_dir)
+        _state["jobs"] = jobs
         _state["last"] = time.monotonic()
         if not START:
             return ""
@@ -171,7 +274,7 @@ def ensure(data_dir: Path) -> str:
                     sk.close()
             if not socks:
                 return f"Port {PORT} is in use."
-            srv = uvicorn.Server(config(make_app(lambda: _state["data_dir"])))
+            srv = uvicorn.Server(config(make_app(lambda: _state["data_dir"], lambda: _state.get("jobs"))))
             host = socks[0].getsockname()[0]     # the home network when it bound, else Tailscale
             t = threading.Thread(target=srv.run, kwargs={"sockets": socks}, daemon=True, name="phone-review")
             t.start()

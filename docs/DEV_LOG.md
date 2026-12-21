@@ -17,6 +17,18 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-20 — Ships — round 3 scored; fix partly covered masks on the phone (D198)
+**Branch:** claude/project-thread-tiwaft (on PR 332's branch)
+**Done:** round 3 (51 stills, 149 answers): OWL+SAM F1 0.84, m4 0.67 (round 2: 0.89, 0.33). Phone fix page: draw boxes, Run, check as a batch. Nick tries it on his 42 partly covered masks with Run held until his OK.
+**Broke/surprised us:** older rounds' batches ran backwards in time; Nick's plan is stills from Dec 12 on, a round every 3 days.
+**Next:** his OK, then Run; a crop per camera (his ask, mockup shown); auto.py picks the next 3 days itself.
+
+## 2026-12-17 — v2 — Phone review: grid cards (D193)
+
+**Branch:** claude/project-thread-iknw3v-grid-card
+**Done:** Nick was answering Yes to the same moored ships on every still. The phone page now shows masks that belong together as one card of squares: tap out the odd ones, one Yes or No for the rest; Undo takes a card back whole. Grouping is by box overlap from still to still; no model. Measured first on his answers (ship project and the urchin run); grouping by look with DINOv2 did not beat it (numbers in D193). Tried in the browser at phone size on a copy of the ship project (130 masks left = 9 cards): tap out 2 of 20, Yes answers 18, the 2 come next alone, Undo twice gives the whole card back; 20 squares load in under a second.
+**Broke/surprised us:** my first count of ship groups (27) was wrong: I had read the boxes as x, y, w, h. They are x0, y0, x1, y1.
+**Next:** Nick tries the cards on his remaining ship masks; keep testing groupings for moving video on the urchin run.
 ## 2026-12-18 — Ships — "Training rounds" (D197); round 2 training; round 3 waits on its own
 **Branch:** claude/project-thread-tiwaft
 **Done:** page renamed for Nick; round 2 started (Create dataset, 1000-epoch train) after Nick's go; `auto.py` armed to start round 3 when ships_r2's review is complete. Deferred QE nits from PR 333 for a later bite: refix.py can queue twice if run twice; refix takes OWL boxes of any class and score; merge's undo-line handling. Phone view of the page (ops script, ~/NereusData/.../phone_view.py, not in git).
