@@ -15,7 +15,9 @@
 <form method="post" action="{{ base }}/p/{{ info.name }}/studio/new" id="f">
 <div class="lbl" style="padding: 10px 16px 0">Type</div>
 <div class="tiles">{% for key, c in choices.items() %}<label class="tile ty" data-secs="{{ pre[key].secs | round | int }}"><input type="checkbox" name="types" value="{{ key }}" checked><div class="tt">{{ c[1] }}</div><div class="d">{{ "boxes" if key == "boxes" else "masks" }}</div></label>{% endfor %}</div>
-<label style="display: block; padding: 12px 16px 0"><span class="lbl">Dataset</span><select name="version" id="set">{% for s in sets %}<option value="{{ s.value }}">{{ s.label }}</option>{% endfor %}</select></label>
+<div class="lbl" style="padding: 14px 16px 2px">Datasets</div>
+{% for s in sets %}<label class="row ds"><span class="g" style="display: flex; align-items: center; gap: 10px"><input type="checkbox" name="sets" value="{{ s.value }}"{% if loop.first %} checked{% endif %}><span class="m" style="font-weight: 600">{{ s.id }}</span>{{ s.name }}</span><span class="m mut" style="font-size: 13px">{{ "{:,}".format(s.stills) }}</span></label>{% endfor %}
+<p class="est" id="both" style="padding: 4px 16px 0" hidden>combined · a still in more than one is used once</p>
 <input type="hidden" name="classes_shown" value="1"><input type="hidden" name="advanced" value="0">
 <div class="lbl" style="padding: 14px 16px 2px">Classes</div>
 {% for s in sets %}<fieldset class="cp" data-version="{{ s.value }}" style="border: 0; margin: 0; padding: 0"{% if not loop.first %} hidden disabled{% endif %}>
@@ -28,13 +30,17 @@
 {% endblock %}
 {% block js %}{% if sets %}<script>
 (function () {
-  var f = document.getElementById("f"), pick = document.getElementById("set"), starts = {{ starts | tojson }};
+  var f = document.getElementById("f"), starts = {{ starts | tojson }};
+  var pick = { get value() { var t = f.querySelector('input[name="sets"]:checked'); return t ? t.value : ""; } };
   function sync() {
+    // D203: the classes of the newest dataset ticked (combined ones must have the same classes)
     f.querySelectorAll(".cp").forEach(function (fs) { var on = fs.dataset.version === pick.value; fs.hidden = !on; fs.disabled = !on; });
+    var n = f.querySelectorAll('input[name="sets"]:checked').length;
+    document.getElementById("both").hidden = n < 2;
     var s = 0, known = true, picked = f.querySelectorAll('input[name="types"]:checked'), from = [];
     picked.forEach(function (i) { var v = +i.closest(".ty").dataset.secs; if (!v) known = false; s += v;
-      var w = (starts[pick.value] || {})[i.value] || "scratch"; from.push(w === "scratch" ? "from scratch" : "from " + w); });
-    document.getElementById("go").disabled = !picked.length;
+      var w = (starts[pick.value] || {})[i.value]; if (w) from.push(w === "scratch" ? "from scratch" : "from " + w); });
+    document.getElementById("go").disabled = !picked.length || !n;
     document.getElementById("go").textContent = picked.length === 1 ? "Train 1 model" : "Train " + picked.length + " models";
     document.getElementById("est").textContent = !s || !known || pick.value.indexOf("outside:") === 0 ? "on this computer" :
       (s < 5400 ? "~" + Math.max(1, Math.ceil(s / 60)) + " min" : "~" + (s / 3600).toFixed(1) + " h");

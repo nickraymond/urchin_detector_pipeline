@@ -17,7 +17,7 @@
 </div>
 {% if cam %}
 <div class="q"><span class="c">Crop</span><span class="mono" style="font-size: 12px; color: #6b6b70" id="n"></span></div>
-<div class="pic"><svg id="draw" data-min="{{ w // 10 }}" data-view="{{ view | join(',') }}" data-square="{{ view | join(',') }}" data-box="{{ box | join(',') }}"><image href="/m/{{ tok }}/area.jpg?file={{ file | urlencode }}" x="0" y="0" width="{{ w }}" height="{{ h }}"></image><rect id="r" fill="none" stroke="#c026d3" stroke-width="2" vector-effect="non-scaling-stroke"></rect><g id="h" fill="#c026d3"><rect></rect><rect></rect><rect></rect><rect></rect></g></svg>
+<div class="pic"><svg id="draw" data-min="{{ w // 10 }}" data-view="{{ view | join(',') }}" data-square="{{ view | join(',') }}" data-box="{{ box | join(',') }}"><image href="/m/{{ tok }}/area.jpg?file={{ file | urlencode }}" x="0" y="0" width="{{ w }}" height="{{ h }}"></image><path id="shade" data-w="{{ w }}" data-h="{{ h }}" fill="#80808a" fill-opacity="0.45" fill-rule="evenodd" pointer-events="none"></path><rect id="r" fill="none" stroke="#c026d3" stroke-width="2" vector-effect="non-scaling-stroke"></rect><g id="h" fill="#c026d3"><rect></rect><rect></rect><rect></rect><rect></rect></g></svg>
 <div class="zoom"><button type="button" id="out" aria-label="Zoom out">−</button><button type="button" id="in" aria-label="Zoom in">+</button></div></div>
 <div class="act">
 <form method="post" action="/m/{{ tok }}/area">

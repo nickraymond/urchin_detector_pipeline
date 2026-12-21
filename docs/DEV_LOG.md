@@ -17,6 +17,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-21 — Mobile — Nick's phone test: crop before Label, combined datasets in Train (D203)
+**Branch:** claude/project-thread-nl9ced
+**Done:** phone Crop step (one still or all, greyed outside, ‹ ›, ✓ Saved); Review shows the crop with a Full picture box; Train on the phone lists every dataset and combines several (repeated stills once).
+**Broke/surprised us:** Train listed only the open project's datasets while Dataset listed the whole data folder's, so Nick saw s-001..s-003 and an empty Train.
+**Next:** QC; live update; Nick tries a combined run.
+
 ## 2026-12-21 — Mobile — the whole app on the phone (D201)
 **Branch:** claude/project-thread-nl9ced
 **Done:** phone pages for Projects, Jobs, Annotate's 5 steps (photo upload from the phone), Train new, Models and the Deploy walkthrough, served by the phone server under `/a/<token>/`; class buttons on the phone review and a "change to" row on look-alike cards. Laptop pages unchanged (tests check the rail is still there and no phone tabs leak in).

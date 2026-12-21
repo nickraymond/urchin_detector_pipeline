@@ -8,15 +8,17 @@
 .view img{width:100%;max-height:80vh;object-fit:contain;background:#35514f}
 {% endblock %}
 {% block step %}
+{% set cropped = crop_line and crop_line != "whole" and crop_line != "–" %}{# D203: the stills as OWL and SAM see them #}
 {% set kept = groups | sum(attribute="kept") %}{% set out = groups | sum(attribute="left_out") %}
 <div style="display: flex; justify-content: space-between; align-items: center; padding: 12px 16px 8px">
 <div class="seg" role="group" aria-label="Source"><button type="button" class="sm on" data-f="all">All</button><button type="button" class="sm" data-f="cloud">Nereus</button><button type="button" class="sm" data-f="local">Local</button></div>
-<div style="display: flex; gap: 12px"><div class="big"><div class="lbl">Kept</div><div class="n" id="kept">{{ kept }}</div></div><div class="big"><div class="lbl">Left out</div><div class="n" id="out">{{ out }}</div></div></div>
+<div style="display: flex; gap: 12px"><div class="big"><div class="lbl">Kept</div><div class="n" id="kept">{{ kept }}</div></div><div class="big"><div class="lbl">Left out</div><div class="n" id="out">{{ out }}</div></div></div>{% if cropped %}
+</div><div style="display: flex; justify-content: flex-end; padding: 0 16px 8px"><label class="sub" style="padding: 0; display: flex; align-items: center; gap: 6px"><input type="checkbox" id="full">Full picture</label>{% endif %}
 </div>
 {% for g in groups %}
 <details class="fold" data-k="{{ g.k }}"{% if loop.first %} open{% endif %}>
 <summary class="row"><span class="tw" style="width: 14px"></span><span class="g" style="font-weight: 600">{{ g.cells.who if g.k == "cloud" else g.cells.name }}</span><span class="m" style="font-size: 13px">{{ g.kept }} kept</span><span class="m mut r" style="font-size: 13px; width: 54px">{{ g.left_out }} out</span></summary>
-<div class="grid3">{% for s in g.stills %}<div class="tl{{ ' out' if s.out }}" data-file="{{ s.file }}"><a class="pic" href="{{ base }}/p/{{ info.name }}/frames/{{ s.file }}" data-cap="{{ s.caption }}"><img src="{{ base }}/p/{{ info.name }}/framethumbs/{{ s.file }}" alt="" loading="lazy"></a><button type="button" aria-label="{{ 'Keep' if s.out else 'Leave out' }}">{{ '↺' if s.out else '×' }}</button></div>{% endfor %}</div>
+<div class="grid3">{% for s in g.stills %}<div class="tl{{ ' out' if s.out }}" data-file="{{ s.file }}">{% if cropped %}<a class="pic" href="{{ base }}/p/{{ info.name }}/annotate/crop/pic/{{ s.file }}?s=1600" data-cap="{{ s.caption }}"><img src="{{ base }}/p/{{ info.name }}/annotate/crop/pic/{{ s.file }}?s=240" alt="" loading="lazy"></a>{% else %}<a class="pic" href="{{ base }}/p/{{ info.name }}/frames/{{ s.file }}" data-cap="{{ s.caption }}"><img src="{{ base }}/p/{{ info.name }}/framethumbs/{{ s.file }}" alt="" loading="lazy"></a>{% endif %}<button type="button" aria-label="{{ 'Keep' if s.out else 'Leave out' }}">{{ '↺' if s.out else '×' }}</button></div>{% endfor %}</div>
 </details>
 {% endfor %}
 {% endblock %}
@@ -43,6 +45,15 @@
       document.querySelectorAll("[data-f]").forEach(function (o) { o.classList.toggle("on", o === b); });
       document.querySelectorAll("details.fold").forEach(function (d) {
         d.hidden = b.dataset.f !== "all" && d.dataset.k !== b.dataset.f;
+      });
+    });
+  });
+  var full = document.getElementById("full");      // D203: the whole picture, the part the crop leaves out greyed
+  if (full) full.addEventListener("change", function () {
+    document.querySelectorAll(".tl a.pic").forEach(function (a) {
+      [a, a.querySelector("img")].forEach(function (el) {
+        var k = el.tagName === "A" ? "href" : "src", u = el[k].replace(/&full=1/, "");
+        el[k] = full.checked ? u + "&full=1" : u;
       });
     });
   });

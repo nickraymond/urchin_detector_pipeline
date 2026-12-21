@@ -3,17 +3,18 @@
 {% block page %}Annotate{% endblock %}
 {% block tab %}annotate{% endblock %}
 {% block css %}
-.strip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:12px 16px 0}
+.strip{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3px;padding:12px 12px 0}
 .strip a{border-top:3px solid #dcdce1;padding:6px 4px 5px;text-decoration:none;min-width:0}
 .strip a.done{border-top-color:#0b949e}.strip a.on{border-top-color:#c026d3;background:#fae5fc}
-.strip .t{display:block;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.strip .t{display:block;font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .strip .n{display:block;font:10px "JetBrains Mono",ui-monospace,monospace;color:#6b6b70;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 {% block css2 %}{% endblock %}
 {% endblock %}
 {% block body %}
 <nav class="strip" aria-label="Annotate steps">{% for s in steps %}
-<a href="{{ base }}{{ s.href }}" class="{% if s.on %}on{% elif s.done %}done{% endif %}"{% if s.on %} aria-current="step"{% endif %}><span class="t">{% if s.done %}✓{% endif %}{{ {"Add media": "Add", "Clean up": "Clean"}.get(s.title, s.title) }}</span><span class="n">{{ s.line }}</span></a>{% endfor %}
+<a href="{{ base }}{{ s.href }}" class="{% if s.on %}on{% elif s.done %}done{% endif %}"{% if s.on %} aria-current="step"{% endif %}><span class="t">{% if s.done %}✓{% endif %}{{ {"Add media": "Add", "Clean up": "Clean"}.get(s.title, s.title) }}</span><span class="n">{{ s.line }}</span></a>{% if s.key == "review" %}{# D203: Crop, the phone's own step between Review and Label #}
+<a href="{{ base }}/p/{{ info.name }}/annotate/crop" class="{% if crop_on %}on{% elif crop_line and crop_line != 'whole' and crop_line != '–' %}done{% endif %}"{% if crop_on %} aria-current="step"{% endif %}><span class="t">{% if not crop_on and crop_line and crop_line != 'whole' and crop_line != '–' %}✓{% endif %}Crop</span><span class="n">{{ crop_line }}</span></a>{% endif %}{% endfor %}
 </nav>
 {% block step %}{% endblock %}
-{% if next %}{% set href = next.href[:-6] ~ "/studio/new" if next.href.endswith("/train") else next.href %}<div class="next"><a class="btn" href="{{ base }}{{ href }}">{{ next.title }} →</a></div>{% endif %}{# the laptop's Train page is the studio's Train new on the phone (QE, PR 338) #}
+{% if next %}{% set href = next.href[:-6] ~ "/studio/new" if next.href.endswith("/train") else next.href %}{% set next = {"title": "Crop", "href": "/p/" ~ info.name ~ "/annotate/crop"} if next.href.endswith("/annotate/label") and not crop_on else next %}{% set href = next.href if next.title == "Crop" else href %}<div class="next"><a class="btn" href="{{ base }}{{ href }}">{{ next.title }} →</a></div>{% endif %}{# the laptop's Train page is the studio's Train new on the phone (QE, PR 338) #}
 {% endblock %}

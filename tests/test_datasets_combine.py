@@ -1,0 +1,93 @@
+"""Several datasets as one training set (D203): a still in more than one is taken once, from the newest; Train on the
+phone lists every dataset of the data folder and trains on one or on several combined."""
+
+import json
+
+import pytest
+
+from app.datasets import combine, loaders, versions
+from app.web import mobile
+from tests.dataset_fixtures import dive, fake_export
+from tests.test_preview import make_project
+
+
+def two_projects(tmp_path):
+    client, a = make_project(tmp_path, 1)
+    client.post("/projects", data={"name": "q"})
+    b = a.parent / "q"
+    shared = dive("reef", 1, 4)
+    fake_export(a, shared + dive("cove", 2, 3))
+    versions.freeze(a, "first", dataset_id="s-001")
+    fake_export(b, shared + dive("bay", 3, 2))             # the same 4 stills (same pictures), and 2 more
+    versions.freeze(b, "second", dataset_id="s-002")
+    return client, a, b
+
+
+def test_a_still_in_two_datasets_is_taken_once_from_the_newest(tmp_path):
+    _, a, b = two_projects(tmp_path)
+    r = combine.combine(b, [(a, 1), (b, 1)], "s-003")
+    m = r["manifest"]
+    assert r["new"] and r["number"] == 2 and r["repeats"] == 4
+    assert len(m["frames"]) == 4 + 3 + 2 and len({f["image"] for f in m["frames"]}) == 9
+    assert m["dataset_id"] == "s-003" and m["name"] == "s-001 + s-002"
+    assert [c["dataset_id"] for c in m["combined_from"]] == ["s-001", "s-002"]
+    newest = json.loads((versions.root(b) / "v1" / "manifest.json").read_text())
+    shared = {f["image"]: f["split"] for f in newest["frames"]}
+    assert all(f["split"] == shared[f["image"]] for f in m["frames"] if f["image"] in shared)   # the newest's split
+    for split in ("train", "valid", "test"):                  # the trainer reads it like any version
+        loaders.detector_samples(b, 2, split, [1])
+        loaders.segmenter_samples(b, 2, split, [1])
+    got = loaders.detector_samples(b, 2, "train", [1])["samples"]
+    assert got and all(__import__("pathlib").Path(s["image"]).is_file() for s in got)
+    assert all((versions.root(b) / "v2" / "seg_masks" / f["seg_mask"]).is_file() for f in m["frames"])
+    again = combine.combine(b, [(a, 1), (b, 1)], "s-004")      # the same content: reused, nothing written
+    assert not again["new"] and again["number"] == 2 and len(versions.list_versions(b)) == 2
+
+
+def test_two_pictures_with_one_name_are_both_kept(tmp_path):
+    _, a, b = two_projects(tmp_path)
+    fake_export(a, dive("reef", 1, 1, urchins=3))           # same file name as one of b's, another picture
+    img = next((a / "export" / "images").iterdir())
+    img.write_bytes(img.read_bytes()[:-8] + b"\x00" * 8)
+    versions.freeze(a, "third", dataset_id="s-003")
+    m = combine.plan(b, [(a, 2), (b, 1)])["manifest"]
+    names = [f["file"] for f in m["frames"]]
+    assert len(names) == len(set(names)) == 7 and any(n.startswith("s-003-") for n in names)
+
+
+def test_other_classes_or_one_dataset_are_refused(tmp_path):
+    _, a, b = two_projects(tmp_path)
+    with pytest.raises(versions.FreezeError, match="two or more"):
+        combine.plan(b, [(b, 1)])
+    p = versions.root(a) / "v1" / "manifest.json"
+    m = json.loads(p.read_text())
+    m["classes"] = m["classes"][:2]
+    p.write_text(json.dumps(m))
+    with pytest.raises(versions.FreezeError, match="other classes"):
+        combine.plan(b, [(a, 1), (b, 1)])
+    assert len(versions.list_versions(b)) == 1
+
+
+def test_train_on_the_phone_lists_every_dataset_and_combines(tmp_path, monkeypatch):
+    from app.annotate import phone_server
+    from app.web import studio_pages
+    from fastapi.testclient import TestClient
+    client, a, b = two_projects(tmp_path)
+    m = TestClient(phone_server.make_app(a.parents[1], lambda: None, lambda: client.app))
+    tok = mobile.app_token(a.parents[1])
+    html = m.get(f"/a/{tok}/p/p/studio/new").text
+    assert 'value="q:1" checked' in html and 'value="p:1"' in html and "No dataset yet" not in html
+    assert "No dataset yet" not in client.get("/p/q/studio/new").text          # the laptop: q's own, as before
+    seen = []
+    monkeypatch.setattr(studio_pages.studio_train, "plans",
+                        lambda folder, number, *a, **k: seen.append((folder.name, number)) or [])
+    r = m.post(f"/a/{tok}/p/p/studio/new", data={"types": "boxes", "sets": ["p:1", "q:1"], "classes_shown": "1",
+                                                  "classes": "1"}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == f"/a/{tok}/p/q/studio/models", r.headers["location"]
+    assert seen == [("q", 2)] and versions.list_versions(b)[-1]["dataset_id"] == "s-003"
+    r = m.post(f"/a/{tok}/p/p/studio/new", data={"types": "boxes", "sets": ["p:1"], "classes_shown": "1",
+                                                  "classes": "1"}, follow_redirects=False)
+    assert seen[-1] == ("p", 1) and r.headers["location"] == f"/a/{tok}/p/p/studio/models"
+    r = m.post(f"/a/{tok}/p/p/studio/new", data={"types": "boxes", "classes_shown": "1", "classes": "1",
+                                                  "sets": ["x:9"]}, follow_redirects=False)
+    assert "Tick+a+dataset" in r.headers["location"]

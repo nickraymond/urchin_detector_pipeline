@@ -1,0 +1,35 @@
+{% extends "m/_annotate.html" %}
+{# Phone app, Crop (D203; Nick, 2026-12-21): between Review and Label. One finger draws or drags a corner, two fingers
+   zoom and pan (the board of phone_area.html); the part left out is greyed. Save for this still or for every kept still;
+   ‹ › go to the stills before and after, and the page says when it is saved. OWL and SAM then look only inside. #}
+{% block css2 %}
+.cap{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px 0}
+.cap a,.cap span.off{display:flex;align-items:center;justify-content:center;width:44px;height:44px;border:1px solid #bdbdc3;text-decoration:none;font-size:20px}
+.cap span.off{opacity:.3}
+.cap .mid{flex:1;min-width:0;text-align:center;font:12px "JetBrains Mono",ui-monospace,monospace;color:#6b6b70;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.board{margin:8px 16px 0;height:min(46vh,100vw);position:relative;background:#35514f}
+.board svg{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.zoom{position:absolute;right:8px;bottom:8px;display:flex;gap:8px}.zoom button{width:44px;height:44px;padding:0;font-size:20px;background:#fff;border:1px solid #bdbdc3}
+.ok{color:#0b949e}
+.scope{display:flex;gap:20px;padding:0 0 2px;font-size:15px}.scope label{display:flex;align-items:center;gap:8px;white-space:nowrap}.scope input{width:20px;height:20px;min-height:0;margin:0;padding:0;accent-color:#c026d3}
+{% endblock %}
+{% block step %}
+{% if error %}<p class="err" style="padding: 8px 16px 0">{{ error }}</p>{% endif %}
+{% if file %}
+<div class="cap">
+{% if prev %}<a href="{{ base }}/p/{{ info.name }}/annotate/crop?f={{ prev | urlencode }}" aria-label="Still before">‹</a>{% else %}<span class="off">‹</span>{% endif %}
+<span class="mid">{{ i + 1 }} / {{ stills }} · {% if saved == "all" %}<span class="ok">✓ Saved on all {{ stills }}</span>{% elif saved == "1" %}<span class="ok">✓ Saved</span>{% elif cropped %}cropped{% else %}whole{% endif %}</span>
+{% if after %}<a href="{{ base }}/p/{{ info.name }}/annotate/crop?f={{ after | urlencode }}" aria-label="Still after">›</a>{% else %}<span class="off">›</span>{% endif %}
+</div>
+<div class="board"><svg id="draw" data-min="{{ w // 10 }}" data-view="{{ view | join(',') }}" data-square="{{ view | join(',') }}" data-box="{{ box | join(',') }}"><image href="{{ base }}/p/{{ info.name }}/frames/{{ file }}" x="0" y="0" width="{{ w }}" height="{{ h }}"></image><path id="shade" data-w="{{ w }}" data-h="{{ h }}" fill="#80808a" fill-opacity="0.45" fill-rule="evenodd" pointer-events="none"></path><rect id="r" fill="none" stroke="#c026d3" stroke-width="2" vector-effect="non-scaling-stroke"></rect><g id="h" fill="#c026d3"><rect></rect><rect></rect><rect></rect><rect></rect></g></svg>
+<div class="zoom"><button type="button" id="out" aria-label="Zoom out">−</button><button type="button" id="in" aria-label="Zoom in">+</button></div></div>
+<form method="post" action="{{ base }}/p/{{ info.name }}/annotate/crop" class="act" style="flex-direction: column; align-items: stretch; gap: 10px">
+<input type="hidden" name="f" value="{{ file }}"><input type="hidden" name="w" value="{{ w }}"><input type="hidden" name="h" value="{{ h }}"><input type="hidden" name="box" id="box" value="">
+<div class="scope"><label><input type="radio" name="scope" value="one" checked>This still</label><label><input type="radio" name="scope" value="all">All {{ stills }} stills</label></div>
+<div style="display: flex; gap: 10px"><button name="what" value="whole" style="flex: 1">Whole picture</button><button name="what" value="save" class="pri" style="flex: 1">Save crop</button></div>
+</form>
+{% else %}<p class="sub" style="padding: 12px 16px">No kept stills yet.</p>{% endif %}
+{% endblock %}
+{% block js %}{% if file %}<script>
+{% include "_phone_draw.js" %}
+</script>{% endif %}{% endblock %}
