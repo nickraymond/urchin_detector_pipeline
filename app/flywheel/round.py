@@ -37,6 +37,10 @@ class RoundError(RuntimeError):
     pass
 
 
+class NoNewStills(RoundError):
+    """The batch's days hold no still that training does not have."""
+
+
 class Round:
     def __init__(self, url: str, data_dir: Path, train: str, name: str, batch: str):
         self.url, self.data = url.rstrip("/"), Path(data_dir)
@@ -126,7 +130,7 @@ class Round:
             dst.close()
         self.say(f"{len(kept) - len(out)} new stills, {len(out)} already in training left out")
         if len(out) == len(kept):
-            raise RoundError("no new stills in these days")
+            raise NoNewStills(f"no new stills in the days of {self.batch}")
 
     def dataset_step(self) -> Path:
         merged = self.tdir / "flywheel" / "merged.json"
@@ -218,6 +222,9 @@ def run(url, data_dir, train, name, batch, org, camera, date_from, date_to, days
         ds = r.dataset_step()
         model = r.train_step(ds, epochs)
         return r.review_step(model, ds, days)
+    except NoNewStills as e:
+        r.say(f"skipped: {e}")
+        raise
     except Exception as e:
         r.say(f"stopped: {type(e).__name__}: {e}")
         raise
