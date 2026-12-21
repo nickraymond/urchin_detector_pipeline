@@ -7,6 +7,9 @@ dataset version (app/datasets/versions.py), so training reads it like any other:
 
 - a still in more than one of them (same picture, by content hash) is taken once, from the newest dataset, with that
   dataset's labels and split (its review is the latest);
+- a group of stills (one site and dive date) keeps one split: the newest dataset's that holds the group (QC PR 340: a
+  dive in valid in one dataset and in train in another would otherwise put the same dive in both); a dataset split by
+  time keeps each still's own split;
 - two different pictures with the same file name are kept apart by the dataset ID in front of the later one's name;
 - every dataset must have the same classes (same IDs and names), else nothing is written;
 - outside data (Urchinbot) is not combined.
@@ -28,7 +31,7 @@ from pathlib import Path
 
 from app.datasets import versions
 from app.datasets.versions import FreezeError, _copy_once, _counts, _sha, content_hash, sha256_file
-from app.export.splits import SPLITS
+from app.export.splits import BY_TIME, SPLITS
 
 
 def _classes(m: dict) -> list[tuple]:
@@ -65,8 +68,14 @@ def plan(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dic
     names: dict[str, str] = {}          # file name -> image it stands for
     frames, files, masks, images, annotations, rows_out, head_all = [], [], [], [], [], [], []
     repeats = 0
+    group_split: dict[str, str] = {}      # a group's split: the newest dataset's that holds it (QC PR 340)
+    for _, _, m, *_ in reversed(loaded):
+        if m.get("grouped_by") != BY_TIME:
+            for f in m["frames"]:
+                group_split.setdefault(f["group"], f["split"])
     for folder, vdir, m, coco, head, rows in reversed(loaded):            # newest first: its stills win
         tag = m.get("dataset_id") or f"v{m['number']}"
+        by_time = m.get("grouped_by") == BY_TIME
         by_name = {i["file_name"]: i for i in coco["images"]}
         anns: dict[int, list[dict]] = {}
         for a in coco["annotations"]:
@@ -85,7 +94,8 @@ def plan(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dic
                 new["seg_mask"] = f"{tag}-{f['seg_mask']}" if any(x["seg_mask"] == f["seg_mask"] for x in frames) \
                     else f["seg_mask"]
             names[new["file"]] = f["image"]
-            new["group"] = f"{tag}/{f['group']}"
+            if not by_time:
+                new["split"] = group_split.get(f["group"], f["split"])
             frames.append(new)
             files.append((versions.root(folder) / "images" / f["image"], f["image"]))
             if f["seg_mask"]:

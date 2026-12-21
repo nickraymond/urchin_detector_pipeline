@@ -91,3 +91,39 @@ def test_train_on_the_phone_lists_every_dataset_and_combines(tmp_path, monkeypat
     r = m.post(f"/a/{tok}/p/p/studio/new", data={"types": "boxes", "classes_shown": "1", "classes": "1",
                                                   "sets": ["x:9"]}, follow_redirects=False)
     assert "Tick+a+dataset" in r.headers["location"]
+
+
+def test_one_dive_keeps_one_split_across_datasets(tmp_path):
+    """QC PR 340: reef 2025-10-01 was valid in s-001 and train in s-002, so the dive landed in both splits. A site and
+    dive date group now takes the split of the newest dataset that holds it."""
+    from tests.dataset_fixtures import frame
+    client, a = make_project(tmp_path, 1)
+    client.post("/projects", data={"name": "q"})
+    b = a.parent / "q"
+    src = "/videos/reef-25-10-01-0900-xx-GOPR.MP4"
+    fake_export(a, [frame(src, i) for i in range(4)] + dive("cove", 2, 3) + dive("kelp", 4, 3))   # 3+ dives: by site
+    versions.freeze(a, "first", dataset_id="s-001")
+    fake_export(b, [frame(src, i) for i in range(4, 8)] + dive("bay", 3, 2) + dive("arch", 5, 3))   # the same dive
+    versions.freeze(b, "second", dataset_id="s-002")
+
+    def force(folder, split):
+        p = versions.root(folder) / "v1" / "manifest.json"
+        m = json.loads(p.read_text())
+        reef = next(f["group"] for f in m["frames"] if f["source"] == src)
+        for f in m["frames"]:
+            if f["group"] == reef:
+                f["split"] = split
+        p.write_text(json.dumps(m))
+        return reef, m["grouped_by"]
+    assert force(a, "valid") == force(b, "train") == ("reef 2025-10-01", "site and dive date")
+    m = combine.combine(b, [(a, 1), (b, 1)], "s-003")["manifest"]
+    reef = [f for f in m["frames"] if f["source"] == src]
+    assert len(reef) == 8 and {f["split"] for f in reef} == {"train"}          # the newest's split, for the whole dive
+    coco = json.loads((versions.root(b) / "v2" / "detector_coco.json").read_text())
+    names = {f["file"] for f in reef}
+    assert {i["split"] for i in coco["images"] if i["file_name"] in names} == {"train"}
+    assert all(f["file"] + "\n" in (versions.root(b) / "v2" / "splits" / "train.txt").read_text() for f in reef)
+    splits_of = {}
+    for g in m["groups"]:
+        splits_of.setdefault(g["group"], set()).add(g["split"])
+    assert all(len(v) == 1 for v in splits_of.values())                       # no group in two splits
