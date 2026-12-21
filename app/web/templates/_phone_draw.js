@@ -20,6 +20,8 @@
       hs[i].setAttribute("width", s); hs[i].setAttribute("height", s);
     });
     out.value = [x0, y0, x1, y1].map(Math.round).join(",");
+    var sh = document.getElementById("shade");      // D203: what the crop leaves out, greyed a little
+    if (sh) sh.setAttribute("d", "M0 0H" + sh.dataset.w + "V" + sh.dataset.h + "H0Z M" + x0 + " " + y0 + "V" + y1 + "H" + x1 + "V" + y0 + "Z");
   }
   function at(p) {
     var q = new DOMPoint(p.x, p.y).matrixTransform(svg.getScreenCTM().inverse());

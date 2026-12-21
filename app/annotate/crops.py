@@ -6,7 +6,12 @@ are given is cut, and their boxes and masks are saved in whole-picture pixels as
 oldest first. It belongs to the camera, not to a project, so the next round's project has it too. A camera gets turned
 or moved to another place (CAM_0003 looked at urchins, then at ships, and was turned on Dec 12), so each crop counts
 for the stills captured at or after its `from`, until the next one's; stills before the first are looked at whole. A
-camera is known for stills Import fetched (nereus_media); any other still is looked at whole."""
+camera is known for stills Import fetched (nereus_media); any other still is looked at whole.
+
+A still can have its own crop too (D203; Nick, 2026-12-21: "a crop option before you label ... one at a time or apply
+the same crop to many images"): <project>/crops.json {"stills": {"<still>": box}}, set on the phone app's Crop step for
+one still or for every kept still at once. A still's own crop wins over its camera's; [0, 0, 1, 1] there means the
+whole picture, even when its camera has a crop."""
 
 from __future__ import annotations
 
@@ -90,12 +95,32 @@ def cameras(folder: Path, files: list[str]) -> dict[str, tuple[str, str, str]]:
     return out
 
 
-def for_files(folder: Path, files: list[str]) -> dict[str, list[float]]:
-    """{still: its camera's crop}; a still looked at whole is not in it."""
-    saved = read(data_dir(folder))
-    if not saved:
+def read_stills(folder: Path) -> dict[str, list[float]]:
+    """{still: its own crop} of a project (D203). A damaged file raises, as read does."""
+    p = Path(folder) / FILE
+    if not p.is_file():
         return {}
-    out = {f: at_time(saved.get(cam, []), at) for f, (cam, _, at) in cameras(folder, files).items()}
+    try:
+        return {str(k): checked(v) for k, v in json.loads(p.read_text()).get("stills", {}).items()}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        raise ValueError(f"{p} cannot be read ({e}). Move it aside and set the crop again.") from e
+
+
+def save_stills(folder: Path, files: list[str], box: list[float] | None) -> None:
+    """Give these stills their own crop (None = the whole picture, whatever their camera's crop is)."""
+    box = checked(box) if box is not None else list(WHOLE)
+    with _lock:
+        d = read_stills(folder)
+        d.update({f: box for f in files})
+        write_json_atomic(Path(folder) / FILE, {"stills": d})
+
+
+def for_files(folder: Path, files: list[str]) -> dict[str, list[float]]:
+    """{still: its crop}: its own (D203), else its camera's; a still looked at whole is not in it."""
+    own = read_stills(folder)
+    saved = read(data_dir(folder))
+    out = {f: at_time(saved.get(cam, []), at) for f, (cam, _, at) in cameras(folder, files).items()} if saved else {}
+    out.update({f: (None if own[f] == WHOLE else own[f]) for f in files if f in own})
     return {f: box for f, box in out.items() if box}
 
 
@@ -197,3 +222,40 @@ def example(folder: Path, conn: sqlite3.Connection, files: list[str]) -> tuple[s
     if not most:
         return best, list(WHOLE)
     return best, checked([x0 - MARGIN, y0 - MARGIN, x1 + MARGIN, y1 + MARGIN])
+
+
+def picture(folder: Path, path: Path, box: list[float] | None, full: bool, size: int) -> bytes:
+    """A JPEG of a still for the phone (D203): the part inside its crop, or (`full`) the whole picture with the part
+    outside the crop greyed a little and the crop outlined. `size` px on the longer side. Kept in
+    <project>/cache/crop_pictures/, by still, crop, view and size."""
+    import hashlib
+    import io
+
+    from PIL import Image, ImageDraw
+
+    from app import images
+    key = hashlib.sha256(json.dumps([path.name, path.stat().st_mtime_ns, box, full, size]).encode()).hexdigest()[:20]
+    cache = Path(folder) / "cache" / "crop_pictures" / f"{key}.jpg"
+    if cache.is_file():
+        return cache.read_bytes()
+    im = images.open_upright(path).convert("RGB")
+    w, h = im.size
+    px = pixels(box or WHOLE, w, h)
+    if not full and box:
+        im = im.crop(px)
+    im.thumbnail((size, size))
+    if full and box:
+        s = im.size[0] / w
+        x0, y0, x1, y1 = (round(v * s) for v in px)
+        grey = Image.new("RGB", im.size, (128, 128, 134))
+        keep = Image.new("L", im.size, 110)                    # outside: 43 % grey over the picture
+        ImageDraw.Draw(keep).rectangle([x0, y0, x1 - 1, y1 - 1], fill=0)
+        im = Image.composite(grey, im, keep)
+        ImageDraw.Draw(im).rectangle([x0, y0, x1 - 1, y1 - 1], outline=(192, 38, 211), width=max(1, size // 300))
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=85)
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    tmp = cache.with_name(f".{cache.name}.tmp")
+    tmp.write_bytes(buf.getvalue())
+    tmp.replace(cache)
+    return buf.getvalue()

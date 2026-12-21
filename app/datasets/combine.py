@@ -1,0 +1,183 @@
+"""Several datasets as one training set (D203; Nick, 2026-12-21: "I just want to try to train a model with the existing
+data sets combined").
+
+Train on the phone lets a person tick more than one dataset (s-001, s-002, ...), from any project of the data folder.
+They are frozen into one new version of the project that holds the newest of them, in the same layout as a Create
+dataset version (app/datasets/versions.py), so training reads it like any other:
+
+- a still in more than one of them (same picture, by content hash) is taken once, from the newest dataset, with that
+  dataset's labels and split (its review is the latest);
+- a group of stills (one site and dive date) keeps one split: the newest dataset's that holds the group (QC PR 340: a
+  dive in valid in one dataset and in train in another would otherwise put the same dive in both); a dataset split by
+  time keeps each still's own split;
+- two different pictures with the same file name are kept apart by the dataset ID in front of the later one's name;
+- every dataset must have the same classes (same IDs and names), else nothing is written;
+- outside data (Urchinbot) is not combined.
+
+The new version gets the next dataset ID and the name "s-001 + s-002 + ...", so it shows in the Datasets table. The
+same datasets combined again give the same content: that version is reused, nothing is written. Nothing here changes
+or removes the datasets it reads.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import os
+import shutil
+from datetime import datetime
+from pathlib import Path
+
+from app.datasets import versions
+from app.datasets.versions import FreezeError, _copy_once, _counts, _sha, content_hash, sha256_file
+from app.export.splits import BY_TIME, SPLITS
+
+
+def _classes(m: dict) -> list[tuple]:
+    return sorted((c["id"], c["name"], c.get("kind")) for c in m["classes"])
+
+
+def plan(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dict:
+    """Work out the combined version of `picks` [(project folder, version number)], oldest dataset first, without
+    writing anything. Returns {"manifest", "coco" (bytes), "metrics" (bytes), "files": [(src image, image name)],
+    "masks": [(src mask, name)], "classes_json": src path, "same_as": N | None, "repeats": n}."""
+    if len(picks) < 2:
+        raise FreezeError("Tick two or more datasets to combine.")
+    loaded = []
+    for folder, number in picks:
+        vdir = versions.root(folder) / f"v{int(number)}"
+        try:
+            m = json.loads((vdir / "manifest.json").read_text())
+            coco = json.loads((vdir / "detector_coco.json").read_text())
+            with (vdir / "frame_metrics.csv").open(newline="") as fh:
+                reader = csv.DictReader(fh)
+                head, rows = list(reader.fieldnames or []), list(reader)
+        except (OSError, ValueError) as e:
+            raise FreezeError(f"Dataset {Path(folder).name} v{number} cannot be read ({e}).") from None
+        if m.get("outside"):
+            raise FreezeError(f"{m.get('dataset_id') or m['name']} holds outside data, which is not combined.")
+        loaded.append((Path(folder), vdir, m, coco, head, rows))
+    want = _classes(loaded[-1][2])
+    for _, _, m, *_ in loaded:
+        if _classes(m) != want:
+            raise FreezeError(f"{m.get('dataset_id') or m['name']} has other classes than "
+                              f"{loaded[-1][2].get('dataset_id') or loaded[-1][2]['name']}: only datasets of the same "
+                              "class set are combined.")
+    seen_image: set[str] = set()
+    names: dict[str, str] = {}          # file name -> image it stands for
+    frames, files, masks, images, annotations, rows_out, head_all = [], [], [], [], [], [], []
+    repeats = 0
+    group_split: dict[str, str] = {}      # a group's split: the newest dataset's that holds it (QC PR 340)
+    for _, _, m, *_ in reversed(loaded):
+        if m.get("grouped_by") != BY_TIME:
+            for f in m["frames"]:
+                group_split.setdefault(f["group"], f["split"])
+    for folder, vdir, m, coco, head, rows in reversed(loaded):            # newest first: its stills win
+        tag = m.get("dataset_id") or f"v{m['number']}"
+        by_time = m.get("grouped_by") == BY_TIME
+        by_name = {i["file_name"]: i for i in coco["images"]}
+        anns: dict[int, list[dict]] = {}
+        for a in coco["annotations"]:
+            anns.setdefault(a["image_id"], []).append(a)
+        row_of = {r["frame"]: r for r in rows}
+        head_all += [h for h in head if h not in head_all]
+        for f in m["frames"]:
+            if f["image"] in seen_image:
+                repeats += 1
+                continue
+            seen_image.add(f["image"])
+            new = dict(f)
+            if f["file"] in names:                   # another picture with this name: keep both
+                new["file"] = f"{tag}-{f['file']}"
+            if new["seg_mask"]:
+                new["seg_mask"] = f"{tag}-{f['seg_mask']}" if any(x["seg_mask"] == f["seg_mask"] for x in frames) \
+                    else f["seg_mask"]
+            names[new["file"]] = f["image"]
+            if not by_time:
+                new["split"] = group_split.get(f["group"], f["split"])
+            frames.append(new)
+            files.append((versions.root(folder) / "images" / f["image"], f["image"]))
+            if f["seg_mask"]:
+                masks.append((vdir / "seg_masks" / f["seg_mask"], new["seg_mask"]))
+            img = by_name.get(f["file"])
+            if img is not None:
+                iid = len(images) + 1
+                images.append({**img, "id": iid, "file_name": new["file"], "split": new["split"]})
+                for a in anns.get(img["id"], []):
+                    annotations.append({**a, "id": len(annotations) + 1, "image_id": iid})
+            r = row_of.get(f["file"])
+            if r is not None:
+                rows_out.append({**r, "frame": new["file"], "seg_mask": new["seg_mask"], "split": new["split"]})
+    newest = loaded[-1]
+    coco = {k: v for k, v in newest[3].items() if k not in ("images", "annotations")}
+    coco["images"], coco["annotations"] = images, annotations
+    coco_bytes = json.dumps(coco, separators=(",", ":")).encode()
+    buf = io.StringIO(newline="")
+    w = csv.DictWriter(buf, fieldnames=head_all, restval="")
+    w.writeheader()
+    w.writerows(rows_out)
+    metrics_bytes = buf.getvalue().encode()
+    groups: dict[tuple[str, str], list[str]] = {}
+    for f in frames:
+        groups.setdefault((f["group"], f["split"]), []).append(f["file"])
+    by_frame = {f["file"]: f["split"] for f in frames}
+    classes = newest[2]["classes"]
+    classes_json = newest[1] / "seg_masks" / "classes.json"
+    have = versions.list_versions(dest)
+    prev = have[-1] if have else None
+    tags = [m.get("dataset_id") or f"{folder.name} v{m['number']}" for folder, _, m, *_ in loaded]
+    manifest = {
+        "number": (prev["number"] + 1) if prev else 1, "name": " + ".join(tags)[:versions.NAME_MAX],
+        "created": datetime.now().isoformat(timespec="seconds"), "previous": prev["number"] if prev else None,
+        "export": {}, "videos": sorted({v for _, _, m, *_ in loaded for v in m.get("videos") or []}),
+        "grouped_by": newest[2].get("grouped_by"), "split_warning": None, "classes": classes,
+        "files": {"detector_coco.json": _sha(coco_bytes), "frame_metrics.csv": _sha(metrics_bytes),
+                  "seg_masks/classes.json": sha256_file(classes_json),
+                  **{f"seg_masks/{name}": sha256_file(src) for src, name in masks}},
+        "frames": frames,
+        "groups": [{"group": g, "split": s, "frames": fs, "carried": "combined"} for (g, s), fs in groups.items()],
+        "outside": [], "counts": _counts(coco, by_frame, {c["id"]: c["name"] for c in classes}),
+        "combined_from": [{"project": folder.name, "number": m["number"], "dataset_id": m.get("dataset_id", "")}
+                          for folder, _, m, *_ in loaded]}
+    if dataset_id:
+        manifest["dataset_id"] = dataset_id
+    manifest["hash"] = content_hash(manifest)
+    same = next((v["number"] for v in reversed(have) if v.get("hash") == manifest["hash"]), None)
+    return {"manifest": manifest, "coco": coco_bytes, "metrics": metrics_bytes, "files": files, "masks": masks,
+            "classes_json": classes_json, "same_as": same, "repeats": repeats}
+
+
+def combine(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dict:
+    """Freeze the combined version into `dest` (a project folder). Returns {"number", "new", "manifest", "repeats"}."""
+    dest = Path(dest)
+    p = plan(dest, picks, dataset_id)
+    m = p["manifest"]
+    if p["same_as"] is not None:
+        return {"number": p["same_as"], "new": False, "manifest": m, "repeats": p["repeats"]}
+    top = versions.root(dest)
+    (top / "images").mkdir(parents=True, exist_ok=True)
+    for stale in top.glob("v*.new"):
+        shutil.rmtree(stale)
+    new, final = top / f"v{m['number']}.new", top / f"v{m['number']}"
+    if final.exists():
+        raise FreezeError(f"{final} already exists without a manifest: move it aside first.")
+    (new / "seg_masks").mkdir(parents=True)
+    (new / "splits").mkdir()
+    for src, name in p["files"]:
+        if not src.is_file():
+            raise FreezeError(f"{src} is missing: that dataset is damaged.")
+        _copy_once(src, top / "images" / name)
+    for src, name in p["masks"]:
+        shutil.copyfile(src, new / "seg_masks" / name)
+    shutil.copyfile(p["classes_json"], new / "seg_masks" / "classes.json")
+    (new / "detector_coco.json").write_bytes(p["coco"])
+    (new / "frame_metrics.csv").write_bytes(p["metrics"])
+    for s in SPLITS:
+        (new / "splits" / f"{s}.txt").write_text("".join(f"{f['file']}\n" for f in m["frames"] if f["split"] == s))
+    for rel, want in m["files"].items():
+        if sha256_file(new / rel) != want:
+            raise FreezeError(f"{rel} changed while combining: try again.")
+    (new / "manifest.json").write_text(json.dumps(m, indent=1) + "\n")
+    os.replace(new, final)
+    return {"number": m["number"], "new": True, "manifest": m, "repeats": p["repeats"]}

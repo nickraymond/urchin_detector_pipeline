@@ -9,7 +9,9 @@ from urllib.parse import urlencode
 from fastapi import Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
+from app.datasets import combine as ds_combine
 from app.datasets import loaders
+from app.datasets import versions as ds_versions
 from app.evaluate import listing as studio_listing
 from app.fit import table as fit_table
 from app.jobctl import JobError
@@ -24,6 +26,7 @@ from app.studio import station as studio_station
 from app.studio import train as studio_train
 from app.train import job as train_job
 from app.train import models, starting
+from app.web import mobile
 
 BUSY = ("scheduled", "queued", "running", "pausing", "paused", "interrupted")
 
@@ -182,6 +185,8 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             sets = studio_train.sets(folder)
             own = [st for st in sets if not st["outside"]]
             pre = studio_train.preview(folder, own[0]["number"] if own else None)
+            if mobile.is_mobile(request):     # D203: the phone lists every dataset of the data folder, to tick one or more
+                sets = all_sets(cfg)
             return templates.TemplateResponse(request, "studio_new.html", {
                 "cfg": cfg, "info": info, "error": error, "sets": sets,
                 "starts": studio_train.starts(folder, sets, best_scores(cfg, folder)),
@@ -199,10 +204,49 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                             headers={"Cache-Control": "no-store"})
         return with_project(request, name, work)
 
+    def all_sets(cfg) -> list[dict]:
+        """D203 (Nick, 2026-12-21, phone test: Train showed "No dataset yet" while s-001 to s-003 were in other
+        projects): every dataset with an ID in the data folder, newest first, as Train's sets; value "<project>:<n>"."""
+        from app import project as app_project
+        from app.annotate import dataset as annotate_dataset
+        out = []
+        for d in annotate_dataset.made(cfg.data_dir):
+            f = app_project.project_path(cfg.data_dir, d["project"])
+            m = next((v for v in ds_versions.list_versions(f) if v["number"] == d["number"]), None)
+            if m is None:
+                continue
+            classes = studio_train.trainable(f, m)
+            out.append({"value": f"{d['project']}:{d['number']}", "number": d["number"], "id": d["id"],
+                        "label": d["id"], "name": d["name"], "project": d["project"], "stills": d["stills"],
+                        "classes": classes, "outside": False, "default": studio_train.default_classes(m, classes)})
+        return out
+
+    def picked_sets(cfg, values: list[str]) -> tuple[Path, int, int]:
+        """(project folder, version to train on, stills seen twice) for the datasets ticked on the phone: one is
+        used as it is; several are combined into a new version of the project holding the newest (D203)."""
+        from app import project as app_project
+        from app.annotate import dataset as annotate_dataset
+        known = {f"{d['project']}:{d['number']}": d for d in annotate_dataset.made(cfg.data_dir)}
+        ticked = [known[v] for v in dict.fromkeys(values) if v in known]
+        if not ticked:
+            raise ValueError("Tick a dataset to train on.")
+        order = [d for d in reversed(list(known.values())) if d in ticked]      # oldest ID first
+        newest = order[-1]
+        dest = app_project.project_path(cfg.data_dir, newest["project"])
+        if len(order) == 1:
+            return dest, newest["number"], 0
+        try:
+            r = ds_combine.combine(dest, [(app_project.project_path(cfg.data_dir, d["project"]), d["number"])
+                                          for d in order], annotate_dataset.next_id(cfg.data_dir))
+        except ds_versions.FreezeError as e:
+            raise ValueError(str(e)) from None
+        return dest, r["number"], r["repeats"]
+
     @app.post("/p/{name}/studio/new")
     async def studio_new_run(request: Request, name: str, version: str = Form("")):
         form_ = await request.form()
         picked = form_.getlist("types")
+        ticked_sets = form_.getlist("sets")          # D203, the phone: one or more datasets of the data folder
         classes = form_.getlist("classes") if "classes_shown" in form_ else None
         # Nick, 2026-12-08 6:02 PM: with the Advanced fold open, the ticked models are trained instead of the tiles'
         mtypes = form_.getlist("models") if form_.get("advanced") == "1" else None
@@ -215,8 +259,17 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             if job_view(jc.latest("train", str(folder))).get("state") in BUSY:
                 return back("A model is still training. Wait for it, or cancel it on the Models list.")
             try:
-                where, planned = studio_train.plan_set(folder, version, picked, lambda: cfg.outside_data_dir,
-                                                       classes, best_scores(cfg, folder), mtypes)
+                if ticked_sets:
+                    if not [p for p in studio_train.CHOICES if p in picked]:
+                        raise ValueError("Pick object detection, instance segmentation or both.")
+                    where, number, _ = picked_sets(cfg, ticked_sets)
+                    if where != folder and job_view(jc.latest("train", str(where))).get("state") in BUSY:
+                        raise ValueError(f"A model is still training in {where.name}. Wait for it, or cancel it.")
+                    planned = studio_train.plans(where, number, picked, lambda: cfg.outside_data_dir, classes,
+                                                 best_scores(cfg, where))
+                else:
+                    where, planned = studio_train.plan_set(folder, version, picked, lambda: cfg.outside_data_dir,
+                                                           classes, best_scores(cfg, folder), mtypes)
                 if where != folder and job_view(jc.latest("train", str(where))).get("state") in BUSY:
                     raise ValueError("Urchinbot is still training. Wait for it, or cancel it.")
                 for _, recipe in planned:          # refused before any model exists
@@ -227,7 +280,8 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                 mdir = models.create(where, key, recipe)
                 jc.submit("train", {"model_dir": str(mdir), "trainer": recipe["train"]["trainer"],
                                     "tools_dir": str(cfg.tools_dir)}, project=str(where))
-            return RedirectResponse(f"/p/{name}/studio/models", status_code=303)    # the new rows show at the top
+            # the new rows show at the top; on the phone, of the project the models went in (D203)
+            return RedirectResponse(f"/p/{where.name if ticked_sets else name}/studio/models", status_code=303)
         return with_project(request, name, work)
 
     def training(cfg, folder: Path) -> dict:

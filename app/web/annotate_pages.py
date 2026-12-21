@@ -12,10 +12,11 @@ from urllib.parse import urlencode
 
 from fastapi import Form, Request
 from starlette.concurrency import run_in_threadpool
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
-from app import project
-from app.annotate import cleanup, dataset, owl_stills, phone, phone_server, review_view, slice_worker, sources
+from app import images, project
+from app.web import mobile
+from app.annotate import cleanup, crops, dataset, owl_stills, phone, phone_server, review_view, slice_worker, sources
 from app.cloud import settings as cloud_settings
 from app.cloud.client import Client as CloudClient, CloudError
 from app.sam import class_sets, classes
@@ -91,7 +92,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                   "on": k == current, "href": url(info["name"], k)} for i, (k, t) in enumerate(STEPS)]
         sub = {"media": f"{c['stills']} stills", "review": f"{c['stills']} stills · {c['kept']} kept",
                "label": f"{c['kept']} stills · {n_classes} classes"}.get(current, f"{c['kept']} stills")
-        return {"steps": steps, "sub": sub, "counts": c}
+        return {"steps": steps, "sub": sub, "counts": c, "crop_line": crop_line(info, conn)}   # crop: the phone's (D203)
 
     def jobs_of(cfg, info) -> list[dict]:
         return [job_view(j) for j in jobctl(cfg).list() if j.get("project") == str(info["folder"])]
@@ -429,6 +430,93 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             return {"text": f"{done} / {total} · paused", "pct": round(100 * done / total) if total else 0}
         # the same words as the header's job bar: "7 / 80 · ~46 min"
         return {"text": f"{done} / {total} · {when}", "pct": round(100 * done / total) if total else 0}
+
+    # --- Phone app: Crop, between Review and Label (D203) -------------------------------------------------------
+
+    def crop_line(info, conn) -> str:
+        """The strip's line for Crop on the phone: how many kept stills are looked at through a crop."""
+        try:
+            n = len(crops.for_files(info["folder"], label.frames_to_label(conn)))
+        except ValueError:
+            return "–"
+        return f"{n:,} cropped" if n else "whole"
+
+    def still_path(info, conn, file: str):
+        row = conn.execute("SELECT status FROM frames WHERE file = ?", (file,)).fetchone()
+        ok = extract.FRAME_NAME.match(file) and row and row[0] in review.SHOWN_ALL
+        path = extract.home(info["folder"], row[0]) / file if ok else None
+        return path if path is not None and path.is_file() else None
+
+    @app.get("/p/{name}/annotate/crop", response_class=HTMLResponse)
+    def annotate_crop(request: Request, name: str, f: str = "", saved: str = "", error: str = ""):
+        """Nick, 2026-12-21 (phone test): crop before Label, one still or the same crop on many; the part left out
+        greyed; back and next on the page. The phone app's step only: the laptop keeps its five steps."""
+        if not mobile.is_mobile(request):
+            return RedirectResponse(url(name, "label"), status_code=303)
+
+        def work(cfg, info, conn):
+            stills = label.frames_to_label(conn, info["folder"])
+            page = strip(info, conn, "review")
+            for st in page["steps"]:
+                st["on"] = False
+            ctx = {"cfg": cfg, "info": info, **page, "crop_on": True,
+                   "error": error, "saved": saved, "stills": len(stills), "file": "",
+                   "next": {"title": "Label", "href": url(name, "label")}}
+            if stills:
+                file = f if f in stills else stills[0]
+                i = stills.index(file)
+                path = still_path(info, conn, file)
+                if path is None:
+                    return PlainTextResponse(f"The file of still {file} is missing.", status_code=404)
+                try:
+                    box = crops.for_files(info["folder"], [file]).get(file) or crops.WHOLE
+                except ValueError as e:
+                    return PlainTextResponse(str(e), status_code=503)
+                w, h = images.upright_size(path)
+                side = max(w, h)
+                x, y = (w - side) // 2, (h - side) // 2
+                ctx.update(file=file, i=i, w=w, h=h, box=crops.pixels(box, w, h), view=(x, y, x + side, y + side),
+                           cropped=box != crops.WHOLE, prev=stills[i - 1] if i else "",
+                           after=stills[i + 1] if i + 1 < len(stills) else "")
+            return templates.TemplateResponse(request, "annotate_crop.html", ctx,
+                                              headers={"Cache-Control": "no-store"})
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/annotate/crop")
+    def annotate_crop_save(request: Request, name: str, f: str = Form(...), what: str = Form(...),
+                           scope: str = Form("one"), box: str = Form(""), w: int = Form(0), h: int = Form(0)):
+        """what = save (`box` in pixels of the w x h picture) or whole; scope = one (this still) or all (every kept
+        still). Back on the same still, marked saved."""
+        def work(cfg, info, conn):
+            stills = label.frames_to_label(conn, info["folder"])
+            if f not in stills or what not in ("save", "whole") or scope not in ("one", "all"):
+                return RedirectResponse(url(name, "crop"), status_code=303)
+            try:
+                x = [float(v) for v in box.split(",")] if what == "save" else []
+                frac = crops.checked([x[0] / w, x[1] / h, x[2] / w, x[3] / h]) if what == "save" else None
+            except (ValueError, IndexError, ZeroDivisionError):
+                return RedirectResponse(url(name, "crop", f=f, error="Draw a larger box."), status_code=303)
+            try:
+                crops.save_stills(info["folder"], stills if scope == "all" else [f], frac)
+            except ValueError as e:
+                return RedirectResponse(url(name, "crop", f=f, error=str(e)), status_code=303)
+            return RedirectResponse(url(name, "crop", f=f, saved="all" if scope == "all" else "1"), status_code=303)
+        return with_project(request, name, work)
+
+    @app.get("/p/{name}/annotate/crop/pic/{file}")
+    def annotate_crop_picture(request: Request, name: str, file: str, full: int = 0, s: int = 360):
+        """A kept still as the phone shows it (D203): inside its crop, or whole with the rest greyed (full=1)."""
+        def work(cfg, info, conn):
+            path = still_path(info, conn, file)
+            if path is None:
+                return PlainTextResponse("not found", status_code=404)
+            try:
+                box = crops.for_files(info["folder"], [file]).get(file)
+            except ValueError:
+                box = None
+            data = crops.picture(info["folder"], path, box, bool(full), min(1600, max(96, s)))
+            return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+        return with_project(request, name, work)
 
     @app.get("/p/{name}/annotate/label/status")
     def annotate_label_status(request: Request, name: str):

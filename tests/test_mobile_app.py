@@ -66,7 +66,7 @@ def test_every_annotate_step_on_the_phone(cu):
     assert "This phone" in words and "Add photos or videos" in words and "Slice all" in words
     assert "transect/" in words
     words = text_of(m.get(f"{a}/review").text)
-    assert "Kept 2 Left out 0" in words and "Label →" in words
+    assert "Kept 2 Left out 0" in words and "Crop →" in words      # D203: Crop comes between Review and Label
     html = m.get(f"{a}/label").text
     assert "Label image" in html and "Segment with SAM" in html and f'href="/a/{tok}/p/p/annotate/label?i=1"' in html
     html = m.get(f"{a}/cleanup").text
@@ -188,3 +188,39 @@ def test_every_train_and_deploy_link_is_on_the_allowlist(setup):
                                 "p/p/studio/deploy?device=n6&types=detector",
                                 f"p/p/studio/deploy?device=n6&types=detector&step=4&pick={mdir.name}"])
     assert not bad, bad
+
+
+def test_crop_before_label_on_the_phone(cu):
+    """D203 (Nick, 2026-12-21): crop one still or all kept stills, greyed outside, back / next, saved shown; OWL and
+    SAM then get the still's own crop; Review shows the stills cropped, with a Full picture box."""
+    from app.annotate import crops
+    client, folder = cu
+    m, tok = phone_client(client, folder.parents[1])
+    assert client.get("/p/p/annotate/crop", follow_redirects=False).headers["location"] == "/p/p/annotate/label"
+    assert "Crop" not in text_of(client.get("/p/p/annotate/review").text).split("Review")[0]   # laptop strip: 5 steps
+    a, b = files(folder)[:2]
+    review = m.get(f"/a/{tok}/p/p/annotate/review").text
+    assert f'href="/a/{tok}/p/p/annotate/crop"' in review and "Crop →" in text_of(review) and 'id="full"' not in review
+    words = text_of(m.get(f"/a/{tok}/p/p/annotate/crop?f={a}").text)
+    assert "Crop whole" in words and "1 / 2 · whole" in words and "Label →" in words
+    page = m.get(f"/a/{tok}/p/p/annotate/crop?f={a}").text
+    assert f'href="/a/{tok}/p/p/annotate/crop?f={b}"' in page and 'id="shade"' in page
+    r = m.post(f"/a/{tok}/p/p/annotate/crop", data={"f": a, "what": "save", "scope": "one", "box": "0,60,320,180",
+                                                     "w": 320, "h": 240}, follow_redirects=False)
+    assert r.headers["location"] == f"/a/{tok}/p/p/annotate/crop?f={a}&saved=1"
+    assert "✓ Saved" in text_of(m.get(r.headers["location"]).text)
+    assert crops.for_files(folder, [a, b]) == {a: [0.0, 0.25, 1.0, 0.75]}
+    pic = Image.open(io.BytesIO(m.get(f"/a/{tok}/p/p/annotate/crop/pic/{a}?s=320").content))
+    assert pic.size == (320, 120)                                            # inside the crop
+    full = Image.open(io.BytesIO(m.get(f"/a/{tok}/p/p/annotate/crop/pic/{a}?s=320&full=1").content))
+    assert full.size == (320, 240)                                           # whole, the rest greyed
+    review = m.get(f"/a/{tok}/p/p/annotate/review").text
+    assert 'id="full"' in review and f"/annotate/crop/pic/{a}?s=240" in review
+    m.post(f"/a/{tok}/p/p/annotate/crop", data={"f": b, "what": "save", "scope": "all", "box": "10,10,200,200",
+                                                 "w": 320, "h": 240})
+    assert set(crops.for_files(folder, [a, b])) == {a, b}
+    m.post(f"/a/{tok}/p/p/annotate/crop", data={"f": b, "what": "whole", "scope": "one", "w": 320, "h": 240})
+    assert set(crops.for_files(folder, [a, b])) == {a}
+    r = m.post(f"/a/{tok}/p/p/annotate/crop", data={"f": a, "what": "save", "scope": "one", "box": "0,0,3,3",
+                                                     "w": 320, "h": 240}, follow_redirects=False)
+    assert "Draw+a+larger+box" in r.headers["location"]

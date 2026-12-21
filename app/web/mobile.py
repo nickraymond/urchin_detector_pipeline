@@ -30,7 +30,9 @@ ALLOWED = [re.compile(p) for p in (
     r"thumbs/[^/]+\.jpg", r"static/.+",
     rf"{_P}", rf"{_P}/annotate", rf"{_P}/annotate/(media|review|label|cleanup|dataset)",
     rf"{_P}/annotate/media/(nereus|nereus/add|nereus/import|upload|slice|remove)",   # no add folder by Mac path
-    rf"{_P}/annotate/label/(status|classes|run)", rf"{_P}/annotate/(cleanup|dataset)/run", rf"{_P}/review/act", rf"{_P}/framethumbs/[^/]+", rf"{_P}/frames/[^/]+",
+    rf"{_P}/annotate/label/(status|classes|run)", rf"{_P}/annotate/(cleanup|dataset)/run",
+    rf"{_P}/annotate/crop", rf"{_P}/annotate/crop/pic/[^/]+",     # D203: the phone's Crop step
+    rf"{_P}/review/act", rf"{_P}/framethumbs/[^/]+", rf"{_P}/frames/[^/]+",
     rf"{_P}/labeling/overlay/[^/]+", rf"{_P}/labels/picture/[^/]+",
     rf"{_P}/studio/(models|new|deploy|install|station|station/use|station/install|building|name|restart|delete|"
     rf"firmware/mark|example/(boxes|outlines)\.jpg)",
