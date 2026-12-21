@@ -17,6 +17,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-20 — Ships — rounds every three days by themselves (D200)
+**Branch:** claude/project-thread-tiwaft
+**Done:** auto.py picks the next three days itself and starts each round; stills already in training stay out of a batch.
+**Broke/surprised us:** the old auto.py merged as soon as the review ended, which would have dropped fixes still being drawn on the batch.
+**Next:** round 4 = CAM_0003 Dec 19-22, starts Dec 22 4 PM Pacific.
+
 ## 2026-12-20 — Ships — one crop per camera (D199)
 **Branch:** crop-per-camera (on PR 335's branch)
 **Done:** /m/<token>/area on the phone; OWL and SAM look only inside a camera's crop; boxes and masks stay in whole-picture pixels.

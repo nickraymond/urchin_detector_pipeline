@@ -123,3 +123,88 @@ def test_merge_applies_undo_before_copying(tmp_path):
     (rnd / "phone" / "answers.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines))
     assert merge.run(train, rnd, "r1")["answers"] == 1
     assert "undo" not in (train / "phone" / "answers.jsonl").read_text()
+
+
+# --- rounds by themselves (D200) ---
+
+def _cam(root, stills):
+    """{media id: captured at} -> an import folder with its record; returns {media id: source path}."""
+    d = root / "imports"
+    d.mkdir(exist_ok=True)
+    (d / "nereus_import.json").write_text(json.dumps({"org_id": "o", "cameras": {}, "files": {
+        f"{m}.jpg": {"camera_id": "CAM_0003", "captured_at": at} for m, at in stills.items()}}))
+    return {m: str(d / f"{m}.jpg") for m in stills}
+
+
+def _source(p, videos):
+    conn = db.connect(p / "state.sqlite")
+    for f, v in videos.items():
+        conn.execute("update frames set video = ? where file = ?", (v, f))
+    conn.commit()
+    conn.close()
+
+
+def test_the_next_days_follow_the_newest_training_still():
+    from datetime import datetime, timezone
+    from app.flywheel import auto
+    assert auto.window("2026-12-19") == ("2026-12-19", "2026-12-22", datetime(2026, 12, 23, tzinfo=timezone.utc))
+    assert auto.window("2026-12-30")[1] == "2027-01-02"
+
+
+def test_stills_already_in_training_stay_out_of_a_batch(tmp_path):
+    from app.flywheel import round as rnd
+    src = _cam(tmp_path, {"1": "2026-12-19T10:00:00Z", "2": "2026-12-20T10:00:00Z"})
+    data = tmp_path / "data"
+    train = _proj(data / "projects", "train", ["a.jpg"])
+    batch = _proj(data / "projects", "ships_r4", ["b.jpg", "c.jpg"])
+    _source(train, {"a.jpg": src["1"]})
+    _source(batch, {"b.jpg": src["1"], "c.jpg": src["2"]})      # b is the same still under another name
+    r = rnd.Round("http://x", data, "train", "r4", "ships_r4")
+    r.leave_out_known()
+    conn = db.connect(batch / "state.sqlite")
+    assert dict(conn.execute("select file, status from frames")) == {"b.jpg": "rejected", "c.jpg": "kept"}
+    conn.close()
+    _source(train, {"a.jpg": src["2"]})
+    with pytest.raises(rnd.RoundError, match="no new stills"):
+        r.leave_out_known()
+
+
+def test_a_turn_scores_waits_for_fixes_merges_and_starts_the_next(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app.flywheel import auto, ledger
+    src = _cam(tmp_path, {"1": "2026-12-16T10:00:00Z", "2": "2026-12-19T01:00:00Z"})
+    data = tmp_path / "data"
+    train = _proj(data / "projects", "train", ["a.jpg"])
+    batch = _proj(data / "projects", "ships_x", ["b.jpg"])
+    _source(train, {"a.jpg": src["1"]})
+    _source(batch, {"b.jpg": src["2"]})
+    (batch / "flywheel").mkdir()
+    (batch / "phone" / "fix.json").write_text('{"items": {"b.jpg:1": {"box": [0, 0, 5, 5]}}, "done": []}')
+    ledger.add(train, {"round": "r3", "project": "ships_x", "model": "m", "date": "2026-12-19"})
+    clock = [datetime(2026, 12, 22, 12, tzinfo=timezone.utc)]
+    events = []
+
+    def sleep(_s):
+        clock[0] += timedelta(hours=6)
+        events.append((clock[0].day, clock[0].hour))
+        if clock[0].day == 24:                                   # he finishes the fix a day after the batch is due
+            (batch / "phone" / "fix.json").write_text('{"items": {}, "done": []}')
+    waits = iter([2, 0])
+    monkeypatch.setattr(auto, "left", lambda d, b: next(waits))
+    monkeypatch.setattr(auto, "now", lambda: clock[0])
+    monkeypatch.setattr(auto.time, "sleep", sleep)
+    fig = {"f1": {"value": 0.5}}
+    monkeypatch.setattr(auto.score, "score", lambda b, n: {"owl_sam": fig, "model": fig})
+    got = []
+    monkeypatch.setattr(auto.rnd, "run", lambda *a: got.append(a) or {"token": "t"})
+    assert auto.turn("http://x", data, "train", "o", "CAM_0003") == {"token": "t"}
+    assert events[-1] == (24, 0)                                  # not before the fixes, nor before Dec 23 UTC
+    assert got[0][2:] == ("train", "r4", "ships_r4", "o", "CAM_0003", "2026-12-19", "2026-12-22", 2.0)
+    assert [x["round"] for x in json.loads((train / "flywheel" / "merged.json").read_text())["rounds"]] == ["r3"]
+    assert json.loads((batch / "flywheel" / "r3_score.json").read_text())["model"] == fig
+    # started again after a stop: scored and merged already, so it goes straight to the round
+    n = len(events)
+    auto.turn("http://x", data, "train", "o", "CAM_0003")
+    assert len(events) == n and got[1] == got[0]
+    text = (train / "flywheel" / "r4.status").read_text()
+    assert "waiting for the fixes on ships_x" in text and "next batch: CAM_0003 2026-12-19 to 2026-12-22" in text
