@@ -14,6 +14,7 @@ button{font:600 14px Inter,-apple-system,system-ui,sans-serif;border:1px solid #
 .mono{font-family:"SF Mono",ui-monospace,Menlo,monospace}
 .est{font:12px "SF Mono",ui-monospace,Menlo,monospace;color:#6b6b70}
 main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;box-sizing:border-box;display:flex;flex-direction:column}
+@media (max-height:500px){main{height:auto;overflow:visible}}   /* a turned phone: the page scrolls to its buttons */
 .top{background:#f3f3f5;border-bottom:1px solid #dcdce1;padding:14px 16px 12px;display:flex;flex-direction:column;gap:8px}
 .top .row{display:flex;justify-content:space-between;align-items:baseline}
 .top .nm{font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px}
@@ -37,9 +38,9 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
 .app{font:12px "SF Mono",ui-monospace,Menlo,monospace;color:#6b6b70}
 .none{padding:64px 16px 0;display:flex;flex-direction:column;align-items:center;gap:16px}
 .none .all{font-size:22px;font-weight:600}.go{padding:18px 48px;font-size:17px;font-weight:600;text-decoration:none}
-.big{padding:10px 16px 0;flex:0 0 32vh;min-height:0;display:flex;justify-content:center}.big img{display:block;max-width:100%;max-height:100%;aspect-ratio:1;object-fit:contain;background:#35514f}
-.grid{flex:1 1 auto;min-height:0;overflow:auto;margin:8px 16px 0;display:grid;grid-template-columns:repeat(6,1fr);gap:4px;align-content:start}
-.grid label{display:block;position:relative;cursor:pointer}
+.big{padding:10px 16px 0;flex:0 1 32vh;min-height:0;display:flex;justify-content:center}.big img{display:block;max-width:100%;max-height:100%;aspect-ratio:1;object-fit:contain;background:#35514f}
+.grid{flex:1 1 0;min-height:calc((min(100vw,480px) - 52px) / 6);overflow:auto;margin:8px 16px 0;display:grid;grid-template-columns:repeat(6,1fr);gap:4px;align-content:start}
+.grid label{display:block;position:relative;cursor:pointer}.grid label[hidden]{display:none}
 .grid img{display:block;width:100%;aspect-ratio:1;object-fit:cover;background:#35514f}
 .grid input:not(:checked)+img{opacity:.25}
 .grid input:not(:checked)~span{display:flex}
@@ -54,13 +55,13 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
 <span class="bar"><span style="width: {{ pct }}%"></span></span>
 </div>
 {% if card %}
-<div class="q"><span class="c"><span style="background: {{ colour }}"></span>{{ cur.unit }}?</span><span class="mono" style="font-size: 12px; color: #6b6b70">{{ card.masks | length }}{% if card.inside %} · inside another{% elif card.kind == "place" %} · same place{% endif %}</span></div>
+<div class="q"><span class="c"><span style="background: {{ colour }}"></span>{{ cur.unit }}?</span><span class="mono" style="font-size: 12px; color: #6b6b70"><span id="cn">{{ card.masks | length }}</span>{% if card.inside %} · inside another{% elif card.kind == "place" %} · same place{% endif %}</span></div>
 <div class="big"><img id="big" src="/m/{{ tok }}/crop/{{ cur.file }}/{{ cur.mask }}.jpg?c={{ colour | urlencode }}" alt="Close-up of the square tapped last"></div>
 <form method="post" action="/m/{{ tok }}/card" id="card" class="grid">
 {% for x in card.masks %}<label><input type="checkbox" name="m" value="{{ x.mask }}:{{ x.file }}" checked hidden><img loading="lazy" src="/m/{{ tok }}/crop/{{ x.file }}/{{ x.mask }}.jpg?c={{ colour | urlencode }}&amp;s=200" alt=""><span>✕</span><input type="hidden" name="every" value="{{ x.mask }}:{{ x.file }}"></label>
 {% endfor %}</form>
 <div class="act">
-{% set alt = others | rejectattr("name", "equalto", cur.unit) | list %}{% if alt %}<div class="isa" id="tapped" hidden><span class="est"><span id="nt">0</span> tapped · change to</span><div class="chips">{% for c in alt %}<button form="card" name="what" value="class:{{ c.id }}"><span style="background: {{ c.colour }}"></span>{{ c.name }}</button>{% endfor %}</div></div>{% endif %}
+{% set alt = others | rejectattr("name", "equalto", cur.unit) | list %}{% if alt %}<div class="isa" id="tapped" style="visibility: hidden"><span class="est"><span id="nt">0</span> tapped · change to</span><div class="chips">{% for c in alt %}<button form="card" name="what" value="class:{{ c.id }}"><span style="background: {{ c.colour }}"></span>{{ c.name }}</button>{% endfor %}</div></div>{% endif %}
 <div class="four"><button form="card" name="what" value="partial">Partly covered · <span class="n">{{ card.masks | length }}</span></button></div>
 <div class="two"><button form="card" name="what" value="no" id="gno">✕ No · <span class="n">{{ card.masks | length }}</span></button><button form="card" name="what" value="yes" class="pri" id="gyes">✓ Yes · <span class="n">{{ card.masks | length }}</span></button></div>
 <form method="post" action="/m/{{ tok }}/undo" id="undo"></form>
@@ -111,12 +112,29 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
 </script>
 {% if card %}<script>
 (function () {
-  var big = document.getElementById("big"), labels = document.querySelectorAll(".grid label");
+  // D202: a card holds only the squares that fit. A card of 36 hid 12 below the fold on Nick's phone and the
+  // button answered them unseen; the squares cut here are disabled, so they are not sent and stay in the queue.
+  // The class row under the grid keeps its height while hidden, so the first tap never shrinks the grid (QE, PR 338),
+  // and the fit is counted again when the phone turns.
+  var grid = document.querySelector(".grid"), labels = Array.prototype.slice.call(grid.querySelectorAll("label"));
+  var big = document.getElementById("big");
+  grid.style.overflow = "hidden";
+  function fit() {
+    labels.forEach(function (l) { l.hidden = false; });
+    var side = labels[0].getBoundingClientRect().height + 4;
+    var n = Math.max(1, Math.floor((grid.clientHeight + 4) / side)) * 6;
+    labels.forEach(function (l, i) {
+      l.hidden = i >= n;
+      l.querySelectorAll("input").forEach(function (x) { x.disabled = i >= n; });
+    });
+    document.getElementById("cn").textContent = Math.min(n, labels.length);
+    count();
+  }
   function count() {
-    var n = document.querySelectorAll(".grid input[name=m]:checked").length, all = document.querySelectorAll(".grid input[name=m]").length;
+    var n = grid.querySelectorAll("input[name=m]:checked:enabled").length, all = grid.querySelectorAll("input[name=m]:enabled").length;
     document.querySelectorAll(".act .n").forEach(function (s) { s.textContent = n; });
     var t = document.getElementById("tapped");     // D201: the squares tapped can get another class here
-    if (t) { t.hidden = n === all; document.getElementById("nt").textContent = all - n; }
+    if (t) { t.style.visibility = n === all ? "hidden" : "visible"; document.getElementById("nt").textContent = all - n; }
   }
   labels.forEach(function (l) {
     l.querySelector("input[name=m]").addEventListener("change", function () {
@@ -125,7 +143,9 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
       count();
     });
   });
-  count();
+  var later;
+  window.addEventListener("resize", function () { clearTimeout(later); later = setTimeout(fit, 150); });
+  fit();
 })();
 </script>{% endif %}
 </body>
