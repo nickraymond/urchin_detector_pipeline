@@ -149,8 +149,9 @@ def into(boxes: list, px: tuple[int, int, int, int], width: int, height: int) ->
 
 def since(folder: Path, conn: sqlite3.Connection, stills: list[tuple[str, str]], box: list[float]) -> str:
     """From when a crop counts (QE PR 336: not only the newest stills): `stills` = [(captured at, file)] oldest first;
-    back from the newest, as long as every object mask not removed is centred inside `box`. The first still with one
-    outside is from before the camera was turned or moved (CAM_0003 on Dec 12), so the crop starts after it."""
+    back from the newest, as long as every object mask not removed is centred inside `box`, and only over stills SAM has
+    labelled. The first still with one outside is from before the camera was turned or moved (CAM_0003 on
+    Dec 12), so the crop starts after it."""
     from app.review import state
     from app.sam import results
     first = stills[-1][0]
@@ -159,15 +160,16 @@ def since(folder: Path, conn: sqlite3.Connection, stills: list[tuple[str, str]],
             data = results.read(folder, f)
         except ValueError:
             data = None
-        if data and data.get("width"):
-            rows = state.mask_rows(conn, f)
-            for u in data["units"].values():
-                for m in u["masks"] if u.get("kind") == "object" else []:
-                    b = m["box"]
-                    cx, cy = (b[0] + b[2]) / 2 / data["width"], (b[1] + b[3]) / 2 / data["height"]
-                    if not (rows.get(m["mask_id"]) or {}).get("deleted") and \
-                            not (box[0] <= cx <= box[2] and box[1] <= cy <= box[3]):
-                        return first
+        if not data or not data.get("width"):      # QE PR 336: no SAM results, no evidence: stop here
+            return first
+        rows = state.mask_rows(conn, f)
+        for u in data["units"].values():
+            for m in u["masks"] if u.get("kind") == "object" else []:
+                b = m["box"]
+                cx, cy = (b[0] + b[2]) / 2 / data["width"], (b[1] + b[3]) / 2 / data["height"]
+                if not (rows.get(m["mask_id"]) or {}).get("deleted") and \
+                        not (box[0] <= cx <= box[2] and box[1] <= cy <= box[3]):
+                    return first
         first = at
     return first
 

@@ -202,6 +202,9 @@ def test_a_saved_crop_reaches_back_until_the_camera_was_turned(cam):
     post("0,40,320,240")                          # holds it: from s0 on, and it replaces the one above
     assert [(e["from"], e["box"][1]) for e in crops.read(data)[CAM]] == [("2026-12-10T10:00:00Z", round(40 / 240, 5))]
     assert "from 2026-12-10" in m.get(f"/m/{tok}/area").text
+    results.raw_path(folder, files(folder)[1]).unlink()      # s1 not labelled: no evidence before s2
+    post("0,40,320,240")
+    assert [e["from"] for e in crops.read(data)[CAM]] == ["2026-12-10T10:00:00Z", "2026-12-12T10:00:00Z"]
 
 
 def test_a_still_with_no_camera_has_no_crop(lab):  # noqa: F811
