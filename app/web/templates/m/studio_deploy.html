@@ -1,0 +1,114 @@
+{% extends "m/_base.html" %}
+{# Phone app (D201), Deploy: the laptop's walkthrough (D149) on one phone page. 1 Hardware, 2 Model types, 3 the models
+   on the board with the space bar, 4 Build or Install (Test puts the board back), the final check. Each done step
+   folds to one line with Change. The work runs on the laptop and the Pi 5 station, as from the laptop. #}
+{% block page %}Deploy{% endblock %}
+{% block tab %}deploy{% endblock %}
+{% block css %}
+.ws{border-top:1px solid #dcdce1}
+.wh{display:flex;align-items:center;gap:10px;padding:12px 16px;min-height:48px}
+.wh .n{font:600 12px "JetBrains Mono",ui-monospace,monospace;color:#6b6b70;width:22px}
+.ws.done .wh .n{color:#07717a}.wh h2{padding:0;font-size:17px;flex:none}
+.wh .ans{margin-left:auto;font-size:13px;text-align:right}.ws.lock .wh{opacity:.45}
+.tiles.col{flex-direction:column}
+.tl3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:0 16px 12px}
+.tl3 .tile{padding:8px}
+.sp{margin:4px 16px 8px}.sp .bar{height:8px}.sp .bar>span{height:8px}.sp.over .bar>span{background:#b4235a}
+.ck{display:flex;gap:8px;padding:8px 16px;border-bottom:1px solid #dcdce1;font-size:14px}
+.ck .k{width:18px;font-weight:700}.ck.ok .k{color:#07717a}.ck.bad .k,.ck.warn .k{color:#b4235a}
+.okbig{display:flex;align-items:center;gap:10px;padding:14px 16px;font-size:17px;font-weight:600}
+.okbig span.c{width:32px;height:32px;background:#0b949e;color:#fff;display:flex;align-items:center;justify-content:center}
+{% endblock %}
+{% block body %}
+{% set dp = "/p/" ~ info.name ~ "/studio/deploy" %}
+{% set SPACE = {"pi": "SD card", "n6": "24 MB", "ae3": "4.1 MB a model"} %}
+{% set dev_name = devices[device] if device else "" %}
+<h1>Deploy</h1>
+{% if unit %}<div class="sub">Station {{ unit }}</div>{% endif %}
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+{% if not rows %}<p class="sub">No trained model yet.</p><div class="next"><a class="btn" href="{{ base }}/p/{{ info.name }}/studio/new">Train →</a></div>{% else %}
+
+<section class="ws{{ ' done' if step > 1 }}"><div class="wh"><span class="n">{{ "✓" if step > 1 else "01" }}</span><h2>Hardware</h2>{% if step > 1 %}<span class="ans">{{ dev_name }} · <a href="{{ base }}{{ dp }}">Change</a></span>{% endif %}</div>
+{% if step == 1 %}<div class="tl3">{% for key, label in devices.items() %}<a class="tile" href="{{ base }}{{ dp }}?device={{ key }}"><div class="tt" style="font-size: 13px">{{ label | replace("Raspberry ", "") }}</div><div class="d">{{ SPACE[key] }}</div><div class="d">{{ on_now[key] }} on board</div></a>{% endfor %}</div>{% endif %}
+</section>
+
+<section class="ws{{ ' done' if step > 2 }}{{ ' lock' if step < 2 }}"><div class="wh"><span class="n">{{ "✓" if step > 2 else "02" }}</span><h2>Model types</h2>{% if step > 2 %}<span class="ans">{% for k in types %}{{ " + " if not loop.first }}{{ titles[k] }}{% endfor %} · <a href="{{ base }}{{ dp }}?device={{ device }}&amp;step=2">Change</a></span>{% endif %}</div>
+{% if step == 2 %}<form method="get" action="{{ base }}{{ dp }}" id="tf"><input type="hidden" name="device" value="{{ device }}"><input type="hidden" name="types" id="types" value="{{ kinds | join(',') }}">
+<div class="tiles" style="padding-top: 0">{% for k in kinds %}<label class="tile on ty"><input type="checkbox" class="cb" value="{{ k }}" checked hidden><div class="tt">{{ titles[k] }}</div><div class="d">{{ rows | selectattr("kind", "equalto", k) | list | length }} models</div></label>{% endfor %}</div>
+<div class="next" style="border: 0; margin-top: 4px"><button class="btn" id="tnext">Models →</button></div></form>{% endif %}
+</section>
+
+<section class="ws{{ ' done' if step > 3 }}{{ ' lock' if step < 3 }}"><div class="wh"><span class="n">{{ "✓" if step > 3 else "03" }}</span><h2>Models</h2>{% if step > 3 %}<span class="ans m">{{ picked | map(attribute="code") | join(" · ") }} · <a href="{{ base }}{{ here | replace('step=4', 'step=3') }}">Change</a></span>{% endif %}</div>
+{% if step == 3 %}
+<form method="get" action="{{ base }}{{ dp }}" id="pf"><input type="hidden" name="device" value="{{ device }}"><input type="hidden" name="types" value="{{ types | join(',') }}"><input type="hidden" name="step" value="4"><input type="hidden" name="pick" id="pick" value="{{ picked | map(attribute='id') | join(',') }}"></form>
+<div class="sp" id="sp" data-limit="{{ limit.bytes or 0 }}" data-vendor="{{ vendor }}" data-hidden="{{ hidden_bytes }}" data-hidden-ids="{{ hidden_keep | map(attribute='id') | join(',') }}">
+<div style="display: flex; justify-content: space-between"><span class="lbl">Space</span><span class="m" style="font-size: 12px" id="spt"></span></div><span class="bar" style="display: block; margin-top: 4px"><span id="spb"></span></span></div>
+<div class="row h"><span style="width: 28px"></span><span class="lbl" style="width: 60px">ID</span><span class="lbl r" style="width: 54px">mAP50</span><span class="lbl r" style="width: 58px">Size</span><span class="lbl g r">ms/tile</span></div>
+{% for s in sections %}<div class="row" style="background: #f3f3f5; min-height: 36px; font-size: 14px; font-weight: 600">{{ s.title }}</div>
+{% for m in s.rows %}{% set sc = m.scores %}{% set v = sc.mask_map50 if s.kind == "instance" else sc.map50 %}
+<label class="row"{% if m.too_big %} style="opacity: .45"{% endif %}><span style="width: 28px"><input type="checkbox" name="models" value="{{ m.id }}" data-bytes="{{ m.size.bytes or 0 }}" data-on="{{ 1 if m.on_board else 0 }}"{% if m.ticked and not m.too_big %} checked{% endif %}{% if m.too_big %} disabled{% endif %}></span>
+<span class="m" style="width: 60px; font-weight: 600">{{ m.code }}</span><span class="m r" style="width: 54px">{% if v is not none and v is defined %}{{ "%.2f" | format(v) }}{% else %}–{% endif %}</span>
+<span class="m r" style="width: 58px; font-size: 13px">{% if m.size.bytes %}{{ "~" if m.size.estimated }}{{ "%.1f" | format(m.size.bytes / 1048576) }}{% else %}–{% endif %}</span>
+<span class="g r m">{% if m.too_big %}<span class="st">Too big</span>{% elif m.on_board %}<span class="st done">On</span>{% elif m.ms %}{{ "%.1f" | format(m.ms) }}{% else %}–{% endif %}</span></label>{% endfor %}{% endfor %}
+<div class="next"><button type="submit" form="pf" class="btn" id="mnext">Install →</button></div>
+{% endif %}
+</section>
+
+<section class="ws{{ ' lock' if step < 4 }}"><div class="wh"><span class="n">04</span><h2>Install</h2></div>
+{% if step == 4 %}
+<form method="post" id="build" action="{{ base }}/p/{{ info.name }}/studio/deploy"><input type="hidden" name="device" value="{{ device }}"><input type="hidden" name="back" value="{{ here }}">{% for m in picked %}<input type="hidden" name="models" value="{{ m.id }}">{% endfor %}</form>
+{% if todo %}
+{% for m in todo %}{% set b = m.build %}{% set j = m.build_job %}<div class="row"><span class="m" style="font-weight: 600">{{ m.code }}</span><span class="g r">{% if j %}<span class="st run">{% if j.state in ("paused", "interrupted") %}Paused{% elif b.step == "Queued" %}Queued{% else %}{{ b.step }} {{ b.done + 1 }}/{{ b.of }}{% endif %}</span>{% elif b.step == "Failed" %}<span class="st">Build failed</span>{% else %}<span class="st">Not built</span>{% endif %}</span></div>
+{% if b.step == "Failed" and b.why %}<p class="sub" style="padding-top: 4px">{{ b.why }}</p>{% endif %}{% endfor %}
+{% if not active %}<div class="act"><button class="pri" form="build">Build {{ todo | length }}</button>{% if build_est %}<span class="est">{{ build_est }}</span>{% endif %}</div>{% endif %}
+{% else %}
+{% for c in checks %}<div class="ck {{ 'ok' if c.ok is sameas true else ('warn' if c.ok == 'warn' else 'bad') }}"><span class="k">{{ "✓" if c.ok is sameas true else "!" }}</span><span class="g" style="white-space: normal"><span class="lbl">{{ c.check }}</span><br>{{ c.result }}</span></div>{% endfor %}
+{% if station and unit and not active %}
+<form method="post" id="inst" action="{{ base }}/p/{{ info.name }}/studio/station/install"><input type="hidden" name="device" value="{{ device }}"><input type="hidden" name="back" value="{{ here }}">{% for m in picked %}<input type="hidden" name="models" value="{{ m.id }}">{% endfor %}</form>
+<div class="act"><button class="pri" form="inst"{% if blocked %} disabled{% endif %}>{{ "Install anyway" if checks | selectattr("ok", "equalto", "warn") | list else "Install" }}</button><span class="est">~{{ 15 * picked | length }} min · stays on</span>
+<div style="display: flex; justify-content: flex-end; margin-top: 6px"><button form="inst" name="test" value="1"{% if blocked %} disabled{% endif %}>Test</button></div></div>
+{% elif station and not unit %}<p class="sub" style="padding-top: 8px">No station has the {{ dev_name }}.</p>{% endif %}
+{% endif %}
+{% if last %}
+<div class="lbl" style="padding: 14px 16px 4px">{{ "Install" if line.kept else "Test" }} · {{ line.at[:16] | replace("T", " ") }}</div>
+{% for x in last %}{% set st = x.state %}<details class="fold"><summary class="row"><span class="m" style="font-weight: 600">{{ x.row.code }}</span><span class="g r">{% if st.step == "Done" %}<span class="st done">{{ "Installed" if st.kept else "Tested" }} ✓</span>{% elif st.step == "Failed" %}<span class="st">Failed</span>{% else %}<span class="st run">{{ st.step }}</span>{% endif %}</span></summary>
+{% if st.error %}<p class="err">{{ st.error }}</p>{% endif %}
+{% for r in st.rows %}<div class="ck {{ 'ok' if r.ok else ('bad' if r.ok is sameas false else '') }}"><span class="k">{{ "✓" if r.ok else ("✗" if r.ok is sameas false else "·") }}</span><span class="g" style="white-space: normal">{{ r.result }}</span></div>{% endfor %}</details>{% endfor %}
+{% if last | selectattr("state.step", "equalto", "Done") | list | length == last | length and line.kept %}<div class="okbig"><span class="c">✓</span>Installed and working</div>{% endif %}
+{% endif %}
+{% endif %}
+</section>
+{% endif %}
+{% if active %}<span data-reload-done hidden></span><script>setTimeout(function () { location.reload(); }, 5000);</script>{% endif %}
+{% endblock %}
+{% block js %}<script>
+(function () {
+  var tf = document.getElementById("types");
+  if (tf) {
+    var picks = Array.prototype.slice.call(document.querySelectorAll(".ty input"));
+    function syncT() { var on = picks.filter(function (p) { return p.checked; }).map(function (p) { return p.value; });
+      tf.value = on.join(","); document.getElementById("tnext").disabled = !on.length;
+      picks.forEach(function (p) { p.closest(".tile").classList.toggle("on", p.checked); }); }
+    picks.forEach(function (p) { p.addEventListener("change", syncT); }); syncT();
+  }
+  var sp = document.getElementById("sp");
+  if (!sp) return;
+  var boxes = Array.prototype.slice.call(document.querySelectorAll('input[name="models"]'));
+  var limit = +sp.dataset.limit, vendor = +sp.dataset.vendor, hidden = +sp.dataset.hidden || 0;
+  var hiddenIds = sp.dataset.hiddenIds ? sp.dataset.hiddenIds.split(",") : [];
+  function mb(b) { return (b / 1048576).toFixed(1) + " MB"; }
+  function upd() {
+    var used = vendor + hidden;
+    boxes.forEach(function (b) { if (b.checked) used += +b.dataset.bytes; });
+    var over = limit && used > limit;
+    document.getElementById("spt").textContent = limit ? (over ? mb(used - limit) + " over" : mb(used) + " of " + mb(limit)) : mb(used) + " · SD card";
+    document.getElementById("spb").style.width = (limit ? Math.min(100, 100 * used / limit) : 0) + "%";
+    sp.classList.toggle("over", !!over);
+    var ids = boxes.filter(function (b) { return b.checked; }).map(function (b) { return b.value; }).concat(hiddenIds);
+    document.getElementById("pick").value = ids.join(",");
+    document.getElementById("mnext").disabled = !ids.length || !!over;
+  }
+  boxes.forEach(function (b) { b.addEventListener("change", upd); });
+  upd();
+})();
+</script>{% endblock %}

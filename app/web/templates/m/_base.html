@@ -1,0 +1,108 @@
+<!doctype html>
+{# The phone app's frame (D201), as the approved phone mockups draw it (https://claude.ai/artifact/UrprivTV429gwCHCxa9aCB):
+   a grey top bar with the project and the running job, the page, a bottom bar Annotate · Train · Deploy · Jobs.
+   Same look as the phone review: white, square, one pink button per section, grey "Next →" bottom right.
+   `base` ("/a/<token>") starts every link; the laptop's own routes do the work. #}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>{% block title %}Urchin Detector{% endblock %}</title>
+<style>
+*{border-radius:0;box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#fff;color:#141414;font:16px/1.4 Inter,-apple-system,"SF Pro Text",system-ui,sans-serif;font-variant-numeric:tabular-nums;-webkit-text-size-adjust:100%}
+a{color:#141414}
+.m,.mono{font-family:"JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace}
+.lbl{font:500 11px "JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace;letter-spacing:.1em;text-transform:uppercase;color:#6b6b70}
+.mut{color:#6b6b70}
+main{max-width:480px;margin:0 auto;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;padding-bottom:calc(60px + env(safe-area-inset-bottom))}
+.top{background:#f3f3f5;border-bottom:1px solid #dcdce1;padding:12px 16px 10px;position:sticky;top:0;z-index:5}
+.top .row1{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.top .nm{display:flex;align-items:center;gap:8px;font-weight:700;font-size:15px;text-decoration:none;min-height:28px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.top .pg{font:12px "JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace;color:#6b6b70}
+.jb{display:flex;align-items:center;gap:8px;margin-top:6px;font:11px "JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace;color:#6b6b70;text-decoration:none}
+.jb .w{color:#a21caf;text-transform:uppercase;letter-spacing:.06em;white-space:nowrap;max-width:40%;overflow:hidden;text-overflow:ellipsis}
+.bar{display:block;height:4px;background:#dcdce1;flex:1}.bar>span{display:block;height:4px;background:#c026d3}
+.bar.ok>span{background:#0b949e}
+h1{font-size:26px;font-weight:600;margin:0;padding:14px 16px 4px;letter-spacing:-.01em}
+h2{font-size:20px;font-weight:600;margin:0;padding:18px 16px 6px}
+.sub{padding:0 16px 6px;font:12px "JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace;color:#6b6b70}
+button,.btn{font:600 15px Inter,-apple-system,system-ui,sans-serif;border:1px solid #bdbdc3;background:#fff;color:#141414;padding:11px 16px;min-height:46px;cursor:pointer;text-align:center;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+button:disabled,.btn.off{opacity:.45;pointer-events:none}
+.pri{background:#c026d3;border-color:#c026d3;color:#fff}
+.sm{min-height:36px;padding:6px 12px;font-size:13px}
+.x{border:0;background:none;min-height:44px;min-width:40px;padding:0;font-size:18px;color:#6b6b70}
+.est{font:12px "JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace;color:#6b6b70;text-align:right}
+.act{padding:14px 16px 4px;display:flex;flex-direction:column;gap:6px}
+.act .pri{width:100%}
+.next{display:flex;justify-content:flex-end;border-top:1px solid #dcdce1;margin:14px 16px 0;padding:12px 0}
+.next .btn{min-width:132px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid #dcdce1;font-size:15px;min-height:46px}
+.row.h{min-height:0;padding-top:8px;padding-bottom:6px}
+.row .g{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.r{text-align:right}
+.st{font:500 11px "JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace;padding:2px 7px;text-transform:uppercase;color:#6b6b70;white-space:nowrap}
+.st.done,.st.ok{background:#d8eeef;color:#07717a}.st.run{background:#fae5fc;color:#a21caf}
+.err{color:#b4235a;font-size:14px;padding:8px 16px;margin:0}
+.tiles{display:flex;gap:8px;padding:12px 16px 4px}
+.tile{flex:1 1 0;border:1px solid #dcdce1;background:#fff;padding:10px;text-align:left;text-decoration:none;color:#141414;min-height:60px;display:block;font:inherit;font-weight:400}
+.tile.on{border:2px solid #c026d3;padding:9px;background:#fae5fc}
+.tile .tt{font-weight:600;font-size:14px}.tile .d{font:11px "JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace;color:#6b6b70}
+.seg{display:flex}.seg>*{border-left-width:0}.seg>*:first-child{border-left-width:1px}
+.seg .on{background:#141414;color:#fff;border-color:#141414}
+.sw{display:inline-block;width:10px;height:10px;flex:none}
+.big{border-left:1px solid #dcdce1;padding-left:8px}.big .n{font-size:22px;font-weight:600}
+input[type=checkbox]{accent-color:#141414;width:20px;height:20px;margin:0}
+input,select{font:16px Inter,-apple-system,system-ui,sans-serif;border:1px solid #bdbdc3;padding:9px 8px;background:#fff;color:#141414;min-height:44px;width:100%}
+label.chk{display:flex;align-items:center;gap:10px;font-size:15px;min-height:44px}
+details>summary{list-style:none;cursor:pointer}details>summary::-webkit-details-marker{display:none}
+.fold>summary .tw::before{content:"▸";font:12px "JetBrains Mono",ui-monospace,monospace}.fold[open]>summary .tw::before{content:"▾"}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:8px 16px 12px}
+.pic{position:relative;background:#35514f;aspect-ratio:16/9;overflow:hidden;display:block}
+.pic img{display:block;width:100%;height:100%;object-fit:cover}
+nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;background:#f3f3f5;border-top:1px solid #dcdce1;padding-bottom:env(safe-area-inset-bottom)}
+nav.tabs>div{max-width:480px;margin:0 auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+nav.tabs a{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:56px;text-decoration:none;border-top:3px solid transparent;margin-top:-1px;font-size:13px;font-weight:500}
+nav.tabs a .m{font-size:10px;color:#6b6b70}
+nav.tabs a.on{border-top-color:#c026d3;background:#fae5fc;font-weight:600}
+nav.tabs a.off{opacity:.4;pointer-events:none}
+{% block css %}{% endblock %}
+</style>
+</head>
+<body>
+<main>
+{% set _proj = info.name if info else "" %}
+<div class="top">
+<div class="row1"><a class="nm" href="{{ base }}/"><svg width="14" height="14" aria-hidden="true"><rect width="14" height="5" fill="#e0218a"></rect><rect y="5" width="14" height="5" fill="#7c3aed"></rect><rect y="9" width="14" height="5" fill="#0b949e"></rect></svg>{{ _proj or "Urchin Detector" }}</a><span class="pg">{% block page %}{% endblock %}</span></div>
+<div id="jobbar">{{ m_job_bar() }}</div>
+</div>
+{% block body %}{% endblock %}
+</main>
+{% set _tab = self.tab() | trim %}
+<nav class="tabs" aria-label="Steps"><div>
+{% for key, label, href, n in [("annotate", "Annotate", "/p/" ~ _proj ~ "/annotate/media", "01"), ("train", "Train", "/p/" ~ _proj ~ "/studio/new", "02"), ("deploy", "Deploy", "/p/" ~ _proj ~ "/studio/deploy", "03"), ("jobs", "Jobs", "/jobs" ~ ("?p=" ~ (_proj | urlencode) if _proj else ""), "··")] %}
+<a href="{{ base }}{{ href }}" class="{{ 'on' if _tab == key }}{{ ' off' if not _proj and key != 'jobs' }}"{% if _tab == key %} aria-current="page"{% endif %}><span class="m">{{ n }}</span>{{ label }}</a>{% endfor %}
+</div></nav>
+<script>
+/* The job bar and any [data-live] part refresh every 3 s without reloading the page; a page whose job finishes reloads
+   once so its buttons and counts are current. */
+(function () {
+  var base = {{ base | tojson }}, had = !!document.querySelector("#jobbar .jb");
+  function tick() {
+    fetch(base + "/live/jobbar?m=1", {cache: "no-store"}).then(function (r) { return r.text(); }).then(function (t) {
+      var box = document.getElementById("jobbar"), d = document.createElement("div");
+      d.innerHTML = t;
+      var now = !!d.querySelector(".jb");
+      box.innerHTML = now ? d.innerHTML : "";
+      if (had && !now && document.querySelector("[data-reload-done]")) location.reload();
+      had = now;
+    }).catch(function () {});
+  }
+  setInterval(tick, 3000);
+})();
+</script>
+{% block js %}{% endblock %}
+</body>
+</html>

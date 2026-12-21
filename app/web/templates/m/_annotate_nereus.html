@@ -1,0 +1,8 @@
+{# Phone app (D201): Add media's Customer / Camera / From / To form, loaded after the page is shown. #}
+<form method="post" action="{{ base }}/p/{{ info.name }}/annotate/media/nereus/add" style="display: flex; flex-direction: column; gap: 8px">
+<label><span class="lbl">Customer</span><select name="org">{% for o in n.orgs %}<option value="{{ o.org_id }}"{% if o.org_id == n.org %} selected{% endif %}>{{ o.name }}</option>{% endfor %}</select></label>
+<label><span class="lbl">Camera</span><select name="camera">{% for c in n.cameras %}<option value="{{ c.camera_id }}">{{ c.name or c.camera_id }}</option>{% endfor %}</select></label>
+<div style="display: flex; gap: 8px"><label style="flex: 1"><span class="lbl">From</span><input type="date" name="date_from" value="{{ n['from'] }}"></label><label style="flex: 1"><span class="lbl">To</span><input type="date" name="date_to" value="{{ n.to }}"></label></div>
+{% if n.error %}<p class="err" style="padding: 0">{{ n.error }}</p>{% endif %}
+<div style="display: flex; justify-content: flex-end"><button>Add</button></div>
+</form>

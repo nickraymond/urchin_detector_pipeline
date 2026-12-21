@@ -149,6 +149,10 @@ def main() -> None:
         first = next(e["id"] for e in entries if e.get("name") == "GX010442.MP4")
         c.post(p + "/slice", data={"entry": first})
         c.post("/p/reefcheck_r2/annotate/label/run", data={"mode": "image", "i": "2", "sam": "1"})
+    server.start_phone(app, cfg)       # D201: the phone app on the phone server (:8941)
+    from app.web import mobile
+    print(f"Phone app: http://127.0.0.1:8941/a/{mobile.app_token(data)}/  (or this machine's network address)",
+          flush=True)
     print(f"Review copy: {base}{p}", flush=True)
     try:
         while True:

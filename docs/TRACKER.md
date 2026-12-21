@@ -1293,6 +1293,13 @@ needs beyond it is asked, not added. A separate UI reviewer compares every page 
 **Demo (Nick):** add a Nereus entry and a local video, slice, leave stills out, label all, clean up on the phone,
 create the dataset, and see it in Train.
 
+### Mobile: the whole app on the phone (D201, Dec 21)
+- [x] phone pages for Projects, Jobs, Annotate's 5 steps (photo upload), Train new, Models, Deploy, under `/a/<token>/`
+- [x] phone review: "It is a" class row; look-alike card "N tapped · change to" class chips
+- [ ] Nick's phone test (morning Dec 21); Tailscale on phone + Mac for away from home
+**Demo (Nick):** open the Phone link from Jobs on the phone; add photos, review, label, clean up (fix a sea star
+marked urchin with one tap), create the dataset, train, deploy; the laptop pages look as before.
+
 ---
 
 ## Bugs (open and known)

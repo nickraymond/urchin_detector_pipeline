@@ -204,7 +204,7 @@ def test_the_phone_block_and_the_phone_review(cu):
     q = phone.queue(folder, None or __import__("app.db", fromlist=["db"]).connect(folder / "state.sqlite"), files(folder))
     assert len(q) == 4
     first = text_of(m.get(f"/m/{tok}").text)
-    assert first.startswith("p 0 / 4 urchin? SAM 0.") and "Can't tell Several merged Partly covered Other class" in first
+    assert first.startswith("p 0 / 4 urchin? SAM 0.") and "Can't tell Several merged Partly covered It is a purple urchin red urchin sea star" in first
     r = m.get(f"/m/{tok}/crop/{q[0]['file']}/{q[0]['mask']}.jpg?c=%23e0218a")
     assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
     m.post(f"/m/{tok}/answer", data={"file": q[0]["file"], "mask": q[0]["mask"], "what": "yes"})

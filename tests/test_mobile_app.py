@@ -1,0 +1,143 @@
+"""The phone app (D201): the laptop app's pages with phone templates, served by the phone server under /a/<token>/,
+and the one-tap class change on the phone review (Nick, 2026-12-21)."""
+
+import io
+import sqlite3
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
+
+from app.annotate import phone, phone_server
+from app.review import state
+from app.web import mobile
+from tests.test_annotate_cleanup import cu   # noqa: F401 (fixture: a project with SAM masks)
+from tests.test_annotate_label import files
+from tests.test_annotate_media import text_of
+from tests.test_studio_deploy import setup, trained_model   # noqa: F401 (fixture: a project with a trained model)
+
+
+def phone_client(client, data_dir):
+    return TestClient(phone_server.make_app(data_dir, lambda: None, lambda: client.app)), mobile.app_token(data_dir)
+
+
+def test_only_the_token_and_the_listed_paths_reach_the_app(cu):
+    client, folder = cu
+    m, tok = phone_client(client, folder.parents[1])
+    assert len(tok) >= 16 and mobile.app_token(folder.parents[1]) == tok          # kept: a bookmark keeps working
+    assert m.get("/a/wrong-token-000000000/").status_code == 404
+    assert m.get(f"/a/{tok}/fit").status_code == 404                              # not a phone page
+    assert m.get(f"/a/{tok}/p/p/advanced").status_code == 404
+    assert m.post(f"/a/{tok}/app/restart").status_code == 404
+    assert m.get("/a/t\u00e9st-token-00000000000/").status_code == 404                # non-ASCII: 404, not 500
+    assert m.post(f"/a/{tok}/p/p/annotate/media/local/add", data={"path": "/"}).status_code == 404   # no Mac paths
+    assert not mobile.allowed("p/p/annotate/anything/else")
+    r = m.post(f"/a/{tok}/p/p/annotate/media/upload", headers={"content-length": str(mobile.MAX_BODY + 1)},
+               content=b"")
+    assert r.status_code == 413
+    r = m.get(f"/a/{tok}", follow_redirects=False)
+    assert r.headers["location"] == f"/a/{tok}/"
+    home = m.get(f"/a/{tok}/")
+    assert home.status_code == 200 and 'nav class="tabs"' in home.text and f'href="/a/{tok}/p/p/annotate/media"' in home.text
+    # an action is the laptop's own route; its redirect stays in the phone app
+    r = m.post(f"/a/{tok}/p/p/annotate/cleanup/run", data={}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == f"/a/{tok}/p/p/annotate/cleanup"
+    # a file response comes through whole (a thumbnail)
+    f = files(folder)[0]
+    r = m.get(f"/a/{tok}/p/p/framethumbs/{f}")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and len(r.content) > 500
+
+
+def test_the_laptop_pages_are_unchanged(cu):
+    client, folder = cu
+    for path in ("/", "/jobs", "/p/p/annotate/media", "/p/p/annotate/cleanup", "/p/p/studio/deploy"):
+        html = client.get(path).text
+        assert 'nav class="tabs"' not in html and 'class="rail"' in html, path
+    # the phone headers on a laptop request without a well-formed base change nothing
+    html = client.get("/p/p/annotate/media", headers={mobile.MOBILE: "1", mobile.BASE: "evil"}).text
+    assert 'nav class="tabs"' not in html
+
+
+def test_every_annotate_step_on_the_phone(cu):
+    client, folder = cu
+    m, tok = phone_client(client, folder.parents[1])
+    a = f"/a/{tok}/p/p/annotate"
+    words = text_of(m.get(f"{a}/media?src=local").text)
+    assert "This phone" in words and "Add photos or videos" in words and "Slice all" in words
+    assert "transect/" in words
+    words = text_of(m.get(f"{a}/review").text)
+    assert "Kept 2 Left out 0" in words and "Label →" in words
+    html = m.get(f"{a}/label").text
+    assert "Label image" in html and "Segment with SAM" in html and f'href="/a/{tok}/p/p/annotate/label?i=1"' in html
+    html = m.get(f"{a}/cleanup").text
+    assert "Clean up" in html and f'href="/m/{phone.token(folder)}"' in html and "Review →" in html
+    words = text_of(m.get(f"{a}/dataset").text)
+    assert "Create dataset" in words and "Datasets" in words
+    words = text_of(m.get(f"/a/{tok}/jobs").text)
+    assert "SAM labeling" in words
+
+
+def test_photos_from_the_phone_land_in_the_project(cu):
+    client, folder = cu
+    m, tok = phone_client(client, folder.parents[1])
+    buf = io.BytesIO()
+    Image.new("RGB", (320, 240), (90, 110, 100)).save(buf, "JPEG")
+    r = m.post(f"/a/{tok}/p/p/annotate/media/upload", follow_redirects=False,
+               files=[("files", ("IMG_0001.JPG", buf.getvalue(), "image/jpeg")),
+                      ("files", ("notes.txt", b"x", "text/plain"))])
+    assert r.status_code == 303 and "error" not in r.headers["location"]
+    up = list((folder / "uploads").glob("phone-*/*"))
+    assert [p.name for p in up] == ["IMG_0001.JPG"]                 # only photos and videos are kept
+    assert len(files(folder)) == 3 or "phone-" in text_of(m.get(f"/a/{tok}/p/p/annotate/media?src=local").text)
+
+
+def test_train_and_deploy_on_the_phone(setup):
+    client, folder, cfg, mdir = setup
+    m, tok = phone_client(client, folder.parents[1])
+    s = f"/a/{tok}/p/p/studio"
+    assert "Train new" in m.get(f"{s}/new").text
+    words = text_of(m.get(f"{s}/models").text)
+    assert "Models" in words and "d-001" in words
+    html = m.get(f"{s}/deploy").text
+    assert "OpenMV N6" in html and f'href="{s}/deploy?device=n6"' in html
+    assert 'id="tnext"' in m.get(f"{s}/deploy?device=n6").text
+    html = m.get(f"{s}/deploy?device=n6&types=detector").text
+    assert 'id="sp"' in html and f'value="{mdir.name}"' in html
+    html = m.get(f"{s}/deploy?device=n6&types=detector&step=4&pick={mdir.name}").text
+    assert "Build 1" in html and "Not built" in html
+    r = m.post(f"{s}/deploy", data={"device": "n6"}, follow_redirects=False)
+    assert r.headers["location"].startswith(f"{s}/deploy?") and "Tick+at+least+one" in r.headers["location"]
+
+
+def test_class_buttons_on_the_review_screen(cu):
+    """Nick, 2026-12-21: a mask's other class is one tap on the review screen, and tapped squares of a card too."""
+    client, folder = cu
+    tok = phone.token(folder)
+    m = TestClient(phone_server.make_app(folder.parents[1]))
+    html = m.get(f"/m/{tok}").text
+    assert 'value="other:' in html and "Other class" not in html
+    sea_star = int(html.split('value="other:')[1].split('"')[0])
+    conn = sqlite3.connect(folder / "state.sqlite")
+    conn.row_factory = sqlite3.Row
+    q = phone.queue(folder, conn, files(folder))
+    m.post(f"/m/{tok}/answer", data={"file": q[0]["file"], "mask": q[0]["mask"], "what": f"other:{sea_star}"})
+    assert q[0]["mask"] in state.mask_rows(conn, q[0]["file"])
+    conn.close()
+    assert text_of(m.get(f"/m/{tok}").text).startswith("p 1 / 4")
+
+
+def test_a_card_gives_its_tapped_squares_another_class(cu):
+    client, folder = cu
+    conn = sqlite3.connect(folder / "state.sqlite")
+    conn.row_factory = sqlite3.Row
+    q = phone.queue(folder, conn, files(folder))
+    cls = {c["name"]: c["id"] for c in __import__("app.sam.classes", fromlist=["x"]).read(folder)["data"]["classes"]}
+    picked = [(q[0]["file"], q[0]["mask"])]
+    phone.class_card(conn, folder, q, picked, cls["sea star"])
+    assert q[0]["mask"] in state.mask_rows(conn, q[0]["file"])
+    assert len(phone.queue(folder, conn, files(folder))) == len(q) - 1
+    assert phone.undo(conn, folder)                                  # one Undo takes the change back
+    assert len(phone.queue(folder, conn, files(folder))) == len(q)
+    with pytest.raises(ValueError):
+        phone.class_card(conn, folder, q, picked, 9999)
+    conn.close()

@@ -17,6 +17,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-21 — Mobile — the whole app on the phone (D201)
+**Branch:** claude/project-thread-nl9ced
+**Done:** phone pages for Projects, Jobs, Annotate's 5 steps (photo upload from the phone), Train new, Models and the Deploy walkthrough, served by the phone server under `/a/<token>/`; class buttons on the phone review and a "change to" row on look-alike cards. Laptop pages unchanged (tests check the rail is still there and no phone tabs leak in).
+**Broke/surprised us:** Starlette's FileResponse waits for a disconnect, so the in-process forwarder's `receive` must block after the body, or pictures come back empty.
+**Next:** Nick's morning test on his phone; Tailscale on phone + Mac for away from home.
+
 ## 2026-12-20 — Ships — rounds every three days by themselves (D200)
 **Branch:** claude/project-thread-tiwaft
 **Done:** auto.py picks the next three days itself and starts each round; stills already in training stay out of a batch.

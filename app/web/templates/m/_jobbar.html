@@ -1,0 +1,4 @@
+{# The phone app's job bar (D201): the running job, its bar, done / total and time left; a paused job says so. #}
+{% set j = bar.now if bar else None %}{% set p = bar.paused if bar else None %}
+{% if j %}<a class="jb" href="{{ base }}/jobs"><span class="w">{{ j.what }}</span><span class="bar"><span style="width: {{ j.percent }}%"></span></span><span>{% if j.state == "queued" %}queued{% else %}{% if j.total %}{{ j.done }}/{{ j.total }}{% endif %}{% if j.left_text %} · {{ j.left_text }}{% elif j.eta_s %} · ~{{ minutes(j.eta_s) }}{% endif %}{% endif %}</span></a>
+{% elif p %}<a class="jb" href="{{ base }}/jobs"><span class="w">{{ p.what }}</span><span class="bar"><span style="width: {{ p.percent }}%; background: #6b6b70"></span></span><span>{{ p.state }}</span></a>{% endif %}
