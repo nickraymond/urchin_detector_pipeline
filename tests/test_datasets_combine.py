@@ -127,3 +127,11 @@ def test_one_dive_keeps_one_split_across_datasets(tmp_path):
     for g in m["groups"]:
         splits_of.setdefault(g["group"], set()).add(g["split"])
     assert all(len(v) == 1 for v in splits_of.values())                       # no group in two splits
+
+
+def test_a_dataset_split_by_time_brings_its_warning(tmp_path):
+    """QC PR 340 follow-up: two_projects' datasets have 2 dives each, so they are split by time with a warning."""
+    _, a, b = two_projects(tmp_path)
+    m = combine.plan(b, [(a, 1), (b, 1)])["manifest"]
+    assert m["grouped_by"] == "time in each video"
+    assert m["split_warning"].startswith("s-001: Only 2 site and dive date group(s)") and "s-002: " in m["split_warning"]

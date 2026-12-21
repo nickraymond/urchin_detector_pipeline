@@ -131,7 +131,12 @@ def plan(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dic
         "number": (prev["number"] + 1) if prev else 1, "name": " + ".join(tags)[:versions.NAME_MAX],
         "created": datetime.now().isoformat(timespec="seconds"), "previous": prev["number"] if prev else None,
         "export": {}, "videos": sorted({v for _, _, m, *_ in loaded for v in m.get("videos") or []}),
-        "grouped_by": newest[2].get("grouped_by"), "split_warning": None, "classes": classes,
+        # QC PR 340: a dataset split by time (fewer than 3 dives) brings its "scores may read high" warning along
+        "grouped_by": BY_TIME if any(m.get("grouped_by") == BY_TIME for _, _, m, *_ in loaded)
+        else newest[2].get("grouped_by"),
+        "split_warning": " ".join(f"{m.get('dataset_id') or m['name']}: {m['split_warning']}"
+                                  for _, _, m, *_ in loaded if m.get("split_warning")) or None,
+        "classes": classes,
         "files": {"detector_coco.json": _sha(coco_bytes), "frame_metrics.csv": _sha(metrics_bytes),
                   "seg_masks/classes.json": sha256_file(classes_json),
                   **{f"seg_masks/{name}": sha256_file(src) for src, name in masks}},
