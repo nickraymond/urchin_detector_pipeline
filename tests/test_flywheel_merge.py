@@ -123,3 +123,145 @@ def test_merge_applies_undo_before_copying(tmp_path):
     (rnd / "phone" / "answers.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines))
     assert merge.run(train, rnd, "r1")["answers"] == 1
     assert "undo" not in (train / "phone" / "answers.jsonl").read_text()
+
+
+# --- rounds by themselves (D200) ---
+
+def _cam(root, stills):
+    """{media id: captured at} -> an import folder with its record; returns {media id: source path}."""
+    d = root / "imports"
+    d.mkdir(exist_ok=True)
+    (d / "nereus_import.json").write_text(json.dumps({"org_id": "o", "cameras": {}, "files": {
+        f"{m}.jpg": {"camera_id": "CAM_0003", "captured_at": at} for m, at in stills.items()}}))
+    return {m: str(d / f"{m}.jpg") for m in stills}
+
+
+def _source(p, videos):
+    conn = db.connect(p / "state.sqlite")
+    for f, v in videos.items():
+        conn.execute("update frames set video = ? where file = ?", (v, f))
+    conn.commit()
+    conn.close()
+
+
+def test_the_next_days_follow_the_newest_training_still():
+    from datetime import datetime, timezone
+    from app.flywheel import auto
+    assert auto.window("2026-12-19") == ("2026-12-19", "2026-12-22", datetime(2026, 12, 23, tzinfo=timezone.utc))
+    assert auto.window("2026-12-30")[1] == "2027-01-02"
+
+
+def test_stills_already_in_training_stay_out_of_a_batch(tmp_path):
+    from app.flywheel import round as rnd
+    src = _cam(tmp_path, {"1": "2026-12-19T10:00:00Z", "2": "2026-12-20T10:00:00Z"})
+    data = tmp_path / "data"
+    train = _proj(data / "projects", "train", ["a.jpg"])
+    batch = _proj(data / "projects", "ships_r4", ["b.jpg", "c.jpg"])
+    _source(train, {"a.jpg": src["1"]})
+    _source(batch, {"b.jpg": src["1"], "c.jpg": src["2"]})      # b is the same still under another name
+    r = rnd.Round("http://x", data, "train", "r4", "ships_r4")
+    r.leave_out_known()
+    conn = db.connect(batch / "state.sqlite")
+    assert dict(conn.execute("select file, status from frames")) == {"b.jpg": "rejected", "c.jpg": "kept"}
+    conn.close()
+    _source(train, {"a.jpg": src["2"]})
+    with pytest.raises(rnd.RoundError, match="no new stills"):
+        r.leave_out_known()
+
+
+def test_a_turn_scores_waits_for_fixes_merges_and_starts_the_next(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from app.flywheel import auto, ledger
+    src = _cam(tmp_path, {"1": "2026-12-16T10:00:00Z", "2": "2026-12-19T01:00:00Z"})
+    data = tmp_path / "data"
+    train = _proj(data / "projects", "train", ["a.jpg"])
+    batch = _proj(data / "projects", "ships_x", ["b.jpg"])
+    _source(train, {"a.jpg": src["1"]})
+    _source(batch, {"b.jpg": src["2"]})
+    (batch / "flywheel").mkdir()
+    fixes = [1]
+    monkeypatch.setattr(auto, "fixing", lambda d, b: fixes[0])
+    ledger.add(train, {"round": "r3", "project": "ships_x", "model": "m", "date": "2026-12-19"})
+    clock = [datetime(2026, 12, 22, 12, tzinfo=timezone.utc)]
+    events = []
+
+    def sleep(_s):
+        clock[0] += timedelta(hours=6)
+        events.append((clock[0].day, clock[0].hour))
+        if clock[0].day == 24:                                   # he finishes the fix a day after the batch is due
+            fixes[0] = 0
+    waits = iter([2, 0])
+    monkeypatch.setattr(auto, "left", lambda d, b: next(waits))
+    monkeypatch.setattr(auto, "now", lambda: clock[0])
+    monkeypatch.setattr(auto.time, "sleep", sleep)
+    fig = {"f1": {"value": 0.5}}
+    monkeypatch.setattr(auto.score, "score", lambda b, n: {"owl_sam": fig, "model": fig})
+    got = []
+    monkeypatch.setattr(auto.rnd, "run", lambda *a: got.append(a) or {"token": "t"})
+    assert auto.turn("http://x", data, "train", "o", "CAM_0003") == {"token": "t"}
+    assert events[-1] == (24, 0)                                  # not before the fixes, nor before Dec 23 UTC
+    assert got[0][2:] == ("train", "r4", "ships_r4_1222", "o", "CAM_0003", "2026-12-19", "2026-12-22", 2.0)
+    assert [x["round"] for x in json.loads((train / "flywheel" / "merged.json").read_text())["rounds"]] == ["r3"]
+    assert json.loads((batch / "flywheel" / "r3_score.json").read_text())["model"] == fig
+    # started again after a stop: scored and merged already, so it goes straight to the round
+    n = len(events)
+    auto.turn("http://x", data, "train", "o", "CAM_0003")
+    assert len(events) == n and got[1] == got[0]
+    text = (train / "flywheel" / "r4.status").read_text()
+    assert "waiting for the fixes on ships_x" in text and "next batch: CAM_0003 2026-12-19 to 2026-12-22" in text
+
+    # days with no new still: skipped, and the next ones start where they ended (QE PR 337)
+    def none_new(*a):
+        got.append(a)
+        raise auto.rnd.NoNewStills("none")
+    monkeypatch.setattr(auto.rnd, "run", none_new)
+    assert auto.turn("http://x", data, "train", "o", "CAM_0003")["skipped"]["to"] == "2026-12-22"
+    monkeypatch.setattr(auto.rnd, "run", lambda *a: got.append(a) or {"token": "t"})
+    auto.turn("http://x", data, "train", "o", "CAM_0003")
+    assert got[-1][4] == "ships_r4_1225" and got[-1][7:9] == ("2026-12-22", "2026-12-25")
+    assert clock[0] >= datetime(2026, 12, 26, tzinfo=timezone.utc)
+
+
+def test_a_stop_shows_in_a_status_line(tmp_path):
+    from app.flywheel import auto, ledger
+    data = tmp_path / "data"
+    train = _proj(data / "projects", "train", ["a.jpg"])
+    with pytest.raises(IndexError):                               # no round in the ledger yet
+        auto.turn("http://x", data, "train", "o", "CAM_0003")
+    assert "stopped: IndexError" in (train / "flywheel" / "auto.status").read_text()
+    batch = _proj(data / "projects", "ships_x", ["b.jpg"])
+    (batch / "flywheel").mkdir()
+    (batch / "flywheel" / "r3_score.json").write_text("{}")
+    ledger.add(train, {"round": "r3", "project": "ships_x", "model": "m", "date": "2026-12-19"})
+    from app.flywheel import round as rnd
+    with pytest.raises(rnd.RoundError):
+        auto.turn("http://x", data, "train", "o", "CAM_0003")
+    assert "stopped: RoundError: no stills of CAM_0003" in (train / "flywheel" / "r4.status").read_text()
+
+
+def test_only_open_fixes_hold_the_merge(tmp_path):
+    """QE PR 337: a box SAM found nothing in, or one on a mask deleted on the laptop, held the round for ever."""
+    from app.flywheel import auto
+    from app.jobctl.store import Store
+    from app.review import state
+    data = tmp_path / "data"
+    b = _proj(data / "projects", "ships_x", ["b.jpg"])
+    (b / "sam_raw" / "b.jpg.json").write_text(json.dumps(_raw([1])))
+    (b / "phone" / "answers.jsonl").write_text(json.dumps({"file": "b.jpg", "mask": 1, "answer": "partial"}) + "\n")
+    (data / "jobs").mkdir()
+    store = Store(data / "jobs" / "jobs.sqlite")
+    job = store.add("sam_add", {"items": [{"request": "q"}]}, project=str(b))
+
+    def fix(**e):
+        (b / "phone" / "fix.json").write_text(json.dumps({"items": {"1:b.jpg": e}, "done": []}))
+        return auto.fixing(data, b)
+    assert auto.fixing(data, b) == 0                              # nothing begun
+    assert fix(box=[0, 0, 5, 5]) == 1 and fix(job=job, i=0) == 1   # drawn; with SAM
+    store.update(job, state="done")
+    assert fix(job=job, i=0) == 0                                 # SAM found nothing
+    conn = db.connect(b / "state.sqlite")
+    fix(box=[0, 0, 5, 5])
+    state.delete(conn, b, "b.jpg", [1])
+    conn.commit()
+    conn.close()
+    assert auto.fixing(data, b) == 0                              # its mask was deleted on the laptop

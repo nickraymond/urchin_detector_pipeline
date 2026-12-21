@@ -37,6 +37,10 @@ class RoundError(RuntimeError):
     pass
 
 
+class NoNewStills(RoundError):
+    """The batch's days hold no still that training does not have."""
+
+
 class Round:
     def __init__(self, url: str, data_dir: Path, train: str, name: str, batch: str):
         self.url, self.data = url.rstrip("/"), Path(data_dir)
@@ -103,10 +107,30 @@ class Round:
             self.say(f"batch {self.batch}: {camera} {date_from} to {date_to}, import queued")
         self.wait("nereus_import", self.bdir, "import")
         if self.latest("sam", self.bdir) is None:
+            self.leave_out_known()
             self.post(f"/p/{self.batch}/annotate/label/run", mode="all", sam="on")
             self.say("OWL + SAM queued")
         self.wait("owl_stills", self.bdir, "OWL")
         self.wait("sam", self.bdir, "SAM")
+
+    def leave_out_known(self) -> None:
+        """Stills the training project already has are left out of the batch (undoable, as Review's D), so they are not
+        labelled and reviewed twice, and the merge has no clash."""
+        from app import db
+        from app.stages import review
+        src, dst = db.connect(self.bdir / "state.sqlite"), db.connect(self.tdir / "state.sqlite")
+        try:
+            known = {v for (v,) in dst.execute("select video from frames") if v}
+            kept = src.execute("select file, video from frames where status in ('kept','kept_hand')").fetchall()
+            out = [f for f, v in kept if v in known]
+            for f in out:
+                review.act(src, self.bdir, f, "D")
+        finally:
+            src.close()
+            dst.close()
+        self.say(f"{len(kept) - len(out)} new stills, {len(out)} already in training left out")
+        if len(out) == len(kept):
+            raise NoNewStills(f"no new stills in the days of {self.batch}")
 
     def dataset_step(self) -> Path:
         merged = self.tdir / "flywheel" / "merged.json"
@@ -198,6 +222,9 @@ def run(url, data_dir, train, name, batch, org, camera, date_from, date_to, days
         ds = r.dataset_step()
         model = r.train_step(ds, epochs)
         return r.review_step(model, ds, days)
+    except NoNewStills as e:
+        r.say(f"skipped: {e}")
+        raise
     except Exception as e:
         r.say(f"stopped: {type(e).__name__}: {e}")
         raise
