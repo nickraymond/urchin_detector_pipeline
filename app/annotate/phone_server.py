@@ -223,13 +223,13 @@ def make_app(data_dir, jobs=lambda: None) -> FastAPI:
         return RedirectResponse(f"/m/{tok}/fix", status_code=303)
 
     def stills_of(folder, info, conn) -> dict[str, tuple[str, list[tuple[str, str]]]]:
-        """{camera: (name, its newest kept stills [(captured at, file)], oldest first)}."""
+        """{camera: (name, its kept stills [(captured at, file)], oldest first)}."""
         out: dict[str, tuple[str, list[tuple[str, str]]]] = {}
         files = [s["file"] for s in review_view.label_stills(folder, conn, every_s(info))]
         for f, (cam, cam_name, at) in crops.cameras(folder, files).items():
             if at:
                 out.setdefault(cam, (cam_name, []))[1].append((at, f))
-        return {cam: (n, sorted(xs)[-crops.RECENT:]) for cam, (n, xs) in out.items()}
+        return {cam: (n, sorted(xs)) for cam, (n, xs) in out.items()}
 
     @app.get("/m/{tok}/area", response_class=HTMLResponse)
     def area(request: Request, tok: str, cam: str = "", saved: str = ""):
@@ -241,9 +241,13 @@ def make_app(data_dir, jobs=lambda: None) -> FastAPI:
             cam = cam if cam in cams else next(iter(cams), "")
             ctx = {"tok": tok, "name": info["name"], "cam": cam, "cam_name": "", "saved": saved}
             if cam:
-                cam_name, newest = cams[cam]
+                cam_name, stills = cams[cam]
+                newest = stills[-crops.RECENT:]
                 file, box = crops.example(folder, conn, [f for _, f in newest])
-                entries = crops.read(where()).get(cam, [])
+                try:
+                    entries = crops.read(where()).get(cam, [])
+                except ValueError as e:      # QE PR 336: the file's own message, not a server error
+                    return PlainTextResponse(str(e), status_code=503)
                 if any(e["from"] <= newest[-1][0] for e in entries):
                     box = crops.at_time(entries, newest[-1][0]) or crops.WHOLE
                 path = extract.find_file(folder, file)
@@ -252,7 +256,7 @@ def make_app(data_dir, jobs=lambda: None) -> FastAPI:
                 w, h = images.upright_size(path)
                 side, st = max(w, h), classes.ensure(folder)["settings"]
                 x, y = (w - side) // 2, (h - side) // 2
-                ctx.update(cam_name=cam_name, since=newest[0][0][:10], file=file, w=w, h=h, box=crops.pixels(box, w, h),
+                ctx.update(cam_name=cam_name, since=crops.since(folder, conn, stills, box)[:10], file=file, w=w, h=h, box=crops.pixels(box, w, h),
                            view=(x, y, x + side, y + side), tile=st["tile_px"], above=st["tile_above_px"],
                            step=max(1, int(st["tile_px"] * (1 - st["tile_overlap"]))),
                            others={k: n for k, (n, _) in cams.items() if k != cam})
@@ -281,18 +285,22 @@ def make_app(data_dir, jobs=lambda: None) -> FastAPI:
             return PlainTextResponse("Not found.", status_code=404)
         try:
             cams = stills_of(folder, info, conn)
+            if cam not in cams or what not in ("save", "whole"):
+                return RedirectResponse(f"/m/{tok}/area", status_code=303)
+            stills = cams[cam][1]
+            try:
+                x = [float(v) for v in box.split(",")] if what == "save" else []
+                frac = crops.checked([x[0] / w, x[1] / h, x[2] / w, x[3] / h]) if what == "save" else None
+            except (ValueError, IndexError, ZeroDivisionError):
+                return RedirectResponse(f"/m/{tok}/area?cam={quote(cam)}&saved=0", status_code=303)
+            first = crops.since(folder, conn, stills, frac or crops.WHOLE)
         finally:
             conn.close()
-        if cam not in cams or what not in ("save", "whole"):
-            return RedirectResponse(f"/m/{tok}/area", status_code=303)
-        ok = 1
         try:
-            x = [float(v) for v in box.split(",")] if what == "save" else []
-            crops.save(where(), cam, cams[cam][0],
-                       [x[0] / w, x[1] / h, x[2] / w, x[3] / h] if what == "save" else None,
-                       cams[cam][1][0][0], cams[cam][1][-1][0])
-        except (ValueError, IndexError, ZeroDivisionError):
-            ok = 0
+            crops.save(where(), cam, cams[cam][0], frac, first, stills[-1][0])
+        except ValueError as e:
+            return PlainTextResponse(str(e), status_code=503)
+        ok = 1
         return RedirectResponse(f"/m/{tok}/area?cam={quote(cam)}&saved={ok}", status_code=303)
 
     return app

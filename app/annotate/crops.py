@@ -22,7 +22,7 @@ from app.stages import nereus_media
 FILE = "crops.json"
 WHOLE = [0.0, 0.0, 1.0, 1.0]
 MIN_SIDE = 0.05      # of the picture: a smaller crop is a slip of the finger
-RECENT = 40          # the newest stills: the first crop is made from them, and a saved crop counts from the first of them
+RECENT = 40          # the newest stills: the first crop offered is made from them
 MARGIN = 0.05        # of the picture's height, round the masks so far, for the first crop offered
 _lock = threading.Lock()
 
@@ -145,6 +145,31 @@ def into(boxes: list, px: tuple[int, int, int, int], width: int, height: int) ->
         if 0 <= (a[0] + a[2]) / 2 < 1 and 0 <= (a[1] + a[3]) / 2 < 1:
             out.append([p, s, [min(1.0, max(0.0, v)) for v in a]])
     return out
+
+
+def since(folder: Path, conn: sqlite3.Connection, stills: list[tuple[str, str]], box: list[float]) -> str:
+    """From when a crop counts (QE PR 336: not only the newest stills): `stills` = [(captured at, file)] oldest first;
+    back from the newest, as long as every object mask not removed is centred inside `box`. The first still with one
+    outside is from before the camera was turned or moved (CAM_0003 on Dec 12), so the crop starts after it."""
+    from app.review import state
+    from app.sam import results
+    first = stills[-1][0]
+    for at, f in reversed(stills):
+        try:
+            data = results.read(folder, f)
+        except ValueError:
+            data = None
+        if data and data.get("width"):
+            rows = state.mask_rows(conn, f)
+            for u in data["units"].values():
+                for m in u["masks"] if u.get("kind") == "object" else []:
+                    b = m["box"]
+                    cx, cy = (b[0] + b[2]) / 2 / data["width"], (b[1] + b[3]) / 2 / data["height"]
+                    if not (rows.get(m["mask_id"]) or {}).get("deleted") and \
+                            not (box[0] <= cx <= box[2] and box[1] <= cy <= box[3]):
+                        return first
+        first = at
+    return first
 
 
 def example(folder: Path, conn: sqlite3.Connection, files: list[str]) -> tuple[str, list[float]]:

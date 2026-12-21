@@ -181,8 +181,27 @@ def test_the_phone_sets_the_crop(cam):
         assert "Too small" in post(what="save", box=bad)
     post(what="save", box="0,0,320,100", cam="other")
     assert [e["box"] for e in crops.read(data)[CAM]] == [[0, 0.2, 1, 0.8]]                 # nothing above changed it
+    (data / crops.FILE).write_text("{")                                          # damaged: its own message
+    for r in (m.get(f"/m/{tok}/area"), m.post(f"/m/{tok}/area", data={"cam": CAM, "w": "320", "h": "240",
+                                                                      "what": "save", "box": "0,48,320,192"})):
+        assert r.status_code == 503 and "Move it aside" in r.text
+    (data / crops.FILE).unlink()
     assert "✓ Saved" in post(what="whole") and [e["box"] for e in crops.read(data)[CAM]] == [crops.WHOLE]
     assert 'data-box="0,0,320,240"' in m.get(f"/m/{tok}/area").text
+
+
+def test_a_saved_crop_reaches_back_until_the_camera_was_turned(cam):
+    """QE PR 336: from the oldest still whose masks all sit inside the crop, not only the newest stills."""
+    client, folder, data = cam
+    run_all(client, folder)                       # s0 (Dec 10) has its block at y 60-110; s1, s2 have none
+    m = TestClient(phone_server.make_app(data))
+    tok = phone.token(folder)
+    post = lambda box: m.post(f"/m/{tok}/area", data={"cam": CAM, "w": "320", "h": "240", "what": "save", "box": box})
+    post("0,120,320,240")                         # below s0's block: counts from s1 on
+    assert [e["from"] for e in crops.read(data)[CAM]] == ["2026-12-11T10:00:00Z"]
+    post("0,40,320,240")                          # holds it: from s0 on, and it replaces the one above
+    assert [(e["from"], e["box"][1]) for e in crops.read(data)[CAM]] == [("2026-12-10T10:00:00Z", round(40 / 240, 5))]
+    assert "from 2026-12-10" in m.get(f"/m/{tok}/area").text
 
 
 def test_a_still_with_no_camera_has_no_crop(lab):  # noqa: F811
