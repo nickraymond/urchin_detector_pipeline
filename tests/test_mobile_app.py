@@ -244,4 +244,44 @@ def test_label_shows_the_crop_on_the_phone(cu):
     assert 'id="fullpic"' in page and 'data-crop="320 / 120"' in page and 'data-full="320 / 240"' in page
     assert 'class="cv" style="left: -0.0%; top: -50.0%; width: 100.0%; height: 200.0%"' in page
     assert page.count('class="bx"') == 1                                     # the box below the crop is not shown
-    assert client.get("/p/p/annotate/label").status_code == 200              # laptop unchanged
+    laptop = [client.get(f"/p/p/annotate/label?i={i}").text for i in range(2)]
+    laptop = next(t for t in laptop if f"/{a}\"" in t)
+    assert laptop.count('class="bx"') == 2 and 'id="fullpic"' not in laptop   # laptop unchanged (QC PR 342)
+
+
+def test_label_full_picture_greys_outside_the_crop_in_a_browser(cu, tmp_path):
+    """QC PR 342: in Full picture the grey and the outline sit on the crop, at the picture's own size (needs node +
+    Playwright, like test_phone_card_fit_browser)."""
+    import json
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("node not installed")
+    client, folder = cu
+    m, tok = phone_client(client, folder.parents[1])
+    a = files(folder)[0]
+    m.post(f"/a/{tok}/p/p/annotate/crop", data={"f": a, "what": "save", "scope": "one", "box": "0,60,320,180",
+                                                 "w": 320, "h": 240})
+    page = next(p for p in (m.get(f"/a/{tok}/p/p/annotate/label?i={i}").text for i in range(2)) if f"/{a}\"" in p)
+    (tmp_path / "index.html").write_text(page)
+    js = tmp_path / "check.js"
+    js.write_text("""const {chromium} = require('playwright');
+(async () => { const b = await chromium.launch(); const p = await b.newPage({viewport: {width: 390, height: 844}});
+await p.goto('file://' + process.argv[2]); await p.check('#fullpic');
+const r = await p.evaluate(() => { const h = document.getElementById('hero').getBoundingClientRect();
+  const s = document.querySelector('.shade').getBoundingClientRect(), o = document.querySelector('.shade rect').getBoundingClientRect();
+  return {h: [h.left, h.top, h.width, h.height], s: [s.left, s.top, s.width, s.height], o: [o.left, o.top, o.width, o.height]}; });
+console.log(JSON.stringify(r)); await b.close(); })();""")
+    try:
+        out = subprocess.run(["node", str(js), str(tmp_path / "index.html")], capture_output=True, text=True,
+                             timeout=60, check=True).stdout
+    except subprocess.CalledProcessError as e:
+        if "Cannot find module" in e.stderr:
+            pytest.skip("Playwright not installed")
+        raise
+    r = json.loads(out)
+    hl, ht, hw, hh = r["h"]
+    assert r["s"] == pytest.approx(r["h"], abs=1)                            # the grey covers the whole picture
+    ol, ot, ow, oh = r["o"]
+    assert hh == pytest.approx(hw * 240 / 320, abs=1)                        # whole picture's shape
+    assert (ol - hl, ot - ht, ow, oh) == pytest.approx((0, hh / 4, hw, hh / 2), abs=2)   # outline on the crop

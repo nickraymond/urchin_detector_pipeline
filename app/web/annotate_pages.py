@@ -538,10 +538,12 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             i_ = max(0, min(i, len(stills) - 1)) if stills else 0
             cur = stills[i_] if stills else None
             data = owl_stills.read(info["folder"], cur["file"]) if cur else None
-            try:          # D203 (Nick, 2026-12-21: "when I open label I expected to only see the cropped image")
-                crop = crops.for_files(info["folder"], [cur["file"]]).get(cur["file"]) if cur else None
-            except ValueError:
-                crop = None
+            crop = None   # D204, phone only (Nick, 2026-12-21: "when I open label I expected to only see the cropped image")
+            if cur and mobile.is_mobile(request):
+                try:
+                    crop = crops.for_files(info["folder"], [cur["file"]]).get(cur["file"])
+                except ValueError:
+                    crop = None
             if data and crop:      # boxes from a look at the whole picture before the crop: only those inside count
                 data = {**data, "boxes": [b for b in data["boxes"]
                                           if crop[0] <= (b[2][0] + b[2][2]) / 2 <= crop[2]
