@@ -1,0 +1,35 @@
+{% extends "m/_annotate.html" %}
+{# Phone app (D201), Annotate 4: Clean up. The counts, Pre-check, Clean up; then Review (the phone review, with the
+   class row and the look-alike cards), Fix and Crop; the classes and the rules. #}
+{% block step %}
+{% set p = "/p/" ~ info.name ~ "/annotate/cleanup" %}
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 14px 16px 6px">
+<div class="big"><div class="lbl">Masks</div><div class="n">{{ "{:,}".format(s.masks) }}</div></div>
+<div class="big"><div class="lbl">Removed</div><div class="n">{{ "{:,}".format(s.removed) }}</div></div>
+<div class="big"><div class="lbl">To check</div><div class="n" style="color: #a21caf">{{ "{:,}".format(s.to_check) }}</div></div>
+</div>
+<form method="post" action="{{ base }}{{ p }}/run" class="act" id="cu">
+<div style="display: flex; align-items: center; justify-content: space-between"><label class="chk"><input type="checkbox" name="precheck" value="1" id="pre"{% if pre_on %} checked{% endif %}{% if running %} disabled{% endif %}>Pre-check <span class="mut" style="font-size: 13px">{{ model }}</span></label>{% if status %}<span class="st {{ 'done' if status == 'complete' else 'run' }}">{{ status }}</span>{% endif %}</div>
+<button class="pri"{% if not can_run %} disabled{% endif %}>Clean up</button>
+<span class="est" id="est" data-rules="{{ est.rules }}" data-pre="{{ est.pre }}">{{ running or est.rules }}</span>
+</form>
+<div style="margin: 10px 16px 0; border-top: 1px solid #dcdce1; padding-top: 12px; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; justify-content: space-between; align-items: baseline"><span style="font-size: 17px; font-weight: 600">Review</span><span class="m mut" style="font-size: 12px">{{ "{:,}".format(s.to_check) }} / {{ "{:,}".format(s.masks) }}</span></div>
+<span class="bar" style="flex: none"><span style="width: {{ (100 * (s.masks - s.to_check) / s.masks) | round(0) if s.masks else 0 }}%"></span></span>
+{% if phone.problem %}<span class="est">{{ phone.problem }}</span>{% else %}
+<div style="display: flex; gap: 8px; justify-content: flex-end">{% if fix %}<a class="btn" href="{{ phone.path }}/fix">Fix · {{ fix }}</a>{% endif %}<a class="btn" href="{{ phone.path }}/area">Crop</a><a class="btn" href="{{ phone.path }}" style="min-width: 132px">Review →</a></div>{% endif %}
+</div>
+<div class="row h" style="margin-top: 12px; border-top: 1px solid #dcdce1"><span class="lbl g">Class</span><span class="lbl r" style="width: 64px">Masks</span><span class="lbl r" style="width: 72px">To check</span></div>
+{% for c in s.classes %}<div class="row"><span class="g" style="display: flex; align-items: center; gap: 8px"><span class="sw" style="background: {{ c.colour }}"></span>{{ c.name }}</span><span class="m r" style="width: 64px">{{ "{:,}".format(c.masks) }}</span><span class="m r" style="width: 72px">{{ "{:,}".format(c.to_check) }}</span></div>{% endfor %}
+{% if s.rules %}<details class="fold"><summary class="row"><span class="tw" style="width: 14px"></span><span class="g lbl">Rules</span><span class="m">{{ "{:,}".format(s.removed) }}</span></summary>
+{% for name, n in s.rules %}<div class="row"><span class="g">{{ name }}</span><span class="m r">{{ "{:,}".format(n) }}</span></div>{% endfor %}</details>{% endif %}
+{% if running %}<span data-reload-done hidden></span>{% endif %}
+{% endblock %}
+{% block js %}<script>
+(function () {
+  var pre = document.getElementById("pre"), est = document.getElementById("est");
+  if (!{{ (running != "") | tojson }}) pre.addEventListener("change", function () { est.textContent = pre.checked ? est.dataset.pre : est.dataset.rules; });
+  {% if running %}setTimeout(function () { location.reload(); }, 4000);{% endif %}
+})();
+</script>{% endblock %}

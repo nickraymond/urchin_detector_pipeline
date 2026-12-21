@@ -5,7 +5,11 @@ the first time a Clean up page is shown, once per app process; it never serves a
 Routes: GET /m/<token> (the next mask, or the next grid card, D193), GET /m/<token>/crop/<file>/<mask>.jpg,
 POST /m/<token>/answer, POST /m/<token>/card, POST /m/<token>/undo; GET and POST /m/<token>/fix and POST
 /m/<token>/fix/undo (redraw partly covered masks, D198); GET and POST /m/<token>/area and GET /m/<token>/area.jpg (a
-camera's crop, D199)."""
+camera's crop, D199).
+
+The phone app (D201): GET and POST /a/<app token>/<path> hand an allowed path of the laptop app to that app in this
+process (app/web/mobile.py), so every step of the app works on the phone. Started with the app and kept running while
+it runs (no idle stop), so a bookmarked link keeps working away from the laptop."""
 
 from __future__ import annotations
 
@@ -21,6 +25,7 @@ from fastapi.templating import Jinja2Templates
 
 from app import db, images, project
 from app.annotate import crops, phone, phone_fix, review_view
+from app.web import mobile
 from app.sam import classes
 from app.stages import extract
 
@@ -35,9 +40,10 @@ _lock = threading.Lock()
 FIX_MARGIN = 4.0   # the fix page's picture reaches this far round the mask, so there is room to zoom out and pan
 
 
-def make_app(data_dir, jobs=lambda: None) -> FastAPI:
+def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
     """`data_dir`: the data folder, or a function giving it (the running server follows the app's config). `jobs`: a
-    function giving the app's JobControl, which runs SAM for the fix page; with None there is no fix page."""
+    function giving the app's JobControl, which runs SAM for the fix page; with None there is no fix page. `main`: a
+    function giving the laptop app, which the phone app's pages come from (D201); with None there is no phone app."""
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     where = data_dir if callable(data_dir) else (lambda: Path(data_dir))
 
@@ -86,7 +92,8 @@ def make_app(data_dir, jobs=lambda: None) -> FastAPI:
         if cur:
             c = next((c for c in class_list if (c.get("sam_group") or c["name"]) == cur["unit"]), None)
             colour = classes.colour(c["id"], class_list) if c else colour
-        others = [{"id": c["id"], "name": c["name"]} for c in sorted(class_list, key=lambda c: c["id"])
+        others = [{"id": c["id"], "name": c["name"], "colour": classes.colour(c["id"], class_list)}
+                  for c in sorted(class_list, key=lambda c: c["id"])
                   if c["kind"] == "object"]
         return TEMPLATES.TemplateResponse(request, "phone_review.html", {
             "tok": tok, "name": info["name"], "cur": cur, "colour": colour, "done": done, "total": total,
@@ -114,6 +121,8 @@ def make_app(data_dir, jobs=lambda: None) -> FastAPI:
         folder, info, conn = opened(tok)
         if folder is None:
             return PlainTextResponse("Not found.", status_code=404)
+        if what.startswith("other:"):     # D201: a class button on the review screen ("other:<class id>")
+            what, class_id = "other", what[6:]
         try:
             phone.answer(conn, folder, file, mask, what, int(class_id) if class_id.strip().isdigit() else None)
         except ValueError:      # ReviewError: a removed mask or class; the next mask is shown
@@ -125,7 +134,7 @@ def make_app(data_dir, jobs=lambda: None) -> FastAPI:
     @app.post("/m/{tok}/card")
     def card(tok: str, what: str = Form(...), every: list[str] = Form([]), m: list[str] = Form([])):
         """A grid card's answer: `every` = all its squares, `m` = the ones still in, each "<mask id>:<still>";
-        what = yes, no, or one (the whole card one at a time)."""
+        what = yes, no, or one (the whole card one at a time), or class:<id> (the squares tapped get that class)."""
         folder, info, conn = opened(tok)
         if folder is None:
             return PlainTextResponse("Not found.", status_code=404)
@@ -134,7 +143,10 @@ def make_app(data_dir, jobs=lambda: None) -> FastAPI:
             left = phone.queue(folder, conn, [s["file"] for s in stills])
             keep = [] if what == "one" else pairs(m)
             out = [x for x in pairs(every) if x not in keep]
-            phone.answer_card(conn, folder, left, keep, out, "yes" if what == "one" else what)
+            if what.startswith("class:") and what[6:].isdigit():    # D201: the tapped squares get this class
+                phone.class_card(conn, folder, left, out, int(what[6:]))
+            else:
+                phone.answer_card(conn, folder, left, keep, out, "yes" if what == "one" else what)
         except ValueError:
             pass
         finally:
@@ -303,15 +315,39 @@ def make_app(data_dir, jobs=lambda: None) -> FastAPI:
         ok = 1
         return RedirectResponse(f"/m/{tok}/area?cam={quote(cam)}&saved={ok}", status_code=303)
 
+    @app.get("/a/{tok}")
+    def mobile_home(tok: str):
+        return RedirectResponse(f"/a/{tok}/", status_code=303)
+
+    @app.api_route("/a/{tok}/{path:path}", methods=["GET", "POST"])
+    async def mobile_app(request: Request, tok: str, path: str):
+        """The phone app (D201): an allowed path of the laptop app, run there as a phone request."""
+        main_app = main()
+        if main_app is None or not mobile.token_ok(where(), tok) or not mobile.allowed(path):
+            return PlainTextResponse("Not found.", status_code=404)
+        _state["last"] = time.monotonic()
+        try:
+            size = int(request.headers.get("content-length") or 0)
+        except ValueError:
+            size = 0
+        if size > mobile.MAX_BODY:
+            return PlainTextResponse("Too big for one upload: send fewer or shorter videos.", status_code=413)
+        status, headers, body = await mobile.forward(main_app, request.method, "/" + path,
+                                                     request.url.query.encode(), request.headers.raw,
+                                                     request.stream(), f"/a/{tok}")
+        out = Response(content=body, status_code=status)
+        out.raw_headers = headers + [(b"content-length", str(len(body)).encode())]
+        return out
+
     return app
 
 
 class _HidePhoneLinks:
-    """Drops the phone's requests from uvicorn's access log: their paths carry the private link (/m/<token>). The
-    main app has no /m/ pages."""
+    """Drops the phone's requests from uvicorn's access log: their paths carry the private link (/m/<token>, and the
+    phone app's /a/<token>). The main app has no /m/ or /a/ pages."""
     def filter(self, record) -> bool:
         args = record.args if isinstance(record.args, tuple) else ()
-        return not (len(args) > 2 and str(args[2]).startswith("/m/"))
+        return not (len(args) > 2 and str(args[2]).startswith(("/m/", "/a/")))
 
 
 def config(app):
@@ -327,15 +363,22 @@ def config(app):
     return uvicorn.Config(app, log_config=None)
 
 
-def ensure(data_dir: Path, jobs=None) -> str:
+def ensure(data_dir: Path, jobs=None, main=None, keep: bool = False) -> str:
     """Start the phone server once (later calls only point it at `data_dir`); "" when it is running, else why not
     (the page then shows that instead of the QR code and link). QC PR 324 and the lead's call: it listens on this
     Mac's home-network address and its Tailscale address only (not every interface), and stops after IDLE_S with no
     phone request; the next Clean up page starts it again with a new link for every project. Each Clean up run also
-    gives its project a new link (UI review PR 324: no extra control on the page)."""
+    gives its project a new link (UI review PR 324: no extra control on the page).
+    `main`: the laptop app, for the phone app (D201). `keep`: started with the app for the phone app; no idle stop then
+    (lead call D201: the phone app must work away from the laptop; the listener is still home network and Tailscale
+    only, and every path needs a token)."""
     with _lock:
         _state["data_dir"] = Path(data_dir)
         _state["jobs"] = jobs
+        if main is not None:
+            _state["main"] = main
+        if keep:
+            _state["keep"] = True
         _state["last"] = time.monotonic()
         if not START:
             return ""
@@ -360,7 +403,8 @@ def ensure(data_dir: Path, jobs=None) -> str:
                     sk.close()
             if not socks:
                 return f"Port {PORT} is in use."
-            srv = uvicorn.Server(config(make_app(lambda: _state["data_dir"], lambda: _state.get("jobs"))))
+            srv = uvicorn.Server(config(make_app(lambda: _state["data_dir"], lambda: _state.get("jobs"),
+                                                 lambda: _state.get("main"))))
             host = socks[0].getsockname()[0]     # the home network when it bound, else Tailscale
             t = threading.Thread(target=srv.run, kwargs={"sockets": socks}, daemon=True, name="phone-review")
             t.start()
@@ -384,7 +428,7 @@ def _idle_stop(srv) -> None:
     while True:
         time.sleep(60)
         with _lock:
-            if time.monotonic() - float(_state.get("last") or 0) > IDLE_S:
+            if not _state.get("keep") and time.monotonic() - float(_state.get("last") or 0) > IDLE_S:
                 srv.should_exit = True
                 _state.pop("status", None)
                 return

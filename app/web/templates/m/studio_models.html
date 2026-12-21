@@ -1,0 +1,38 @@
+{% extends "m/_base.html" %}
+{# Phone app (D201), Models: one fold per model type (the first open), ID, mAP50 (mask mAP50 for instance
+   segmentation), precision, recall, status; a tap on a row shows its name, dataset, devices and buttons. #}
+{% block page %}Train{% endblock %}
+{% block tab %}train{% endblock %}
+{% block css %}.sc{width:52px;text-align:right;font-family:"JetBrains Mono",ui-monospace,monospace;font-size:14px}
+.md{padding:6px 16px 12px;border-bottom:1px solid #dcdce1;display:flex;flex-direction:column;gap:8px;font-size:14px}{% endblock %}
+{% block body %}
+{% macro sc(v) %}{% if v is none or v is undefined %}<span class="mut">–</span>{% else %}{{ "%.2f" | format(v) }}{% endif %}{% endmacro %}
+<h1>Models</h1>
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+<div class="sub">Sort <a href="?sort=date"{% if sort != "score" %} style="font-weight: 700"{% endif %}>Date</a> · <a href="?sort=score"{% if sort == "score" %} style="font-weight: 700"{% endif %}>mAP50</a></div>
+{% if not total %}<p class="sub">No model yet.</p>{% endif %}
+<div class="row h"><span class="lbl" style="width: 66px">ID</span><span class="lbl sc" style="width: 58px">mAP50</span><span class="lbl sc">Prec</span><span class="lbl sc">Recall</span><span class="lbl g r">Status</span></div>
+{% for s in sections if s.count %}
+<details class="fold"{% if loop.first %} open{% endif %}><summary class="row" style="background: #f3f3f5; min-height: 40px"><span class="tw" style="width: 14px"></span><span class="g" style="font-weight: 600; font-size: 14px">{{ s.title }}</span><span class="m mut" style="font-size: 12px">{{ s.count }}</span></summary>
+{% for m in s.rows %}{% set v = m.scores.mask_map50 if s.kind == "instance" else m.scores.map50 %}
+<details class="fold"><summary class="row"><span class="m" style="width: 66px; font-weight: 600">{{ m.code }}</span><span class="sc" style="width: 58px">{{ sc(v) }}</span><span class="sc">{{ sc(m.scores.precision) }}</span><span class="sc">{{ sc(m.scores.recall) }}</span><span class="g r">{% if m.scoring %}<span class="st run">Scoring</span>{% elif m.job and m.job.state in ("running", "queued") %}<span class="st run">{{ m.job.percent | round | int }}%</span>{% else %}<span class="st {{ 'done' if m.status in ('Trained', 'Ready') else '' }}">{{ m.status }}</span>{% endif %}</span></summary>
+<div class="md">
+{% if not s.foreign %}<form method="post" action="{{ base }}/p/{{ info.name }}/studio/name" style="display: flex; gap: 8px"><input type="hidden" name="model" value="{{ m.id }}"><input type="hidden" name="back" value="{{ back }}"><input name="name" value="{{ m.label }}" maxlength="40" aria-label="Name of {{ m.code }}" placeholder="add a name"><button class="sm">Save</button></form>{% endif %}
+<div class="m mut" style="font-size: 12px">{{ m.arch }} {{ m.arch_size }} · {{ m.date }} · {{ m.dataset_name or m.dataset }}{% for d in m.devices %} · {{ d.name }}{% endfor %}</div>
+{% if m.job and m.job.state not in ("done", "cancelled", "error", "missed") %}<div style="display: flex; gap: 8px; justify-content: flex-end">
+{% if m.job.state in ("queued", "running") and m.job.pausable is not false %}<form method="post" action="{{ base }}/jobs/{{ m.job.id }}/pause"><input type="hidden" name="back" value="{{ back }}"><button class="sm">Pause</button></form>{% endif %}
+{% if m.job.state in ("paused", "interrupted") %}<form method="post" action="{{ base }}/jobs/{{ m.job.id }}/resume"><input type="hidden" name="back" value="{{ back }}"><button class="sm">Resume</button></form>{% endif %}
+<form method="post" action="{{ base }}/jobs/{{ m.job.id }}/cancel"><input type="hidden" name="back" value="{{ back }}"><button class="sm">Cancel</button></form></div>
+{% elif m.status in ("Stopped", "Failed") and not s.foreign %}<div style="display: flex; gap: 8px; justify-content: flex-end">
+<form method="post" action="{{ base }}/p/{{ info.name }}/studio/restart"><input type="hidden" name="model" value="{{ m.id }}"><input type="hidden" name="back" value="{{ back }}"><button class="sm">Restart</button></form>
+<form method="post" action="{{ base }}/p/{{ info.name }}/studio/delete"><input type="hidden" name="model" value="{{ m.id }}"><input type="hidden" name="back" value="{{ back }}"><button class="sm">Delete</button></form></div>{% endif %}
+</div></details>
+{% else %}<p class="sub" style="padding-top: 8px">–</p>{% endfor %}
+</details>
+{% endfor %}
+<div class="next" style="gap: 8px"><a class="btn" href="{{ base }}/p/{{ info.name }}/studio/new">Train new</a><a class="btn" href="{{ base }}/p/{{ info.name }}/studio/deploy">Deploy →</a></div>
+{% if active %}<script>setTimeout(function again() {
+  if (document.activeElement && document.activeElement.name === "name") return setTimeout(again, 5000);
+  if (document.querySelector("details.fold details.fold[open]")) return setTimeout(again, 5000);
+  location.reload(); }, 5000);</script>{% endif %}
+{% endblock %}

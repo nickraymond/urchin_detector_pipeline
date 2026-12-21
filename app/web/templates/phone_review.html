@@ -14,6 +14,7 @@ button{font:600 14px Inter,-apple-system,system-ui,sans-serif;border:1px solid #
 .mono{font-family:"SF Mono",ui-monospace,Menlo,monospace}
 .est{font:12px "SF Mono",ui-monospace,Menlo,monospace;color:#6b6b70}
 main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;box-sizing:border-box;display:flex;flex-direction:column}
+@media (max-height:500px){main{height:auto;overflow:visible}}   /* a turned phone: the page scrolls to its buttons */
 .top{background:#f3f3f5;border-bottom:1px solid #dcdce1;padding:14px 16px 12px;display:flex;flex-direction:column;gap:8px}
 .top .row{display:flex;justify-content:space-between;align-items:baseline}
 .top .nm{font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px}
@@ -29,13 +30,18 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
 .two{display:flex;gap:10px}.two button{flex:1;padding:18px 0;font-size:17px}
 .foot{display:flex;justify-content:space-between}
 .foot button{border:0;padding:0;font:12px "SF Mono",ui-monospace,Menlo,monospace;color:#6b6b70;text-decoration:underline;text-underline-offset:3px;background:none}
-.other[hidden]{display:none}.other{display:flex;flex-direction:column;gap:6px;max-height:40vh;overflow:auto}
-.other button{text-align:left;padding:12px}
+.three{display:flex;gap:6px}.three button{flex:1;padding:12px 4px;font-size:13px;white-space:nowrap}
+.isa{display:flex;flex-direction:column;gap:6px}.isa[hidden]{display:none}
+.chips{display:flex;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.chips button{flex:1 0 auto;min-width:88px;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:12px 10px;white-space:nowrap}
+.chips button span{width:10px;height:10px;display:inline-block}
+.app{font:12px "SF Mono",ui-monospace,Menlo,monospace;color:#6b6b70}
 .none{padding:64px 16px 0;display:flex;flex-direction:column;align-items:center;gap:16px}
 .none .all{font-size:22px;font-weight:600}.go{padding:18px 48px;font-size:17px;font-weight:600;text-decoration:none}
-.big{padding:10px 16px 0;flex:0 0 32vh;min-height:0;display:flex;justify-content:center}.big img{display:block;max-width:100%;max-height:100%;aspect-ratio:1;object-fit:contain;background:#35514f}
-.grid{flex:1 1 auto;min-height:0;overflow:auto;margin:8px 16px 0;display:grid;grid-template-columns:repeat(6,1fr);gap:4px;align-content:start}
-.grid label{display:block;position:relative;cursor:pointer}
+.big{padding:10px 16px 0;flex:0 1 32vh;min-height:0;display:flex;justify-content:center}.big img{display:block;max-width:100%;max-height:100%;aspect-ratio:1;object-fit:contain;background:#35514f}
+.big.pair{flex:0 1 15vh;gap:8px}.big.pair img{flex:0 1 auto;min-width:0}
+.grid{flex:1 1 0;min-height:calc((min(100vw,480px) - 52px) / 6);overflow:auto;margin:8px 16px 0;display:grid;grid-template-columns:repeat(6,1fr);gap:4px;align-content:start}
+.grid label{display:block;position:relative;cursor:pointer}.grid label[hidden]{display:none}
 .grid img{display:block;width:100%;aspect-ratio:1;object-fit:cover;background:#35514f}
 .grid input:not(:checked)+img{opacity:.25}
 .grid input:not(:checked)~span{display:flex}
@@ -46,16 +52,17 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
 <body>
 <main>
 <div class="top">
-<div class="row"><span class="nm"><svg width="14" height="14" aria-hidden="true"><rect width="14" height="5" fill="#e0218a"></rect><rect y="5" width="14" height="5" fill="#7c3aed"></rect><rect y="9" width="14" height="5" fill="#0b949e"></rect></svg>{{ name }}</span><span class="mono" style="font-size: 12px; color: #6b6b70">{{ "{:,}".format(done) }} / {{ "{:,}".format(total) }}</span></div>
+<div class="row"><span class="nm"><svg width="14" height="14" aria-hidden="true"><rect width="14" height="5" fill="#e0218a"></rect><rect y="5" width="14" height="5" fill="#7c3aed"></rect><rect y="9" width="14" height="5" fill="#0b949e"></rect></svg>{{ name }}</span><span class="mono" style="font-size: 12px; color: #6b6b70"><a class="app" id="app" href="" hidden></a>{{ "{:,}".format(done) }} / {{ "{:,}".format(total) }}</span></div>
 <span class="bar"><span style="width: {{ pct }}%"></span></span>
 </div>
 {% if card %}
-<div class="q"><span class="c"><span style="background: {{ colour }}"></span>{{ cur.unit }}?</span><span class="mono" style="font-size: 12px; color: #6b6b70">{{ card.masks | length }}{% if card.inside %} · inside another{% elif card.kind == "place" %} · same place{% endif %}</span></div>
-<div class="big"><img id="big" src="/m/{{ tok }}/crop/{{ cur.file }}/{{ cur.mask }}.jpg?c={{ colour | urlencode }}" alt="Close-up of the square tapped last"></div>
+<div class="q"><span class="c"><span style="background: {{ colour }}"></span>{{ cur.unit }}?</span><span class="mono" style="font-size: 12px; color: #6b6b70"><span id="cn">{{ card.masks | length }}</span>{% if card.inside %} · inside another{% elif card.kind == "place" %} · same place{% endif %}</span></div>
+<div class="big pair"><img id="big" src="/m/{{ tok }}/crop/{{ cur.file }}/{{ cur.mask }}.jpg?c={{ colour | urlencode }}" alt="Close-up of the square tapped last"><img id="wide" src="/m/{{ tok }}/crop/{{ cur.file }}/{{ cur.mask }}.jpg?c={{ colour | urlencode }}&amp;wide=1" alt="The square tapped last in its still"></div>
 <form method="post" action="/m/{{ tok }}/card" id="card" class="grid">
 {% for x in card.masks %}<label><input type="checkbox" name="m" value="{{ x.mask }}:{{ x.file }}" checked hidden><img loading="lazy" src="/m/{{ tok }}/crop/{{ x.file }}/{{ x.mask }}.jpg?c={{ colour | urlencode }}&amp;s=200" alt=""><span>✕</span><input type="hidden" name="every" value="{{ x.mask }}:{{ x.file }}"></label>
 {% endfor %}</form>
 <div class="act">
+{% set alt = others | rejectattr("name", "equalto", cur.unit) | list %}{% if alt %}<div class="isa" id="tapped" style="visibility: hidden"><span class="est"><span id="nt">0</span> tapped · change to</span><div class="chips">{% for c in alt %}<button form="card" name="what" value="class:{{ c.id }}"><span style="background: {{ c.colour }}"></span>{{ c.name }}</button>{% endfor %}</div></div>{% endif %}
 <div class="four"><button form="card" name="what" value="partial">Partly covered · <span class="n">{{ card.masks | length }}</span></button></div>
 <div class="two"><button form="card" name="what" value="no" id="gno">✕ No · <span class="n">{{ card.masks | length }}</span></button><button form="card" name="what" value="yes" class="pri" id="gyes">✓ Yes · <span class="n">{{ card.masks | length }}</span></button></div>
 <form method="post" action="/m/{{ tok }}/undo" id="undo"></form>
@@ -68,8 +75,8 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
 <div class="act">
 <form method="post" action="/m/{{ tok }}/answer" id="ans">
 <input type="hidden" name="file" value="{{ cur.file }}"><input type="hidden" name="mask" value="{{ cur.mask }}"><input type="hidden" name="class_id" value="" id="cid">
-<div class="four"><button name="what" value="cant">Can't tell</button><button name="what" value="merged">Several merged</button><button name="what" value="partial">Partly covered</button><button type="button" id="oth">Other class</button></div>
-<div class="other" id="others" hidden>{% for c in others %}<button name="what" value="other" data-id="{{ c.id }}">{{ c.name }}</button>{% endfor %}</div>
+<div class="three"><button name="what" value="cant">Can't tell</button><button name="what" value="merged">Several merged</button><button name="what" value="partial">Partly covered</button></div>
+{% set alt = others | rejectattr("name", "equalto", cur.unit) | list %}{% if alt %}<div class="isa"><span class="est">It is a</span><div class="chips">{% for c in alt %}<button name="what" value="other:{{ c.id }}"><span style="background: {{ c.colour }}"></span>{{ c.name }}</button>{% endfor %}</div></div>{% endif %}
 <div class="two"><button name="what" value="no" id="no">✕ No</button><button name="what" value="yes" class="pri" id="yes">✓ Yes</button></div>
 </form>
 <form method="post" action="/m/{{ tok }}/undo" id="undo"></form>
@@ -83,11 +90,17 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
 {% endif %}
 </main>
 <script>
+/* D201: opened from the phone app, the review keeps a way back to it (the app's link is never on this page). */
 (function () {
-  var oth = document.getElementById("oth"), box = document.getElementById("others"), cid = document.getElementById("cid");
-  if (!oth) return;
-  oth.addEventListener("click", function () { box.hidden = !box.hidden; });
-  box.querySelectorAll("button").forEach(function (b) { b.addEventListener("click", function () { cid.value = b.dataset.id; }); });
+  var m = /^https?:\/\/[^/]+(\/a\/[A-Za-z0-9_-]+\/p\/[^/?#]+\/)/.exec(document.referrer || "");
+  if (m) sessionStorage.setItem("urchin-app", m[1] + "annotate/cleanup");
+  var back = sessionStorage.getItem("urchin-app"), a = document.getElementById("app");
+  if (back && a) { a.href = back; a.textContent = "App "; a.hidden = false; }
+})();
+</script>
+<script>
+(function () {
+  if (!document.getElementById("yes")) return;
   var x0 = null, y0 = null, pic = document.getElementById("pic");
   document.addEventListener("touchstart", function (e) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, {passive: true});
   document.addEventListener("touchend", function (e) {
@@ -100,19 +113,41 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
 </script>
 {% if card %}<script>
 (function () {
-  var big = document.getElementById("big"), labels = document.querySelectorAll(".grid label");
+  // D202: a card holds only the squares that fit. A card of 36 hid 12 below the fold on Nick's phone and the
+  // button answered them unseen; the squares cut here are disabled, so they are not sent and stay in the queue.
+  // The class row under the grid keeps its height while hidden, so the first tap never shrinks the grid (QE, PR 338),
+  // and the fit is counted again when the phone turns.
+  var grid = document.querySelector(".grid"), labels = Array.prototype.slice.call(grid.querySelectorAll("label"));
+  var big = document.getElementById("big"), wide = document.getElementById("wide");
+  grid.style.overflow = "hidden";
+  function fit() {
+    labels.forEach(function (l) { l.hidden = false; });
+    var side = labels[0].getBoundingClientRect().height + 4;
+    var n = Math.max(1, Math.floor((grid.clientHeight + 4) / side)) * 6;
+    labels.forEach(function (l, i) {
+      l.hidden = i >= n;
+      l.querySelectorAll("input").forEach(function (x) { x.disabled = i >= n; });
+    });
+    document.getElementById("cn").textContent = Math.min(n, labels.length);
+    count();
+  }
   function count() {
-    var n = document.querySelectorAll(".grid input[name=m]:checked").length;
+    var n = grid.querySelectorAll("input[name=m]:checked:enabled").length, all = grid.querySelectorAll("input[name=m]:enabled").length;
     document.querySelectorAll(".act .n").forEach(function (s) { s.textContent = n; });
+    var t = document.getElementById("tapped");     // D201: the squares tapped can get another class here
+    if (t) { t.style.visibility = n === all ? "hidden" : "visible"; document.getElementById("nt").textContent = all - n; }
   }
   labels.forEach(function (l) {
     l.querySelector("input[name=m]").addEventListener("change", function () {
       labels.forEach(function (o) { o.classList.toggle("on", o === l); });
       big.src = l.querySelector("img").src.replace(/&s=\d+/, "");
+      wide.src = big.src + "&wide=1";
       count();
     });
   });
-  count();
+  var later;
+  window.addEventListener("resize", function () { clearTimeout(later); later = setTimeout(fit, 150); });
+  fit();
 })();
 </script>{% endif %}
 </body>

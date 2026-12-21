@@ -1,0 +1,17 @@
+{% extends "m/_base.html" %}
+{# Phone app (D201): Projects. A row opens the project's Annotate; New project makes one from a class set. #}
+{% block page %}Projects{% endblock %}
+{% block tab %}{% endblock %}
+{% block body %}
+<h1>Projects</h1>
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+<div class="row h"><span class="lbl g">Name</span><span class="lbl r" style="width: 64px">Stills</span><span class="lbl r" style="width: 72px">Labeled</span></div>
+{% for r in rows %}<a class="row" href="{{ base }}/p/{{ r.name | urlencode }}/annotate/media" style="text-decoration: none"><span class="g" style="font-weight: 600">{{ r.name }}</span><span class="m r" style="width: 64px">{{ r.frames if r.frames is not none else "–" }}</span><span class="m r" style="width: 72px">{{ r.labeled if r.labeled is not none else "–" }}</span></a>
+{% endfor %}
+<details class="fold" style="margin-top: 14px"{% if error %} open{% endif %}><summary class="row" style="justify-content: flex-end; border-bottom: 0"><span class="btn">New project</span></summary>
+<form method="post" action="{{ base }}/projects" style="padding: 4px 16px 12px; display: flex; flex-direction: column; gap: 8px">
+<label><span class="lbl">Name</span><input name="name" value="{{ name }}" autocapitalize="off" autocorrect="off" required></label>
+<label><span class="lbl">Class set</span><select name="set_name"><option value=""></option>{% for s in sets %}<option>{{ s.name }}</option>{% endfor %}</select></label>
+<div style="display: flex; justify-content: flex-end"><button class="pri">Create</button></div>
+</form></details>
+{% endblock %}

@@ -1,0 +1,54 @@
+{% extends "m/_annotate.html" %}
+{# Phone app (D201), Annotate 1: Add media. Nereus Vision: the entries, the Add row, Import. This phone: photos or
+   videos sent from the phone to the laptop's project (nothing leaves the home network), the local list, Slice. #}
+{% block step %}
+{% set p = "/p/" ~ info.name ~ "/annotate/media" %}
+<div class="tiles">
+<a class="tile{{ ' on' if src == 'nereus' }}" href="{{ base }}{{ p }}?src=nereus"><div class="tt">Nereus Vision</div><div class="d">{{ nereus | length }} entries</div></a>
+<a class="tile{{ ' on' if src == 'local' }}" href="{{ base }}{{ p }}?src=local"><div class="tt">This phone</div><div class="d">{{ local | length }} files · {{ n_waiting }} to slice</div></a>
+</div>
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+{% if src == "nereus" %}
+<div class="row h"><span class="lbl g">Camera</span><span class="lbl" style="width: 116px">Dates</span><span class="lbl r" style="width: 46px">Stills</span><span style="width: 40px"></span></div>
+{% for e in nereus %}<div class="row"><span class="g"><b style="font-weight: 600">{{ e.camera_name }}</b><br><span class="m mut" style="font-size: 11px">{{ e.org_name }} · <span class="{{ e.cls }}">{{ e.status }}</span></span></span><span class="m" style="width: 116px; font-size: 12px">{{ (e["from"] or "…")[5:] }} → {{ (e.to or "…")[5:] }}</span><span class="m r" style="width: 46px">{{ e.stills }}</span>
+<form method="post" action="{{ base }}{{ p }}/remove" style="width: 40px"><input type="hidden" name="entry" value="{{ e.id }}"><input type="hidden" name="src" value="nereus"><button class="x" aria-label="Remove {{ e.camera_name }}">×</button></form></div>
+{% endfor %}
+<details class="fold"><summary class="row" style="border-bottom: 0; justify-content: flex-end"><span class="btn">+ Add</span></summary>
+<div id="nereus" data-load="{{ base }}{{ p }}/nereus" style="padding: 0 16px 12px"><span class="est">…</span></div>
+</details>
+<form method="post" action="{{ base }}{{ p }}/nereus/import" class="act"><button class="pri"{% if not can_import %} disabled{% endif %}>Import</button><span class="est">{{ import_est }}</span></form>
+{% else %}
+<form method="post" action="{{ base }}{{ p }}/upload" enctype="multipart/form-data" id="up" style="padding: 12px 16px 4px; display: flex; flex-direction: column; gap: 6px">
+<label class="btn" style="width: 100%">Add photos or videos<input type="file" name="files" accept="image/*,video/*" multiple hidden id="up-files"></label>
+<span class="est" id="up-est" hidden></span>
+</form>
+<div class="row h"><span class="lbl g">Name</span><span class="lbl r" style="width: 46px">Stills</span><span class="lbl r" style="width: 64px">Status</span><span style="width: 40px"></span></div>
+{% for f in local %}<div class="row"><span class="g">{{ f.name }}<br><span class="m mut" style="font-size: 11px">{{ f.kind_text }} · {{ f.size }}{% if f.length %} · {{ f.length }}{% endif %}</span></span><span class="m r" style="width: 46px">{{ f.stills }}</span>
+<span class="r" style="width: 64px">{% if f.can_slice %}<form method="post" action="{{ base }}{{ p }}/slice"><input type="hidden" name="entry" value="{{ f.id }}"><button class="sm">Slice</button></form>{% else %}<span class="{{ f.cls }}">{{ f.status }}</span>{% endif %}</span>
+<form method="post" action="{{ base }}{{ p }}/remove" style="width: 40px"><input type="hidden" name="entry" value="{{ f.id }}"><input type="hidden" name="src" value="local"><button class="x" aria-label="Remove {{ f.name }}">×</button></form></div>
+{% endfor %}
+<form method="post" action="{{ base }}{{ p }}/slice" class="act"><input type="hidden" name="entry" value="all"><button class="pri"{% if not can_slice_all %} disabled{% endif %}>Slice all</button><span class="est">{{ slice_est }}</span></form>
+{% endif %}
+{% if running %}<span data-reload-done hidden></span>{% endif %}
+{% endblock %}
+{% block js %}<script>
+(function () {
+  var box = document.getElementById("nereus");
+  function load(url) {
+    fetch(url, {cache: "no-store"}).then(function (r) { return r.text(); }).then(function (t) {
+      box.innerHTML = t;
+      var org = box.querySelector("select[name=org]");
+      if (org) org.addEventListener("change", function () { load(box.dataset.load + "?org=" + encodeURIComponent(org.value)); });
+    });
+  }
+  if (box) load(box.dataset.load);
+  var files = document.getElementById("up-files");
+  if (files) files.addEventListener("change", function () {
+    if (!files.files.length) return;
+    var est = document.getElementById("up-est");
+    est.hidden = false;
+    est.textContent = "Sending " + files.files.length + "…";
+    document.getElementById("up").submit();
+  });
+})();
+</script>{% endblock %}

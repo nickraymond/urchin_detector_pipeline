@@ -1,0 +1,106 @@
+{% extends "m/_annotate.html" %}
+{# Phone app (D201), Annotate 3: Label. The still with OWL's boxes (swipe or ‹ › for the next), the classes (tap a row
+   to change its prompts or min score; the laptop's JSON save), Image / All, Segment with SAM, Label image. #}
+{% block css2 %}
+.hero{position:relative;margin:12px 16px 0;background:#35514f;touch-action:pan-y;overflow:hidden}
+.hero img{display:block;width:100%;height:auto}
+.bx{position:absolute;border:2px solid;pointer-events:none}.bx span{position:absolute;left:-2px;top:-18px;font:10px "JetBrains Mono",ui-monospace,monospace;color:#fff;padding:1px 4px;white-space:nowrap}
+.side{position:absolute;top:0;bottom:0;width:44px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:28px;text-decoration:none;text-shadow:0 0 4px rgba(0,0,0,.6)}
+.side.prev{left:0}.side.next{right:0}
+.ed{padding:4px 16px 12px;border-bottom:1px solid #dcdce1;display:flex;flex-direction:column;gap:8px}
+{% endblock %}
+{% block step %}
+{% set p = "/p/" ~ info.name ~ "/annotate/label" %}
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+{% if cur %}
+<div class="hero" id="hero"{% if ratio %} style="aspect-ratio: {{ ratio }}"{% endif %}><img src="{{ base }}/p/{{ info.name }}/{{ 'labeling/overlay/' if masked else 'frames/' }}{{ cur.file }}" alt="Still {{ cur.name }}">{% for b in boxes %}
+<div class="bx" style="left: {{ b.l }}%; top: {{ b.t }}%; width: {{ b.w }}%; height: {{ b.h }}%; border-color: {{ b.colour }}"><span style="background: {{ b.colour }}">{{ b.tag }}</span></div>{% endfor %}
+{% if i > 0 %}<a class="side prev" id="prev" href="{{ base }}{{ p }}?i={{ i - 1 }}" aria-label="Previous">‹</a>{% endif %}{% if i + 1 < stills | length %}<a class="side next" id="next" href="{{ base }}{{ p }}?i={{ i + 1 }}" aria-label="Next">›</a>{% endif %}
+</div>
+<div style="display: flex; justify-content: space-between; padding: 6px 16px 0; gap: 8px"><span class="m mut" style="font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ cur.name }}</span><span class="m" style="font-size: 12px; white-space: nowrap">{{ i + 1 }} / {{ stills | length }}</span></div>
+{% endif %}
+<div class="row h" style="margin-top: 10px; border-top: 1px solid #dcdce1"><span class="lbl g">Class</span><span class="lbl" style="width: 112px">Prompts</span><span class="lbl r" style="width: 40px">Min</span><span class="lbl r" style="width: 46px">Found</span></div>
+{% for r in rows %}
+<details class="fold" data-id="{{ r.id }}"><summary class="row"><span class="g" style="display: flex; align-items: center; gap: 8px"><span class="sw" style="background: {{ r.colour }}"></span>{{ r.name }}</span><span class="m" style="width: 112px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ r.prompts | join(", ") }}</span><span class="m r" style="width: 40px; font-size: 13px">{{ r.min }}</span><span class="m r" style="width: 46px">{{ r.found }}</span></summary>
+<div class="ed"><label><span class="lbl">Prompts</span><input class="prompts" value="{{ r.prompts | join(', ') }}" autocapitalize="off"></label>
+<div style="display: flex; gap: 8px; align-items: flex-end"><label style="width: 110px"><span class="lbl">Min score</span><input class="min m" inputmode="decimal" value="{{ r.min }}"></label><span style="flex: 1"></span><button type="button" class="rm">Remove</button><button type="button" class="save">Save</button></div></div>
+</details>{% endfor %}
+<details class="fold"><summary class="row" style="justify-content: flex-end"><span class="btn sm">+ Class</span></summary>
+<div class="ed"><label><span class="lbl">New class</span><input id="newc" autocapitalize="off"></label><div style="display: flex; justify-content: flex-end"><button type="button" id="addc">Add</button></div></div></details>
+<p class="err" id="cls-err" hidden></p>
+<form method="post" action="{{ base }}{{ p }}/run" id="run" style="padding: 12px 16px 0; display: flex; flex-direction: column; gap: 10px">
+<input type="hidden" name="i" value="{{ i }}"><input type="hidden" name="mode" value="image" id="mode">
+<div style="display: flex; justify-content: space-between; align-items: center"><label class="chk"><input type="checkbox" name="sam" value="1" id="sam" checked>Segment with SAM</label>
+<div class="seg"><button type="button" class="sm on" data-mode="image" style="width: 76px">Image</button><button type="button" class="sm" data-mode="all" style="width: 76px">All {{ stills | length }}</button></div></div>
+<button class="pri" id="go" style="width: 100%"{% if running or not cur %} disabled{% endif %}>Label image</button>
+<span class="bar" id="lbar"{% if not running %} hidden{% endif %} style="flex: none"><span style="width: {{ pct }}%"></span></span>
+<span class="est" id="lest">{{ running or est.one_sam }}</span>
+</form>
+{% if running %}<span data-reload-done hidden></span>{% endif %}
+{% endblock %}
+{% block js %}<script>
+(function () {
+  var D = {{ {"rows": file_rows, "est": est, "running": running, "classes": base ~ "/p/" ~ info.name ~ "/annotate/label/classes", "status": base ~ "/p/" ~ info.name ~ "/annotate/label/status"} | tojson }};
+  var rows = D.rows.map(function (r) { return {id: r.id, name: r.name, kind: r.kind, prompts: r.prompts.slice(), group: r.group, seg_as: r.seg_as, colour: r.colour, min: r.min}; });
+  var err = document.getElementById("cls-err");
+  function save() {
+    var body = {classes: rows.map(function (r) {
+      var c = {name: r.name, kind: r.kind, prompts: r.prompts, colour: r.colour, min_score: Number(r.min)};
+      if (r.id !== undefined) c.id = r.id;
+      if (r.group) c.sam_group = r.group;
+      if (r.seg_as) c.seg_as = r.seg_as;
+      return c;
+    })};
+    fetch(D.classes, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)})
+      .then(function (r) { return r.json(); }).catch(function () { return {error: "Reload the page."}; })
+      .then(function (j) { if (j.error) { err.textContent = j.error; err.hidden = false; } else location.reload(); });
+  }
+  document.querySelectorAll("details[data-id]").forEach(function (d) {
+    var r = rows.find(function (x) { return String(x.id) === d.dataset.id; });
+    d.querySelector(".save").addEventListener("click", function () {
+      var list = d.querySelector(".prompts").value.split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+      rows.forEach(function (x) { if (x === r || (r.group && x.group === r.group)) x.prompts = list.slice(); });
+      r.min = d.querySelector(".min").value.trim();
+      save();
+    });
+    d.querySelector(".rm").addEventListener("click", function () { rows = rows.filter(function (x) { return x !== r; }); save(); });
+  });
+  document.getElementById("addc").addEventListener("click", function () {
+    var n = document.getElementById("newc").value.trim();
+    if (!n) return;
+    rows.push({name: n, kind: "object", prompts: [n], min: "0.20"});
+    save();
+  });
+  var mode = document.getElementById("mode"), sam = document.getElementById("sam"), go = document.getElementById("go"), est = document.getElementById("lest");
+  function words() {
+    var all = mode.value === "all";
+    go.textContent = all ? "Label all" : "Label image";
+    if (!D.running) est.textContent = D.est[(all ? "all" : "one") + (sam.checked ? "_sam" : "")];
+  }
+  document.querySelectorAll("[data-mode]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      mode.value = b.dataset.mode;
+      document.querySelectorAll("[data-mode]").forEach(function (o) { o.classList.toggle("on", o === b); });
+      words();
+    });
+  });
+  sam.addEventListener("change", words);
+  if (D.running) setInterval(function () {
+    fetch(D.status, {cache: "no-store"}).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j.text) { location.reload(); return; }
+      est.textContent = j.text;
+      document.querySelector("#lbar > span").style.width = (j.pct || 0) + "%";
+    });
+  }, 2000);
+  var hero = document.getElementById("hero"), x0 = null;
+  if (hero) {
+    hero.addEventListener("touchstart", function (e) { x0 = e.touches[0].clientX; }, {passive: true});
+    hero.addEventListener("touchend", function (e) {
+      if (x0 === null) return;
+      var dx = e.changedTouches[0].clientX - x0, a = document.getElementById(dx < 0 ? "next" : "prev");
+      x0 = null;
+      if (Math.abs(dx) > 60 && a) location.href = a.href;
+    }, {passive: true});
+  }
+})();
+</script>{% endblock %}

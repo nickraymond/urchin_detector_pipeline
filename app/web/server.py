@@ -35,6 +35,7 @@ from app import config, db, project, sidecars
 from app.annotate import owl_stills, phone, review_view
 from app.train import job as train_job
 from app.studio import score as studio_score
+from app.web import mobile
 from app.web import (annotate_pages, datasets_pages, flywheel_pages, job_columns, models_pages, ssd_guard, studio_pages,
                      train_pages)
 from app.jobctl import JobControl, JobError
@@ -73,7 +74,7 @@ HOST = "127.0.0.1"  # never 0.0.0.0: images never leave the laptop (SPEC constra
 # rebinding) from reading pages or changing projects.
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 WEB = Path(__file__).parent
-templates = Jinja2Templates(directory=WEB / "templates")
+templates = mobile.Templates(directory=WEB / "templates")   # D201: a phone request gets templates/m/<name>
 
 
 def static_url(name: str) -> str:
@@ -97,6 +98,20 @@ def _job_bar(ctx) -> str:
 
 
 templates.env.globals["job_bar"] = _job_bar
+
+
+@jinja2.pass_context
+def _m_job_bar(ctx) -> str:
+    """The phone app's job bar (D201): the same job as the laptop's header bar, one line."""
+    req = ctx.get("request")
+    fn = getattr(getattr(getattr(req, "app", None), "state", None), "job_bar_view", None)
+    bar = fn() if fn else None
+    if not bar:
+        return ""
+    return markupsafe.Markup(templates.env.get_template("m/_jobbar.html").render(bar=bar, base=mobile.base(req)))
+
+
+templates.env.globals["m_job_bar"] = _m_job_bar
 templates.env.globals["nereus_note"] = nereus_media.note     # camera and capture time of an imported file
 JOB_NAMES = {"sam": "SAM labeling", "extract": "Extraction", "playback": "Playback copy",
              "export": "Create dataset", "sam_add": "Add a missed object",
@@ -378,8 +393,17 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
 
     app.state.job_bar = job_bar_html
 
+    def job_bar_view_now():
+        cfg = config.load(config_path)
+        return job_bar_view(cfg) if cfg.ok else None
+
+    app.state.job_bar_view = job_bar_view_now
+
     @app.get("/live/jobbar", response_class=HTMLResponse)
-    def live_job_bar():
+    def live_job_bar(request: Request):
+        if mobile.is_mobile(request):     # D201: the phone app's bar
+            return live_html(templates.env.get_template("m/_jobbar.html").render(bar=job_bar_view_now() or {},
+                                                                                  base=mobile.base(request)))
         return live_html(str(job_bar_html()))
 
     @app.get("/live/jobs", response_class=HTMLResponse)
@@ -436,7 +460,18 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             "cfg": cfg, "info": info, "note": note, "error": error, "jobs": [job_view(j) for j in jc.list()],
             "limits": job_limits.load(jc.root), "devices": job_limits.DEVICES,
             "cores": os.cpu_count() or 1, "free_gb": round(job_limits.free_gb(), 1),
-            "awake": awake_view(jc), "waiting": waiting_jobs(cfg)})
+            "awake": awake_view(jc), "waiting": waiting_jobs(cfg), **phone_app_links(cfg)})
+
+    def phone_app_links(cfg) -> dict:
+        """D201: the phone app's links (home network, Tailscale) and a QR code of the first, when its server runs."""
+        from app.annotate import phone_server
+        if phone_server._state.get("status") is not True or not phone_server._state.get("main"):
+            return {"phone_links": [], "phone_qr": ""}
+        tok = mobile.app_token(cfg.data_dir)
+        links = [{"where": "Tailscale" if a.startswith("100.") else "Home Wi-Fi",
+                  "link": f"http://{a}:{phone_server.PORT}/a/{tok}/"}
+                 for a in phone.listen_addresses() if a != "127.0.0.1"]
+        return {"phone_links": links, "phone_qr": phone.qr_svg(links[0]["link"]) if links else ""}
 
     @app.post("/jobs/settings")
     def jobs_settings(request: Request, device: str = Form("auto"), threads: str = Form(""),
@@ -2399,6 +2434,19 @@ def port_free(port: int) -> bool:
             return False
 
 
+def start_phone(app, config_path: Path) -> None:
+    """The phone app (D201): the phone server starts with the app and stays up while it runs. Its link (with the app's
+    token) is on the Jobs page."""
+    from app.annotate import phone_server
+    cfg = config.load(config_path)
+    if not cfg.ok:
+        return
+    mobile.app_token(cfg.data_dir)
+    problem = phone_server.ensure(cfg.data_dir, app.state.jobctl(cfg), main=app, keep=True)
+    print(f"Phone app: http://{phone_server.host()}:{phone_server.PORT}/a/<token> (link on the Jobs page)"
+          if not problem else f"Phone app not started: {problem}")
+
+
 def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser(description="Start the labeling tool in the browser.")
     ap.add_argument("--config", type=Path, default=config.DEFAULT_PATH,
@@ -2416,6 +2464,7 @@ def main(argv: list[str] | None = None) -> None:
     except JobError as e:   # another copy already runs on this data folder (QE PR 32)
         sys.exit(str(e))
     print(f"Labeling tool: {url}  (settings: {Path(args.config).absolute()})  Ctrl-C to stop.")
+    start_phone(app, args.config)
     if not args.no_open:
         threading.Timer(1.0, webbrowser.open, [url]).start()
     uvicorn.run(app, host=HOST, port=args.port, log_level="info")

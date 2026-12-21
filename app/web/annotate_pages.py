@@ -5,11 +5,13 @@ of create_app it needs."""
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+import shutil
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlencode
 
 from fastapi import Form, Request
+from starlette.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from app import project
@@ -17,11 +19,12 @@ from app.annotate import cleanup, dataset, owl_stills, phone, phone_server, revi
 from app.cloud import settings as cloud_settings
 from app.cloud.client import Client as CloudClient, CloudError
 from app.sam import class_sets, classes
-from app.stages import extract, ingest, label, nereus_import_worker, review
+from app.stages import extract, heic, ingest, label, nereus_import_worker, review
 
 STEPS = [("media", "Add media"), ("review", "Review"), ("label", "Label"), ("cleanup", "Clean up"),
          ("dataset", "Dataset")]
 ACTIVE = ("queued", "running", "pausing")
+UPLOAD_EXT = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".mp4", ".mov", ".m4v"}   # D201: what the phone may send
 
 
 def every_s(info) -> float:
@@ -230,11 +233,18 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         """A pasted path: a video file, a still image, or a folder (its stills as one entry, each video as one). Videos
         wait for Slice; stills are copied in now (read only, ingest.add_stills)."""
         def work(cfg, info, conn):
-            def back(error: str = ""):
-                return RedirectResponse(url(name, src="local", **({"error": error} if error else {})), status_code=303)
             p = Path(path.strip()).expanduser()
             if not path.strip() or not p.exists():
-                return back(f"Not found: {path.strip()}" if path.strip() else "Paste a path.")
+                return local_back(name, f"Not found: {path.strip()}" if path.strip() else "Paste a path.")
+            return local_back(name, add_local(cfg, info, conn, p))
+        return with_project(request, name, work)
+
+    def local_back(name: str, error: str = ""):
+        return RedirectResponse(url(name, src="local", **({"error": error} if error else {})), status_code=303)
+
+    def add_local(cfg, info, conn, p: Path) -> str:
+        """Add a video file, a still image, or a folder (its stills as one entry, each video as one); "" or why not."""
+        if True:
             folder = p if p.is_dir() else p.parent
             want = None if p.is_dir() else {p}
             have = {e.get("path") for e in sources.read(info["folder"])}
@@ -242,7 +252,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                 vids = [v for v in ingest.scan(folder) if want is None or v.path in want]
                 stills = [s for s in ingest.find_stills(folder) if want is None or s in want]
                 if not vids and not stills:
-                    return back("No images or videos there.")
+                    return "No images or videos there."
                 if stills and str(p) not in have:
                     n = ingest.add_stills(conn, folder, extract.frames_dir(info["folder"]), only=set(stills))
                     sources.add(info["folder"], {"kind": "stills", "path": str(p),
@@ -253,14 +263,46 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                 ingest.add(conn, vids)
                 conn.commit()
             except ingest.IngestError as e:
-                return back(str(e))
+                return str(e)
             for v in vids:
                 if str(v.path) not in have:
                     ingest.thumbnail(v, cfg.data_dir / "thumbs")
                     sources.add(info["folder"], {"kind": "video", "path": str(v.path), "name": v.path.name,
                                                  "bytes": v.size, "duration_s": v.duration_s})
-            return back()
-        return with_project(request, name, work)
+            return ""
+
+    @app.post("/p/{name}/annotate/media/upload")
+    async def annotate_upload(request: Request, name: str):
+        """The phone app's "Add photos or videos" (D201): the files the phone sent, saved in the project's
+        uploads/phone-<time>/ folder on the laptop, then added as that folder (as Add folder does)."""
+        form = await request.form()
+        ups = [f for f in form.getlist("files") if getattr(f, "filename", "")]
+
+        def work(cfg, info, conn):
+            if not ups:
+                return local_back(name, "Pick photos or videos.")
+            dest = Path(info["folder"]) / "uploads" / datetime.now().strftime("phone-%Y-%m-%d-%H%M%S")
+            dest.mkdir(parents=True, exist_ok=True)
+            n = 0
+            for i, u in enumerate(ups):
+                stem = "".join(c for c in Path(u.filename).name if c.isalnum() or c in "._-").lstrip(".") or f"file{i}"
+                if Path(stem).suffix.lower() not in UPLOAD_EXT:
+                    continue
+                target = dest / stem
+                if target.exists():
+                    target = dest / f"{target.stem}_{i}{target.suffix}"
+                with target.open("wb") as fh:
+                    shutil.copyfileobj(u.file, fh)
+                if target.suffix.lower() in (".heic", ".heif"):   # an iPhone photo sent as HEIC: a JPEG beside it
+                    try:
+                        heic.to_jpeg(target, target.with_suffix(".jpg"))
+                    except (heic.HeicError, OSError):
+                        continue
+                n += 1
+            if not n:
+                return local_back(name, "Only photos and videos.")
+            return local_back(name, add_local(cfg, info, conn, dest))
+        return await run_in_threadpool(with_project, request, name, work)
 
     @app.post("/p/{name}/annotate/media/slice")
     def annotate_slice(request: Request, name: str, entry: str = Form("all")):
@@ -560,7 +602,8 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             problem = phone_server.ensure(cfg.data_dir, jobctl(cfg))      # the phone review's own listener (D185)
             link = f"http://{phone_server.host()}:{phone_server.PORT}/m/{phone.token(info['folder'])}"
             return templates.TemplateResponse(request, "annotate_cleanup.html", {
-                "phone": {"link": link, "qr": phone.qr_svg(link), "problem": problem},
+                "phone": {"link": link, "qr": phone.qr_svg(link), "problem": problem,
+                          "path": f"/m/{phone.token(info['folder'])}"},      # D201: the phone app's own link
                 "cfg": cfg, "info": info, **page, "s": s, "error": error,
                 "status": "running" if job else ("complete" if complete else ""),
                 "running": running_text(job, s["masks"], n_judge) if job else "", "model": cleanup.MODEL_NAME,

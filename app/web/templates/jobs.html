@@ -32,5 +32,13 @@
 </form>
 </details>
 
+{# D201: the phone app's link, for a phone on the home network or Tailscale #}
+{% if phone_links %}<details class="limits-fold"><summary>Phone <span class="est">{{ phone_links | length }} link{{ "s" if phone_links | length > 1 }}</span></summary>
+<div class="an-cu-phone" style="display: flex; gap: 18px; align-items: center; padding: 10px 0">
+<div class="qr" role="img" aria-label="QR code for the phone app link" style="width: 140px">{{ phone_qr | safe }}</div>
+<div>{% for l in phone_links %}<div><span class="lbl">{{ l.where }}</span> <a href="{{ l.link }}" class="mono link">{{ l.link }}</a></div>{% endfor %}</div>
+</div>
+</details>{% endif %}
+
 <script src="{{ static('live.js') }}"></script>
 {% endblock %}

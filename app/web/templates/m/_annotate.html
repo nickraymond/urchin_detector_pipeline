@@ -1,0 +1,19 @@
+{% extends "m/_base.html" %}
+{# Phone app (D201): Annotate's five steps as a strip on top, the step, the grey next-step button. #}
+{% block page %}Annotate{% endblock %}
+{% block tab %}annotate{% endblock %}
+{% block css %}
+.strip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px;padding:12px 16px 0}
+.strip a{border-top:3px solid #dcdce1;padding:6px 4px 5px;text-decoration:none;min-width:0}
+.strip a.done{border-top-color:#0b949e}.strip a.on{border-top-color:#c026d3;background:#fae5fc}
+.strip .t{display:block;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.strip .n{display:block;font:10px "JetBrains Mono",ui-monospace,monospace;color:#6b6b70;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+{% block css2 %}{% endblock %}
+{% endblock %}
+{% block body %}
+<nav class="strip" aria-label="Annotate steps">{% for s in steps %}
+<a href="{{ base }}{{ s.href }}" class="{% if s.on %}on{% elif s.done %}done{% endif %}"{% if s.on %} aria-current="step"{% endif %}><span class="t">{% if s.done %}✓{% endif %}{{ {"Add media": "Add", "Clean up": "Clean"}.get(s.title, s.title) }}</span><span class="n">{{ s.line }}</span></a>{% endfor %}
+</nav>
+{% block step %}{% endblock %}
+{% if next %}{% set href = next.href[:-6] ~ "/studio/new" if next.href.endswith("/train") else next.href %}<div class="next"><a class="btn" href="{{ base }}{{ href }}">{{ next.title }} →</a></div>{% endif %}{# the laptop's Train page is the studio's Train new on the phone (QE, PR 338) #}
+{% endblock %}

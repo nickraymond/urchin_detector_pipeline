@@ -314,6 +314,26 @@ def answer_card(conn, folder: Path, q: list[dict], keep: list[tuple[str, int]], 
             _append(folder, {"file": f, "mask": m, "answer": what, "group": group})
 
 
+def class_card(conn, folder: Path, q: list[dict], picked: list[tuple[str, int]], class_id: int) -> None:
+    """The squares tapped on a grid card get the class picked, one review action per still (D201; Nick, 2026-12-21:
+    change the class on the review screen, no other screen). The rest of the card stays for its Yes or No. Only masks
+    still in the queue `q` count; one Undo takes the change back whole."""
+    from app.review import state
+    cls = classes.read(folder)["data"]
+    if not cls or class_id not in {c["id"] for c in cls["classes"]}:
+        raise state.ReviewError("Pick a class.")
+    left = {(x["file"], x["mask"]) for x in q}
+    group = secrets.token_hex(4)
+    by_still: dict[str, list[int]] = {}
+    for f, m in picked:
+        if (f, m) in left and m not in by_still.get(f, []):
+            by_still.setdefault(f, []).append(m)
+    for f, ids in by_still.items():
+        state.set_class(conn, folder, f, ids, class_id, cls["classes"])
+        for m in ids:
+            _append(folder, {"file": f, "mask": m, "answer": "other", "class_id": class_id, "group": group})
+
+
 def _action(answer_: str) -> str:
     """The review action an answer makes. Undo checks it: Fix deletes the very mask a Partly covered kept (D198), and
     the review's Undo must not take that deletion back for the answer (QE PR 335)."""

@@ -1,0 +1,18 @@
+{% extends "m/_annotate.html" %}
+{# Phone app (D201), Annotate 5: Dataset. The classes with their Total, Name, Create dataset, the datasets made. #}
+{% block step %}
+{% set p = "/p/" ~ info.name ~ "/annotate/dataset" %}
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
+<div class="row h" style="margin-top: 10px"><span class="lbl g">Class</span><span class="lbl r" style="width: 80px">Objects</span></div>
+{% for c in rows %}<div class="row"><span class="g" style="display: flex; align-items: center; gap: 8px"><span class="sw" style="background: {{ c.colour }}"></span>{{ c.name }}</span><span class="m r" style="width: 80px">{{ "{:,}".format(c.objects) }}</span></div>{% endfor %}
+<div class="row" style="font-weight: 600"><span class="g">Total · {{ "{:,}".format(stills) }} stills</span><span class="m r" style="width: 80px">{{ "{:,}".format(rows | sum(attribute="objects")) }}</span></div>
+<form method="post" action="{{ base }}{{ p }}/run" class="act">
+<div style="display: flex; gap: 8px; align-items: flex-end"><div style="width: 80px"><span class="lbl">ID</span><div class="m" style="font-weight: 600; font-size: 17px; padding: 10px 0">{{ next_id }}</div></div>
+<label style="flex: 1"><span class="lbl">Name</span><input name="ds_name" placeholder="optional" maxlength="80"{% if running %} disabled{% endif %}></label></div>
+<button class="pri"{% if not can_run %} disabled{% endif %}>Create dataset</button><span class="est">{{ running or est }}</span>
+</form>
+<h2>Datasets</h2>
+<div class="row h"><span class="lbl" style="width: 58px">ID</span><span class="lbl g">Name</span><span class="lbl" style="width: 88px">Date</span><span class="lbl r" style="width: 52px">Stills</span></div>
+{% for d in made %}<div class="row"><span class="m" style="width: 58px; font-weight: 600">{{ d.id }}</span><span class="g">{{ d.name or "—" }}</span><span class="m" style="width: 88px; font-size: 12px">{{ d.date }}</span><span class="m r" style="width: 52px">{{ "{:,}".format(d.stills) }}</span></div>{% endfor %}
+{% if running %}<script>setTimeout(function () { location.reload(); }, 4000);</script>{% endif %}
+{% endblock %}
