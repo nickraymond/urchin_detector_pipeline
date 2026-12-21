@@ -4,6 +4,9 @@
 {% block css2 %}
 .hero{position:relative;margin:12px 16px 0;background:#35514f;touch-action:pan-y;overflow:hidden}
 .hero img{display:block;width:100%;height:auto}
+.cv{position:absolute}.cv img{width:100%;height:100%}
+.hero.full .cv{left:0!important;top:0!important;width:100%!important;height:100%!important}
+.shade{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;display:none}.hero.full .shade{display:block}
 .bx{position:absolute;border:2px solid;pointer-events:none}.bx span{position:absolute;left:-2px;top:-18px;font:10px "JetBrains Mono",ui-monospace,monospace;color:#fff;padding:1px 4px;white-space:nowrap}
 .side{position:absolute;top:0;bottom:0;width:44px;display:flex;align-items:center;justify-content:center;color:#fff;font-size:28px;text-decoration:none;text-shadow:0 0 4px rgba(0,0,0,.6)}
 .side.prev{left:0}.side.next{right:0}
@@ -13,11 +16,13 @@
 {% set p = "/p/" ~ info.name ~ "/annotate/label" %}
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
 {% if cur %}
-<div class="hero" id="hero"{% if ratio %} style="aspect-ratio: {{ ratio }}"{% endif %}><img src="{{ base }}/p/{{ info.name }}/{{ 'labeling/overlay/' if masked else 'frames/' }}{{ cur.file }}" alt="Still {{ cur.name }}">{% for b in boxes %}
-<div class="bx" style="left: {{ b.l }}%; top: {{ b.t }}%; width: {{ b.w }}%; height: {{ b.h }}%; border-color: {{ b.colour }}"><span style="background: {{ b.colour }}">{{ b.tag }}</span></div>{% endfor %}
+{# D203: with a crop the picture shows only the crop; "Full picture" shows it whole, the rest greyed #}
+<div class="hero" id="hero"{% if view %} data-crop="{{ view.ratio }}" data-full="{{ ratio }}" style="aspect-ratio: {{ view.ratio }}"{% elif ratio %} style="aspect-ratio: {{ ratio }}"{% endif %}>{% if view %}<div class="cv" style="left: {{ view.l }}%; top: {{ view.t }}%; width: {{ view.w }}%; height: {{ view.h }}%">{% endif %}<img src="{{ base }}/p/{{ info.name }}/{{ 'labeling/overlay/' if masked else 'frames/' }}{{ cur.file }}" alt="Still {{ cur.name }}">{% for b in boxes %}
+<div class="bx" style="left: {{ b.l }}%; top: {{ b.t }}%; width: {{ b.w }}%; height: {{ b.h }}%; border-color: {{ b.colour }}"><span style="background: {{ b.colour }}">{{ b.tag }}</span></div>{% endfor %}{% if view %}
+<svg class="shade" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path fill="#80808a" fill-opacity="0.5" fill-rule="evenodd" d="M0 0H100V100H0Z M{{ view.box[0] }} {{ view.box[1] }}V{{ view.box[3] }}H{{ view.box[2] }}V{{ view.box[1] }}Z"></path><rect x="{{ view.box[0] }}" y="{{ view.box[1] }}" width="{{ view.box[2] - view.box[0] }}" height="{{ view.box[3] - view.box[1] }}" fill="none" stroke="#c026d3" stroke-width="2" vector-effect="non-scaling-stroke"></rect></svg></div>{% endif %}
 {% if i > 0 %}<a class="side prev" id="prev" href="{{ base }}{{ p }}?i={{ i - 1 }}" aria-label="Previous">‹</a>{% endif %}{% if i + 1 < stills | length %}<a class="side next" id="next" href="{{ base }}{{ p }}?i={{ i + 1 }}" aria-label="Next">›</a>{% endif %}
 </div>
-<div style="display: flex; justify-content: space-between; padding: 6px 16px 0; gap: 8px"><span class="m mut" style="font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ cur.name }}</span><span class="m" style="font-size: 12px; white-space: nowrap">{{ i + 1 }} / {{ stills | length }}</span></div>
+<div style="display: flex; justify-content: space-between; padding: 6px 16px 0; gap: 8px"><span class="m mut" style="font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ cur.name }}</span><span style="display: flex; gap: 12px; align-items: center">{% if view %}<label class="m mut" style="font-size: 12px; display: flex; align-items: center; gap: 6px; white-space: nowrap"><input type="checkbox" id="fullpic" style="width: 16px; height: 16px; min-height: 0">Full picture</label>{% endif %}<span class="m" style="font-size: 12px; white-space: nowrap">{{ i + 1 }} / {{ stills | length }}</span></span></div>
 {% endif %}
 <div class="row h" style="margin-top: 10px; border-top: 1px solid #dcdce1"><span class="lbl g">Class</span><span class="lbl" style="width: 112px">Prompts</span><span class="lbl r" style="width: 40px">Min</span><span class="lbl r" style="width: 46px">Found</span></div>
 {% for r in rows %}
@@ -39,6 +44,19 @@
 {% if running %}<span data-reload-done hidden></span>{% endif %}
 {% endblock %}
 {% block js %}<script>
+(function () {      // D203: Full picture, kept while going from still to still
+  var hero = document.getElementById("hero"), box = document.getElementById("fullpic");
+  if (!hero || !box) return;
+  function show() {
+    hero.classList.toggle("full", box.checked);
+    hero.style.aspectRatio = box.checked ? hero.dataset.full : hero.dataset.crop;
+    try { sessionStorage.setItem("urchin-fullpic", box.checked ? "1" : ""); } catch (e) {}
+  }
+  try { box.checked = sessionStorage.getItem("urchin-fullpic") === "1"; } catch (e) {}
+  box.addEventListener("change", show);
+  show();
+})();
+</script><script>
 (function () {
   var D = {{ {"rows": file_rows, "est": est, "running": running, "classes": base ~ "/p/" ~ info.name ~ "/annotate/label/classes", "status": base ~ "/p/" ~ info.name ~ "/annotate/label/status"} | tojson }};
   var rows = D.rows.map(function (r) { return {id: r.id, name: r.name, kind: r.kind, prompts: r.prompts.slice(), group: r.group, seg_as: r.seg_as, colour: r.colour, min: r.min}; });

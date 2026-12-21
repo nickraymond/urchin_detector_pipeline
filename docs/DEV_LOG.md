@@ -5,6 +5,14 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-21 — Mobile — Label shows the crop (D204)
+**Branch:** claude/project-thread-nl9ced
+Nick cropped all 113 ships_r3 stills, but phone Label still showed the whole picture. Label now shows only the crop,
+with a "Full picture" box (rest greyed). OWL and SAM were checked: both already use the per-still crop. Seen in
+Chromium at 390x844 (crop view, full view). Tests: test_label_shows_the_crop_on_the_phone; mobile + annotate 88 pass.
+
+---
+
 ## Entry template
 
 ```
