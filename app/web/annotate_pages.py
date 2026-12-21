@@ -538,6 +538,14 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             i_ = max(0, min(i, len(stills) - 1)) if stills else 0
             cur = stills[i_] if stills else None
             data = owl_stills.read(info["folder"], cur["file"]) if cur else None
+            try:          # D203 (Nick, 2026-12-21: "when I open label I expected to only see the cropped image")
+                crop = crops.for_files(info["folder"], [cur["file"]]).get(cur["file"]) if cur else None
+            except ValueError:
+                crop = None
+            if data and crop:      # boxes from a look at the whole picture before the crop: only those inside count
+                data = {**data, "boxes": [b for b in data["boxes"]
+                                          if crop[0] <= (b[2][0] + b[2][2]) / 2 <= crop[2]
+                                          and crop[1] <= (b[2][1] + b[2][3]) / 2 <= crop[3]]}
             found = owl_stills.found(data, class_list)
             rows = [{"id": c["id"], "name": c["name"], "kind": c["kind"], "prompts": c["prompts"],
                      "colour": classes.colour(c["id"], class_list), "group": c.get("sam_group") or "",
@@ -556,13 +564,20 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                      for b in owl_stills.kept_boxes(data, class_list) if b[0] in owner and b[1] >= mins[b[0]]]
             masked = bool(cur) and bool(label.labeled_frames(info["folder"], [cur["file"]]))
             ratio = still_ratio(info["folder"], cur["file"]) if cur else ""
+            view = None          # the phone shows the crop: the picture's place and size in it, in % (D203)
+            if crop and ratio:
+                w_, h_ = (int(v) for v in ratio.split(" / "))
+                cw, ch = crop[2] - crop[0], crop[3] - crop[1]
+                view = {"ratio": f"{round(cw * w_)} / {round(ch * h_)}", "w": round(100 / cw, 3),
+                        "h": round(100 / ch, 3), "l": round(-crop[0] / cw * 100, 3), "t": round(-crop[1] / ch * 100, 3),
+                        "box": [round(v * 100, 3) for v in crop]}
             job = label_job(cfg, info)
             sets = class_sets.list_sets(cfg.data_dir)
             folds = label_folds(info, conn, stills, i_)
             return templates.TemplateResponse(request, "annotate_label.html", {
                 "cfg": cfg, "info": info, **strip(info, conn, "label"), "rows": sorted(rows, key=lambda r: r["id"]), "file_rows": rows, "boxes": boxes,
                 "stills": stills, "i": i_, "cur": cur, "folds": folds,
-                "masked": masked, "ratio": ratio, "sets": sets, "set": class_sets.current(info["folder"]),
+                "masked": masked, "ratio": ratio, "view": view, "sets": sets, "set": class_sets.current(info["folder"]),
                 "est": {"one": owl_stills.time_text(owl_stills.seconds(1, False)),
                         "one_sam": owl_stills.time_text(owl_stills.seconds(1, True)),
                         "all": owl_stills.time_text(owl_stills.seconds(len(stills), False)),

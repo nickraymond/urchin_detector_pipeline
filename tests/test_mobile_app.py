@@ -224,3 +224,24 @@ def test_crop_before_label_on_the_phone(cu):
     r = m.post(f"/a/{tok}/p/p/annotate/crop", data={"f": a, "what": "save", "scope": "one", "box": "0,0,3,3",
                                                      "w": 320, "h": 240}, follow_redirects=False)
     assert "Draw+a+larger+box" in r.headers["location"]
+
+
+def test_label_shows_the_crop_on_the_phone(cu):
+    """D203 (Nick, 2026-12-21: "when I open label I expected to only see the cropped image"): with a crop saved, the
+    phone Label picture shows only the crop, OWL boxes outside it are not shown, and "Full picture" shows it whole."""
+    from app.annotate import owl_stills
+    client, folder = cu
+    m, tok = phone_client(client, folder.parents[1])
+    a, b = files(folder)[:2]
+    plain = m.get(f"/a/{tok}/p/p/annotate/label?i=0").text
+    assert 'id="fullpic"' not in plain and 'class="cv"' not in plain
+    m.post(f"/a/{tok}/p/p/annotate/crop", data={"f": a, "what": "save", "scope": "one", "box": "0,60,320,180",
+                                                 "w": 320, "h": 240})
+    owl_stills.write(folder, a, ["urchin"], [["urchin", 0.9, [0.1, 0.3, 0.2, 0.4]],
+                                             ["urchin", 0.9, [0.1, 0.8, 0.2, 0.9]]], "owl", crop=[0, 0.25, 1, 0.75])
+    pages = [m.get(f"/a/{tok}/p/p/annotate/label?i={i}").text for i in range(2)]
+    page = next(p for p in pages if f"/{a}\"" in p)
+    assert 'id="fullpic"' in page and 'data-crop="320 / 120"' in page and 'data-full="320 / 240"' in page
+    assert 'class="cv" style="left: -0.0%; top: -50.0%; width: 100.0%; height: 200.0%"' in page
+    assert page.count('class="bx"') == 1                                     # the box below the crop is not shown
+    assert client.get("/p/p/annotate/label").status_code == 200              # laptop unchanged
