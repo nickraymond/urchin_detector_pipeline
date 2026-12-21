@@ -3,7 +3,8 @@ photo, a local photo, a sliced video still). This is what lets imported stills r
 screen (D100) only ever saw videos.
 
 Each still's boxes are kept in <project>/owl_stills/<file>.json: {"prompts": [...], "box_min", "model_id",
-"boxes": [[prompt, score, [x0, y0, x1, y1] fractions], ...]}, every box from BOX_MIN (0.1), so a class's min score can
+"boxes": [[prompt, score, [x0, y0, x1, y1] fractions], ...], "crop": the camera's crop OWL saw (D199; absent = the
+whole picture)}, every box from BOX_MIN (0.1), so a class's min score can
 be changed on the page without running OWL again. A class counts a box when the box's prompt is one of its prompts and
 the score is at least its min score (classes.yaml `min_score`, else classes.MIN_SCORE). SAM reads the same boxes
 through app.screen.videos.boxes_for_frame. Nothing here imports torch."""
@@ -14,6 +15,7 @@ import json
 import os
 from pathlib import Path
 
+from app.annotate import crops
 from app.jobctl import Kind
 from app.sam import classes
 from app.screen import index
@@ -36,12 +38,13 @@ def read(folder: Path, file: str) -> dict | None:
     return d if isinstance(d, dict) and isinstance(d.get("boxes"), list) else None
 
 
-def write(folder: Path, file: str, prompts: list[str], boxes: list, model_id: str) -> None:
+def write(folder: Path, file: str, prompts: list[str], boxes: list, model_id: str,
+          crop: list[float] | None = None) -> None:
     p = path(folder, file)
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(p.name + ".tmp")
     tmp.write_text(json.dumps({"prompts": list(prompts), "box_min": index.BOX_MIN, "model_id": model_id,
-                               "boxes": boxes}))
+                               "boxes": boxes, **({"crop": crop} if crop else {})}))
     os.replace(tmp, p)
 
 
@@ -108,12 +111,14 @@ def build_job(p: dict) -> dict:
 
 
 def todo(p: dict) -> list[str]:
-    """The stills of the job that have no boxes yet for all of its prompts (a resumed job skips the rest)."""
+    """The stills of the job that have no boxes yet for all of its prompts (a resumed job skips the rest), or
+    whose boxes are from a crop that does not hold the camera's crop of now."""
     folder, want = Path(p["folder"]), set(p["prompts"])
-    out = []
+    out, crop = [], crops.for_files(folder, p["files"])
     for f in p["files"]:
         d = read(folder, f)
-        if d is None or not want <= set(d.get("prompts") or []) or d.get("model_id") != p["model_id"]:
+        if d is None or not want <= set(d.get("prompts") or []) or d.get("model_id") != p["model_id"] \
+                or not crops.covers(d.get("crop"), crop.get(f)):
             out.append(f)
     return out
 

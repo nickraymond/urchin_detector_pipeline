@@ -280,6 +280,27 @@ def label_frame(pred, image, units: list[dict], settings: dict, boxes: list | No
     return out
 
 
+def label_crop(pred, image, units: list[dict], settings: dict, boxes: list | None, crop: list[float] | None) -> dict:
+    """label_frame inside the camera's crop (D199); the masks come back in whole-picture pixels. SAM is
+    given at least a full tile (crops.grown); a mask whose centre is outside the crop is dropped."""
+    from app.annotate import crops
+    if not crop:
+        return label_frame(pred, image, units, settings, boxes)
+    W, H = image.size
+    cx0, cy0, cx1, cy1 = crops.pixels(crop, W, H)
+    px = crops.grown((cx0, cy0, cx1, cy1), settings["tile_px"], W, H)
+
+    def inside(b):
+        return cx0 <= (b[0] + b[2]) / 2 < cx1 and cy0 <= (b[1] + b[3]) / 2 < cy1
+    out = label_frame(pred, image.crop(px), units, settings, crops.into(boxes or [], px, W, H) or None)
+    for res in out.values():
+        res["crop"] = crop
+        dets = [{**d, "box": [d["box"][0] + px[0], d["box"][1] + px[1], d["box"][2] + px[0], d["box"][3] + px[1]]}
+                for d in res["dets"]]
+        res["dets"] = [d for d in dets if res["unit"]["kind"] == "area" or inside(d["box"])]
+    return out
+
+
 def peak_process_gb() -> float:
     return round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e9, 2)  # bytes on macOS
 
@@ -327,6 +348,8 @@ def main(job: dict) -> None:
     use_boxes = results.sources(folder)["owl_boxes"]   # the SAM page's "OWL boxes" tick
     owl = {fr["file"]: videos.boxes_for_frame(folder, fr["file"]) if use_boxes else [] for fr in job["frames"]}
     job = {**job, "owl_boxes": any(owl.values())}
+    from app.annotate import crops
+    crop = crops.for_files(folder, [fr["file"] for fr in job["frames"]])
     ctl = jw.listen()
     t = time.perf_counter()
     pred = make_predictor(job)
@@ -348,8 +371,8 @@ def main(job: dict) -> None:
             continue
         t = time.perf_counter()
         image = images.open_upright(Path(fr["path"])).convert("RGB")
-        done = label_frame(pred, image, todo, results.frame_settings(folder, fr["file"], settings),
-                           owl.get(fr["file"]) or None)
+        done = label_crop(pred, image, todo, results.frame_settings(folder, fr["file"], settings),
+                          owl.get(fr["file"]) or None, crop.get(fr["file"]))
         results.write_frame(folder, fr["file"], image.width, image.height, settings, done,
                             review_state.reviewed_ids(folder, fr["file"]))
         recs.append({**rec, "seconds": round(time.perf_counter() - t, 2),

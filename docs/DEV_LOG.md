@@ -17,6 +17,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-20 — Ships — one crop per camera (D199)
+**Branch:** crop-per-camera (on PR 335's branch)
+**Done:** /m/<token>/area on the phone; OWL and SAM look only inside a camera's crop; boxes and masks stay in whole-picture pixels.
+**Broke/surprised us:** SAM's processor squeezes its input to a square, so a low crop is given a full tile round it. CAM_0003 has been moved and turned, so a crop counts from a date on.
+**Next:** merge after 332 and 335; Nick saves the crop before the next batch.
+
 ## 2026-12-20 — Ships — round 3 scored; fix partly covered masks on the phone (D198)
 **Branch:** claude/project-thread-tiwaft (on PR 332's branch)
 **Done:** round 3 (51 stills, 149 answers): OWL+SAM F1 0.84, m4 0.67 (round 2: 0.89, 0.33). Phone fix page: draw boxes, Run, check as a batch. Nick tries it on his 42 partly covered masks with Run held until his OK.

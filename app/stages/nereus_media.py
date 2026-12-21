@@ -29,6 +29,19 @@ def _record(folder: Path) -> dict:
     return record
 
 
+def camera(path: str | Path) -> tuple[str, str, str] | None:
+    """("<customer id>/<camera id>", name, captured_at) of a file Import fetched from a camera, else None (D199)."""
+    path = Path(path)
+    record = _record(path.parent)
+    row = record.get("files", {}).get(path.name)
+    cid = row.get("camera_id") if isinstance(row, dict) else None
+    if not cid:
+        return None
+    cameras = record.get("cameras") if isinstance(record.get("cameras"), dict) else {}
+    at = row.get("captured_at") if isinstance(row.get("captured_at"), str) else ""
+    return f"{record.get('org_id') or ''}/{cid}", str(cameras.get(str(cid)) or cid), at
+
+
 def facts(path: str | Path) -> dict | None:
     """{"camera", "date", "time", "at" (the full captured_at), "place"} (each may be "") for a file Import fetched, else None. Date and time
     are UTC, as the dashboard lists them."""
