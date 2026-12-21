@@ -17,6 +17,13 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-20 — v2 — Phone review: a card holds only the squares that fit (D201)
+
+**Branch:** claude/project-thread-iknw3v-card-fits
+**Done:** A card of 36 squares hid 12 below the fold on Nick's phone and its button answered them unseen. The page now cuts a card to the rows that fit and stops the grid scrolling; the rest come on the next card. Checked at phone size on the ship project copy.
+**Broke/surprised us:** I tried the cards at a viewport where everything fit, so I never saw the fold.
+**Next:** QC.
+
 ## 2026-12-20 — Ships — rounds every three days by themselves (D200)
 **Branch:** claude/project-thread-tiwaft
 **Done:** auto.py picks the next three days itself and starts each round; stills already in training stay out of a batch.

@@ -50,7 +50,7 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
 <span class="bar"><span style="width: {{ pct }}%"></span></span>
 </div>
 {% if card %}
-<div class="q"><span class="c"><span style="background: {{ colour }}"></span>{{ cur.unit }}?</span><span class="mono" style="font-size: 12px; color: #6b6b70">{{ card.masks | length }}{% if card.inside %} · inside another{% elif card.kind == "place" %} · same place{% endif %}</span></div>
+<div class="q"><span class="c"><span style="background: {{ colour }}"></span>{{ cur.unit }}?</span><span class="mono" style="font-size: 12px; color: #6b6b70"><span id="cn">{{ card.masks | length }}</span>{% if card.inside %} · inside another{% elif card.kind == "place" %} · same place{% endif %}</span></div>
 <div class="big"><img id="big" src="/m/{{ tok }}/crop/{{ cur.file }}/{{ cur.mask }}.jpg?c={{ colour | urlencode }}" alt="Close-up of the square tapped last"></div>
 <form method="post" action="/m/{{ tok }}/card" id="card" class="grid">
 {% for x in card.masks %}<label><input type="checkbox" name="m" value="{{ x.mask }}:{{ x.file }}" checked hidden><img loading="lazy" src="/m/{{ tok }}/crop/{{ x.file }}/{{ x.mask }}.jpg?c={{ colour | urlencode }}&amp;s=200" alt=""><span>✕</span><input type="hidden" name="every" value="{{ x.mask }}:{{ x.file }}"></label>
@@ -100,6 +100,13 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
 </script>
 {% if card %}<script>
 (function () {
+  // D201: a card holds only the squares that fit. A card of 36 hid 12 below the fold on Nick's phone and the
+  // button answered them unseen; the squares cut here are not sent, so they stay in the queue for the next card.
+  var grid = document.querySelector(".grid"), all = grid.querySelectorAll("label");
+  var side = all[0].getBoundingClientRect().height + 4, fit = Math.max(1, Math.floor((grid.clientHeight + 4) / side)) * 6;
+  for (var i = all.length - 1; i >= fit; i--) all[i].remove();
+  grid.style.overflow = "hidden";
+  document.getElementById("cn").textContent = Math.min(fit, all.length);
   var big = document.getElementById("big"), labels = document.querySelectorAll(".grid label");
   function count() {
     var n = document.querySelectorAll(".grid input[name=m]:checked").length;
