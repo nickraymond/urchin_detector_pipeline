@@ -39,6 +39,7 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
 .none{padding:64px 16px 0;display:flex;flex-direction:column;align-items:center;gap:16px}
 .none .all{font-size:22px;font-weight:600}.go{padding:18px 48px;font-size:17px;font-weight:600;text-decoration:none}
 .big{padding:10px 16px 0;flex:0 1 32vh;min-height:0;display:flex;justify-content:center}.big img{display:block;max-width:100%;max-height:100%;aspect-ratio:1;object-fit:contain;background:#35514f}
+.big.pair{flex:0 1 15vh;gap:8px}.big.pair img{flex:0 1 auto;min-width:0}
 .grid{flex:1 1 0;min-height:calc((min(100vw,480px) - 52px) / 6);overflow:auto;margin:8px 16px 0;display:grid;grid-template-columns:repeat(6,1fr);gap:4px;align-content:start}
 .grid label{display:block;position:relative;cursor:pointer}.grid label[hidden]{display:none}
 .grid img{display:block;width:100%;aspect-ratio:1;object-fit:cover;background:#35514f}
@@ -56,7 +57,7 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
 </div>
 {% if card %}
 <div class="q"><span class="c"><span style="background: {{ colour }}"></span>{{ cur.unit }}?</span><span class="mono" style="font-size: 12px; color: #6b6b70"><span id="cn">{{ card.masks | length }}</span>{% if card.inside %} · inside another{% elif card.kind == "place" %} · same place{% endif %}</span></div>
-<div class="big"><img id="big" src="/m/{{ tok }}/crop/{{ cur.file }}/{{ cur.mask }}.jpg?c={{ colour | urlencode }}" alt="Close-up of the square tapped last"></div>
+<div class="big pair"><img id="big" src="/m/{{ tok }}/crop/{{ cur.file }}/{{ cur.mask }}.jpg?c={{ colour | urlencode }}" alt="Close-up of the square tapped last"><img id="wide" src="/m/{{ tok }}/crop/{{ cur.file }}/{{ cur.mask }}.jpg?c={{ colour | urlencode }}&amp;wide=1" alt="The square tapped last in its still"></div>
 <form method="post" action="/m/{{ tok }}/card" id="card" class="grid">
 {% for x in card.masks %}<label><input type="checkbox" name="m" value="{{ x.mask }}:{{ x.file }}" checked hidden><img loading="lazy" src="/m/{{ tok }}/crop/{{ x.file }}/{{ x.mask }}.jpg?c={{ colour | urlencode }}&amp;s=200" alt=""><span>✕</span><input type="hidden" name="every" value="{{ x.mask }}:{{ x.file }}"></label>
 {% endfor %}</form>
@@ -117,7 +118,7 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
   // The class row under the grid keeps its height while hidden, so the first tap never shrinks the grid (QE, PR 338),
   // and the fit is counted again when the phone turns.
   var grid = document.querySelector(".grid"), labels = Array.prototype.slice.call(grid.querySelectorAll("label"));
-  var big = document.getElementById("big");
+  var big = document.getElementById("big"), wide = document.getElementById("wide");
   grid.style.overflow = "hidden";
   function fit() {
     labels.forEach(function (l) { l.hidden = false; });
@@ -140,6 +141,7 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
     l.querySelector("input[name=m]").addEventListener("change", function () {
       labels.forEach(function (o) { o.classList.toggle("on", o === l); });
       big.src = l.querySelector("img").src.replace(/&s=\d+/, "");
+      wide.src = big.src + "&wide=1";
       count();
     });
   });

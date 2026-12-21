@@ -15,5 +15,5 @@
 <a href="{{ base }}{{ s.href }}" class="{% if s.on %}on{% elif s.done %}done{% endif %}"{% if s.on %} aria-current="step"{% endif %}><span class="t">{% if s.done %}✓{% endif %}{{ {"Add media": "Add", "Clean up": "Clean"}.get(s.title, s.title) }}</span><span class="n">{{ s.line }}</span></a>{% endfor %}
 </nav>
 {% block step %}{% endblock %}
-{% if next %}<div class="next"><a class="btn" href="{{ base }}{{ next.href }}">{{ next.title }} →</a></div>{% endif %}
+{% if next %}{% set href = next.href[:-6] ~ "/studio/new" if next.href.endswith("/train") else next.href %}<div class="next"><a class="btn" href="{{ base }}{{ href }}">{{ next.title }} →</a></div>{% endif %}{# the laptop's Train page is the studio's Train new on the phone (QE, PR 338) #}
 {% endblock %}

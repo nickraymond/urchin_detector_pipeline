@@ -83,7 +83,7 @@ nav.tabs a.off{opacity:.4;pointer-events:none}
 {% set _tab = self.tab() | trim %}
 <nav class="tabs" aria-label="Steps"><div>
 {% for key, label, href, n in [("annotate", "Annotate", "/p/" ~ _proj ~ "/annotate/media", "01"), ("train", "Train", "/p/" ~ _proj ~ "/studio/new", "02"), ("deploy", "Deploy", "/p/" ~ _proj ~ "/studio/deploy", "03"), ("jobs", "Jobs", "/jobs" ~ ("?p=" ~ (_proj | urlencode) if _proj else ""), "··")] %}
-<a href="{{ base }}{{ href }}" class="{{ 'on' if _tab == key }}{{ ' off' if not _proj and key != 'jobs' }}"{% if _tab == key %} aria-current="page"{% endif %}><span class="m">{{ n }}</span>{{ label }}</a>{% endfor %}
+<a href="{{ base }}{{ href if _proj or key == 'jobs' else '/' }}" class="{{ 'on' if _tab == key }}{{ ' off' if not _proj and key != 'jobs' }}"{% if _tab == key %} aria-current="page"{% endif %}><span class="m">{{ n }}</span>{{ label }}</a>{% endfor %}
 </div></nav>
 <script>
 /* The job bar and any [data-live] part refresh every 3 s without reloading the page; a page whose job finishes reloads

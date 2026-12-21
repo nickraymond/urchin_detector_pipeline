@@ -52,3 +52,4 @@ def test_a_card_shows_what_its_answer_counts(cu, monkeypatch):  # noqa: F811
     assert len(rows) == 3, out.stderr
     for r in rows:                          # Yes counts the tapped square back in: every square seen is one answered
         assert r["visible"] == r["fully_on_screen"] == r["yes"] and r["tappedRow"] == "visible", r
+    assert rows[0]["device"] == "iPhone 13" and rows[0]["visible"] >= 18      # 3+ rows: a card is worth grouping

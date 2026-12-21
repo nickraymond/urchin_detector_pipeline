@@ -141,3 +141,50 @@ def test_a_card_gives_its_tapped_squares_another_class(cu):
     with pytest.raises(ValueError):
         phone.class_card(conn, folder, q, picked, 9999)
     conn.close()
+
+
+def _links(html: str, tok: str) -> tuple[set[str], set[str]]:
+    """Every phone-app path a page names: (pages to open, every path incl. form actions and JS URLs)."""
+    import re
+    every = {m.split("?")[0].split("#")[0] for m in re.findall(rf"/a/{tok}/([^\"'\s<>\\]*)", html)}
+    pages = {m.split("#")[0] for m in re.findall(rf"(?:href|data-load)=\"/a/{tok}/([^\"]*)\"", html)}
+    return pages, every
+
+
+def _crawl(m, tok, start):
+    """Opens every page linked from `start` (breadth first) and fails on any phone link or form off the allowlist."""
+    seen, todo, bad = set(), list(start), []
+    while todo and len(seen) < 200:
+        path = todo.pop(0)
+        if path in seen:
+            continue
+        seen.add(path)
+        r = m.get(f"/a/{tok}/{path}")
+        if r.status_code != 200 or "text/html" not in r.headers.get("content-type", ""):
+            if r.status_code >= 400:
+                bad.append((path, r.status_code))
+            continue
+        pages, every = _links(r.text, tok)
+        bad += [(f"{path} → {x}", "off the allowlist") for x in every if not mobile.allowed(x)]
+        todo += [x for x in pages if x not in seen and not x.split("?")[0].endswith((".jpg", ".png"))]
+    return seen, bad
+
+
+def test_every_phone_link_and_form_is_on_the_allowlist(cu):
+    """QE's link crawl on PR 338: a phone page that links off the allowlist would show the phone a 404."""
+    client, folder = cu
+    m, tok = phone_client(client, folder.parents[1])
+    seen, bad = _crawl(m, tok, ["", "jobs", "p/p/annotate/media", "p/p/annotate/media?src=local",
+                                "p/p/annotate/review", "p/p/annotate/label", "p/p/annotate/cleanup",
+                                "p/p/annotate/dataset"])
+    assert not bad, bad
+    assert {"p/p/annotate/dataset", "p/p/studio/new"} <= {s.split("?")[0] for s in seen}
+
+
+def test_every_train_and_deploy_link_is_on_the_allowlist(setup):
+    client, folder, cfg, mdir = setup
+    m, tok = phone_client(client, folder.parents[1])
+    seen, bad = _crawl(m, tok, ["p/p/studio/new", "p/p/studio/models", "p/p/studio/deploy",
+                                "p/p/studio/deploy?device=n6&types=detector",
+                                f"p/p/studio/deploy?device=n6&types=detector&step=4&pick={mdir.name}"])
+    assert not bad, bad
