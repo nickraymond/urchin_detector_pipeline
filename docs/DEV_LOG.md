@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-22 — v2 — The urchin set as an app project, look-alike cards by guessed answer (D206)
+**Branch:** claude/project-thread-fuo4zu
+**Done:** phone review cards by the answer the closest answered masks got, for projects with fingerprints. A copy of the urchin set opens in the app with all 2,863 answers so far, checked mask by mask against the test page. Seen in the browser at 393x760 and 1280x800: card, tap out, Yes, change to, Undo; Clean up, Dataset, Label pages.
+**Broke/surprised us:** the first review page took 16 s, all of it "inside another"; it now takes about 0.5 s on this set.
+**Next:** QC; then copy the newest answers across and put the project in the live app.
+
 ## 2026-12-21 — Mobile — Back button on each Annotate step (D205)
 **Branch:** claude/project-thread-nl9ced
 Nick asked for a labelled back button at the bottom left, phone and laptop. "← <step before>" now sits opposite the
