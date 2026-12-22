@@ -2,7 +2,7 @@
 as on the urchin cards test page he tried from 2026-12-17 on ("Yes let's build it and test").
 
 A project has them when it holds fingerprints: <project>/phone/fingerprints.npy (one row per mask, float32) and
-fingerprints.json ([[still, mask id, SAM's class], ...], the same order). The app does not make them; they come with a
+fingerprints.json ([[still, mask id, id of SAM's class], ...], the same order; an id, because a class can be renamed). The app does not make them; they come with a
 project moved in from the test page (DINOv2, one vector per mask crop). Without them the review groups by place (D193).
 
 No training: for each mask left, the K answered masks with the closest fingerprints vote with the answer they got,
@@ -23,8 +23,9 @@ REMOVE = {"no": "not an animal", "cant": "can't tell", "merged": "several merged
 _cache: dict[str, tuple] = {}
 
 
-def load(folder: Path) -> tuple[dict[tuple[str, int], int], list[str], np.ndarray] | None:
-    """({(still, mask): row}, SAM's class per row, the vectors at length 1), or None without usable fingerprints."""
+def load(folder: Path) -> tuple[dict[tuple[str, int], int], list[int], np.ndarray] | None:
+    """({(still, mask): row}, the id of SAM's class per row, the vectors at length 1), or None without usable
+    fingerprints: the review then groups by place, and no answer is lost."""
     npy, keys = Path(folder) / "phone" / "fingerprints.npy", Path(folder) / "phone" / "fingerprints.json"
     try:
         stamp = (npy.stat().st_mtime_ns, keys.stat().st_mtime_ns)
@@ -36,16 +37,19 @@ def load(folder: Path) -> tuple[dict[tuple[str, int], int], list[str], np.ndarra
     rows = json.loads(keys.read_text())
     e = np.load(npy).astype(np.float32)
     if len(rows) != len(e):
-        raise ValueError(f"{npy} has {len(e)} rows and {keys} {len(rows)}: copy both files again.")
+        print(f"[guess] {npy} has {len(e)} rows and {keys} {len(rows)}: copy both files again.", flush=True)
+        return None
     e -= e.mean(0)
     e /= np.linalg.norm(e, axis=1, keepdims=True) + 1e-9
-    got = ({(f, int(m)): n for n, (f, m, _) in enumerate(rows)}, [u for _, _, u in rows], e)
+    got = ({(f, int(m)): n for n, (f, m, _) in enumerate(rows)}, [int(c) for _, _, c in rows], e)
     _cache[str(folder)] = (stamp, got)
     return got
 
 
-def answers(lines: list[dict], at: dict, units: list[str], names: dict[int, str]) -> dict[int, str]:
-    """{row: the answer it got}: a class name, or a key of REMOVE. `lines`: phone/answers.jsonl, oldest first."""
+def answers(lines: list[dict], at: dict, sam: list[int], names: dict[int, str]) -> dict[int, str]:
+    """{row: the answer it got}: a class name, or a key of REMOVE. `lines`: phone/answers.jsonl, oldest first;
+    `names`: the project's classes now, by id. An answer whose class was taken off the list has no vote (QC, PR 344: a
+    card must never ask about one class and hold masks guessed as another)."""
     out: dict[int, str] = {}
     for a in lines:
         n = at.get((a.get("file"), a.get("mask")))
@@ -57,7 +61,11 @@ def answers(lines: list[dict], at: dict, units: list[str], names: dict[int, str]
         elif what in REMOVE:
             out[n] = what
         else:                      # yes, partial, other: the class picked, else SAM's
-            out[n] = names.get(a.get("class_id"), units[n])
+            name = names.get(a["class_id"] if a.get("class_id") is not None else sam[n])
+            if name is None:
+                out.pop(n, None)
+            else:
+                out[n] = name
     return out
 
 
@@ -68,9 +76,11 @@ def cards(folder: Path, q: list[dict], out: set[tuple[str, int]], lines: list[di
     got = load(folder)
     if got is None or any(c.get("sam_group") for c in class_list):
         return None
-    at, units, e = got
-    done = answers(lines, at, units, {c["id"]: c["name"] for c in class_list})
-    left = [x for x in q if (x["file"], x["mask"]) in at]
+    at, sam, e = got
+    names = {c["id"]: c["name"] for c in class_list}
+    done = answers(lines, at, sam, names)
+    # a mask of a class since taken off the list cannot be given another class (state.set_class), so it is not guessed
+    left = [x for x in q if (x["file"], x["mask"]) in at and x["unit"] in names.values()]
     if not done or not left:
         return None
     rows = list(done)

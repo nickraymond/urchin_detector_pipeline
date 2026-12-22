@@ -1321,6 +1321,8 @@ One line each; details in the linked row or results. Fixed bugs leave this list.
 
 ## Icebox (captured, not scheduled)
 
+- [ ] Phone review: Undo right after "One by one" takes back the card before it, not the "One by one" (`answer_card` writes no
+      answer line for it). Nothing is mislabeled. Found by QC on PR 344, 2026-12-22; older than that PR.
 - "Pre-screen with SAM" button: left out of S2; "Suggest clips" is now sprint SC (OWLv2, D100), SAM as a screener stays out (D100).
 - Screening extras left out of SC: a classifier trained on accepts / rejects (PoC, whole frame: AUC 0.33–0.81 across videos, worse
   than the text query), Grounding DINO (PoC: AUC 0.49–0.57), GoPro gyro / motion signals.
