@@ -62,7 +62,7 @@ def test_the_page_shows_what_the_mockup_shows(lab):
     assert ("05 Dataset not made Class set Reef Check simplified Reef Check v10 Save as set "
             "ID Name Kind Prompts Add Min score Found 1 purple urchin object urchin × + – ×") in words
     assert re.search(r"10 black urchin object urchin × \+ – × \+ Add Image All 3 Segment with SAM Label image ~15 s "
-                     r"s0\.jpg · transect 1 of 3 › Source Name Device / diver Kept LOCAL transect/ – 3 s0\.jpg s1\.jpg s2\.jpg Clean up →$", words)
+                     r"s0\.jpg · transect 1 of 3 › Source Name Device / diver Kept LOCAL transect/ – 3 s0\.jpg s1\.jpg s2\.jpg ← Review Clean up →$", words)
     assert 'aria-label="Min score" value="0.30"' in client.get("/p/p/annotate/label").text
 
 

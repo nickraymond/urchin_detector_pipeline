@@ -12,6 +12,8 @@
 <a href="{{ s.href }}" class="{% if s.on %}on{% elif s.done %}done{% endif %}"{% if s.on %} aria-current="step"{% endif %}><span class="n">{% if s.done %}<span class="ok">✓ {{ s.n }}</span>{% else %}{{ s.n }}{% endif %}</span><span class="t">{{ s.title }}</span><span class="est">{{ s.line }}</span></a>{% endfor %}
 </nav>
 {% block step %}{% endblock %}
-{% if next %}<div class="an-next"><div><a class="button" href="{{ next.href }}">{{ next.title }} →</a></div></div>{% endif %}
+{# D205 (Nick, 2026-12-21): the step before, bottom left #}
+{% set ns = namespace(prev=none, last=none) %}{% for s in steps %}{% if s.on %}{% set ns.prev = ns.last %}{% endif %}{% set ns.last = s %}{% endfor %}
+{% if next or ns.prev %}<div class="an-next">{% if ns.prev %}<a class="button an-back" id="an-back" href="{{ ns.prev.href }}">← {{ ns.prev.title }}</a>{% endif %}{% if next %}<div><a class="button" href="{{ next.href }}">{{ next.title }} →</a></div>{% endif %}</div>{% endif %}
 </div>
 {% endblock %}
