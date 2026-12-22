@@ -504,6 +504,7 @@ header .crumb { color: var(--mut); font-size: 14px; margin-left: 2px; }
 .an .act > div, .an-next > div { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
 .an .act button.primary { width: 132px; }
 .an-next { display: flex; gap: 12px; justify-content: flex-end; border-top: 1px solid var(--rule); margin-top: 22px; padding-top: 16px; }
+.an-next a.an-back { margin-right: auto; min-width: 0; align-self: flex-start; }
 .an-next a.button { min-width: 132px; text-align: center; box-sizing: border-box; font: 600 14px var(--sans); text-decoration: none;
   border: 1px solid #bdbdc3; background: #fff; color: var(--ink); padding: 8px 16px; border-radius: 0; }
 .an .err { color: #b42318; font-size: 13px; }

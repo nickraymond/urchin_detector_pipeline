@@ -37,7 +37,7 @@ def test_only_checked_stills_and_create_dataset(cu, monkeypatch):
     words = text_of(client.get("/p/p/annotate/dataset").text)
     assert words.startswith("Annotate 0 of 2 stills checked ✓ 01 Add media 2 stills")
     assert ("05 Dataset not made ID s-001 masks · from SAM Name Create dataset ~1 s Class Objects Total · 0 stills 0 "
-            "Datasets ID Name Date Stills Objects Classes Status Train →") in words
+            "Datasets ID Name Date Stills Objects Classes Status ← Clean up Train →") in words
     r = client.post("/p/p/annotate/dataset/run", data={"ds_name": "x"}, follow_redirects=False)
     assert "finish+Clean+up" in r.headers["location"]
     monkeypatch.setattr(cleanup, "JUDGE_HOOK", "tests.test_annotate_cleanup:yes")
@@ -62,7 +62,7 @@ def test_only_checked_stills_and_create_dataset(cu, monkeypatch):
                     and "Create dataset ~" in text_of(client.get("/p/p/annotate/dataset").text), 30)
     words = text_of(client.get("/p/p/annotate/dataset").text)
     assert "05 Dataset s-001 ID s-002 masks · from SAM" in words
-    assert "Status s-001 first set 20" in words and " 2 2 1 FROZEN Train →" in words
+    assert "Status s-001 first set 20" in words and " 2 2 1 FROZEN ← Clean up Train →" in words
     assert "✓ 05" in text_of(client.get("/p/p/annotate/media").text)
 
 

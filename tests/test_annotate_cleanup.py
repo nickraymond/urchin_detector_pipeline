@@ -102,7 +102,7 @@ def test_clean_up_removes_by_rule_and_leaves_the_rest(cu):
     assert words.startswith("Annotate 4 masks · 4 left to check ✓ 01 Add media 2 stills")
     assert ("04 Clean up 4 to check 05 Dataset not made Masks 4 from SAM Rules 0 removed Pre-check 0 accepted "
             "You 4 to check Pre-check Gemma 4 26B Clean up ~1 s Review on phone") in words
-    assert ("this Mac Review here instead Class Masks Accepted To check Checked urchin 4 0 4 0 Dataset →") in words
+    assert ("this Mac Review here instead Class Masks Accepted To check Checked urchin 4 0 4 0 ← Label Dataset →") in words
     client.post("/p/p/annotate/cleanup/run", data={})
     assert wait_for(lambda: all(cleanup.read(folder, f) for f in files(folder)), 30)
     assert wait_for(lambda: "complete" in client.get("/p/p/annotate/cleanup").text, 30)
@@ -110,7 +110,7 @@ def test_clean_up_removes_by_rule_and_leaves_the_rest(cu):
     assert ("Masks 4 from SAM Rules −2 removed Pre-check 0 accepted You 2 to check complete Pre-check Gemma 4 26B "
             "Clean up ~1 s Review on phone") in words
     assert ("this Mac Review here instead Class Masks Accepted To check Checked urchin 4 0 2 0 "
-            "Rules · 2 removed Rule Removed Tiny or edge-clipped masks 2 Dataset →") in words
+            "Rules · 2 removed Rule Removed Tiny or edge-clipped masks 2 ← Label Dataset →") in words
     conn = sqlite3.connect(folder / "state.sqlite")
     conn.row_factory = sqlite3.Row
     f = files(folder)[0]

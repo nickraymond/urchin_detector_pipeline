@@ -285,3 +285,25 @@ console.log(JSON.stringify(r)); await b.close(); })();""")
     ol, ot, ow, oh = r["o"]
     assert hh == pytest.approx(hw * 240 / 320, abs=1)                        # whole picture's shape
     assert (ol - hl, ot - ht, ow, oh) == pytest.approx((0, hh / 4, hw, hh / 2), abs=2)   # outline on the crop
+
+
+def test_back_button_names_the_step_before(cu):
+    """D205 (Nick, 2026-12-21: "a back arrow with a label at the bottom left to help get back to the previous
+    screen ... good for mobile and desktop"): every Annotate step but the first has "← <step before>", the phone's
+    Crop included."""
+    client, folder = cu
+    m, tok = phone_client(client, folder.parents[1])
+    a = files(folder)[0]
+    want = {"media": None, "review": "Add media", "label": "Crop", "cleanup": "Label", "dataset": "Clean up"}
+    for step, before in want.items():
+        page = m.get(f"/a/{tok}/p/p/annotate/{step}").text
+        if before is None:
+            assert 'id="back"' not in page
+        else:
+            assert f'id="back"' in page and f"← {before}</a>" in page, step
+    crop = m.get(f"/a/{tok}/p/p/annotate/crop?f={a}").text
+    assert f'id="back" href="/a/{tok}/p/p/annotate/review">← Review</a>' in crop
+    laptop = {"media": None, "review": "Add media", "label": "Review", "cleanup": "Label", "dataset": "Clean up"}
+    for step, before in laptop.items():
+        page = client.get(f"/p/p/annotate/{step}").text
+        assert ('id="an-back"' in page) == bool(before) and (not before or f"← {before}</a>" in page), step

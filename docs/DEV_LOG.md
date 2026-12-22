@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-21 — Mobile — Back button on each Annotate step (D205)
+**Branch:** claude/project-thread-nl9ced
+Nick asked for a labelled back button at the bottom left, phone and laptop. "← <step before>" now sits opposite the
+next-step button on every Annotate step but the first. Seen in Chromium (phone 390x844 and laptop 1280, Clean up).
+Mockup-text tests updated for the new button. Mobile and annotate pages: 108 pass.
+
 ## 2026-12-21 — Mobile — Label shows the crop (D204)
 **Branch:** claude/project-thread-nl9ced
 Nick cropped all 113 ships_r3 stills, but phone Label still showed the whole picture. Label now shows only the crop,
