@@ -23,7 +23,10 @@ groups the queue, without any model: masks of one class whose boxes overlap from
 under a fixed camera), in cards of up to CARD; a mask with no such partner is shown alone, as before. Masks that lie mostly inside a
 larger mask of their class (a part or a duplicate, `inside`) get cards of their own, marked "inside another". A square tapped out is listed in
 <project>/phone/taken_out.jsonl and comes back alone, as before. A card's answers carry its "group" id in
-answers.jsonl, and one Undo takes the whole card back."""
+answers.jsonl, and one Undo takes the whole card back.
+
+A project with fingerprints gets its cards by the answer Nick would probably give instead (D206, app/annotate/guess.py):
+the card asks about that guess, which may be another class than SAM's, so its Yes may change the class."""
 
 from __future__ import annotations
 
@@ -117,18 +120,19 @@ def new_token(folder: Path) -> str:
 
 def queue(folder: Path, conn, files: list[str]) -> list[dict]:
     """The masks left for a person, in Review's still order then mask id: no review row, still not accepted."""
+    from app.annotate import guess
     from app.review import state
     out = []
+    by_guess = guess.load(folder) is not None    # its cards never ask what lies inside what, and that decodes every mask
     for f in files:
         raw = results.read(folder, f)
         if raw is None or state.frame_state(conn, f).get("accepted"):
             continue
         rows = state.mask_rows(conn, f)
         d = cleanup.read(folder, f) or {}
-        within = inside(folder, f, raw)
-        for unit, m in cleanup.object_masks(raw):
-            if m["mask_id"] in rows:
-                continue
+        left = [(unit, m) for unit, m in cleanup.object_masks(raw) if m["mask_id"] not in rows]
+        within = inside(folder, f, raw) if left and not by_guess else set()
+        for unit, m in left:
             v = (d.get("masks") or {}).get(str(m["mask_id"]), {})
             out.append({"file": f, "mask": m["mask_id"], "unit": unit, "score": m.get("score"),
                         "verdict": v.get("verdict"), "box": m["box"], "inside": m["mask_id"] in within})
@@ -218,6 +222,17 @@ def cards(q: list[dict], out: set[tuple[str, int]] = frozenset()) -> list[dict]:
             for kind, g in made]
 
 
+def next_cards(folder: Path, q: list[dict], class_list: list[dict]) -> list[dict]:
+    """The queue as cards: by guessed answer when the project has fingerprints (D206), else by place (D193)."""
+    from app.annotate import guess
+    out = taken_out(folder)
+    made = guess.cards(folder, q, out, _lines(folder), class_list, CARD)
+    if made is None:
+        return cards(q, out)
+    have = {(x["file"], x["mask"]) for c in made for x in c["masks"]}
+    return made + cards([x for x in q if (x["file"], x["mask"]) not in have], out)
+
+
 def answered(folder: Path) -> int:
     """Answers given on the phone, less the ones undone."""
     n = 0
@@ -270,14 +285,15 @@ def _append(folder: Path, row: dict) -> None:
 
 
 def answer(conn, folder: Path, file: str, mask_id: int, what: str, class_id: int | None = None) -> None:
+    """`class_id`: the class picked ("other"), or the guessed class a Partly covered mask gets (D206)."""
     from app.review import state
     if what not in ANSWERS:
         raise state.ReviewError("Unknown answer.")
     if mask_id in state.mask_rows(conn, file):
         return                              # answered already (a second tap, or the laptop got there first)
-    if what in ("yes", "partial"):
+    if what == "yes" or (what == "partial" and class_id is None):
         state.keep(conn, folder, file, [mask_id])
-    elif what == "other":
+    elif what in ("other", "partial"):
         cls = classes.read(folder)["data"]
         if class_id is None or not cls:
             raise state.ReviewError("Pick a class.")
@@ -285,17 +301,24 @@ def answer(conn, folder: Path, file: str, mask_id: int, what: str, class_id: int
     else:
         state.delete(conn, folder, file, [mask_id])
     _append(folder, {"file": file, "mask": mask_id, "answer": what,
-                     **({"class_id": class_id} if what == "other" else {})})
+                     **({"class_id": class_id} if class_id is not None and what in ("other", "partial") else {})})
 
 
 def answer_card(conn, folder: Path, q: list[dict], keep: list[tuple[str, int]], out: list[tuple[str, int]],
-                what: str) -> None:
-    """One answer (yes, no or partial: Partly covered, kept and listed to fix, D191) for every mask of a grid card
+                what: str, class_id: int | None = None) -> None:
+    """One answer (yes, no, cant, merged or partial: Partly covered, kept and listed to fix, D191) for every mask of a grid card
     in `keep`; the masks in `out` were tapped out and come
-    back one at a time. Only masks still in the queue `q` and not taken out before count. One review action per still."""
+    back one at a time. Only masks still in the queue `q` and not taken out before count. One review action per still.
+    `class_id`: the class a guess card asks about (D206); on a still where SAM named a mask otherwise, yes and partial
+    set that class."""
     from app.review import state
-    if what not in ("yes", "no", "partial"):
+    if what not in ("yes", "no", "partial", "cant", "merged"):
         raise state.ReviewError("Unknown answer.")
+    cls = classes.read(folder)["data"] if class_id is not None else None
+    if class_id is not None and (not cls or class_id not in {c["id"] for c in cls["classes"]}):
+        raise state.ReviewError("Pick a class.")
+    asked = next((c["name"] for c in cls["classes"] if c["id"] == class_id), None) if cls else None
+    unit = {(x["file"], x["mask"]): x["unit"] for x in q}
     left = {(x["file"], x["mask"]) for x in q} - taken_out(folder)     # a square taken out is answered alone
     group = secrets.token_hex(4)
     p = Path(folder) / DIR / "taken_out.jsonl"
@@ -309,9 +332,16 @@ def answer_card(conn, folder: Path, q: list[dict], keep: list[tuple[str, int]], 
         if (f, m) in left and (f, m) not in out and m not in by_still.get(f, []):
             by_still.setdefault(f, []).append(m)
     for f, ids in by_still.items():
-        (state.delete if what == "no" else state.keep)(conn, folder, f, ids)
+        row = {"answer": what}
+        if what in DELETES:
+            state.delete(conn, folder, f, ids)
+        elif asked is None or all(unit[(f, m)] == asked for m in ids):
+            state.keep(conn, folder, f, ids)
+        else:
+            state.set_class(conn, folder, f, ids, class_id, cls["classes"])
+            row = {"answer": "other" if what == "yes" else what, "class_id": class_id}
         for m in ids:
-            _append(folder, {"file": f, "mask": m, "answer": what, "group": group})
+            _append(folder, {"file": f, "mask": m, **row, "group": group})
 
 
 def class_card(conn, folder: Path, q: list[dict], picked: list[tuple[str, int]], class_id: int) -> None:
@@ -334,10 +364,12 @@ def class_card(conn, folder: Path, q: list[dict], picked: list[tuple[str, int]],
             _append(folder, {"file": f, "mask": m, "answer": "other", "class_id": class_id, "group": group})
 
 
-def _action(answer_: str) -> str:
-    """The review action an answer makes. Undo checks it: Fix deletes the very mask a Partly covered kept (D198), and
+def _action(line: dict) -> str:
+    """The review action an answer (its line in answers.jsonl) makes. Undo checks it: Fix deletes the very mask a Partly covered kept (D198), and
     the review's Undo must not take that deletion back for the answer (QE PR 335)."""
-    return {"yes": "keep", "partial": "keep", "other": "class"}.get(answer_, "delete")
+    if line["answer"] in DELETES:
+        return "delete"
+    return "class" if line.get("class_id") is not None else "keep"
 
 
 def _undo_card(conn, folder: Path, open_: list[dict]) -> bool:
@@ -345,14 +377,16 @@ def _undo_card(conn, folder: Path, open_: list[dict]) -> bool:
     from app.review import state
     group = open_[-1]["group"]
     by_still: dict[str, list[int]] = {}
+    did: dict[str, str] = {}        # the action differs from still to still on a guess card (D206)
     for line in reversed(open_):
         if line.get("group") != group:
             break
+        did[line["file"]] = _action(line)
         by_still.setdefault(line["file"], []).append(line["mask"])
     n = 0
     for f, ids in by_still.items():
         r = conn.execute("SELECT before, action FROM label_review_log WHERE frame = ? ORDER BY id DESC LIMIT 1", (f,)).fetchone()
-        if r is None or r["action"].split()[0] != _action(open_[-1]["answer"]) \
+        if r is None or r["action"].split()[0] != did[f] \
                 or sorted(json.loads(r[0]).get("masks", {})) != sorted(str(i) for i in ids):
             return n > 0    # the laptop acted on this still since: it and the card's earlier stills stay answered
         state.undo(conn, f)
@@ -386,7 +420,7 @@ def undo(conn, folder: Path) -> bool:
         return _undo_card(conn, folder, open_)
     r = conn.execute("SELECT before, action FROM label_review_log WHERE frame = ? ORDER BY id DESC LIMIT 1",
                      (last["file"],)).fetchone()
-    if r is None or r["action"].split()[0] != _action(last["answer"]) \
+    if r is None or r["action"].split()[0] != _action(last) \
             or list(json.loads(r[0]).get("masks", {})) != [str(last["mask"])]:
         return False        # QC PR 324: the still's newest action is not this answer (the laptop acted since)
     state.undo(conn, last["file"])

@@ -1,7 +1,7 @@
 <!doctype html>
 {# Phone review (D185), as Nick's approved Phone board draws it: one mask at a time; Yes / No, four other answers,
    swipe, Undo. A grid card (D193) shows masks that belong together as squares: a tap takes one out, Yes or No
-   answers the rest. Served only by the phone server (app/annotate/phone_server.py). #}
+   answers the rest. A project with fingerprints is asked about the guessed answer (D206, `ask`). Served only by the phone server (app/annotate/phone_server.py). #}
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -28,6 +28,7 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
 .act form{margin:0;display:contents}
 .four{display:flex;flex-wrap:wrap;gap:8px}.four button{flex:1 1 40%;padding:12px 8px;font-size:14px}
 .two{display:flex;gap:10px}.two button{flex:1;padding:18px 0;font-size:17px}
+.two.long button{font-size:15px}
 .foot{display:flex;justify-content:space-between}
 .foot button{border:0;padding:0;font:12px "SF Mono",ui-monospace,Menlo,monospace;color:#6b6b70;text-decoration:underline;text-underline-offset:3px;background:none}
 .three{display:flex;gap:6px}.three button{flex:1;padding:12px 4px;font-size:13px;white-space:nowrap}
@@ -50,34 +51,38 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
 </style>
 </head>
 <body>
+{% set asks = ask.name if ask else (cur.unit if cur else "") %}
 <main>
 <div class="top">
 <div class="row"><span class="nm"><svg width="14" height="14" aria-hidden="true"><rect width="14" height="5" fill="#e0218a"></rect><rect y="5" width="14" height="5" fill="#7c3aed"></rect><rect y="9" width="14" height="5" fill="#0b949e"></rect></svg>{{ name }}</span><span class="mono" style="font-size: 12px; color: #6b6b70"><a class="app" id="app" href="" hidden></a>{{ "{:,}".format(done) }} / {{ "{:,}".format(total) }}</span></div>
 <span class="bar"><span style="width: {{ pct }}%"></span></span>
 </div>
 {% if card %}
-<div class="q"><span class="c"><span style="background: {{ colour }}"></span>{{ cur.unit }}?</span><span class="mono" style="font-size: 12px; color: #6b6b70"><span id="cn">{{ card.masks | length }}</span>{% if card.inside %} · inside another{% elif card.kind == "place" %} · same place{% endif %}</span></div>
+<div class="q"><span class="c"><span style="background: {{ colour }}"></span>{{ asks }}?</span><span class="mono" style="font-size: 12px; color: #6b6b70"><span id="cn">{{ card.masks | length }}</span>{% if ask %} · {{ ask.sure }}% sure{% elif card.inside %} · inside another{% elif card.kind == "place" %} · same place{% endif %}</span></div>
 <div class="big pair"><img id="big" src="/m/{{ tok }}/crop/{{ cur.file }}/{{ cur.mask }}.jpg?c={{ colour | urlencode }}" alt="Close-up of the square tapped last"><img id="wide" src="/m/{{ tok }}/crop/{{ cur.file }}/{{ cur.mask }}.jpg?c={{ colour | urlencode }}&amp;wide=1" alt="The square tapped last in its still"></div>
 <form method="post" action="/m/{{ tok }}/card" id="card" class="grid">
 {% for x in card.masks %}<label><input type="checkbox" name="m" value="{{ x.mask }}:{{ x.file }}" checked hidden><img loading="lazy" src="/m/{{ tok }}/crop/{{ x.file }}/{{ x.mask }}.jpg?c={{ colour | urlencode }}&amp;s=200" alt=""><span>✕</span><input type="hidden" name="every" value="{{ x.mask }}:{{ x.file }}"></label>
 {% endfor %}</form>
 <div class="act">
-{% set alt = others | rejectattr("name", "equalto", cur.unit) | list %}{% if alt %}<div class="isa" id="tapped" style="visibility: hidden"><span class="est"><span id="nt">0</span> tapped · change to</span><div class="chips">{% for c in alt %}<button form="card" name="what" value="class:{{ c.id }}"><span style="background: {{ c.colour }}"></span>{{ c.name }}</button>{% endfor %}</div></div>{% endif %}
-<div class="four"><button form="card" name="what" value="partial">Partly covered · <span class="n">{{ card.masks | length }}</span></button></div>
-<div class="two"><button form="card" name="what" value="no" id="gno">✕ No · <span class="n">{{ card.masks | length }}</span></button><button form="card" name="what" value="yes" class="pri" id="gyes">✓ Yes · <span class="n">{{ card.masks | length }}</span></button></div>
+{% set alt = others | rejectattr("name", "equalto", asks) | list %}{% if alt %}<div class="isa" id="tapped"{% if ask %} data-all="1"{% else %} style="visibility: hidden"{% endif %}><span class="est"><span id="nt">{{ "All" if ask else 0 }}</span> <span id="tw">{{ "" if ask else "tapped " }}</span>· change to</span><div class="chips">{% for c in alt %}<button form="card" name="what" value="class:{{ c.id }}"><span style="background: {{ c.colour }}"></span>{{ c.name }}</button>{% endfor %}</div></div>{% endif %}
+{% if ask %}{% set n = card.masks | length %}
+{% if ask.id %}<div class="four"><button form="card" name="what" value="partial:{{ ask.id }}">Partly covered · <span class="n">{{ n }}</span></button></div>{% endif %}
+<div class="two long"><button form="card" name="what" value="no" id="gno"{% if ask.what == "no" %} class="pri"{% endif %}>✕ Not an animal · <span class="n">{{ n }}</span></button>{% if ask.id %}<button form="card" name="what" value="yes:{{ ask.id }}" class="pri" id="gyes">✓ Yes · <span class="n">{{ n }}</span></button>{% elif ask.what != "no" %}<button form="card" name="what" value="{{ ask.what }}" class="pri" id="gyes">{{ ask.name | capitalize }} · <span class="n">{{ n }}</span></button>{% endif %}</div>
+{% else %}<div class="four"><button form="card" name="what" value="partial">Partly covered · <span class="n">{{ card.masks | length }}</span></button></div>
+<div class="two"><button form="card" name="what" value="no" id="gno">✕ No · <span class="n">{{ card.masks | length }}</span></button><button form="card" name="what" value="yes" class="pri" id="gyes">✓ Yes · <span class="n">{{ card.masks | length }}</span></button></div>{% endif %}
 <form method="post" action="/m/{{ tok }}/undo" id="undo"></form>
 <div class="foot est"><span></span><button form="undo">Undo</button><button form="card" name="what" value="one">One by one</button></div>
 </div>
 {% elif cur %}
-<div class="q"><span class="c"><span style="background: {{ colour }}"></span>{{ cur.unit }}?</span><span class="mono" style="font-size: 12px; color: #6b6b70">{% if cur.inside %}inside another · {% endif %}{% if cur.score is not none %}SAM {{ "%.2f" | format(cur.score) }}{% endif %}{% if cur.verdict %} · Pre-check {{ cur.verdict }}{% endif %}</span></div>
+<div class="q"><span class="c"><span style="background: {{ colour }}"></span>{{ asks if ask and ask.id else cur.unit }}?</span><span class="mono" style="font-size: 12px; color: #6b6b70">{% if ask and ask.id %}{{ ask.sure }}% sure · {% endif %}{% if cur.inside %}inside another · {% endif %}{% if cur.score is not none %}SAM {{ "%.2f" | format(cur.score) }}{% endif %}{% if cur.verdict %} · Pre-check {{ cur.verdict }}{% endif %}</span></div>
 <div class="pic"><img id="pic" src="/m/{{ tok }}/crop/{{ cur.file }}/{{ cur.mask }}.jpg?c={{ colour | urlencode }}" alt="Close-up of the mask"></div>
 <div class="mono file">{{ still }}</div>
 <div class="act">
 <form method="post" action="/m/{{ tok }}/answer" id="ans">
 <input type="hidden" name="file" value="{{ cur.file }}"><input type="hidden" name="mask" value="{{ cur.mask }}"><input type="hidden" name="class_id" value="" id="cid">
-<div class="three"><button name="what" value="cant">Can't tell</button><button name="what" value="merged">Several merged</button><button name="what" value="partial">Partly covered</button></div>
-{% set alt = others | rejectattr("name", "equalto", cur.unit) | list %}{% if alt %}<div class="isa"><span class="est">It is a</span><div class="chips">{% for c in alt %}<button name="what" value="other:{{ c.id }}"><span style="background: {{ c.colour }}"></span>{{ c.name }}</button>{% endfor %}</div></div>{% endif %}
-<div class="two"><button name="what" value="no" id="no">✕ No</button><button name="what" value="yes" class="pri" id="yes">✓ Yes</button></div>
+<div class="three"><button name="what" value="cant">Can't tell</button><button name="what" value="merged">Several merged</button><button name="what" value="partial{% if ask and ask.id and asks != cur.unit %}:{{ ask.id }}{% endif %}">Partly covered</button></div>
+{% set alt = others | rejectattr("name", "equalto", asks if ask and ask.id else cur.unit) | list %}{% if alt %}<div class="isa"><span class="est">It is a</span><div class="chips">{% for c in alt %}<button name="what" value="other:{{ c.id }}"><span style="background: {{ c.colour }}"></span>{{ c.name }}</button>{% endfor %}</div></div>{% endif %}
+<div class="two"><button name="what" value="no" id="no">✕ {{ "Not an animal" if ask else "No" }}</button><button name="what" value="{% if ask and ask.id and asks != cur.unit %}other:{{ ask.id }}{% else %}yes{% endif %}" class="pri" id="yes">✓ Yes</button></div>
 </form>
 <form method="post" action="/m/{{ tok }}/undo" id="undo"></form>
 <div class="foot est"><span>← swipe no</span><button form="undo">Undo</button><span>swipe yes →</span></div>
@@ -135,7 +140,12 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
     var n = grid.querySelectorAll("input[name=m]:checked:enabled").length, all = grid.querySelectorAll("input[name=m]:enabled").length;
     document.querySelectorAll(".act .n").forEach(function (s) { s.textContent = n; });
     var t = document.getElementById("tapped");     // D201: the squares tapped can get another class here
-    if (t) { t.style.visibility = n === all ? "hidden" : "visible"; document.getElementById("nt").textContent = all - n; }
+    if (t && t.dataset.all) {                      // D206: a guess card with none tapped: the row answers every square
+      var whole = n === all;
+      document.getElementById("nt").textContent = whole ? "All " + n : all - n;
+      document.getElementById("tw").textContent = whole ? "" : "tapped ";
+      t.querySelectorAll("button").forEach(function (b) { b.value = (whole ? "all:" : "class:") + b.value.split(":")[1]; });
+    } else if (t) { t.style.visibility = n === all ? "hidden" : "visible"; document.getElementById("nt").textContent = all - n; }
   }
   labels.forEach(function (l) {
     l.querySelector("input[name=m]").addEventListener("change", function () {

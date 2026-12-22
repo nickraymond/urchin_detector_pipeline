@@ -549,3 +549,134 @@ def test_the_reviews_undo_leaves_a_fix_alone(cu, card):
         phone.answer(conn, folder, other["file"], other["mask"], what, next(c["id"] for c in cl if c["kind"] == "object"))
         assert phone.undo(conn, folder) is True, what
     conn.close()
+
+
+def fingerprinted(folder, q, extra=(), ids={"urchin": 1, "anemone": 5}):      # noqa: B006
+    """Fingerprints for the queue (D206), with SAM's class by id: the masks in `extra` ({(still, mask)}) look different from the rest."""
+    import numpy as np
+    rng = np.random.default_rng(0)
+    e = np.array([[0.0, 1.0] if (x["file"], x["mask"]) in extra else [1.0, 0.0] for x in q]) + rng.normal(0, 0.01, (len(q), 2))
+    (folder / "phone").mkdir(exist_ok=True)
+    np.save(folder / "phone" / "fingerprints.npy", e.astype("float32"))
+    (folder / "phone" / "fingerprints.json").write_text(json.dumps([[x["file"], x["mask"], ids[x["unit"]]] for x in q]))
+
+
+def test_guess_cards_ask_about_the_answer_the_closest_masks_got(tmp_path):
+    from app.annotate import guess
+    q = [{"file": f"s{n:02d}.jpg", "mask": 1, "unit": "anemone" if n % 2 else "urchin", "box": [0, 0, 9, 9]} for n in range(60)]
+    odd = {(x["file"], 1) for x in q[:20]}
+    cl = [{"id": 1, "name": "urchin", "kind": "object"}, {"id": 5, "name": "anemone", "kind": "object"}]
+    assert guess.cards(tmp_path, q, set(), [], cl, 36) is None                # no fingerprints: by place, as before
+    fingerprinted(tmp_path, q, odd)
+    assert guess.cards(tmp_path, q, set(), [], cl, 36) is None                # nothing answered yet
+    lines = [{"file": "s00.jpg", "mask": 1, "answer": "no"}, {"file": "s21.jpg", "mask": 1, "answer": "other", "class_id": 1},
+             {"file": "s22.jpg", "mask": 1, "answer": "yes"}, {"file": "s23.jpg", "mask": 1, "answer": "cant"},
+             {"undo": True, "file": "s23.jpg", "mask": 1}]
+    left = [x for x in q if x["file"] not in ("s00.jpg", "s21.jpg", "s22.jpg")]
+    got = guess.cards(tmp_path, left, {("s30.jpg", 1)}, lines, cl, 36)
+    assert got[0]["kind"] == "one" and got[0]["masks"][0]["file"] == "s30.jpg"      # taken out: alone, first
+    assert [(c["kind"], c["guess"], len(c["masks"])) for c in got[1:]] == [("guess", "urchin", 36), ("one", "urchin", 1),
+                                                                           ("guess", "no", 19)]
+    assert {x["unit"] for x in got[1]["masks"]} == {"urchin", "anemone"}            # the guess, not SAM's class
+    assert guess.cards(tmp_path, left, set(), lines, [dict(cl[0], sam_group="u"), cl[1]], 36) is None
+
+
+def test_a_guess_card_can_change_the_class_and_undo_takes_it_back_whole(cu):
+    from fastapi.testclient import TestClient
+    from app.sam import classes
+    client, folder = cu
+    tok = phone.token(folder)
+    cfg = classes.read(folder)["data"]
+    flat = [{**{k: v for k, v in c.items() if k != "sam_group"}} for c in cfg["classes"]]
+    flat = [dict(c, name="urchin") if c["name"] == "purple urchin" else c for c in flat]       # one urchin class
+    (folder / classes.FILE_NAME).write_text(__import__("yaml").safe_dump({"settings": cfg["settings"], "classes": flat}))
+    m = TestClient(phone_server.make_app(folder.parent.parent))
+    conn = sqlite3.connect(folder / "state.sqlite")
+    conn.row_factory = sqlite3.Row
+    q = phone.queue(folder, conn, files(folder))
+    assert len(q) == 4 and {x["unit"] for x in q} == {"urchin"}
+    far = [{"file": "gone.jpg", "mask": n, "unit": "urchin"} for n in range(9)]     # looks like none of them
+    fingerprinted(folder, q + far, {(x["file"], x["mask"]) for x in far})
+    fish = next(c["id"] for c in flat if c["name"] == "fish")
+    phone.answer(conn, folder, q[0]["file"], q[0]["mask"], "other", fish)       # the pool: one mask, a fish
+    rest = q[1:]
+    words = text_of(m.get(f"/m/{tok}").text)
+    assert words.startswith("p 1 / 4 fish? 3 · 100% sure") and "Not an animal · 3" in words and "All · change to" in words
+    ids = [f"{x['mask']}:{x['file']}" for x in rest]
+    row = lambda x: state.mask_rows(conn, x["file"]).get(x["mask"])      # noqa: E731
+    for what, want in ((f"yes:{fish}", (fish, 0)), (f"partial:{fish}", (fish, 0)), ("no", (None, 1)), ("cant", (None, 1)),
+                       ("all:1", (None, 0))):
+        m.post(f"/m/{tok}/card", data={"what": what, "every": ids, "m": ids})
+        assert [(row(x)["class_id"], row(x)["deleted"]) for x in rest] == [want] * 3, what
+        assert phone.answered(folder) == 4 and sum(map(len, phone.to_fix(folder, conn).values())) == (3 if "partial" in what else 0)
+        m.post(f"/m/{tok}/undo")
+        assert [row(x) for x in rest] == [None] * 3 and phone.answered(folder) == 1, what
+    m.post(f"/m/{tok}/card", data={"what": "yes:99", "every": ids, "m": ids})    # no such class: nothing happens
+    assert phone.answered(folder) == 1
+    m.post(f"/m/{tok}/card", data={"what": f"yes:{fish}", "every": ids, "m": ids[1:]})     # the first one tapped out
+    page = m.get(f"/m/{tok}").text
+    assert text_of(page).startswith("p 3 / 4 fish? 100% sure") and f'value="other:{fish}" class="pri"' in page
+    m.post(f"/m/{tok}/answer", data={"file": rest[0]["file"], "mask": rest[0]["mask"], "what": f"partial:{fish}"})
+    assert row(rest[0])["class_id"] == fish and sum(map(len, phone.to_fix(folder, conn).values())) == 1
+    m.post(f"/m/{tok}/undo")
+    assert row(rest[0]) is None and phone.answered(folder) == 3
+    conn.close()
+
+
+@pytest.mark.parametrize("change", ["rename", "remove"])
+def test_a_renamed_or_removed_class_never_mixes_on_a_guess_card(cu, change):
+    """QC, PR 344: a card asked "urchin?" and held masks guessed as a class since renamed or removed."""
+    from fastapi.testclient import TestClient
+    from app.annotate import guess
+    from app.sam import classes, results
+    client, folder = cu
+    cfg = classes.read(folder)["data"]
+    flat = [{k: v for k, v in c.items() if k != "sam_group"} for c in cfg["classes"] if c["name"] in ("purple urchin", "sea star")]
+    flat = [dict(c, name="urchin") if c["name"] == "purple urchin" else c for c in flat]
+    (folder / classes.FILE_NAME).write_text(__import__("yaml").safe_dump({"settings": cfg["settings"], "classes": flat}))
+    fs = files(folder)
+    box = [10, 10, 50, 50]
+    rle = results.encode({"box": box, "mask": [[1] * 40] * 40}, 320, 240)
+    for f in fs:                 # 12 urchins and 12 sea stars a still, as SAM saves them
+        d = results.read(folder, f)
+        d["units"] = {n: {"kind": "object", "settings": {}, "classes": {str(c): n}, "masks": [
+            {"mask_id": k + i, "box": box, "score": 0.9, "area": 1600, "rle": rle, "class_id": c} for i in range(12)]}
+            for n, c, k in (("urchin", 1, 100), ("sea star", 3, 200))}
+        d["next_mask_id"] = 300
+        results._atomic(results.raw_path(folder, f), d)
+    conn = sqlite3.connect(folder / "state.sqlite")
+    conn.row_factory = sqlite3.Row
+    q = phone.queue(folder, conn, fs)
+    assert len(q) == 48
+    fingerprinted(folder, q, {(x["file"], x["mask"]) for x in q if x["unit"] == "sea star"}, {"urchin": 1, "sea star": 3})
+    phone.answer(conn, folder, fs[0], 100, "yes")
+    phone.answer(conn, folder, fs[0], 200, "yes")
+    now = [dict(c, name="starfish") if c["id"] == 3 else c for c in flat] if change == "rename" else flat[:1]
+    assert client.post("/p/p/annotate/label/classes", json={"classes": now}).json() == {}
+    cl = classes.read(folder)["data"]["classes"]
+    names = {c["name"] for c in cl}
+    made = phone.next_cards(folder, phone.queue(folder, conn, fs), cl)
+    seen = [c for c in made if c.get("guess")]
+    assert seen and all(c["guess"] in names or c["guess"] in guess.REMOVE for c in seen)
+    if change == "rename":
+        assert {(c["guess"], x["unit"]) for c in made for x in c["masks"]} == {("urchin", "urchin"), ("starfish", "starfish")}
+    m = TestClient(phone_server.make_app(folder.parent.parent))
+    tok, asked = phone.token(folder), 0
+    while (left := phone.queue(folder, conn, fs)) and asked < 60:      # every card: the page asks what the card holds
+        card, asked = phone.next_cards(folder, left, cl)[0], asked + 1
+        page = m.get(f"/m/{tok}").text
+        assert f"{card.get('guess') or card['masks'][0]['unit']}?" in text_of(page)
+        if not card.get("guess"):
+            assert len({x["unit"] for x in card["masks"]}) == 1
+        phone.answer_card(conn, folder, left, [(x["file"], x["mask"]) for x in card["masks"]], [], "yes",
+                          next((c["id"] for c in cl if c["name"] == card.get("guess")), None))
+    assert not left
+    conn.close()
+
+
+def test_fingerprint_files_that_do_not_match_fall_back_to_cards_by_place(tmp_path):
+    from app.annotate import guess
+    q = [{"file": "a.jpg", "mask": n, "unit": "urchin", "box": [0, 0, 9, 9]} for n in range(3)]
+    fingerprinted(tmp_path, q)
+    (tmp_path / "phone" / "fingerprints.json").write_text(json.dumps([["a.jpg", 0, 1]]))
+    assert guess.load(tmp_path) is None
