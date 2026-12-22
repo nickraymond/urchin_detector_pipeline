@@ -148,6 +148,8 @@
   </details>{% endif %}
   </div>{% endif %}
 </section>
+{# D205 (Nick, 2026-12-21: a labelled back button bottom left; QC PR 343): the step before, as its Change link; only a link #}
+{% if step > 1 %}<div class="an-next"><a class="button an-back" id="an-back" href="{% if step == 2 %}{{ base }}{% elif step == 3 %}{{ base }}?device={{ device }}&amp;step=2&amp;types={{ types | join(',') }}{% else %}{{ here | replace('step=4', 'step=3') }}{% endif %}">← {{ {2: "Hardware", 3: "Model types", 4: "Models on the board"}[step] }}</a></div>{% endif %}
 </div>
 <script>
 (function () {

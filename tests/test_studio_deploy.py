@@ -167,3 +167,24 @@ def test_install_post_refuses_a_model_too_big_for_the_ae3(setup, monkeypatch):
     where = client.post("/p/p/studio/station/install", data={"device": "ae3", "models": [mdir.name]},
                         follow_redirects=False).headers["location"]
     assert "Too+big" in where and started == []
+
+
+def test_back_button_names_the_step_before(setup):
+    """D205 (Nick, 2026-12-21: a labelled back button bottom left, phone and laptop; QC PR 343): Deploy's steps 2 to
+    4 link to the step before, keeping device, types and ticks like the Change links; only a link, no job."""
+    from tests.test_mobile_app import phone_client
+    client, folder, _, mdir = setup
+    m, tok = phone_client(client, folder.parents[2])
+    d = "/p/p/studio/deploy"
+    pages = {1: d, 2: f"{d}?device=n6", 3: f"{d}?device=n6&step=3&types=detector",
+             4: f"{d}?device=n6&types=detector&step=4&pick={mdir.name}"}
+    laptop = {k: client.get(u).text for k, u in pages.items()}
+    phone = {k: m.get(f"/a/{tok}{u}").text for k, u in pages.items()}
+    assert 'id="an-back"' not in laptop[1] and 'id="back"' not in phone[1]
+    assert f'id="an-back" href="{d}">← Hardware</a>' in laptop[2]
+    assert f'id="back" href="/a/{tok}{d}">← Hardware</a>' in phone[2]
+    assert f'href="{d}?device=n6&amp;step=2&amp;types=detector">← Model types</a>' in laptop[3]
+    assert f'href="/a/{tok}{d}?device=n6&amp;step=2&amp;types=detector">← Model types</a>' in phone[3]
+    assert "step=3" in laptop[4].split('id="an-back" href="')[1].split('"')[0] and "← Models on the board</a>" in laptop[4]
+    back = phone[4].split('id="back" href="')[1].split('"')[0]
+    assert "step=3" in back and mdir.name in back and "← Models</a>" in phone[4]
