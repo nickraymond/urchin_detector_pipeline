@@ -67,10 +67,13 @@ def make_predictor(job: dict):
 
 def main(job: dict) -> None:
     from app.stages import label
-    folder, frame = Path(job["folder"]), job["frame"]
+    folder = Path(job["folder"])
     items = label.add_items(job)
     n = len(items)
-    done = add.done_requests(folder, frame)
+    paths = job.get("paths") or {job["frame"]: job["path"]}
+    done = set()
+    for f in dict.fromkeys(label.item_frame(job, it) for it in items):
+        done |= add.done_requests(folder, f)
     todo = [it for it in items if it["request"] not in done]
     if not todo:                                       # resumed after every one was saved
         jw.emit("done", message="already added")
@@ -78,10 +81,14 @@ def main(job: dict) -> None:
     t = time.perf_counter()
     pred = make_predictor(job)
     jw.emit("loaded", seconds=round(time.perf_counter() - t, 1))
-    image = images.open_upright(Path(job["path"])).convert("RGB")
-    W, H = image.size
-    added, missed = [], 0
+    added, missed, open_ = [], 0, None
     for i, it in enumerate(items, 1):
+        frame = label.item_frame(job, it)
+        if it["request"] not in done and (open_ is None or open_[0] != frame):     # one still open at a time (D208)
+            open_ = (frame, images.open_upright(Path(paths[frame])).convert("RGB"))
+        if open_ is not None and open_[0] == frame:
+            image = open_[1]
+            W, H = image.size
         if it["request"] in done:                      # saved before a resume
             jw.emit("item", i=i, n=n, name=frame, skipped=True)
             continue

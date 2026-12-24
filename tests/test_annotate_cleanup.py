@@ -493,7 +493,8 @@ def test_a_partly_covered_mask_is_redrawn_on_the_phone(cu, monkeypatch):
     assert {(x["state"], x["note"]) for x in lst()} == {("boxed", "App not running on the Mac")}
     assert len(phone_fix._read(folder)["done"]) == 3                                # what did not queue keeps its Undo
     post(what="run")
-    assert len(jc.store.all()) == len({x["file"] for x in q[:3]})                   # one job per still
+    assert len(jc.store.all()) == 1 and len({x["file"] for x in q[:3]}) == 2       # D208: one job, SAM loads once
+    assert {it["frame"] for it in jc.store.all()[0]["params"]["items"]} == {x["file"] for x in q[:3]}
     wait_for(lambda: {x["state"] for x in lst()} == {"check"})
     new = {(x["file"], x["mask"]): x["new"] for x in lst()}
     assert len(set(new.items())) == 3 and "New masks" in m.get(f"/m/{tok}/fix").text
@@ -750,3 +751,21 @@ def test_suggested_boxes_follow_his_newest_box(cu, monkeypatch):
     m.post(f"/m/{tok}/fix", data={"what": "run"})
     wait_for(lambda: {x["state"] for k, x in lst().items() if k != (b["file"], b["mask"])} == {"check"})
     conn.close()
+
+
+def test_the_fix_pages_sam_step_shows_the_job_bars_progress(tmp_path):
+    """D208 (Nick, 2026-12-23: "I do not see a status bar or time estimate"): done / total boxes, a bar and the job
+    bar's own time left, over every job of the run."""
+    from types import SimpleNamespace
+    from app.annotate import phone_fix
+    (tmp_path / "phone").mkdir()
+    (tmp_path / "phone" / "fix.json").write_text(json.dumps({"items": {
+        "1:a.jpg": {"job": 7, "i": 0}, "2:b.jpg": {"job": 7, "i": 1}, "3:c.jpg": {"job": 8, "i": 0}}, "done": []}))
+    rows = {7: {"state": "running", "done": 30, "total": 100, "eta_s": 150}, 8: {"state": "done", "done": 5, "total": 5}}
+    jobs = SimpleNamespace(store=SimpleNamespace(get=rows.get))
+    assert phone_fix.progress(tmp_path, jobs) == {"done": 30, "total": 100, "percent": 30.0, "eta_s": 150, "queued": False}
+    rows[7] = {"state": "queued", "done": 0, "total": 100}
+    assert phone_fix.progress(tmp_path, jobs)["queued"]
+    rows[7]["state"] = "done"
+    assert phone_fix.progress(tmp_path, jobs) is None
+    assert phone_server.TEMPLATES.env.globals["minutes"](150) == "3 min"

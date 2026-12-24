@@ -14,6 +14,7 @@ it runs (no idle stop), so a bookmarked link keeps working away from the laptop.
 from __future__ import annotations
 
 import io
+import math
 import threading
 import time
 from pathlib import Path
@@ -33,6 +34,8 @@ PORT = 8941
 START = True       # tests: False, so no listener is opened on the network
 IDLE_S = 2 * 3600  # QC PR 324: the listener stops after 2 h with no phone request; the next start makes new links
 TEMPLATES = Jinja2Templates(directory=Path(__file__).resolve().parents[1] / "web" / "templates")
+# the job bar's own words for time left (app/web/server.py "minutes"), so the two say the same (D208)
+TEMPLATES.env.globals["minutes"] = lambda s: f"{max(1, math.ceil(s / 60))} min" if s < 5400 else f"{s / 3600:.1f} h"
 _state: dict[str, object] = {}   # "data_dir": the folder it serves now; "status": True or why it is not running
 _lock = threading.Lock()
 _warming = threading.Lock()
@@ -233,6 +236,7 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
         count["suggested"] = len(phone_fix.usable(folder, todo))
         return TEMPLATES.TemplateResponse(request, "phone_fix.html", {
             "tok": tok, "name": info["name"], "step": step, "cur": cur, "n": len(todo), "count": count,
+            "sam": phone_fix.progress(folder, jobs()) if step == "wait" else None,
             "new": [x for x in todo if x["state"] == "check"], "wide": FIX_MARGIN,
             "still": names.get(cur["file"], cur["file"]) if cur else "",
             "square": phone.square(cur["box"], FIX_MARGIN) if cur else None,

@@ -3,7 +3,7 @@ and then review the results as a batch"; D198). Four steps over the fix list (ph
 
 1. draw: one mask at a time, a box round the whole object (the picture zooms and pans). Remove takes a mask out of the
    labels with nothing in its place; Later puts it at the end.
-2. run: all boxes at once, as the laptop's own "Add a missed object" jobs (sam_add), one job per still.
+2. run: all boxes at once, as one of the laptop's own "Add a missed object" jobs (sam_add): SAM loads once (D208).
 3. wait: until SAM is done with every box.
 4. check: the new masks as one card. Yes takes the partly covered masks out, so their stills leave the fix list and
    Dataset takes them again; a new mask tapped out leaves the labels and its box is drawn again.
@@ -209,8 +209,8 @@ def use_all(folder: Path, conn, jobs, file: str = "", mask: int = 0, box: list[i
 
 
 def run(folder: Path, conn, jobs) -> None:
-    """Every box drawn goes to SAM, one job per still. What cannot be queued (the app that runs SAM is closed) keeps
-    its box."""
+    """Every box drawn goes to SAM in one job, which loads SAM once (D208; was one job per still, 12 s of loading
+    each). What cannot be queued (the app that runs SAM is closed) keeps its box."""
     from app.stages import label
     with _lock:
         d = _read(folder)
@@ -218,21 +218,36 @@ def run(folder: Path, conn, jobs) -> None:
         for x in listing(folder, conn, jobs):
             if x["state"] == "boxed":
                 by_still.setdefault(x["file"], []).append(f"{x['mask']}:{x['file']}")
-        for f, keys in by_still.items():
-            items = [{"class_id": d["items"][k]["class_id"], "box": d["items"][k]["box"]} for k in keys]
-            try:
-                job = jobs.submit("sam_add", label.add_params(folder, f, items), project=str(folder))
-            except Exception as e:
-                print(f"phone fix: {f} not queued: {type(e).__name__}: {e}", flush=True)
-                for k in keys:
-                    d["items"][k]["note"] = "App not running on the Mac"
-                continue
-            for i, k in enumerate(keys):
-                d["items"][k] = {"later": d["items"][k].get("later", 0), "last": d["items"][k]["box"], "job": job, "i": i}
-            # a box SAM works on is not taken back
-            d["done"] = [u for u in d["done"] if u["gone"] or not set(u["items"]) & set(keys)]
+        if not by_still:
+            return
+        keys = [k for ks in by_still.values() for k in ks]
+        items = {f: [{"class_id": d["items"][k]["class_id"], "box": d["items"][k]["box"]} for k in ks]
+                 for f, ks in by_still.items()}
+        try:
+            job = jobs.submit("sam_add", label.add_params_many(folder, items), project=str(folder))
+        except Exception as e:
+            print(f"phone fix: {len(by_still)} stills not queued: {type(e).__name__}: {e}", flush=True)
+            for k in keys:
+                d["items"][k]["note"] = "App not running on the Mac"
             _write(folder, d)
+            return
+        for i, k in enumerate(keys):
+            d["items"][k] = {"later": d["items"][k].get("later", 0), "last": d["items"][k]["box"], "job": job, "i": i}
+        # a box SAM works on is not taken back
+        d["done"] = [u for u in d["done"] if u["gone"] or not set(u["items"]) & set(keys)]
         _write(folder, d)
+
+
+def progress(folder: Path, jobs) -> dict | None:
+    """The SAM run of the wait step, as the job bar shows it: done / total boxes and seconds left (D208)."""
+    ids = {e["job"] for e in _read(folder)["items"].values() if "job" in e}
+    rows = [r for r in (jobs.store.get(i) for i in ids) if r and r["state"] not in FINISHED]
+    if not rows:
+        return None
+    done, total = sum(r.get("done") or 0 for r in rows), sum(r.get("total") or 0 for r in rows)
+    eta = [r.get("eta_s") for r in rows if r["state"] == "running"]
+    return {"done": done, "total": total, "percent": round(100 * done / total, 1) if total else 0.0,
+            "eta_s": eta[0] if eta and eta[0] else None, "queued": all(r["state"] == "queued" for r in rows)}
 
 
 def check(folder: Path, conn, jobs, keep: list[tuple[str, int]], out: list[tuple[str, int]]) -> None:

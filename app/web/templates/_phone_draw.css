@@ -17,7 +17,7 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
 .foot{display:flex;justify-content:space-between}
 .foot button{border:0;padding:0;font:12px "SF Mono",ui-monospace,Menlo,monospace;color:#6b6b70;text-decoration:underline;text-underline-offset:3px;background:none}
 .none{padding:64px 16px 0;display:flex;flex-direction:column;align-items:center;gap:16px}
-.none .all{font-size:22px;font-weight:600}.go{padding:18px 48px;font-size:17px;font-weight:600;text-decoration:none}
+.none .all{font-size:22px;font-weight:600}.sambar{width:100%;max-width:320px;height:6px;background:#dcdce1}.sambar>span{display:block;height:6px;background:#c026d3}.go{padding:18px 48px;font-size:17px;font-weight:600;text-decoration:none}
 .pic{margin:12px 16px 0;flex:1 1 auto;min-height:0;position:relative;background:#35514f}
 .pic svg{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
 .zoom{position:absolute;right:8px;bottom:8px;display:flex;gap:8px}.zoom button{width:44px;height:44px;padding:0;font-size:20px}

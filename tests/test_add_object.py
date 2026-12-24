@@ -157,3 +157,32 @@ def test_a_job_queued_before_the_queue_still_runs(tmp_path, capsys):
     add_worker.main(label.build_add_job(old))
     assert "added mask 1" in capsys.readouterr().out
     assert label.add_progress(old) == (1, 1)
+
+
+def test_one_job_adds_boxes_on_several_stills_and_loads_sam_once(tmp_path, capsys, monkeypatch):
+    """D208 (Nick, 2026-12-23: "That seems inefficient"): the phone's fix run is one job over every still."""
+    import shutil
+    conn = project(tmp_path)
+    G = "v_bbbbbb_0.png"
+    shutil.copy(tmp_path / "frames" / F, tmp_path / "frames" / G)
+    conn.execute("INSERT INTO frames (file, video, timestamp_ms, status) VALUES (?, 'v', 1, 'kept')", (G,))
+    conn.commit()
+    loads = []
+    real = add_worker.make_predictor
+    monkeypatch.setattr(add_worker, "make_predictor", lambda job: loads.append(1) or real(job))
+    params = label.add_params_many(tmp_path, {F: [{"class_id": 1, "point": [230, 230]}],
+                                              G: [{"class_id": 3, "box": [1980, 480, 2120, 620]},
+                                                  {"class_id": 1, "point": [1500, 100]}]})
+    params["predictor"] = FAKE
+    assert [it["frame"] for it in params["items"]] == [F, G, G] and params["frame"] == F
+    job = label.build_add_job(params)
+    assert set(job["paths"]) == {F, G}
+    add_worker.main(job)
+    ev = [json.loads(ln[3:]) for ln in capsys.readouterr().out.splitlines() if ln.startswith("@@ ")]
+    assert loads == [1] and [e["name"] for e in ev if e["event"] == "item"] == [F, G, G]
+    assert [e["n"] for e in ev if e["event"] == "item"] == [3, 3, 3]
+    assert results.read(tmp_path, F)["units"]["added"]["masks"][0]["box"] == [200, 200, 261, 261]
+    assert results.read(tmp_path, G)["units"]["added"]["masks"][0]["box"] == [2000, 500, 2101, 601]
+    assert label.add_progress(params) == (2, 3)                  # the open-water point found nothing
+    add_worker.main(label.build_add_job(params))                 # resumed: nothing twice
+    assert len(results.read(tmp_path, G)["units"]["added"]["masks"]) == 1

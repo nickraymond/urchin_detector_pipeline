@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-23 — Ships — one SAM load per phone fix run, and its progress bar (D208)
+**Branch:** claude/project-thread-tiwaft
+**Done:** the fix run is one job (SAM loads once); the fix page's SAM step has a bar and time left.
+**Broke/surprised us:** SAM already cropped to each box; 12 s of model loading per still was most of tonight's 22 minutes.
+**Next:** round 5 on Dec 25.
+
 ## 2026-12-23 — Ships — suggested boxes on the phone fix page (D207)
 **Branch:** claude/project-thread-tiwaft
 **Done:** each mask to draw opens with his box from the most similar mask; it updates with every box; Use all for the rest.
