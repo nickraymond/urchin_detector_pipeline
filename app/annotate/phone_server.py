@@ -230,6 +230,7 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
             x["name"] = cls_names.get(x["class_id"], x["unit"])
         cur = next((x for x in todo if x["state"] == step), None)
         count = {k: sum(x["state"] == k for x in todo) for k in ("draw", "boxed", "wait", "check")}
+        count["suggested"] = sum(x["state"] == "draw" and x["suggested"] and x["class_id"] is not None for x in todo)
         return TEMPLATES.TemplateResponse(request, "phone_fix.html", {
             "tok": tok, "name": info["name"], "step": step, "cur": cur, "n": len(todo), "count": count,
             "new": [x for x in todo if x["state"] == "check"], "wide": FIX_MARGIN,
@@ -251,6 +252,8 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
                 pass
             elif what == "run":
                 phone_fix.run(folder, conn, jobs())
+            elif what == "all":
+                phone_fix.use_all(folder, conn, jobs())
             elif what == "yes":
                 keep = pairs(m)
                 phone_fix.check(folder, conn, jobs(), keep, [x for x in pairs(every) if x not in keep])

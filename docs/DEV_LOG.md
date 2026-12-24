@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-23 — Ships — suggested boxes on the phone fix page (D207)
+**Branch:** claude/project-thread-tiwaft
+**Done:** each mask to draw opens with his box from the most similar mask; it updates with every box; Use all for the rest.
+**Broke/surprised us:** a stopgap script outside the app set the same suggestions on round 4 tonight (8:46–9:20 PM) while he drew; it stopped by itself.
+**Next:** the progress bar on the fix page's SAM step; one SAM load per fix run.
+
 ## 2026-12-22 — v2 — The urchin set as an app project, look-alike cards by guessed answer (D206)
 **Branch:** claude/project-thread-fuo4zu
 **Done:** phone review cards by the answer the closest answered masks got, for projects with fingerprints. A copy of the urchin set opens in the app with all 2,863 answers so far, checked mask by mask against the test page. Seen in the browser at 393x760 and 1280x800: card, tap out, Yes, change to, Undo; Clean up, Dataset, Label pages.

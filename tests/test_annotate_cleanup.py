@@ -680,3 +680,56 @@ def test_fingerprint_files_that_do_not_match_fall_back_to_cards_by_place(tmp_pat
     fingerprinted(tmp_path, q)
     (tmp_path / "phone" / "fingerprints.json").write_text(json.dumps([["a.jpg", 0, 1]]))
     assert guess.load(tmp_path) is None
+
+
+def test_suggested_boxes_follow_his_newest_box(cu, monkeypatch):
+    """D207 (Nick, 2026-12-23: "does it update as I make new selections"): a mask to draw opens with his box on the
+    most similar one; every new box he draws counts; Use all takes them in one Undo step; Run still sends them."""
+    from fastapi.testclient import TestClient
+    from app.annotate import phone_fix
+    from app.jobctl import JobControl
+    assert phone_fix.suggest([0, 0, 10, 10], [{"mask": [50, 50, 60, 60], "box": [40, 40, 70, 70]}]) is None
+    assert phone_fix.suggest([0, 0, 10, 10], [{"mask": [1, 0, 11, 10], "box": [2, -5, 9, 12]}]) == [0, -5, 10, 12]
+    client, folder = cu
+    data_dir = folder.parent.parent
+    monkeypatch.setattr(label, "ADD_PREDICTOR", "tests.fake_sam:FakeClickPredictor")
+    monkeypatch.setattr(phone_fix, "SUGGEST_IOU", 0.0)          # the fixture's masks sit apart: any box is "similar"
+    jc = JobControl(data_dir / "fixjobs")
+    jc.register(label.add_kind())
+    tok = phone.token(folder)
+    m = TestClient(phone_server.make_app(data_dir, lambda: jc))
+    conn = sqlite3.connect(folder / "state.sqlite")
+    conn.row_factory = sqlite3.Row
+    q = phone.queue(folder, conn, files(folder))[:3]
+    cl = __import__("app.sam.classes", fromlist=["x"]).read(folder)["data"]["classes"]
+    for x in phone.queue(folder, conn, files(folder)):
+        phone.answer(conn, folder, x["file"], x["mask"], "partial" if x in q else "yes")
+        if x in q:
+            state.set_class(conn, folder, x["file"], [x["mask"]], 1, cl)      # a type known, as a ship's
+
+    def lst():
+        return {(x["file"], x["mask"]): x for x in phone_fix.listing(folder, conn, jc)}
+
+    def wide(b, d=8):
+        return [b[0] - d, b[1] - d, b[2] + d, b[3] + d]
+    assert not any(x["suggested"] for x in lst().values())               # nothing drawn yet
+    a, b, c = (lst()[x["file"], x["mask"]] for x in q)
+    m.post(f"/m/{tok}/fix", data={"file": a["file"], "mask": a["mask"], "what": "box", "box": ",".join(map(str, wide(a["box"])))})
+    assert lst()[b["file"], b["mask"]]["suggested"] and lst()[b["file"], b["mask"]]["start"] != b["box"]
+    first = lst()[b["file"], b["mask"]]["start"]
+    m.post(f"/m/{tok}/fix", data={"file": b["file"], "mask": b["mask"], "what": "box", "box": ",".join(map(str, wide(b["box"], 30)))})
+    assert lst()[c["file"], c["mask"]]["start"] != first or b["box"] == a["box"]     # his newer box counts
+    assert lst()[c["file"], c["mask"]]["suggested"]
+    m.post(f"/m/{tok}/fix/undo")                                          # b's box taken back: it suggests nothing
+    assert phone_fix._read(folder)["drawn"].keys() == {f"{a['mask']}:{a['file']}"}
+    assert lst()[b["file"], b["mask"]]["start"] == wide(b["box"], 30)      # his own box opens again, not a guess
+    assert "Use all · 1" in m.get(f"/m/{tok}/fix").text
+    m.post(f"/m/{tok}/fix", data={"what": "all"})
+    assert lst()[c["file"], c["mask"]]["state"] == "boxed" and lst()[b["file"], b["mask"]]["state"] == "draw"
+    assert phone_fix._read(folder)["drawn"][f"{c['mask']}:{c['file']}"]["auto"]
+    m.post(f"/m/{tok}/fix/undo")                                          # Use all comes back as one step
+    assert lst()[c["file"], c["mask"]]["state"] == "draw" and lst()[c["file"], c["mask"]]["suggested"]
+    m.post(f"/m/{tok}/fix", data={"what": "all"})
+    m.post(f"/m/{tok}/fix", data={"what": "run"})
+    wait_for(lambda: {x["state"] for k, x in lst().items() if k != (b["file"], b["mask"])} == {"check"})
+    conn.close()
