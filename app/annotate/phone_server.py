@@ -230,6 +230,7 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
             x["name"] = cls_names.get(x["class_id"], x["unit"])
         cur = next((x for x in todo if x["state"] == step), None)
         count = {k: sum(x["state"] == k for x in todo) for k in ("draw", "boxed", "wait", "check")}
+        count["suggested"] = len(phone_fix.usable(folder, todo))
         return TEMPLATES.TemplateResponse(request, "phone_fix.html", {
             "tok": tok, "name": info["name"], "step": step, "cur": cur, "n": len(todo), "count": count,
             "new": [x for x in todo if x["state"] == "check"], "wide": FIX_MARGIN,
@@ -259,6 +260,9 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
                     xs = [round(float(v)) for v in box.split(",")] if box else []
                 except (ValueError, OverflowError):
                     xs = []
+                if what == "all":
+                    phone_fix.use_all(folder, conn, jobs(), file, mask, xs if len(xs) == 4 else None)
+                    return RedirectResponse(f"/m/{tok}/fix", status_code=303)
                 phone_fix.one(folder, conn, jobs(), file, mask, what, xs if len(xs) == 4 else None,
                               int(class_id) if class_id.strip().isdigit() else None)
         except ValueError:      # ReviewError: a removed mask; the next one is shown

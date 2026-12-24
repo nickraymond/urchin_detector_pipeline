@@ -28,7 +28,7 @@
 <div class="two"><button name="what" value="remove">✕ Remove</button><button name="what" value="box" class="pri">Next →</button></div>
 </form>
 <form method="post" action="/m/{{ tok }}/fix/undo" id="undo"></form>
-<div class="foot est"><button form="undo">Undo</button><button form="fix" name="what" value="later">Later</button>{% if count.boxed %}<button form="fix" name="what" value="run">Run · {{ count.boxed }}</button>{% else %}<a href="/m/{{ tok }}">Review</a>{% endif %}</div>
+<div class="foot est"><button form="undo">Undo</button><button form="fix" name="what" value="later">Later</button>{% if count.suggested %}<button form="fix" name="what" value="all">Use all · {{ count.suggested }}</button>{% endif %}{% if count.boxed %}<button form="fix" name="what" value="run">Run · {{ count.boxed }}</button>{% else %}<a href="/m/{{ tok }}">Review</a>{% endif %}</div>
 </div>
 {% elif step == "boxed" %}
 <div class="none"><div class="all">{{ count.boxed }} boxes drawn</div>{% if cur.note %}<div class="est">{{ cur.note }}</div>{% endif %}</div>

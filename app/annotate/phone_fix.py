@@ -10,8 +10,15 @@ and then review the results as a batch"; D198). Four steps over the fix list (ph
 
 The boxes and jobs are kept in <project>/phone/fix.json ({"items": {"<mask>:<still>": {"box", "class_id", "job", "i",
 "last",
-"later", "note"}}, "done": [what Undo takes back]}), so a closed phone or a restart loses nothing. Every change to the
-labels is a normal review action."""
+"later", "note"}}, "done": [what Undo takes back], "drawn": {"<mask>:<still>": {"mask": its box, "box": his box}}}), so a
+closed phone or a restart loses nothing. Every change to the labels is a normal review action.
+
+Suggested boxes (D207; Nick, 2026-12-23: "I'm repeating the same fix 30 times", "does it update as I make new
+selections"): a mask still to draw opens with the box he drew on the most similar partly covered mask (the boxes of the
+two partly covered masks overlap most, at least SUGGEST_IOU), widened to cover this mask. Worked out again on every page
+load from every box he has drawn ("drawn", kept after the check), so each new box improves the ones still to come. A
+box he placed himself is never replaced; Use all takes every suggestion at once, as one Undo step, and a suggestion
+taken that way never suggests others. Nothing reaches SAM before Run, and the new masks are still checked."""
 
 from __future__ import annotations
 
@@ -25,6 +32,7 @@ from app.jobctl.store import FINISHED
 from app.sam import overlap, results
 
 _lock = threading.RLock()
+SUGGEST_IOU = 0.3   # measured on round 4: 69 of 83 suggestions within IoU 0.7 of the box he drew (median 0.83)
 
 
 def _path(folder: Path) -> Path:
@@ -34,9 +42,27 @@ def _path(folder: Path) -> Path:
 def _read(folder: Path) -> dict:
     try:
         d = json.loads(_path(folder).read_text())
-        return {"items": dict(d["items"]), "done": list(d["done"])}
+        return {"items": dict(d["items"]), "done": list(d["done"]), "drawn": dict(d.get("drawn") or {})}
     except (OSError, ValueError, KeyError, TypeError):
-        return {"items": {}, "done": []}
+        return {"items": {}, "done": [], "drawn": {}}
+
+
+def _iou(a, b) -> float:
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    if w <= 0 or h <= 0:
+        return 0.0
+    i = w * h
+    return i / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i)
+
+
+def suggest(mask_box: list[int], drawn: list[dict]) -> list[int] | None:
+    """His box on the most similar partly covered mask, widened to cover this one; None when none is similar."""
+    best = max(drawn, key=lambda e: _iou(e["mask"], mask_box), default=None)
+    if best is None or _iou(best["mask"], mask_box) < SUGGEST_IOU:
+        return None
+    b = best["box"]
+    return [min(b[0], mask_box[0]), min(b[1], mask_box[1]), max(b[2], mask_box[2]), max(b[3], mask_box[3])]
 
 
 def _write(folder: Path, d: dict) -> None:
@@ -67,7 +93,9 @@ def _progress(folder: Path, file: str, rows: dict, entry: dict, jobs) -> tuple[s
 def listing(folder: Path, conn, jobs) -> list[dict]:
     """The fix list, the masks put off with Later last."""
     from app.review import state
-    items = _read(folder)["items"]
+    d = _read(folder)
+    items = d["items"]
+    drawn = [e for e in d["drawn"].values() if not e.get("auto")]
     out = []
     for f, ids in phone.to_fix(folder, conn).items():
         rows = state.mask_rows(conn, f)
@@ -79,10 +107,13 @@ def listing(folder: Path, conn, jobs) -> list[dict]:
             key, unit, m = masks[mid]
             e = items.get(f"{mid}:{f}", {})
             what, new, note = _progress(folder, f, rows, e, jobs)
+            mine = e.get("last") and not e.get("suggested_from")      # suggested_from: the stopgap of 2026-12-23
+            guess = suggest(m["box"], drawn) if what == "draw" and not mine else None
             group = {int(k): v for k, v in (unit.get("classes") or {}).items()}
             cid = rows[mid].get("class_id") or m.get("class_id") or (next(iter(group)) if len(group) == 1 else None)
             out.append({"file": f, "mask": mid, "unit": key, "state": what, "new": new, "note": note, "box": m["box"],
-                        "start": e.get("last") or m["box"],      # the box he drew last opens again
+                        "start": (e.get("last") if mine else None) or guess or e.get("last") or m["box"],      # the box he drew last opens again
+                        "suggested": guess is not None,
                         "class_id": int(cid) if cid is not None else None, "pick": group if cid is None else {},
                         "later": e.get("later", 0)})
     out.sort(key=lambda x: x["later"])
@@ -128,6 +159,7 @@ def one(folder: Path, conn, jobs, file: str, mask: int, what: str, box: list[int
                 d["items"][key] = {**later, "note": note, **({} if note == "Box too small" else {"last": box})}
             else:
                 d["items"][key] = {**later, "last": box, "box": box, "class_id": cid}
+                d["drawn"][key] = {"mask": x["box"], "box": box}
                 d["done"].append({**undo_, "items": {key: {**later, "last": box}}})
         elif what == "remove":
             state.delete(conn, folder, file, [mask])
@@ -136,6 +168,44 @@ def one(folder: Path, conn, jobs, file: str, mask: int, what: str, box: list[int
         else:
             return
         _write(folder, d)
+
+
+def usable(folder: Path, todo: list[dict]) -> list[dict]:
+    """The masks Use all takes: to draw, a suggestion, a type, and a box SAM accepts (the button's number, QC PR 345)."""
+    from app.sam import add
+    out = []
+    for x in todo:
+        if x["state"] != "draw" or not x["suggested"] or x["class_id"] is None:
+            continue
+        raw = results.read(folder, x["file"]) or {}
+        try:
+            add.check_request(raw["width"], raw["height"], box=x["start"])
+        except (ValueError, KeyError):
+            continue
+        out.append(x)
+    return out
+
+
+def use_all(folder: Path, conn, jobs, file: str = "", mask: int = 0, box: list[int] | None = None) -> int:
+    """Every suggested box at once (one Undo step); a mask with no type yet or no suggestion stays to draw. `box`: the
+    box on screen for `file`/`mask`; moved by him, it is saved as his own box first (QC PR 345)."""
+    with _lock:
+        if box is not None and file:
+            x = next((x for x in listing(folder, conn, jobs) if (x["file"], x["mask"]) == (file, mask)), None)
+            if x is not None and x["state"] == "draw" and list(box) != list(x["start"]):
+                one(folder, conn, jobs, file, mask, "box", box)
+        d = _read(folder)
+        step_ = {"items": {}, "gone": {}}
+        for x in usable(folder, listing(folder, conn, jobs)):
+            key = f"{x['mask']}:{x['file']}"
+            entry = d["items"].get(key, {})
+            step_["items"][key] = {"later": entry.get("later", 0)}
+            d["items"][key] = {"later": entry.get("later", 0), "last": x["start"], "box": x["start"], "class_id": x["class_id"]}
+            d["drawn"][key] = {"mask": x["box"], "box": x["start"], "auto": True}
+        if step_["items"]:
+            d["done"].append(step_)
+            _write(folder, d)
+        return len(step_["items"])
 
 
 def run(folder: Path, conn, jobs) -> None:
@@ -207,5 +277,8 @@ def undo(folder: Path, conn) -> bool:
             state.undo(conn, f)
         d["done"].pop()
         d["items"].update(last["items"])
+        for k, e in last["items"].items():
+            if not e.get("box") and "job" not in e:
+                d["drawn"].pop(k, None)      # a box taken back suggests nothing
         _write(folder, d)
         return True
