@@ -22,6 +22,7 @@ taken that way never suggests others. Nothing reaches SAM before Run, and the ne
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import threading
@@ -85,7 +86,15 @@ def _progress(folder: Path, file: str, rows: dict, entry: dict, jobs) -> tuple[s
     new = next((m["mask_id"] for m in added if m.get("request") == request), None)
     if new is not None and not (rows.get(new) or {}).get("deleted"):
         return "check", new, ""
-    if job["state"] in FINISHED:
+    from app.sam import add_worker
+    warned = [w for w in job.get("warnings") or [] if w.endswith(f" {file}") or f" {file}: " in w]
+    if any(w.startswith(add_worker.OPEN_FAILED) for w in warned):
+        return "draw", None, "Still could not be opened"
+    # QC PR 346: a box the run never reached (cancel, crash, SAM failed on its still) goes back to Run, not to draw
+    stopped = job["state"] in ("cancelled", "error", "missed", "interrupted")
+    if warned or (stopped and entry["i"] >= (job.get("done") or 0)):
+        return "boxed", None, "SAM stopped"
+    if job["state"] in FINISHED or stopped:
         return "draw", None, "SAM found nothing" if job["state"] == "done" else "SAM stopped"
     return "wait", None, ""
 
@@ -221,6 +230,12 @@ def run(folder: Path, conn, jobs) -> None:
         if not by_still:
             return
         keys = [k for ks in by_still.values() for k in ks]
+        old = {d["items"][k]["job"]: d["items"][k] for k in keys if d["items"][k].get("job") is not None}
+        for k in keys:                     # a box back from a stopped run: its box and type come from that job
+            e = d["items"][k]
+            if e.get("job") is not None:
+                it = (jobs.store.get(e["job"]) or {"params": {"items": {}}})["params"]["items"][e["i"]]
+                d["items"][k] = {**e, "box": e.get("last") or it["box"], "class_id": it["class_id"]}
         items = {f: [{"class_id": d["items"][k]["class_id"], "box": d["items"][k]["box"]} for k in ks]
                  for f, ks in by_still.items()}
         try:
@@ -231,6 +246,10 @@ def run(folder: Path, conn, jobs) -> None:
                 d["items"][k]["note"] = "App not running on the Mac"
             _write(folder, d)
             return
+        for jid in old:                    # an interrupted run is ended, so Resume on the laptop cannot add them twice
+            if (jobs.store.get(jid) or {}).get("state") == "interrupted":
+                with contextlib.suppress(Exception):
+                    jobs.cancel(jid)
         for i, k in enumerate(keys):
             d["items"][k] = {"later": d["items"][k].get("later", 0), "last": d["items"][k]["box"], "job": job, "i": i}
         # a box SAM works on is not taken back
@@ -241,7 +260,7 @@ def run(folder: Path, conn, jobs) -> None:
 def progress(folder: Path, jobs) -> dict | None:
     """The SAM run of the wait step, as the job bar shows it: done / total boxes and seconds left (D208)."""
     ids = {e["job"] for e in _read(folder)["items"].values() if "job" in e}
-    rows = [r for r in (jobs.store.get(i) for i in ids) if r and r["state"] not in FINISHED]
+    rows = [r for r in (jobs.store.get(i) for i in ids) if r and r["state"] not in (*FINISHED, "interrupted")]
     if not rows:
         return None
     done, total = sum(r.get("done") or 0 for r in rows), sum(r.get("total") or 0 for r in rows)

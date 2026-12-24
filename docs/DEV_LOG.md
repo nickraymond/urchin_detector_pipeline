@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-24 — Ships — QC fixes on PR 346: a stopped or partly bad SAM run keeps Nick's boxes (D208)
+- QC FAIL on 78ec33e: a cancel, crash or one bad still sent every box not yet reached back to draw.
+- Fixed in `add_worker.main` (a still that can't be opened, or a SAM error, is a per-still miss with a warning), `label.build_add_job` (skips a missing still), and `phone_fix._progress` / `run` (boxes not reached go to "boxed"; a rerun cancels an interrupted run first).
+- Nits fixed: the interrupted run no longer shows "starting"; "finishing" shows at n / n; time per box includes opening the still.
+- Tests: `test_a_missing_or_unreadable_still_does_not_stop_the_others`, `test_boxes_a_stopped_sam_run_never_reached_go_back_to_run`.
+
 ## 2026-12-23 — Ships — one SAM load per phone fix run, and its progress bar (D208)
 **Branch:** claude/project-thread-tiwaft
 **Done:** the fix run is one job (SAM loads once); the fix page's SAM step has a bar and time left.

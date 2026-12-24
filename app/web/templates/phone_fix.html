@@ -36,7 +36,7 @@
 <form method="post" action="/m/{{ tok }}/fix/undo" id="undo"></form><div class="foot est"><a href="/m/{{ tok }}">Review</a><button form="undo">Undo</button><span></span></div></div>
 {% elif step == "wait" %}
 <div class="none"><div class="all">SAM {{ sam.done if sam else count.check }} / {{ sam.total if sam else count.check + count.wait }}</div>
-{% if sam %}<div class="sambar"><span style="width: {{ sam.percent }}%"></span></div><div class="est">{% if sam.queued %}queued{% elif sam.eta_s %}~{{ minutes(sam.eta_s) }} left{% else %}starting{% endif %}</div>{% endif %}</div>
+{% if sam %}<div class="sambar"><span style="width: {{ sam.percent }}%"></span></div><div class="est">{% if sam.queued %}queued{% elif sam.total and sam.done >= sam.total %}finishing{% elif sam.eta_s %}~{{ minutes(sam.eta_s) }} left{% else %}starting{% endif %}</div>{% endif %}</div>
 <div class="act"><div class="foot est"><a href="/m/{{ tok }}">Review</a><span></span><span></span></div></div>
 {% elif step == "check" %}
 <div class="q"><span class="c">New masks</span><span class="mono" style="font-size: 12px; color: #6b6b70">{{ new | length }}</span></div>

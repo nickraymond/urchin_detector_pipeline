@@ -186,3 +186,31 @@ def test_one_job_adds_boxes_on_several_stills_and_loads_sam_once(tmp_path, capsy
     assert label.add_progress(params) == (2, 3)                  # the open-water point found nothing
     add_worker.main(label.build_add_job(params))                 # resumed: nothing twice
     assert len(results.read(tmp_path, G)["units"]["added"]["masks"]) == 1
+
+
+def test_a_missing_or_unreadable_still_does_not_stop_the_others(tmp_path, capsys):
+    """QC PR 346: one job covers every still, so a bad still is a miss of its own boxes, named in a warning,
+    and the other stills still get theirs. A still whose file is gone does not fail the job."""
+    import shutil
+    conn = project(tmp_path)
+    G, H = "v_bbbbbb_0.png", "v_cccccc_0.png"
+    shutil.copy(tmp_path / "frames" / F, tmp_path / "frames" / G)
+    (tmp_path / "frames" / H).write_bytes(b"not a picture")
+    for f in (G, H, "v_dddddd_0.png"):
+        conn.execute("INSERT INTO frames (file, video, timestamp_ms, status) VALUES (?, 'v', 1, 'kept')", (f,))
+    conn.commit()
+    params = label.add_params_many(tmp_path, {"v_dddddd_0.png": [{"class_id": 1, "point": [230, 230]}],
+                                              H: [{"class_id": 1, "point": [230, 230]}],
+                                              G: [{"class_id": 3, "box": [1980, 480, 2120, 620]}]})
+    params["predictor"] = FAKE
+    job = label.build_add_job(params)                              # the missing still does not raise
+    assert set(job["paths"]) == {G, H}
+    add_worker.main(job)
+    ev = [json.loads(ln[3:]) for ln in capsys.readouterr().out.splitlines() if ln.startswith("@@ ")]
+    warn = [e["message"] for e in ev if e["event"] == "warning"]
+    assert len(warn) == 2 and warn[0].startswith("cannot open v_dddddd_0.png:") and warn[1].startswith(f"cannot open {H}:")
+    assert [e["found"] for e in ev if e["event"] == "item"] == [False, False, True]
+    assert results.read(tmp_path, G)["units"]["added"]["masks"][0]["box"] == [2000, 500, 2101, 601]
+    assert ev[-1]["event"] == "done"
+    with pytest.raises(label.LabelError, match="missing"):     # nothing at all to open: the job is refused, as before
+        label.build_add_job(label.add_params_many(tmp_path, {"v_dddddd_0.png": [{"class_id": 1, "point": [1, 1]}]}))

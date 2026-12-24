@@ -173,12 +173,13 @@ def build_add_job(params: dict) -> dict:
     paths = {}
     for f in dict.fromkeys([params["frame"], *(item_frame(params, it) for it in add_items(params))]):
         p = extract.find_file(folder, f)
-        if p is None:
-            raise LabelError(f"The file of frame {f} is missing from the project folder.")
-        paths[f] = str(p)
+        if p is not None:                  # a missing still is the worker's miss, not the whole job's (QC PR 346)
+            paths[f] = str(p)
+    if not paths:
+        raise LabelError(f"The file of frame {params['frame']} is missing from the project folder.")
     repo_id, ckpt = MODELS["sam3"]
     predictor = params.get("predictor")
-    return {**params, "path": paths[params["frame"]], "paths": paths, "repo_id": repo_id, "checkpoint": ckpt,
+    return {**params, "path": paths.get(params["frame"]) or next(iter(paths.values())), "paths": paths, "repo_id": repo_id, "checkpoint": ckpt,
             "device": params.get("device") or ("cpu" if predictor else
                                                pick_device(params.get("limits") or {}))}
 
