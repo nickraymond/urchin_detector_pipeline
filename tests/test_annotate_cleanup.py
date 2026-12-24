@@ -493,7 +493,8 @@ def test_a_partly_covered_mask_is_redrawn_on_the_phone(cu, monkeypatch):
     assert {(x["state"], x["note"]) for x in lst()} == {("boxed", "App not running on the Mac")}
     assert len(phone_fix._read(folder)["done"]) == 3                                # what did not queue keeps its Undo
     post(what="run")
-    assert len(jc.store.all()) == len({x["file"] for x in q[:3]})                   # one job per still
+    assert len(jc.store.all()) == 1 and len({x["file"] for x in q[:3]}) == 2       # D208: one job, SAM loads once
+    assert {it["frame"] for it in jc.store.all()[0]["params"]["items"]} == {x["file"] for x in q[:3]}
     wait_for(lambda: {x["state"] for x in lst()} == {"check"})
     new = {(x["file"], x["mask"]): x["new"] for x in lst()}
     assert len(set(new.items())) == 3 and "New masks" in m.get(f"/m/{tok}/fix").text
@@ -750,3 +751,68 @@ def test_suggested_boxes_follow_his_newest_box(cu, monkeypatch):
     m.post(f"/m/{tok}/fix", data={"what": "run"})
     wait_for(lambda: {x["state"] for k, x in lst().items() if k != (b["file"], b["mask"])} == {"check"})
     conn.close()
+
+
+def test_boxes_a_stopped_sam_run_never_reached_go_back_to_run(cu, monkeypatch):
+    """QC PR 346: one job holds every box, so a cancel, a crash of the app or SAM failing on one still sends the
+    boxes it never reached back to "boxed" (one Run picks them up, his boxes kept), not back to draw. A still that
+    cannot be opened goes back to draw with a note. An interrupted run is ended when its boxes are run again."""
+    from types import SimpleNamespace
+    from app.annotate import phone_fix
+    from app.jobctl import JobControl
+    client, folder = cu
+    jc = JobControl(folder.parent.parent / "fixjobs")
+    conn = sqlite3.connect(folder / "state.sqlite")
+    conn.row_factory = sqlite3.Row
+    q = phone.queue(folder, conn, files(folder))[:3]
+    for x in q:
+        phone.answer(conn, folder, x["file"], x["mask"], "partial")
+    boxes = {}
+    for x in q:
+        b = [x["box"][0] - 8, x["box"][1] - 8, x["box"][2] + 8, x["box"][3] + 8]
+        boxes[x["file"], x["mask"]] = b
+        phone_fix.one(folder, conn, jc, x["file"], x["mask"], "box", b, class_id=1)
+    sent = []
+    jobs = SimpleNamespace(store=jc.store, cancel=jc.cancel,
+                           submit=lambda kind, params, project=None: sent.append(params) or jc.store.add(kind, params, project))
+
+    def lst():
+        return {(x["file"], x["mask"]): (x["state"], x["note"]) for x in phone_fix.listing(folder, conn, jobs)}
+    phone_fix.run(folder, conn, jobs)
+    jid = jc.store.all()[0]["id"]
+    order = [next(k for k, b in boxes.items() if k[0] == it["frame"] and list(b) == list(it["box"]))
+             for it in sent[0]["items"]]                                # the job's own order
+    jc.store.update(jid, state="cancelled", done=1, total=3)        # cancelled after the first box, no mask for it
+    st = lst()
+    assert st[order[0]] == ("draw", "SAM stopped") and {st[k] for k in order[1:]} == {("boxed", "SAM stopped")}
+    jc.store.update(jid, state="done", done=3, total=3, warnings=[f"cannot open {order[1][0]}: broken"])
+    st = lst()
+    assert all(st[k] == ("draw", "Still could not be opened") for k in order if k[0] == order[1][0])
+    jc.store.update(jid, state="error", done=3, warnings=[f"SAM failed on {order[2][0]}: RuntimeError: MPS"])
+    assert all(lst()[k] == ("boxed", "SAM stopped") for k in order if k[0] == order[2][0])
+    jc.store.update(jid, state="interrupted", done=0, warnings=[])     # the app quit mid-run
+    assert {v for v in lst().values()} == {("boxed", "SAM stopped")} and phone_fix.progress(folder, jobs) is None
+    phone_fix.run(folder, conn, jobs)                                   # one Run takes all three again
+    assert len(sent) == 2 and jc.store.get(jid)["state"] == "cancelled"
+    assert sorted(map(tuple, (it["box"] for it in sent[1]["items"]))) == sorted(map(tuple, boxes.values()))
+    assert {it["class_id"] for it in sent[1]["items"]} == {1}
+    assert {v for v in lst().values()} == {("wait", "")}
+    jc.close()
+
+
+def test_the_fix_pages_sam_step_shows_the_job_bars_progress(tmp_path):
+    """D208 (Nick, 2026-12-23: "I do not see a status bar or time estimate"): done / total boxes, a bar and the job
+    bar's own time left, over every job of the run."""
+    from types import SimpleNamespace
+    from app.annotate import phone_fix
+    (tmp_path / "phone").mkdir()
+    (tmp_path / "phone" / "fix.json").write_text(json.dumps({"items": {
+        "1:a.jpg": {"job": 7, "i": 0}, "2:b.jpg": {"job": 7, "i": 1}, "3:c.jpg": {"job": 8, "i": 0}}, "done": []}))
+    rows = {7: {"state": "running", "done": 30, "total": 100, "eta_s": 150}, 8: {"state": "done", "done": 5, "total": 5}}
+    jobs = SimpleNamespace(store=SimpleNamespace(get=rows.get))
+    assert phone_fix.progress(tmp_path, jobs) == {"done": 30, "total": 100, "percent": 30.0, "eta_s": 150, "queued": False}
+    rows[7] = {"state": "queued", "done": 0, "total": 100}
+    assert phone_fix.progress(tmp_path, jobs)["queued"]
+    rows[7]["state"] = "done"
+    assert phone_fix.progress(tmp_path, jobs) is None
+    assert phone_server.TEMPLATES.env.globals["minutes"](150) == "3 min"

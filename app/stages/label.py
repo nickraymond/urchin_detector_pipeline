@@ -153,15 +153,33 @@ def add_params(folder: Path, frame: str, items: list[dict]) -> dict:
                        "request": uuid.uuid4().hex[:12]} for it in items]}
 
 
+def add_params_many(folder: Path, by_still: dict[str, list[dict]]) -> dict:
+    """One job for the boxes of several stills, so SAM loads once (D208; Nick, 2026-12-23: "That seems inefficient"):
+    each item names its own still ("frame"); the job's "frame" is the first one."""
+    stills = [f for f, its in by_still.items() if its]
+    p = add_params(folder, stills[0], [it for f in stills for it in by_still[f]])
+    fr = [f for f in stills for _ in by_still[f]]
+    p["items"] = [{**it, "frame": f} for it, f in zip(p["items"], fr)]
+    return p
+
+
+def item_frame(params: dict, item: dict) -> str:
+    return item.get("frame") or params["frame"]
+
+
 def build_add_job(params: dict) -> dict:
     """The add worker's job file. SAM 3 always: SAM 3.1 has no click / box weights (S1, D10)."""
     folder = Path(params["folder"])
-    p = extract.find_file(folder, params["frame"])
-    if p is None:
+    paths = {}
+    for f in dict.fromkeys([params["frame"], *(item_frame(params, it) for it in add_items(params))]):
+        p = extract.find_file(folder, f)
+        if p is not None:                  # a missing still is the worker's miss, not the whole job's (QC PR 346)
+            paths[f] = str(p)
+    if not paths:
         raise LabelError(f"The file of frame {params['frame']} is missing from the project folder.")
     repo_id, ckpt = MODELS["sam3"]
     predictor = params.get("predictor")
-    return {**params, "path": str(p), "repo_id": repo_id, "checkpoint": ckpt,
+    return {**params, "path": paths.get(params["frame"]) or next(iter(paths.values())), "paths": paths, "repo_id": repo_id, "checkpoint": ckpt,
             "device": params.get("device") or ("cpu" if predictor else
                                                pick_device(params.get("limits") or {}))}
 
@@ -176,10 +194,12 @@ def add_items(params: dict) -> list[dict]:
 def add_progress(params: dict) -> tuple[int, int]:
     from app.sam import add
     items = add_items(params)
-    try:
-        done = add.done_requests(Path(params["folder"]), params["frame"])
-    except ValueError:
-        done = set()
+    done = set()
+    for f in dict.fromkeys(item_frame(params, it) for it in items):
+        try:
+            done |= add.done_requests(Path(params["folder"]), f)
+        except ValueError:
+            pass
     return sum(it["request"] in done for it in items), len(items)
 
 

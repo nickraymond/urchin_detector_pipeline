@@ -58,6 +58,10 @@ class SamClickPredictor:
         return (m, float(scores[0])) if m.any() else None
 
 
+OPEN_FAILED = "cannot open"        # warnings that name the still (phone_fix reads them, QC PR 346)
+SAM_FAILED = "SAM failed on"
+
+
 def make_predictor(job: dict):
     if job.get("predictor"):
         module, cls = job["predictor"].split(":")
@@ -67,10 +71,13 @@ def make_predictor(job: dict):
 
 def main(job: dict) -> None:
     from app.stages import label
-    folder, frame = Path(job["folder"]), job["frame"]
+    folder = Path(job["folder"])
     items = label.add_items(job)
     n = len(items)
-    done = add.done_requests(folder, frame)
+    paths = job.get("paths") or {job["frame"]: job["path"]}
+    done = set()
+    for f in dict.fromkeys(label.item_frame(job, it) for it in items):
+        done |= add.done_requests(folder, f)
     todo = [it for it in items if it["request"] not in done]
     if not todo:                                       # resumed after every one was saved
         jw.emit("done", message="already added")
@@ -78,21 +85,41 @@ def main(job: dict) -> None:
     t = time.perf_counter()
     pred = make_predictor(job)
     jw.emit("loaded", seconds=round(time.perf_counter() - t, 1))
-    image = images.open_upright(Path(job["path"])).convert("RGB")
-    W, H = image.size
-    added, missed = [], 0
+    added, missed, open_, bad = [], 0, None, {}
     for i, it in enumerate(items, 1):
+        frame = label.item_frame(job, it)
         if it["request"] in done:                      # saved before a resume
             jw.emit("item", i=i, n=n, name=frame, skipped=True)
             continue
-        t = time.perf_counter()
+        t = time.perf_counter()                        # opening the still counts toward its time (QC PR 346)
+        if frame not in bad and (open_ is None or open_[0] != frame):     # one still open at a time (D208)
+            try:
+                if not paths.get(frame):
+                    raise FileNotFoundError("its file is missing from the project folder")
+                open_ = (frame, images.open_upright(Path(paths[frame])).convert("RGB"))
+            except Exception as e:                     # one bad still does not stop the others (QC PR 346)
+                bad[frame] = OPEN_FAILED
+                jw.emit("warning", message=f"{OPEN_FAILED} {frame}: {e}")
+        if frame in bad:
+            missed += 1
+            jw.emit("item", i=i, n=n, name=frame, seconds=0, found=False)
+            continue
+        image = open_[1]
+        W, H = image.size
         point, box = it.get("point"), it.get("box")
-        region = add.region_for(W, H, point=point, box=box)
-        x0, y0 = region[0], region[1]
-        found = pred.click(image.crop(region),
-                           point=None if point is None else [point[0] - x0, point[1] - y0],
-                           box=None if box is None else [box[0] - x0, box[1] - y0,
-                                                         box[2] - x0, box[3] - y0])
+        try:
+            region = add.region_for(W, H, point=point, box=box)
+            x0, y0 = region[0], region[1]
+            found = pred.click(image.crop(region),
+                               point=None if point is None else [point[0] - x0, point[1] - y0],
+                               box=None if box is None else [box[0] - x0, box[1] - y0,
+                                                             box[2] - x0, box[3] - y0])
+        except Exception as e:                         # the rest of this still is left for the next Run
+            bad[frame] = SAM_FAILED
+            missed += 1
+            jw.emit("warning", message=f"{SAM_FAILED} {frame}: {type(e).__name__}: {e}")
+            jw.emit("item", i=i, n=n, name=frame, seconds=round(time.perf_counter() - t, 2), found=False)
+            continue
         det = None if found is None else tiles.from_region(found[0], found[1],
                                                            "click" if point else "box", region)
         if det is None:
