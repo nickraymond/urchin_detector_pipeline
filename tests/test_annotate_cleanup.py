@@ -724,7 +724,24 @@ def test_suggested_boxes_follow_his_newest_box(cu, monkeypatch):
     assert phone_fix._read(folder)["drawn"].keys() == {f"{a['mask']}:{a['file']}"}
     assert lst()[b["file"], b["mask"]]["start"] == wide(b["box"], 30)      # his own box opens again, not a guess
     assert "Use all · 1" in m.get(f"/m/{tok}/fix").text
-    m.post(f"/m/{tok}/fix", data={"what": "all"})
+    real = phone_fix.suggest
+    phone_fix.suggest = lambda mb, dr: [0, 0, 2, 2]               # a guess SAM would refuse is not counted (QC PR 345)
+    try:
+        assert "Use all" not in m.get(f"/m/{tok}/fix").text
+    finally:
+        phone_fix.suggest = real
+    moved = wide(c["box"], 3)                     # QC PR 345: the box he is moving on screen is kept, not the guess
+    m.post(f"/m/{tok}/fix", data={"what": "all", "file": c["file"], "mask": c["mask"], "box": ",".join(map(str, moved))})
+    assert phone_fix._read(folder)["items"][f"{c['mask']}:{c['file']}"]["box"] == moved
+    assert not phone_fix._read(folder)["drawn"][f"{c['mask']}:{c['file']}"].get("auto")
+    m.post(f"/m/{tok}/fix/undo")
+    assert lst()[c["file"], c["mask"]]["state"] == "draw"
+    d = phone_fix._read(folder)
+    d["items"][f"{c['mask']}:{c['file']}"] = {"later": 0, "last": [1, 1, 9, 9], "suggested_from": "x"}
+    phone_fix._write(folder, d)                                   # the stopgap's box of 2026-12-23 is no box of his
+    assert lst()[c["file"], c["mask"]]["suggested"] and lst()[c["file"], c["mask"]]["start"] != [1, 1, 9, 9]
+    m.post(f"/m/{tok}/fix", data={"what": "all", "file": c["file"], "mask": c["mask"],
+                                  "box": ",".join(map(str, lst()[c["file"], c["mask"]]["start"]))})
     assert lst()[c["file"], c["mask"]]["state"] == "boxed" and lst()[b["file"], b["mask"]]["state"] == "draw"
     assert phone_fix._read(folder)["drawn"][f"{c['mask']}:{c['file']}"]["auto"]
     m.post(f"/m/{tok}/fix/undo")                                          # Use all comes back as one step

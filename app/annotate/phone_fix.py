@@ -107,11 +107,12 @@ def listing(folder: Path, conn, jobs) -> list[dict]:
             key, unit, m = masks[mid]
             e = items.get(f"{mid}:{f}", {})
             what, new, note = _progress(folder, f, rows, e, jobs)
-            guess = suggest(m["box"], drawn) if what == "draw" and not e.get("last") else None
+            mine = e.get("last") and not e.get("suggested_from")      # suggested_from: the stopgap of 2026-12-23
+            guess = suggest(m["box"], drawn) if what == "draw" and not mine else None
             group = {int(k): v for k, v in (unit.get("classes") or {}).items()}
             cid = rows[mid].get("class_id") or m.get("class_id") or (next(iter(group)) if len(group) == 1 else None)
             out.append({"file": f, "mask": mid, "unit": key, "state": what, "new": new, "note": note, "box": m["box"],
-                        "start": e.get("last") or guess or m["box"],      # the box he drew last opens again
+                        "start": (e.get("last") if mine else None) or guess or e.get("last") or m["box"],      # the box he drew last opens again
                         "suggested": guess is not None,
                         "class_id": int(cid) if cid is not None else None, "pick": group if cid is None else {},
                         "later": e.get("later", 0)})
@@ -169,20 +170,33 @@ def one(folder: Path, conn, jobs, file: str, mask: int, what: str, box: list[int
         _write(folder, d)
 
 
-def use_all(folder: Path, conn, jobs) -> int:
-    """Every suggested box at once (one Undo step); a mask with no type yet or no suggestion stays to draw."""
+def usable(folder: Path, todo: list[dict]) -> list[dict]:
+    """The masks Use all takes: to draw, a suggestion, a type, and a box SAM accepts (the button's number, QC PR 345)."""
     from app.sam import add
+    out = []
+    for x in todo:
+        if x["state"] != "draw" or not x["suggested"] or x["class_id"] is None:
+            continue
+        raw = results.read(folder, x["file"]) or {}
+        try:
+            add.check_request(raw["width"], raw["height"], box=x["start"])
+        except (ValueError, KeyError):
+            continue
+        out.append(x)
+    return out
+
+
+def use_all(folder: Path, conn, jobs, file: str = "", mask: int = 0, box: list[int] | None = None) -> int:
+    """Every suggested box at once (one Undo step); a mask with no type yet or no suggestion stays to draw. `box`: the
+    box on screen for `file`/`mask`; moved by him, it is saved as his own box first (QC PR 345)."""
     with _lock:
+        if box is not None and file:
+            x = next((x for x in listing(folder, conn, jobs) if (x["file"], x["mask"]) == (file, mask)), None)
+            if x is not None and x["state"] == "draw" and list(box) != list(x["start"]):
+                one(folder, conn, jobs, file, mask, "box", box)
         d = _read(folder)
         step_ = {"items": {}, "gone": {}}
-        for x in listing(folder, conn, jobs):
-            if x["state"] != "draw" or not x["suggested"] or x["class_id"] is None:
-                continue
-            raw = results.read(folder, x["file"]) or {}
-            try:
-                add.check_request(raw["width"], raw["height"], box=x["start"])
-            except (ValueError, KeyError):
-                continue
+        for x in usable(folder, listing(folder, conn, jobs)):
             key = f"{x['mask']}:{x['file']}"
             entry = d["items"].get(key, {})
             step_["items"][key] = {"later": entry.get("later", 0)}
