@@ -65,3 +65,33 @@ tracks in `DIR/out/<clip>_<plain|camera>.json`, clips named steady, pan and most
 
     python detect.py IMG_8811.mov demo.json --model model_int8.tflite --seconds 18.6 --pre 1280
     python render.py demo.json 6-demo.mp4 --clean
+
+## Masks (a segmenter)
+
+`detect.py --model` also takes a yoloxproto segmenter and adds `masks` to the boxes file: per box, its outlines in window
+pixels. `render.py --clean` then fills each ID's mask instead of drawing a box. `track.py` is not changed for this and
+never sees a mask: a mask comes with the detection its track used, and is moved by the tracker's own camera motion in
+between. Mask shapes fade from one detection to the next when drawn.
+
+Cut-offs for m3 (`--start 0.32 --keep 0.10`) come from `cutoffs.py`: on 28 dive validation frames, the lowest scores at
+which m3 is as precise as the nano is at 0.40 and 0.15 (0.90 and 0.53). KEEP stops at 0.10, the lowest score saved.
+
+## Baseline on IMG_8811 (whole clip, whole frame, camera tracker)
+
+Files: `<data_dir>/tracking_baseline_2026-12-28/`, one folder a run, `settings.json` beside them.
+
+| | m2 nano, 5 looks/s | m3 segmenter, 5 looks/s | m3 segmenter, 3 looks/s |
+|---|---|---|---|
+| IDs given | 64 | 54 | 46 |
+| average time an ID is on screen | 7.2 s | 7.5 s | 8.0 s |
+| IDs on the sea star / rock / window or wall | 2 / 6 / 7 | 2 / 6 / 2 | 1 / 6 / 0 |
+| model time a look on the N6, 11 tiles (computed) | 117 ms | 234 to 279 ms | same |
+| look on the Mac, one thread | 42 ms | 65 ms | same |
+
+IDs on other things were judged by Claude from one picture per ID, not by Nick. No accuracy: true counts are not settled.
+The tracker counts in looks, so at 3 a second it waits 5 s for a lost urchin instead of 3 s; part of the lower ID count
+is that. N6 tile times: m2 10.67 ms; m3 25.39 ms (card 56b) and 21.3 ms (2026-12-09). 3 looks a second is an estimate:
+m3's 234 to 279 ms plus the 83 ms a look that the nano leaves for everything else at 5 a second. Not run on the N6.
+
+    python detect.py IMG_8811.mov boxes.json --model model_int8.tflite --seconds 18.6 --pre 1280 --every 6
+    python render.py boxes.json demo.mp4 --clean --start 0.32 --keep 0.10 --dump tracks.json

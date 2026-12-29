@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-29 — Prototype — tracked masks with the small segmenter (m3), and a baseline next to the nano
+**Branch:** claude/project-thread-1d559v
+**Done:** `detect.py` reads the yoloxproto segmenter, `render.py --clean` fills tracked masks, `cutoffs.py` sets another model's score cut-offs on dive validation frames. IMG_8811 at 5 and 3 looks a second; numbers in the README. `track.py` unchanged; the nano's boxes and tracks are identical.
+**Broke/surprised us:** m3 joins touching urchins into one mask, and it still marks the sea star and dark rock.
+**Next:** the same run for the larger models; the N6's real pace for m3 is an estimate until it is timed.
+
 ## 2026-12-28 — Prototype — tracking demo video, and how to run it with another detector
 **Branch:** claude/project-thread-1d559v
 **Done:** `render.py --clean` (boxes and IDs only) and a demo of the whole of IMG_8811; README: boxes file format, eye-count method. Tracks are identical to dd4d105.

@@ -40,6 +40,7 @@ def overlaps(b, others):
 
 
 def nms(d, iou_t=NMS_IOU, inside_t=None):
+    """Rows [x0, y0, x1, y1, score, anything else]: the extra columns stay with their box."""
     d, keep = d[np.argsort(-d[:, 4])], []
     while len(d):
         keep.append(d[0])
@@ -48,7 +49,7 @@ def nms(d, iou_t=NMS_IOU, inside_t=None):
         if inside_t:
             bad |= ios >= inside_t
         d = d[1:][~bad]
-    return np.array(keep).reshape(-1, 5)
+    return np.array(keep).reshape(-1, d.shape[1])
 
 
 class Detector:
@@ -59,12 +60,18 @@ class Detector:
         self.i, self.o = self.m.get_input_details()[0], self.m.get_output_details()
         self.n = 0
 
-    def tile(self, rgb):
+    def run(self, rgb):
         s, z = self.i["quantization"]
         info = np.iinfo(self.i["dtype"])
         self.m.set_tensor(self.i["index"], np.clip(np.round(rgb[None] / s) + z, info.min, info.max).astype(self.i["dtype"]))
         self.m.invoke()
         self.n += 1
+
+    def place(self, d, ox, oy, scale):
+        pass
+
+    def tile(self, rgb):
+        self.run(rgb)
         out = []
         for d in self.o:
             q, (s, z) = self.m.get_tensor(d["index"])[0], d["quantization"]
@@ -91,11 +98,67 @@ class Detector:
                     cut = ((d[:, 0] < EDGE) & (ox > 0)) | ((d[:, 1] < EDGE) & (oy > 0)) \
                         | ((d[:, 2] > TILE - EDGE) & (ox + TILE < w)) | ((d[:, 3] > TILE - EDGE) & (oy + TILE < h))
                     d = d[~cut]                                    # cut by a tile seam: another tile or look has it whole
+                    self.place(d, ox, oy, scale)
                     d[:, :4] = (d[:, :4] + [ox, oy, ox, oy]) / scale
                     found.append(d)
         d = np.concatenate(found)
         d[:, :4] = np.clip(d[:, :4], 0, [W, H, W, H])
         return nms(d, inside_t=0.7)
+
+    def outlines(self, d):
+        return None                                                # a detector has boxes only
+
+
+class Segmenter(Detector):
+    """A yoloxproto model (app/modeldefs/yoloxproto.py): the same boxes, plus 16 numbers a box that weigh 16 mask
+    pictures at 1/4 of the tile. Mask rule = app/evaluate/instance.py `_mask`: bilinear x4, cut to the box, > 0."""
+
+    def look(self, bgr, looks):
+        self.masks = []
+        d = super().look(bgr, looks)
+        self.kept = d[:, 5].astype(int) if len(d) else []
+        return d[:, :5]
+
+    def outlines(self, d):
+        """Per box of the last look, its mask's outer outlines in frame pixels [[x, y, x, y, ...], ...]."""
+        return [self.masks[k] for k in self.kept]
+
+    def tile(self, rgb):
+        out, protos = [], None
+        self.run(rgb)
+        for o in self.o:
+            q, (s, z) = self.m.get_tensor(o["index"])[0], o["quantization"]
+            p = (q.astype(np.float32) - z) * s
+            if p.shape[-1] == 16:
+                protos = p
+                continue
+            st = TILE // p.shape[0]
+            ys, xs = np.mgrid[:p.shape[0], :p.shape[1]]
+            k = p[..., 4] * p[..., 5] >= FLOOR
+            c, wh, r = np.stack([p[..., 0] + xs, p[..., 1] + ys], -1)[k] * st, np.exp(p[..., 2:4][k]) * st, p[k]
+            out.append(np.concatenate([c - wh / 2, c + wh / 2, r[:, 4:5] * r[:, 5:6], r[:, 6:]], 1))
+        d = nms(np.concatenate(out))
+        rows = np.zeros((len(d), 6))
+        rows[:, :5] = d[:, :5]
+        for n, r in enumerate(d):
+            up = cv2.resize(protos @ r[5:].astype(np.float32), (TILE, TILE), interpolation=cv2.INTER_LINEAR) > 0
+            x0, y0 = np.clip(np.floor(r[:2]), 0, TILE).astype(int)
+            x1, y1 = np.clip(np.ceil(r[2:4]), 0, TILE).astype(int)
+            m = np.zeros((TILE, TILE), np.uint8)
+            m[y0:y1, x0:x1] = up[y0:y1, x0:x1]
+            rows[n, 5] = len(self.masks)
+            self.masks.append([c.reshape(-1, 2) for c in cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]
+                               if cv2.contourArea(c) >= 12])
+        return rows
+
+    def place(self, d, ox, oy, scale):
+        for k in d[:, 5].astype(int):
+            self.masks[k] = [((c + 0.5 + [ox, oy]) / scale).round(1).ravel().tolist() for c in self.masks[k]]
+
+
+def open_model(path, threads):
+    m = Detector(path, threads)
+    return Segmenter(path, threads) if any(o["shape"][-1] == 16 for o in m.o) else m
 
 
 if __name__ == "__main__":
@@ -107,14 +170,15 @@ if __name__ == "__main__":
     a.add_argument("--pre", type=int); a.add_argument("--every", type=int, default=6)
     a.add_argument("--looks", default="trained", choices=LOOKS); a.add_argument("--threads", type=int, default=3)
     a = a.parse_args()
-    det, res, t = Detector(a.model, a.threads), {}, time.time()
+    det, res, masks, t = open_model(a.model, a.threads), {}, {}, time.time()
     for i, f in frames(a.video, a.t0, a.seconds, a.window, a.stride, a.pre):
         if i % a.every == 0:
-            res[i] = det.look(f, LOOKS[a.looks]).round(3).tolist()
+            d = det.look(f, LOOKS[a.looks])
+            res[i], masks[i] = d.round(3).tolist(), det.outlines(d)
     n = i + 1
     json.dump({"video": a.video, "t0": a.t0, "seconds": a.seconds, "window": list(a.window), "stride": a.stride,
                "pre": a.pre, "every": a.every, "looks": a.looks, "tiles_per_look": det.n // len(res), "frames": n,
-               "boxes": res}, open(a.out, "w"))
+               "model": a.model, "boxes": res, **({"masks": masks} if isinstance(det, Segmenter) else {})}, open(a.out, "w"))
     print(a.out, n, "frames", len(res), "looks", det.n // len(res), "tiles/look",
           "boxes>=.3 per look", np.mean([sum(b[4] >= .3 for b in v) for v in res.values()]).round(1),
           f"{time.time() - t:.0f} s")
