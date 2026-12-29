@@ -151,3 +151,7 @@ def test_partial_labels_are_targets_and_never_background(tmp_path):
     full2, boxes2 = loaders.run_frames(loaders.detector_samples(folder, 1, "train", [1])["samples"], [1])
     assert [s["file"] for s in boxes2] == [pick["file"]] and boxes2[0]["boxes"] == pick["boxes"] and not boxes2[0]["ignore"]
     assert len(full2) == len(full) - 1
+    from app.datasets import view                      # QC on PR 347: used for training, so not also "skipped"
+    got = view.training_view(folder, 1, [1])
+    assert pick["file"] not in [u["file"] for u in got["unchecked"]]
+    assert got["frames"]["train"]["boxes_only"] == 1

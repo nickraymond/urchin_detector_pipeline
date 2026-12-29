@@ -22,6 +22,7 @@ SHORT = {"pi": "Pi Zero 2W", "n6": "N6", "ae3": "AE3"}
 # Nick, 2026-12-09: the Models and Deploy tables show the architecture ("YOLOX") and its size ("Nano", "Tiny")
 ARCH_NAMES = {"yolox": "YOLOX", "yoloxproto": "YOLOX", "rfdetr": "RF-DETR", "rfdetrplus": "RF-DETR",
               "rtmdetins": "RTMDet-Ins", "tvseg": "DeepLabV3", "plainseg": "Plain segmenter"}
+SIZE_NAMES = {"s": "Small", "m": "Medium"}       # as Train's Size line says them (D211)
 
 
 def family(r: dict) -> str:
@@ -112,7 +113,7 @@ def rows(folder, data_dir=None) -> list[dict]:
             "dataset_name": ids.dataset_name(folder, r.get("version")) if r.get("data") != "outside" else "",
             "type": TYPES.get(r.get("kind", ""), r.get("kind") or "—"),
             "arch": ARCH_NAMES.get(family(r).split("-")[0], family(r).split("-")[0].upper() or "—"),
-            "arch_size": str(r.get("size") or "").capitalize() or "—", "model_type": r.get("type") or "",
+            "arch_size": SIZE_NAMES.get(str(r.get("size") or ""), str(r.get("size") or "").capitalize()) or "—", "model_type": r.get("type") or "",
             "set": ("Outside data" if r.get("data") == "outside" else
                     f"Version {r['version']}" if r.get("version") is not None else "—"),
             "date": (r.get("date") or "")[:10], "status": label, "css": css, "built": built,

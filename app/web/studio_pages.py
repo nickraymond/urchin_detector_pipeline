@@ -113,10 +113,12 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             old = models.root(folder) / model
             try:                          # as Train new would plan it today (same set and type, today's start)
                 rec = models.read_recipe(old)
+                mtype = rec["train"].get("model_type")       # D211: the stopped run's own size, not Nano
                 choice = "outlines" if (rec.get("arch") or {}).get("kind") == "instance" else "boxes"
                 planned = studio_train.plans(folder, int(rec["train"]["dataset"]["version"]), [choice],
                                              lambda: cfg.outside_data_dir, rec["train"].get("class_ids"),
-                                             best_scores(cfg, folder))      # QE: the stopped run's own classes
+                                             best_scores(cfg, folder),      # QE: the stopped run's own classes
+                                             [mtype] if mtype in [t for t, _, _ in studio_train.COMPARE] else None)
                 for _, recipe in planned:
                     train_job.tool_python(recipe["train"]["trainer"], cfg.tools_dir)
             except (loaders.DatasetError, models.ModelError, starting.StartError, ValueError, KeyError, TypeError) as e:

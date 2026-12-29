@@ -9,7 +9,7 @@ from pathlib import Path
 
 from app.datasets import loaders, versions
 from app.train import job as train_job
-from app.train import models
+from app.train import models, starting
 from app.web import train_pages
 
 # what the user picks -> (model type key, plain name)
@@ -112,7 +112,8 @@ def _fits(a: dict, b: dict, families) -> bool:
 def _start(folder: Path, recipe: dict, model_type: str, scores: dict | None = None) -> str:
     """Nick, 2026-12-08: the start is automatic, the best valid weights of the type: this project's best scored
     model of the same type whose weights fit (`scores`: model id -> headline score, trained and not archived
-    models only), else the newest finished model trained on outside data that fits (Urchinbot), else "" for
+    models only), else the newest finished model trained on outside data that fits (Urchinbot), else the size's
+    published COCO weights if their file is in the data folder (D211; a key of starting.PUBLISHED), else "" for
     scratch. Train (all settings) still lets a person pick another."""
     a = recipe["arch"]
     families = train_job.MODEL_TYPES[model_type].get("start_families") or (a.get("family"),)
@@ -128,7 +129,18 @@ def _start(folder: Path, recipe: dict, model_type: str, scores: dict | None = No
     for mid, r in sorted(found, key=lambda x: _newest(x[0]), reverse=True):
         if _fits(a, r["arch"], families):
             return mid
+    if "published" in train_job.MODEL_TYPES[model_type].get("starts", ()):
+        for name, pub in starting.PUBLISHED.items():     # the plan checks the file's sha256 before any run is made
+            if pub["family"] in families and pub["size"] == a.get("size") and \
+                    (Path(folder).parents[1] / "weights" / "published" / pub["file"]).is_file():
+                return name
     return ""
+
+
+def _planned(folder: Path, version: int, ids: list[int], mtype: str, start: str, cfg_outside) -> tuple[str, dict]:
+    form = _Form(data="project", epochs=str(EPOCHS), classes=[str(i) for i in ids], start_published=start)
+    kind = "scratch" if not start else "published" if start in starting.PUBLISHED else "pretrained"
+    return train_pages.plan(folder, version, form, mtype, kind, start, cfg_outside)
 
 
 def _newest(mid: str) -> tuple:
@@ -195,11 +207,8 @@ def plans(folder: Path, version: int, picked: list[str], cfg_outside=lambda: Non
     for mtype in types:
         if mtype not in train_job.MODEL_TYPES:
             raise ValueError(f"{mtype} cannot be trained here: that model type is missing.")
-        form = _Form(data="project", epochs=str(EPOCHS), classes=[str(i) for i in ids])
-        _, recipe = train_pages.plan(folder, version, form, mtype, "scratch", "", cfg_outside)
-        start = _start(folder, recipe, mtype, scores)
-        out.append(train_pages.plan(folder, version, form, mtype, "pretrained", start, cfg_outside) if start
-                   else train_pages.plan(folder, version, form, mtype, "scratch", "", cfg_outside))
+        _, recipe = _planned(folder, version, ids, mtype, "", cfg_outside)
+        out.append(_planned(folder, version, ids, mtype, _start(folder, recipe, mtype, scores), cfg_outside))
     return out
 
 
@@ -238,7 +247,7 @@ def plan_set(folder: Path, value: str, picked: list[str], cfg_outside=lambda: No
 
 def starts(folder: Path, sets_: list[dict], scores: dict | None = None) -> dict[str, dict[str, str]]:
     """For the grey line under Train: per set value, per choice, what the run starts from: a model's ID ("d-001"),
-    "Urchinbot", or "scratch"."""
+    "Urchinbot", "COCO", or "scratch"."""
     from app.studio import ids as studio_ids
     records = train_pages.start_records(folder)
     out = {}
@@ -255,7 +264,9 @@ def starts(folder: Path, sets_: list[dict], scores: dict | None = None) -> dict[
                     mid = _start(folder, recipe, mtype, scores)
                 except Exception:        # noqa: BLE001 - the line then says scratch; Train gives the real error
                     mid = ""
-                if mid and "/" not in mid:
+                if mid in starting.PUBLISHED:
+                    label = "COCO"
+                elif mid and "/" not in mid:
                     label = studio_ids.code(folder, mid)
                 elif mid:
                     rec = records.get(mid) or {}
