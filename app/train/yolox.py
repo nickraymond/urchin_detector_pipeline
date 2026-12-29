@@ -28,7 +28,7 @@ such a model (`start.kind: "pretrained"`): at its first start the EMA weights of
 class-score layers (`head.cls_preds.*`) when the two models' class lists differ: those keep
 their fresh values, also when only the number of classes is the same. What was loaded is in the
 run record.
-Published weights: YOLOX's COCO weights only, on Nick's word (D147; D62 kept them out before).
+Published weights: YOLOX's COCO weights only, on Nick's word (D209; D62 kept them out before).
 
 Each epoch ends with a check on the validation frames as S9 will score test frames (D90): each whole
 frame at the model's eval factor, in overlapping tiles of the canvas (app/train/tiles.py), detections
@@ -205,8 +205,8 @@ class Trainer:
         if self.start.get("kind") not in ("scratch", "pretrained", "published"):
             raise RuntimeError(f"This trainer cannot start from {self.start.get('kind')} weights; "
                                "the recipe asks for them. Start from scratch, from a model "
-                               "pre-trained here or from published weights (D147).")
-        if self.start.get("kind") == "published":        # D147: checked before any work, not at the first epoch
+                               "pre-trained here or from published weights (D209).")
+        if self.start.get("kind") == "published":        # D209: checked before any work, not at the first epoch
             from app.train import starting
             if self.start.get("size") != self.arch.get("size"):
                 raise RuntimeError(f"{self.start.get('name')} are {self.start.get('size')} weights; this run is "
@@ -293,7 +293,7 @@ class Trainer:
                            "fresh": fresh[:12], "its_classes": theirs}
 
     def _load_published(self) -> None:
-        """D147: a fresh run from published YOLOX weights (COCO): every tensor of the same name and shape, except the
+        """D209: a fresh run from published YOLOX weights (COCO): every tensor of the same name and shape, except the
         80-class score layer. The plain first layer (ours: 3 input channels) and, on yoloxproto, the mask branch have
         no match and start fresh; a ReLU6 model takes weights trained with SiLU. All of it is recorded."""
         have = torch.load(self.published_file, map_location="cpu", weights_only=True)["model"]

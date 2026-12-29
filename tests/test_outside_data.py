@@ -179,7 +179,7 @@ def test_starting_weights_are_a_checked_recorded_choice():
     assert starting.record(None) == {"kind": "scratch", "licences": []}
     with pytest.raises(starting.StartError, match="No published weights named"):
         starting.record({"kind": "published", "name": "yolox_nano.pth"})
-    # D147: YOLOX's COCO weights, on Nick's word; the record says what is known of their licence and pins the file
+    # D209: YOLOX's COCO weights, on Nick's word; the record says what is known of their licence and pins the file
     coco = starting.record({"kind": "published", "model": "yolox-nano-coco"})
     assert coco["kind"] == "published" and coco["size"] == "nano" and coco["file"] == "yolox_nano.pth"
     assert "no licence stated" in coco["licences"][0] and len(coco["sha256"]) == 64
@@ -195,6 +195,10 @@ def test_starting_weights_are_a_checked_recorded_choice():
                                 "attribution": outside.BY_KEY["urchinbot"]["attribution"]}]}
     assert starting.record({"kind": "pretrained", "model": "m4"}, models)["licences"] == \
            ["CC-BY-4.0", "CC0-1.0"]                        # the chain's licences are kept
+    # D211: Urchinbot models that started from the listed COCO weights are a start; the weights' licence line carries on
+    coco = starting.record({"kind": "published", "name": "yolox-s-coco"})
+    chain = starting.record({"kind": "pretrained", "model": "m7"}, {"m7": {"outside": [{"key": "urchinbot"}], "start": coco}})
+    assert chain["kind"] == "pretrained" and set(chain["licences"]) == {"CC-BY-4.0", *coco["licences"]}
     # Nick, 2026-12-08: this project's own model starts a run too (Train new starts from the best of its type)
     assert starting.record({"kind": "pretrained", "model": "m3"}, models) == \
            {"kind": "pretrained", "model": "m3", "licences": [], "sources": []}
@@ -205,7 +209,7 @@ def test_starting_weights_are_a_checked_recorded_choice():
             starting.record({"kind": "pretrained", "model": mid}, models)
     with pytest.raises(starting.StartError, match="Unknown starting weights"):
         starting.record({"kind": "magic"})
-    assert set(starting.PUBLISHED) == {"yolox-nano-coco", "yolox-tiny-coco", "yolox-s-coco"} and len(starting.NOT_OFFERED) == 1   # D147
+    assert set(starting.PUBLISHED) == {"yolox-nano-coco", "yolox-tiny-coco", "yolox-s-coco"} and len(starting.NOT_OFFERED) == 1   # D209
 
 
 def test_d122_a_pretrained_start_may_name_a_model_of_another_project():

@@ -54,11 +54,11 @@ def plan(folder: Path, version: int, form, model_type: str, start_kind: str,
     check = loaders.check_seg_classes if segmenter else loaders.check_classes
     ids = [] if on_outside else check(manifest, form.getlist("classes"))
     records = start_records(folder)
-    if start_kind == "published":       # D147: its own pick on the form
+    if start_kind == "published":       # D209: its own pick on the form
         start_model = form.get("start_published") or ""
     began = starting.record({"kind": start_kind, "model": start_model}, records)
     key, recipe = train_job.build_recipe(model_type, dict(form), manifest, ids, began)
-    if began["kind"] == "published":     # D147: YOLOX COCO weights of the run's own size
+    if began["kind"] == "published":     # D209: YOLOX COCO weights of the run's own size
         if recipe["arch"].get("size") != began["size"]:
             raise ValueError(f"{start_model} are {began['size']} weights; this run is {recipe['arch'].get('size')}.")
         problem = starting.published_path(Path(folder).parents[1], start_model)[1]

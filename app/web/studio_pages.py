@@ -190,7 +190,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             return templates.TemplateResponse(request, "studio_new.html", {
                 "cfg": cfg, "info": info, "error": error, "sets": sets,
                 "starts": studio_train.starts(folder, sets, best_scores(cfg, folder)),
-                "choices": studio_train.CHOICES, "example": bool(ex), "pre": pre,
+                "choices": studio_train.CHOICES, "example": bool(ex), "pre": pre, "sizes": studio_train.size_list(folder),
                 "compare": studio_train.compare_list(folder)})
         return with_project(request, name, work)
 
@@ -248,6 +248,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
         picked = form_.getlist("types")
         ticked_sets = form_.getlist("sets")          # D203, the phone: one or more datasets of the data folder
         classes = form_.getlist("classes") if "classes_shown" in form_ else None
+        sizes = form_.getlist("sizes") if "sizes_shown" in form_ else None        # D211: Nano, Tiny, Small
         # Nick, 2026-12-08 6:02 PM: with the Advanced fold open, the ticked models are trained instead of the tiles'
         mtypes = form_.getlist("models") if form_.get("advanced") == "1" else None
 
@@ -266,10 +267,10 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                     if where != folder and job_view(jc.latest("train", str(where))).get("state") in BUSY:
                         raise ValueError(f"A model is still training in {where.name}. Wait for it, or cancel it.")
                     planned = studio_train.plans(where, number, picked, lambda: cfg.outside_data_dir, classes,
-                                                 best_scores(cfg, where))
+                                                 best_scores(cfg, where), sizes=sizes)
                 else:
                     where, planned = studio_train.plan_set(folder, version, picked, lambda: cfg.outside_data_dir,
-                                                           classes, best_scores(cfg, folder), mtypes)
+                                                           classes, best_scores(cfg, folder), mtypes, sizes)
                 if where != folder and job_view(jc.latest("train", str(where))).get("state") in BUSY:
                     raise ValueError("Urchinbot is still training. Wait for it, or cancel it.")
                 for _, recipe in planned:          # refused before any model exists

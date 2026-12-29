@@ -6,9 +6,10 @@ Three kinds, and what each needs before a run may use it:
 - "pretrained": a model trained in this app, on outside data or on a project's own frames (Nick, 2026-12-08:
   Train new starts from his best earlier model of the type). Every outside source it was trained on
   must be an allowed outside source (app/datasets/outside.py) and it must itself have started
-  from scratch or from another such model, so no licence is hidden down the chain.
+  from scratch, from another such model or from weights listed in PUBLISHED (D211), so no
+  licence is hidden down the chain.
 - "published": weights someone else released, listed in PUBLISHED with what is known of their
-  licence. D147: YOLOX's COCO weights (Megvii's release 0.1.1rc0, Nano and Tiny) are listed on
+  licence. D209: YOLOX's COCO weights (Megvii's release 0.1.1rc0, Nano and Tiny) are listed on
   Nick's word (2026-12-09: "use the COCO weights for everything"), for the start-weights
   comparison; the weights carry no licence statement of their own (THIRD_PARTY_LICENSES, D62),
   and the run records that. Nick's earlier YOLOX weights were trained on the DUO set (Nick,
@@ -26,16 +27,16 @@ from app.datasets import outside
 KINDS = ("scratch", "pretrained", "published")
 _YOLOX_RELEASE = "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/"
 _COCO_LICENCE = ("YOLOX COCO weights: no licence stated for the weights (code Apache-2.0; COCO images under Flickr's "
-                 "terms); used on Nick's word, 2026-12-09 (D147)")
-# name -> where the file comes from, what it is and what is known of its licence (D147)
+                 "terms); used on Nick's word, 2026-12-09 (D209)")
+# name -> where the file comes from, what it is and what is known of its licence (D209)
 PUBLISHED: dict[str, dict] = {
     f"yolox-{size}-coco": {"family": "yolox", "size": size, "file": f"yolox_{size}.pth", "url": _YOLOX_RELEASE + f"yolox_{size}.pth",
                            "bytes": n, "sha256": sha, "licence": _COCO_LICENCE,
-                           "licence_source": "THIRD_PARTY_LICENSES (YOLOX); DESIGN D62, D147",
+                           "licence_source": "THIRD_PARTY_LICENSES (YOLOX); DESIGN D62, D209",
                            "label": f"YOLOX-{size.capitalize()} COCO weights (Megvii)"}
     for size, n, sha in (("nano", 7694953, "cd28f55fbbc1829f99d9ac9b38a16d259a22889739c8728ea877610201feff7b"),
                          ("tiny", 40755013, "9de513de589ac98bb92d3bca53b5af7b9acfa9b0bacb831f7999d0f7afaee8f0"),
-                         # D148: the local copy (~/nereus_ml/weights/yolox_s_coco.pth); its size equals the release's
+                         # D210: the local copy (~/nereus_ml/weights/yolox_s_coco.pth); its size equals the release's
                          ("s", 72089125, "f55ded7181e1b0c13285c56e7790b8f0e8f8db590fe4edb37f0b7f345c913a30"))}
 NOT_OFFERED = [
     {"name": "Earlier YOLOX stage-1 weights (~/nereus_ml/runs)",
@@ -79,7 +80,9 @@ def record(choice: dict | None, models: dict[str, dict] | None = None) -> dict:
             raise StartError(f"Model {choice['model']} was trained on {', '.join(bad)}, which "
                              "is not an allowed outside source.")
         parent = run.get("start") or {"kind": "scratch"}
-        if parent.get("kind") not in ("scratch", "pretrained"):
+        # D211: a listed published start (YOLOX's COCO weights, D209) is part of the chain; its licence line carries on
+        if parent.get("kind") not in ("scratch", "pretrained") and not (
+                parent.get("kind") == "published" and parent.get("name") in PUBLISHED):
             raise StartError(f"Model {choice['model']} itself started from {parent.get('kind')} "
                              "weights: not a clean pre-trained start.")
         licences = sorted({outside.BY_KEY[s["key"]]["licence"] for s in sources}
@@ -97,7 +100,7 @@ def record(choice: dict | None, models: dict[str, dict] | None = None) -> dict:
 
 
 def published_path(data_dir, name: str):
-    """The published file's place in the data folder (D147), and a message if it is missing or not the file listed."""
+    """The published file's place in the data folder (D209), and a message if it is missing or not the file listed."""
     import hashlib
     from pathlib import Path
     pub = PUBLISHED[name]

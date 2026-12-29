@@ -96,16 +96,16 @@ for _size, _note in (("nano", "smallest; 10.6 ms on the N6 and 26.4 ms on the AE
                               "work."),
                      ("tiny", "more accurate in the earlier work (mAP50 0.73 against 0.65), about "
                               "3x slower on the N6; on the AE3 it runs from the model area only."),
-                     ("s", "D148: most accurate here (mAP50 0.877 on the fixed test labels, from COCO); 50.6 ms per "
+                     ("s", "D210: most accurate here (mAP50 0.877 on the fixed test labels, from COCO); 50.6 ms per "
                            "tile on the N6 (8.8 MB); too big for the AE3's 4.09 MB heap.")):
     MODEL_TYPES[f"yolox-{_size}-conv"] = {
         "name": f"YOLOX-{_size.capitalize()} (plain first layer)", "kind": "detector",
         "trainer": "yolox", "modeldef": "app.modeldefs.yolox", "family": "yolox", "size": _size,
-        "variant": "conv", "inputs": [256] if _size == "s" else [256, 320],   # D148: S proven at 256 only
+        "variant": "conv", "inputs": [256] if _size == "s" else [256, 320],   # D210: S proven at 256 only
         "presets": ["standard + blur + haze", "standard", "none"],
         "defaults": {"epochs": 120, "input": 256, "augment": "standard + blur + haze", "seed": 0,
                      "val_every": 5, "mosaic": 0.0},
-        "starts": ("scratch", "pretrained", "published"), "outside": True, "mosaic": True,   # D147: COCO
+        "starts": ("scratch", "pretrained", "published"), "outside": True, "mosaic": True,   # D209: COCO
         "why": {"type": _note, **_YOLOX_WHY}, "licence": "Apache-2.0"}
 
 

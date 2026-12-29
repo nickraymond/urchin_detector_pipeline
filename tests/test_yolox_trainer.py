@@ -394,7 +394,7 @@ def test_recipes_for_outside_data_and_pretrained_starts():
         train_job.build_recipe("yolox-nano-conv", {"data": "outside"}, {**manifest, "outside": []}, [1], scratch)
     with pytest.raises(ValueError, match="Train on"):
         train_job.build_recipe("yolox-nano-conv", {"data": "the moon"}, manifest, [1], scratch)
-    # YOLOX may now start from a model pre-trained here or from published weights (D147); RF-DETR from scratch only
+    # YOLOX may now start from a model pre-trained here or from published weights (D209); RF-DETR from scratch only
     _, rec = train_job.build_recipe("yolox-nano-conv", {}, manifest, [1],
                                     {"kind": "pretrained", "model": "m1-x", "licences": ["CC-BY-4.0"]})
     assert rec["train"]["start"]["model"] == "m1-x"
@@ -589,7 +589,7 @@ def test_validation_every_n_epochs_and_the_last_and_best_only_from_validated(run
 
 
 def test_a_run_that_starts_from_published_weights(run, tmp_path, monkeypatch):
-    """D147: published YOLOX weights (COCO, 80 classes) go into every tensor of the same name and shape except the
+    """D209: published YOLOX weights (COCO, 80 classes) go into every tensor of the same name and shape except the
     score layer; the file must be in the data folder's weights/published/ and match its sha256; all of it is recorded."""
     import hashlib
     import torch

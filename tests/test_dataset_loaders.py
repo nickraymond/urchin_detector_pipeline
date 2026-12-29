@@ -1,6 +1,8 @@
 """S8 bite 2b: what training will see (app/datasets/view.py) and the detector loader
 (app/datasets/loaders.py): "fully checked" and the split check are honored. Synthetic exports."""
 
+import json
+
 import pytest
 
 from app.datasets import loaders, versions, view
@@ -130,3 +132,22 @@ def test_a_version_without_reefcheck_names_defaults_to_all_its_object_classes():
     m = {"number": 1, "classes": [{"id": 0, "name": "unknown", "kind": "area"},
                                   {"id": 1, "name": "urchin", "kind": "object"}]}
     assert loaders.default_class_ids(m) == [1]
+
+
+def test_partial_labels_are_targets_and_never_background(tmp_path):
+    """D212: a frame with partial_classes gives its boxes to training but is a boxes-only frame, in one-class runs too."""
+    folder = tmp_path
+    frozen(folder)
+    p = versions.root(folder) / "v1" / "manifest.json"
+    m = json.loads(p.read_text())
+    before = loaders.detector_samples(folder, 1, "train", [1])["samples"]
+    full, boxes = loaders.run_frames(before, [1])
+    assert full and not boxes
+    pick = next(s for s in full if s["boxes"])
+    for f in m["frames"]:
+        if f["file"] == pick["file"]:
+            f["checked_classes"], f["partial_classes"] = [], [1]
+    p.write_text(json.dumps(m))
+    full2, boxes2 = loaders.run_frames(loaders.detector_samples(folder, 1, "train", [1])["samples"], [1])
+    assert [s["file"] for s in boxes2] == [pick["file"]] and boxes2[0]["boxes"] == pick["boxes"] and not boxes2[0]["ignore"]
+    assert len(full2) == len(full) - 1

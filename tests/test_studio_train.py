@@ -252,3 +252,25 @@ def test_train_new_ticks_every_class_with_labels_whatever_its_name(tmp_path):
     full = {"classes": [{"id": 1, "name": "purple urchin", "kind": "object"}, {"id": 3, "name": "sea star", "kind": "object"},
                         {"id": 21, "name": "fish", "kind": "object"}]}
     assert default_classes(full, [{"id": 1}, {"id": 3}, {"id": 21}]) == [1, 3, 21]  # Nick 4:52 PM: every class
+
+
+def test_three_sizes_of_object_detection(page, monkeypatch):
+    """D211 (Nick, 2026-12-29): Nano, Tiny and Small are options; each ticked one is a model, one job after the other."""
+    client, folder = page
+    monkeypatch.setattr(train_job, "MODEL_TYPES", {**train_job.MODEL_TYPES, "yolox-tiny-conv": {**BOXES, "name": "Fake tiny"},
+                                                   "yolox-s-conv": {**BOXES, "name": "Fake s"}})
+    frozen(folder)
+    html = client.get("/p/p/studio/new").text
+    line = html.split('id="sizes"', 1)[1].split("</fieldset>", 1)[0]
+    assert 'value="nano" checked' in line and 'value="tiny">' in line and 'value="s">' in line and "Small" in line
+    r = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"], "sizes_shown": "1"}, follow_redirects=False)
+    assert "Pick+at+least+one+size" in r.headers["location"] and models.list_ids(folder) == []
+    r = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"], "sizes_shown": "1", "sizes": ["huge"]},
+                    follow_redirects=False)
+    assert "Not+a+size" in r.headers["location"] and models.list_ids(folder) == []
+    r = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"], "sizes_shown": "1", "sizes": ["s", "nano", "tiny"]},
+                    follow_redirects=False)
+    assert r.headers["location"] == "/p/p/studio/models"
+    kinds = [json.loads((models.root(folder) / m / "recipe.json").read_text())["train"]["model_type"] for m in models.list_ids(folder)]
+    assert kinds == ["yolox-nano-relu6-conv", "yolox-tiny-conv", "yolox-s-conv"]
+    assert wait_for(lambda: ">Cancel<" not in client.get("/p/p/studio/models").text, 60)
