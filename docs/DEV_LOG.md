@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-29 — Urchins — Nano, Tiny and Small on Train; labels that teach without background (D209–D212)
+**Branch:** claude/project-thread-u2pd3l
+**Done:** a Size line on Train new (laptop and phone); YOLOX-S and published COCO starts brought in from PR 292, never merged; a start may be an Urchinbot model that itself began from COCO; stills with some checked urchins train on those boxes only (D212). All three sizes started from the page in a test copy of the app, on Dataset 001 plus the 1,858 urchins Nick answered himself in RF-DETR-Reef-Check.
+**Broke/surprised us:** Create dataset counts a still as checked when nothing is left to answer, also when it has no mask at all; masks accepted by rule are not told apart from Nick's answers. So the set was built by a script, not the page.
+**Next:** score the three on golden set v1; the ranked list of app gaps; a page with accuracy against speed (mockup sent).
+
 ## 2026-12-24 — Ships — QC fixes on PR 346: a stopped or partly bad SAM run keeps Nick's boxes (D208)
 - QC FAIL on 78ec33e: a cancel, crash or one bad still sent every box not yet reached back to draw.
 - Fixed in `add_worker.main` (a still that can't be opened, or a SAM error, is a per-still miss with a warning), `label.build_add_job` (skips a missing still), and `phone_fix._progress` / `run` (boxes not reached go to "boxed"; a rerun cancels an interrupted run first).
