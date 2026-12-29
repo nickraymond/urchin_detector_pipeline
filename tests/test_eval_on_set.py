@@ -88,10 +88,10 @@ def test_refusals_say_why(project, jc):
 
 
 def test_an_eval_on_another_models_test_set_is_never_read_as_the_models_own_score(project, jc):
-    """QE PR 173: the model list's headline, its stale line and the combined view take own-set evals only."""
+    """QE PR 173: the model list's headline, its stale line take own-set evals only."""
     import shutil
 
-    from app.evaluate import combined, listing
+    from app.evaluate import listing
     a = model(project, "a")
     on = evaluate(jc, project, a.name)["key"]
     fake_export(project, dive("reef", 1, 8) + dive("cove", 2, 4) + dive("wall", 3, 3) + dive("bay", 4, 5))
@@ -106,7 +106,6 @@ def test_an_eval_on_another_models_test_set_is_never_read_as_the_models_own_scor
     row = listing.row(project, b.name)
     assert {e["key"]: e["own"] for e in row["evals"]} == {own: True, on: False, on_w: False}
     assert [e["key"] for e in row["evals"] if e["own"] and not e["sensor_width"]] == [own]   # the headline's
-    assert combined.pairs(project, [])["rows"] == []
     (b / "checkpoints" / "best.pt").write_bytes(b"weights resumed")       # every eval of b is stale now
     assert listing.row(project, b.name)["stale"] == [own]                  # another set's is re-run from Compare
 

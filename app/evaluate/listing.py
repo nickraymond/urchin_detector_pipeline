@@ -8,7 +8,7 @@
                 weights_sha256 is not best.pt's sha256 any more (QE PR 121: a paused run resumed after it was
                 evaluated). "own" marks an eval on the model's own test set (its dataset version and all its
                 classes); one on another model's test set (S9 bite 5b, D93) is not the model's own score, so the
-                list's headline, its stale line and the combined view use own evals only (QE PR 173)
+                list's headline and its stale line use own evals only (QE PR 173)
     notes       notes.txt, in Nick's words; archived: state.json {"archived": true}. Archive hides a row; nothing is
                 ever removed.
 

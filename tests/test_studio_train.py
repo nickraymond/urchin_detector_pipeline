@@ -291,15 +291,19 @@ def test_urchinbot_runs_and_their_restart_reach_the_trainer_with_the_folder(page
 
 def test_restart_of_an_urchinbot_run_learns_from_urchinbot_again(monkeypatch):
     """QC on PR 347: it was planned on the project's own classes and refused. A COCO start is kept."""
-    seen = []
+    seen, began = [], []
     monkeypatch.setitem(studio_train.train_job.MODEL_TYPES, "yolox-tiny-conv", BOXES)
     monkeypatch.setattr(studio_train.train_pages, "plan", lambda f, v, form, mt, kind, start, out: seen.append(
-        (v, form["data"], mt, kind, form["start_published"], form["epochs"])))
+        (v, form["data"], mt, kind, form["start_published"], form["epochs"])) or began.append(start))
     rec = {"train": {"model_type": "yolox-tiny-conv", "data": "outside", "dataset": {"version": 2}, "class_ids": [], "epochs": 9}}
     studio_train.again("f", rec)
     studio_train.again("f", {"train": {**rec["train"], "start": {"kind": "published", "name": "yolox-tiny-coco"}}})
     assert seen == [(2, "outside", "yolox-tiny-conv", "scratch", "", "9"),
                     (2, "outside", "yolox-tiny-conv", "published", "yolox-tiny-coco", "9")]
+    # QC on PR 348: a start of another project keeps its project, or a model here with the same ID could be taken
+    for start in ({"kind": "pretrained", "model": "m1-a", "project": "other"}, {"kind": "pretrained", "model": "m1-a"}):
+        studio_train.again("f", {"train": {**rec["train"], "start": start}})
+    assert began[2:] == ["other/m1-a", "m1-a"]
 
 
 def test_urchinbot_is_a_training_set_for_object_detection_only(tmp_path, monkeypatch):

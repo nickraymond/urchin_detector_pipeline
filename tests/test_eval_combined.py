@@ -1,5 +1,5 @@
-"""S9 bite 7b (D96, D99): the combined view. Bench runs written by hand into data folders (no board), a fake model
-and the fake predictor; the sensor widths are made small for the synthetic frames, as in test_eval_sensor. No torch."""
+"""ms per tile from the bench's runs (D99; app/evaluate/combined.py). Bench runs written by hand into data folders (no
+board), and a fake model. No torch."""
 
 import json
 
@@ -7,8 +7,6 @@ import pytest
 
 from app import config
 from app.evaluate import combined
-from app.evaluate import run as runs
-from tests.test_clips import wait_for
 from tests.test_evaluate import model
 from tests.test_models_page import page  # noqa: F401  (fixture)
 
@@ -72,36 +70,13 @@ def test_the_setting_lists_folders_and_defaults_to_the_apps_own(tmp_path):
     assert cfg.bench_dirs == [data] and any("must be a list" in w for w in cfg.warnings)
 
 
-def test_the_view_starts_a_sensor_eval_and_shows_ms_per_frame_from_the_bench(page, monkeypatch):  # noqa: F811
-    client, folder, data = page
-    monkeypatch.setattr(runs, "SENSOR_WIDTHS", (32, 48, 96))
-    mdir = model(folder, "a")
-    html = client.get("/p/p/sizes").text
-    assert "No sensor-width eval yet" in html and '<option>32</option>' in html and '<option>48</option>' in html
-    assert 'href="/p/p/sizes"' in client.get("/p/p/models").text
-    r = client.post(f"/p/p/models/{mdir.name}/evaluate", data={"sensor_width": "32", "back_to": "sizes"},
-                    follow_redirects=False)
-    assert r.status_code == 303 and r.headers["location"] == "/p/p/sizes"
-    assert wait_for(lambda: 'data-state="done"' in client.get("/p/p/live/evaluate").text, 60)
-    bench_run(data, "r1", "ae3", "fake-a-32-c5", 10.0, one_exec=True)
-    bench_run(data, "r2", "ae3", "fake-a-32-c5", 30.0)
-    view = combined.pairs(folder, [data])
-    [row] = view["rows"]
-    assert row["width"] == 32 and row["tile"] == 32 and view["todo"][mdir.name]["missing"] == [48]
-    ev = json.loads((runs.eval_dir(folder, mdir.name, row["key"]) / "eval.json").read_text())
-    assert row["tiles_per_frame"] == pytest.approx(ev["tiles"] / ev["frames"])
-    assert row["ms_per_frame"]["ae3"]["frame_ms"] == pytest.approx(10.0 * ev["tiles"] / ev["frames"])
-    html = " ".join(client.get("/p/p/sizes").text.split())
-    assert "purple urchin" in html and "one exec, /flash, 1 run; diagnostics not counted: per stage" in html
-    assert "not timed" in html
-    assert "the model's own time only" in html and "end step failed" in html
-    assert "nothing here passes or fails" in html and "pass" not in html.split("Evaluate at a sensor width")[1]
-    bad = client.post(f"/p/p/models/{mdir.name}/evaluate", data={"sensor_width": "96", "back_to": "sizes"},
-                      follow_redirects=True).text
-    assert "96 px is not one this test set can show" in bad and "Sensor width and tile size" in bad
-    assert "not a whole number" in client.post(f"/p/p/models/{mdir.name}/evaluate",
-                                               data={"sensor_width": "wide", "back_to": "sizes"},
-                                               follow_redirects=True).text
+def test_the_sensor_width_page_is_gone(page):  # noqa: F811
+    """D213 (Nick, 2026-12-29: "Remove the page completely."): no page, no link; saved evals stay on disk."""
+    client, folder, _ = page
+    model(folder, "a")
+    assert client.get("/p/p/sizes").status_code == 404
+    html = client.get("/p/p/models").text
+    assert "/sizes" not in html and "Tile size" not in html and 'href="/p/p/compare"' in html
 
 
 def test_a_run_says_whether_its_numbers_can_be_compared():

@@ -5,12 +5,11 @@
 {% from "_studio.html" import type_icon %}
 {# Nick, 2026-12-08: the record of every model, one block per type like the Models list; ID / Name / Date first and
    one item per column; Evaluate, Fit to cameras and Archive in a ⋯ menu; a row opens the test frames that scored it
-   in the full-screen viewer. The other model pages (Compare, Tile size) stay beside Train. #}
+   in the full-screen viewer. The other model pages (Compare) stay beside Train. #}
 <h1>Models (all scores)</h1>
 <div class="band rg-band" id="models-top"><div class="rg-row1">
   <div class="run"><a class="button primary" href="/p/{{ info.name }}/train">Train</a></div>
   <div class="run"><a class="button" href="/p/{{ info.name }}/compare">Compare</a></div>
-  <div class="run"><a class="button" href="/p/{{ info.name }}/sizes">Tile size</a></div>
 </div>
 <p class="rg-filters">{% if show_archived %}<span class="lbl">Archived</span> shown · <a href="/p/{{ info.name }}/models">Hide them</a>
   {% elif hidden %}<span class="lbl">Archived</span> {{ hidden }} archived model{{ "s" if hidden != 1 }} hidden · <a href="/p/{{ info.name }}/models?archived=1">Show them</a>{% endif %}</p>

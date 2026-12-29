@@ -37,7 +37,7 @@ class Config:
 
     @property
     def bench_dirs(self) -> list[Path]:
-        """Where the combined view reads bench runs (D99 (1)): the setting, else the app's own data folder."""
+        """Where Deploy and Fit read bench runs (D99 (1)): the setting, else the app's own data folder."""
         return self.bench_data_dirs or ([self.data_dir] if self.data_dir else [])
 
 
