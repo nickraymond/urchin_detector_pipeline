@@ -50,7 +50,7 @@ class Camera:
 class Track:
     def __init__(self, box, score, frame):
         self.box, self.score, self.v = np.array(box, float), score, np.zeros(2)
-        self.id, self.hits, self.missed, self.seen, self.since = None, 1, 0, frame, np.zeros(2)
+        self.id, self.hits, self.missed, self.seen, self.ease = None, 1, 0, frame, np.zeros(4)
 
     @property
     def c(self):
@@ -108,7 +108,9 @@ class Tracker:
             k, b = self.tracks[ti], d[di]
             gap = i - k.seen
             old = k.c
+            carried = k.box
             k.box = SMOOTH * b[:4] + (1 - SMOOTH) * k.box
+            k.ease = k.ease + carried - k.box               # for drawing only: lets a box glide to its new place
             if self.mode == "plain" and gap:                # the speed that would have landed on the new box
                 k.v = k.v + 0.7 * ((b[:2] + b[2:4]) / 2 - old) / gap
             k.score, k.hits, k.missed, k.seen = b[4], k.hits + 1, 0, i

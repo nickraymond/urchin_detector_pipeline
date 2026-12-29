@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-28 — Prototype — tracking demo video, and how to run it with another detector
+**Branch:** claude/project-thread-1d559v
+**Done:** `render.py --clean` (boxes and IDs only) and a demo of the whole of IMG_8811; README: boxes file format, eye-count method. Tracks are identical to dd4d105.
+**Broke/surprised us:** long dive videos don't demo well: on South Wreck 24-07-14 c1 and c2 an ID stays on screen about 1 s on average, against 7 s on IMG_8811. Urchins out of view for over 3 s come back with a new ID.
+**Next:** Nick watches it; false finds (sea star, dark rock, window frame) are the detector's to fix.
+
 ## 2026-12-24 — Ships — QC fixes on PR 346: a stopped or partly bad SAM run keeps Nick's boxes (D208)
 - QC FAIL on 78ec33e: a cancel, crash or one bad still sent every box not yet reached back to draw.
 - Fixed in `add_worker.main` (a still that can't be opened, or a SAM error, is a per-still miss with a warning), `label.build_add_job` (skips a missing still), and `phone_fix._progress` / `run` (boxes not reached go to "boxed"; a rerun cancels an interrupted run first).
