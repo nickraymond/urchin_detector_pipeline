@@ -243,12 +243,16 @@ Starting weights for YOLOX (the three checks of docs/source/build2_spec.md, "Mod
 - From scratch: no licence involved. Offered.
 - Pre-trained in this app on outside data: the licence of each source is listed under "Outside data" in
   this file when S8 bite 3 adds it. Offered for sources recorded there only.
-- YOLOX's published COCO weights (release files of the repository above, e.g. yolox_nano.pth): NOT OFFERED.
+- YOLOX's published COCO weights (release files of the repository above, e.g. yolox_nano.pth): OFFERED since
+  2026-12-09 on Nick's word (D209: "use the COCO weights for everything", for the start-weights comparison);
+  Nano (sha256 cd28f55f...), Tiny (9de513de...) and Small, YOLOX-S (f55ded71...; D210) from release 0.1.1rc0, kept in the data folder, never in git.
+  The finding below still stands, and a run that starts from them records it. Before D209: NOT OFFERED.
   The repository states no licence for the weights apart from its Apache-2.0 LICENSE. They were trained on
   COCO; COCO's terms of use (github.com/cocodataset/cocodataset.github.io, dataset/termsofuse.htm, read 2026-11-27) license the
   annotations under CC BY 4.0, say the COCO Consortium does not own the images and that their use must
-  follow Flickr's terms, and say nothing about trained weights. Not verified as permissive; they stay out
-  of the app until a verdict is recorded here (Lead call D62 in docs/DESIGN.md; Nick can reverse it).
+  follow Flickr's terms, and say nothing about trained weights. Not verified as permissive.
+  VERDICT: allowed as starting weights for all three sizes on Nick's word (2026-12-09, D209, D210; and 2026-12-29,
+  D211: "start them off on pretrained weights if we can"). This reverses Lead call D62 (docs/DESIGN.md).
 - Nick's earlier YOLOX stage-1 weights (~/nereus_ml/runs/): NOT USED. Trained on Urchinbot + DUO + RF100
   (ADIN_SPI_OpenMV ml/yolox_urchin/STAGE1.md); Nick, 2026-11-27: no DUO-trained weights for a camera model.
 

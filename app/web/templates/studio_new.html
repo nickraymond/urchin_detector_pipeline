@@ -27,6 +27,10 @@
       <span class="est">{{ "boxes · fastest" if key == "boxes" else "outlines · sizes" }}</span>
     </label>{% endfor %}
     </div>
+    {# D211 (Nick, 2026-12-29): object detection's three sizes; each ticked one is trained #}
+    <fieldset class="class-pick" id="sizes" style="margin-top: 16px"><legend>Size</legend><input type="hidden" name="sizes_shown" value="1">
+      {% for z in sizes %}<label data-secs="{{ z.secs | round | int }}"><input type="checkbox" name="sizes" value="{{ z.key }}"{% if z.ticked %} checked{% endif %}> {{ z.name }}</label>
+      {% endfor %}</fieldset>
   </section>
   <section><h2>2 · Training set</h2>
     <select name="version" id="set-pick">{% for s in sets %}<option value="{{ s.value }}">{{ s.label }}</option>{% endfor %}</select>
@@ -61,13 +65,17 @@
   const pick = document.getElementById("set-pick");
   const starts = {{ starts | tojson }};
   function sync() {   // step 3 lists the picked set's classes (also on load: Back or reload may restore another set)
-    f.querySelectorAll(".class-pick").forEach(fs => { const on = fs.dataset.version === pick.value; fs.hidden = !on; fs.disabled = !on; });
+    f.querySelectorAll(".class-pick[data-version]").forEach(fs => { const on = fs.dataset.version === pick.value; fs.hidden = !on; fs.disabled = !on; });
   }
   pick.addEventListener("change", () => { sync(); est(); start(); counts(); });
+  const box = f.querySelector('input[name="types"][value="boxes"]'), sizes = document.getElementById("sizes");
+  function typesPicked() {   // D211: object detection counts once per ticked size
+    return [...f.querySelectorAll('input[name="types"]:checked')].flatMap(i => i === box ? [...sizes.querySelectorAll('input[name="sizes"]:checked')] : [i]);
+  }
   function start() {  // Nick, 2026-12-08: one grey line, where each picked type starts
     if (adv.open) { document.getElementById("train-start").textContent = "each from its best fitting model, else scratch"; return; }
     const s = starts[pick.value] || {}, out = [];
-    f.querySelectorAll('input[name="types"]:checked').forEach(i => {
+    typesPicked().forEach(i => {
       const w = s[i.value] || "scratch"; out.push(w === "scratch" ? "from scratch" : "from " + w); });
     document.getElementById("train-start").textContent = out.length ? "starts " + [...new Set(out)].join(", ") : "";
   }
@@ -82,25 +90,25 @@
   const adv = document.getElementById("advanced"), advOn = document.getElementById("advanced-on");
   function picked() {  // the tiles, or the Advanced fold's ticked models when it is open
     return adv.open ? [...f.querySelectorAll('input[name="models"]:checked')].map(i => i.closest(".cmp-row"))
-                    : [...f.querySelectorAll('input[name="types"]:checked')].map(i => i.closest(".type-tile"));
+                    : typesPicked().map(i => i.closest("[data-secs]"));
   }
   adv.addEventListener("toggle", () => {
     advOn.value = adv.open ? "1" : "0";
     f.querySelector(".type-tiles").classList.toggle("dim", adv.open);
     f.dispatchEvent(new Event("change"));
   });
-  f.addEventListener("change", () => {
-    const n = picked().length;
-    b.textContent = n === 1 ? "Train 1 model" : "Train " + n + " models"; b.disabled = n === 0;
-    est(); start(); counts();
-  });
+  function go() {
+    const n = picked().length; sizes.hidden = !box.checked || adv.open;
+    b.textContent = n === 1 ? "Train 1 model" : "Train " + n + " models"; b.disabled = n === 0 || (!adv.open && box.checked && !sizes.querySelector('input[name="sizes"]:checked'));   // QC: a type with no size is refused
+  }
+  f.addEventListener("change", () => { go(); est(); start(); counts(); });
   function est() {    // UI review 2: the picked types' time, one after the other, in the page's "~N min" form
     let s = 0, known = true;
     picked().forEach(t => { const v = +t.dataset.secs; if (!v) known = false; s += v; });
     document.getElementById("train-est").textContent = !s || !known || pick.value.startsWith("outside:") ? "on this computer" :   // server.py's minutes()
       (s < 5400 ? "~" + Math.max(1, Math.ceil(s / 60)) + " min" : "~" + (s / 3600).toFixed(1) + " h") + " · one after the other";
   }
-  sync(); est(); start(); counts();
+  sync(); go(); est(); start(); counts();
   if (adv.open) adv.dispatchEvent(new Event("toggle"));   // Back may restore it open
 })();
 </script>

@@ -187,6 +187,49 @@ def test_the_start_is_the_best_own_model_of_the_type_then_urchinbot_then_scratch
     assert studio_train._start("f", r, "t", {}) == ""
 
 
+def test_a_size_without_an_urchinbot_model_starts_from_its_coco_file(tmp_path, monkeypatch):
+    """D211 (Nick, 2026-12-29: "start them off on pretrained weights if we can"): COCO only when its file is there."""
+    folder = tmp_path / "projects" / "p"
+    folder.mkdir(parents=True)
+    r = {"arch": {"family": "yolox", "size": "s", "variant": "conv"}}
+    monkeypatch.setattr(studio_train.train_pages, "start_records", lambda f: {})
+    assert studio_train._start(folder, r, "yolox-s-conv") == ""
+    files = tmp_path / "weights" / "published"
+    files.mkdir(parents=True)
+    (files / "yolox_tiny.pth").write_bytes(b"x")
+    assert studio_train._start(folder, r, "yolox-s-conv") == ""                    # another size's file does not count
+    (files / "yolox_s.pth").write_bytes(b"x")
+    assert studio_train._start(folder, r, "yolox-s-conv") == "yolox-s-coco"
+    seen = []
+    monkeypatch.setattr(studio_train.train_pages, "plan", lambda f, v, form, mt, kind, start, out: seen.append(
+        (kind, start, form["start_published"])))
+    for start in ("", "yolox-s-coco", "m1-a"):
+        studio_train._planned(folder, 1, [1], "yolox-s-conv", start, None)
+    assert [k for k, _, _ in seen] == ["scratch", "published", "pretrained"] and seen[1][2] == "yolox-s-coco"
+    monkeypatch.setitem(studio_train.train_job.MODEL_TYPES, "old", {"starts": ("scratch", "pretrained")})
+    assert studio_train._start(folder, r, "old") == ""
+
+
+def test_restart_keeps_the_stopped_runs_size(page, monkeypatch):
+    """Restart on a stopped Tiny made a Nano before D211's sizes were on the page."""
+    client, folder = page
+    monkeypatch.setattr(train_job, "MODEL_TYPES", {**train_job.MODEL_TYPES, "yolox-tiny-conv": {**BOXES, "name": "Fake tiny"}})
+    monkeypatch.setattr(studio_train, "EPOCHS", 500)            # still running when it is cancelled
+    frozen(folder)
+    client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"], "sizes_shown": "1", "sizes": ["tiny"]})
+    (old,) = models.list_ids(folder)
+    jid = client.get("/p/p/studio/models").text.split('action="/jobs/')[1].split("/")[0]
+    client.post(f"/jobs/{jid}/cancel", data={"back": "/p/p/studio/models"})
+    assert wait_for(lambda: ">Cancel<" not in client.get("/p/p/studio/models").text, 60)
+    r = client.post("/p/p/studio/restart", data={"model": old}, follow_redirects=False)
+    assert "error" not in r.headers["location"], r.headers["location"]
+    new = [m for m in models.list_ids(folder) if m != old][0]
+    assert json.loads((models.root(folder) / new / "recipe.json").read_text())["train"]["model_type"] == "yolox-tiny-conv"
+    jid = client.get("/p/p/studio/models").text.split('action="/jobs/')[1].split("/")[0]
+    client.post(f"/jobs/{jid}/cancel", data={"back": "/p/p/studio/models"})
+    assert wait_for(lambda: ">Cancel<" not in client.get("/p/p/studio/models").text, 60)
+
+
 def test_urchinbot_is_a_training_set_for_object_detection_only(tmp_path, monkeypatch):
     here, there = tmp_path / "p", tmp_path / "urchinbot_pretrain"
     for f in (here, there):
@@ -252,3 +295,26 @@ def test_train_new_ticks_every_class_with_labels_whatever_its_name(tmp_path):
     full = {"classes": [{"id": 1, "name": "purple urchin", "kind": "object"}, {"id": 3, "name": "sea star", "kind": "object"},
                         {"id": 21, "name": "fish", "kind": "object"}]}
     assert default_classes(full, [{"id": 1}, {"id": 3}, {"id": 21}]) == [1, 3, 21]  # Nick 4:52 PM: every class
+
+
+def test_three_sizes_of_object_detection(page, monkeypatch):
+    """D211 (Nick, 2026-12-29): Nano, Tiny and Small are options; each ticked one is a model, one job after the other."""
+    client, folder = page
+    monkeypatch.setattr(train_job, "MODEL_TYPES", {**train_job.MODEL_TYPES, "yolox-tiny-conv": {**BOXES, "name": "Fake tiny"},
+                                                   "yolox-s-conv": {**BOXES, "name": "Fake s"}})
+    frozen(folder)
+    html = client.get("/p/p/studio/new").text
+    line = html.split('id="sizes"', 1)[1].split("</fieldset>", 1)[0]
+    assert "box.checked && !sizes.querySelector" in html       # QC: no size ticked, no Train button
+    assert 'value="nano" checked' in line and 'value="tiny">' in line and 'value="s">' in line and "Small" in line
+    r = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"], "sizes_shown": "1"}, follow_redirects=False)
+    assert "Pick+at+least+one+size" in r.headers["location"] and models.list_ids(folder) == []
+    r = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"], "sizes_shown": "1", "sizes": ["huge"]},
+                    follow_redirects=False)
+    assert "Not+a+size" in r.headers["location"] and models.list_ids(folder) == []
+    r = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"], "sizes_shown": "1", "sizes": ["s", "nano", "tiny"]},
+                    follow_redirects=False)
+    assert r.headers["location"] == "/p/p/studio/models"
+    kinds = [json.loads((models.root(folder) / m / "recipe.json").read_text())["train"]["model_type"] for m in models.list_ids(folder)]
+    assert kinds == ["yolox-nano-relu6-conv", "yolox-tiny-conv", "yolox-s-conv"]
+    assert wait_for(lambda: ">Cancel<" not in client.get("/p/p/studio/models").text, 60)

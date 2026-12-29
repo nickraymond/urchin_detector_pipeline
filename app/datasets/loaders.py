@@ -84,7 +84,10 @@ def detector_samples(folder: Path, number: int, split: str, class_ids=None, outl
         if f["split_ok"] == "no" or img is None:
             left_out.append({"file": f["file"], "why": "split check: no (cover only)"})
             continue
-        checked = [i for i in ids if i in f["checked_classes"]]
+        # D212: "partial_classes" of a frame: every label of the class is right, but some animals have none yet. Its
+        # boxes are targets; the frame never teaches "nothing here" (run_frames puts it with the boxes-only frames)
+        partial = [i for i in ids if i in (f.get("partial_classes") or []) and i not in f["checked_classes"]]
+        checked = [i for i in ids if i in f["checked_classes"] or i in partial]
         if not checked:
             left_out.append({"file": f["file"], "why": "none of the run's classes is fully "
                                                        "checked on it"})
@@ -100,6 +103,7 @@ def detector_samples(folder: Path, number: int, split: str, class_ids=None, outl
         samples.append({"file": f["file"], "sha256": sha, "width": f["width"],
                         "height": f["height"], "boxes": boxes, "checked": checked,
                         "ignore": ignore, **({"polygons": polygons} if outlines else {}),
+                        **({"partial": partial} if partial else {}),
                         "image": str(versions.root(folder) / "images" / f["image"])})
     return {"samples": samples, "left_out": left_out, "class_ids": ids}
 
@@ -116,8 +120,8 @@ def run_frames(samples: list[dict], class_ids: list[int]) -> tuple[list[dict], l
       here" (spec: "never treated as background"). It trains on its labeled boxes only.
     Frames with none of the run's classes checked never get here (detector_samples)."""
     want = sorted(class_ids)
-    full = [s for s in samples if sorted(s["checked"]) == want]
-    return full, [s for s in samples if sorted(s["checked"]) != want]
+    whole = [sorted(s["checked"]) == want and not s.get("partial") for s in samples]     # D212: partial labels
+    return [s for s, w in zip(samples, whole) if w], [s for s, w in zip(samples, whole) if not w]
 
 
 def need_validation(valid_full: list[dict]) -> None:

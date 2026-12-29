@@ -79,7 +79,8 @@ def training_view(folder: Path, number: int, class_ids=None) -> dict:
     for f in manifest["frames"]:
         if f["split_ok"] == "no":
             continue
-        missing = [i for i in ids if i not in f["checked_classes"]]
+        # D212: a partly checked class trains on its boxes (counted in `seen`), so it is not skipped
+        missing = [i for i in ids if i not in f["checked_classes"] and i not in (f.get("partial_classes") or [])]
         for i in missing:
             skipped[i][f["split"]]["frames"] += 1
             skipped[i][f["split"]]["objects"] += labeled.get((f["file"], i), 0)
