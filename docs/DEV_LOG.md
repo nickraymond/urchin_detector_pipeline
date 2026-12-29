@@ -23,6 +23,12 @@ what broke, what's next.*
 **Broke/surprised us:** a stopgap script outside the app set the same suggestions on round 4 tonight (8:46–9:20 PM) while he drew; it stopped by itself.
 **Next:** the progress bar on the fix page's SAM step; one SAM load per fix run.
 
+## 2026-12-28 — Prototype — urchin tracking on video, one ID per urchin
+**Branch:** claude/project-thread-1d559v
+**Done:** `prototypes/tracking/`: int8 nano every sixth frame, plain box tracker against one corrected for camera motion, eye count on three IMG_8811 stretches (README there). Camera motion removed all 4 second IDs on the pan; no ID switches in either.
+**Broke/surprised us:** the count is limited by the detector, not the tracker: about 6 IDs a clip sit on dark rock or a purple sea star, and small urchins get none.
+**Next:** Nick watches the videos; then retrain on the false finds, or try the motion step on the N6.
+
 ## 2026-12-22 — v2 — The urchin set as an app project, look-alike cards by guessed answer (D206)
 **Branch:** claude/project-thread-fuo4zu
 **Done:** phone review cards by the answer the closest answered masks got, for projects with fingerprints. A copy of the urchin set opens in the app with all 2,863 answers so far, checked mask by mask against the test page. Seen in the browser at 393x760 and 1280x800: card, tap out, Yes, change to, Undo; Clean up, Dataset, Label pages.
