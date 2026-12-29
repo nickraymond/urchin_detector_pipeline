@@ -230,6 +230,32 @@ def test_restart_keeps_the_stopped_runs_size(page, monkeypatch):
     assert wait_for(lambda: ">Cancel<" not in client.get("/p/p/studio/models").text, 60)
 
 
+def test_restart_keeps_a_type_train_new_does_not_offer(page, monkeypatch):
+    """QC on PR 347: a stopped RF-DETR Nano restarted as a YOLOX Nano. Its own type and epochs are kept."""
+    _, folder = page
+    monkeypatch.setitem(studio_train.train_job.MODEL_TYPES, "rfdetr-nano", {**BOXES, "name": "Fake RF-DETR", "starts": ("scratch",)})
+    frozen(folder)
+    rec = {"train": {"model_type": "rfdetr-nano", "dataset": {"version": 1}, "class_ids": [1], "epochs": 7}}
+    ((_, recipe),) = studio_train.again(folder, rec)
+    assert (recipe["train"]["model_type"], recipe["train"]["epochs"], recipe["train"]["class_ids"]) == ("rfdetr-nano", 7, [1])
+    assert recipe["train"]["start"]["kind"] == "scratch"
+    with pytest.raises(ValueError, match="gone-type cannot be trained here"):
+        studio_train.again(folder, {"train": {**rec["train"], "model_type": "gone-type"}})
+
+
+def test_restart_of_an_urchinbot_run_learns_from_urchinbot_again(monkeypatch):
+    """QC on PR 347: it was planned on the project's own classes and refused. A COCO start is kept."""
+    seen = []
+    monkeypatch.setitem(studio_train.train_job.MODEL_TYPES, "yolox-tiny-conv", BOXES)
+    monkeypatch.setattr(studio_train.train_pages, "plan", lambda f, v, form, mt, kind, start, out: seen.append(
+        (v, form["data"], mt, kind, form["start_published"])))
+    rec = {"train": {"model_type": "yolox-tiny-conv", "data": "outside", "dataset": {"version": 2}, "class_ids": []}}
+    studio_train.again("f", rec)
+    studio_train.again("f", {"train": {**rec["train"], "start": {"kind": "published", "name": "yolox-tiny-coco"}}})
+    assert seen == [(2, "outside", "yolox-tiny-conv", "scratch", ""),
+                    (2, "outside", "yolox-tiny-conv", "published", "yolox-tiny-coco")]
+
+
 def test_urchinbot_is_a_training_set_for_object_detection_only(tmp_path, monkeypatch):
     here, there = tmp_path / "p", tmp_path / "urchinbot_pretrain"
     for f in (here, there):
