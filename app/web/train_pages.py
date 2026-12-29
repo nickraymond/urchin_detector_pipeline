@@ -167,12 +167,6 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
                 "info": info, "picked": picked, "frame_counts": counts, "counts_error": counts_error})
         return with_project(request, name, work)
 
-    def outside_param(cfg, recipe: dict) -> dict:
-        """The outside data folder goes into the job file only for a run that reads it; the tools folder always
-        (a trainer in a tool environment runs on its python, S9 bite 6)."""
-        return ({"outside_dir": str(cfg.outside_data_dir)}
-                if recipe["train"].get("data") == "outside" else {}) | {"tools_dir": str(cfg.tools_dir)}
-
     BUSY = ("scheduled", "queued", "running", "pausing", "paused", "interrupted")
 
     @app.get("/p/{name}/train", response_class=HTMLResponse)
@@ -272,8 +266,7 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
             except (loaders.DatasetError, starting.StartError, models.ModelError,
                     ValueError) as e:
                 return back(str(e))
-            jc.submit("train", {"model_dir": str(mdir), "trainer": recipe["train"]["trainer"],
-                                **outside_param(cfg, recipe)},
+            jc.submit("train", train_job.job_params(cfg, mdir, recipe),
                       project=str(folder), start_at=start_at, stop_by=stop_by,
                       keep_awake=bool(keep_awake))
             return RedirectResponse(f"/p/{name}/train?" + urlencode({"model": mdir.name}),
@@ -309,8 +302,7 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
             edir.mkdir(parents=True, exist_ok=True)
             (edir / "estimate.json").unlink(missing_ok=True)   # never show the old one as new
             models.write_json(edir / "recipe.json", recipe)
-            jc.submit("train", {"model_dir": str(edir), "trainer": recipe["train"]["trainer"],
-                                "estimate": True, **outside_param(cfg, recipe)},
+            jc.submit("train", {**train_job.job_params(cfg, edir, recipe), "estimate": True},
                       project=str(folder))
             return RedirectResponse(f"/p/{name}/train?" + urlencode({"version": version}),
                                     status_code=303)

@@ -19,6 +19,14 @@ TRAINERS: dict[str, str] = {}
 TOOL_ENVS: dict[str, str] = {"rfdetr": "rfdetr-tflite-venv"}
 
 
+def job_params(cfg, model_dir: Path, recipe: dict) -> dict:
+    """What every page puts in a "train" job. The outside data folder goes in only for a run that reads it; the tools
+    folder always (a trainer in a tool environment runs on its python, S9 bite 6)."""
+    train = recipe["train"]
+    return {"model_dir": str(model_dir), "trainer": train["trainer"], "tools_dir": str(cfg.tools_dir),
+            **({"outside_dir": str(cfg.outside_data_dir)} if train.get("data") == "outside" else {})}
+
+
 def tool_python(name: str, tools_dir) -> str | None:
     """The python a trainer's worker runs on: None = the app's own; refused when its environment is not set up."""
     env = TOOL_ENVS.get(name)

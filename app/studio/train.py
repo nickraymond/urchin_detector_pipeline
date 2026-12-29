@@ -138,8 +138,8 @@ def _start(folder: Path, recipe: dict, model_type: str, scores: dict | None = No
 
 
 def _planned(folder: Path, version: int, ids: list[int], mtype: str, start: str, cfg_outside,
-             epochs: int | None = None) -> tuple[str, dict]:
-    form = _Form(data="project", epochs=str(epochs or EPOCHS), classes=[str(i) for i in ids], start_published=start)
+             own: dict | None = None) -> tuple[str, dict]:
+    form = _Form(data="project", **{"epochs": str(EPOCHS), **(own or {})}, classes=[str(i) for i in ids], start_published=start)
     kind = "scratch" if not start else "published" if start in starting.PUBLISHED else "pretrained"
     return train_pages.plan(folder, version, form, mtype, kind, start, cfg_outside)
 
@@ -246,27 +246,34 @@ def plan_set(folder: Path, value: str, picked: list[str], cfg_outside=lambda: No
     return u["folder"], [train_pages.plan(u["folder"], u["number"], form, mtype, "scratch", "", cfg_outside) for mtype in types]
 
 
+def _own(train: dict) -> dict:
+    """The settings of a recipe as the form fields `train_job.build_recipe` reads."""
+    keys = {"input": "tile", "epochs": "epochs", "augment": "augment", "seed": "seed", "val_every": "val_every",
+            "mosaic": "mosaic"}
+    return {k: str(train[r]) for k, r in keys.items() if train.get(r) is not None}
+
+
 def again(folder: Path, rec: dict, cfg_outside=lambda: None, scores: dict | None = None) -> list[tuple[str, dict]]:
     """Restart: the plan of a stopped run's recipe, made today: its own model type, set and classes. A type Train new
-    does not offer (RF-DETR) keeps its own epochs; an Urchinbot run learns from Urchinbot again, from the published
-    weights it began with if any. Raises ValueError (or the loaders' and starting's errors) with a message."""
+    does not offer (RF-DETR) and an Urchinbot run keep the stopped run's own settings (`_own`), an Urchinbot run its
+    own start too; Train new's types get its fixed recipe. Raises ValueError (or the loaders' and starting's errors) with a message."""
     t = rec["train"]
     mtype, version = t.get("model_type"), int(t["dataset"]["version"])
     if mtype not in train_job.MODEL_TYPES:
         raise ValueError(f"{mtype or 'This model type'} cannot be trained here any more.")
     if t.get("data") == "outside":
         began = t.get("start") or {}
-        name = began.get("name", "") if began.get("kind") == "published" else ""
-        form = _Form(data="outside", classes=[], start_published=name)
-        return [train_pages.plan(folder, version, form, mtype, "published" if name else "scratch", name, cfg_outside)]
+        form = _Form(data="outside", classes=[], start_published=began.get("name", ""), **_own(t))
+        return [train_pages.plan(folder, version, form, mtype, began.get("kind") or "scratch",
+                                 began.get("model") or began.get("name") or "", cfg_outside)]
     if mtype in [x for x, _, _ in COMPARE]:
         return plans(folder, version, [], cfg_outside, t.get("class_ids"), scores, [mtype])
     manifest = next((m for m in versions.list_versions(folder) if m["number"] == version), None)
     if manifest is None:
         raise ValueError(f"Training set {version} cannot be read.")
     ids = loaders.check_classes(manifest, t.get("class_ids") or [])
-    _, recipe = _planned(folder, version, ids, mtype, "", cfg_outside, t.get("epochs"))
-    return [_planned(folder, version, ids, mtype, _start(folder, recipe, mtype, scores), cfg_outside, t.get("epochs"))]
+    _, recipe = _planned(folder, version, ids, mtype, "", cfg_outside, _own(t))
+    return [_planned(folder, version, ids, mtype, _start(folder, recipe, mtype, scores), cfg_outside, _own(t))]
 
 
 def starts(folder: Path, sets_: list[dict], scores: dict | None = None) -> dict[str, dict[str, str]]:
