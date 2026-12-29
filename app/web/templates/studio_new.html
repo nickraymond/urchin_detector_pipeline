@@ -73,7 +73,7 @@
     return [...f.querySelectorAll('input[name="types"]:checked')].flatMap(i => i === box ? [...sizes.querySelectorAll('input[name="sizes"]:checked')] : [i]);
   }
   function start() {  // Nick, 2026-12-08: one grey line, where each picked type starts
-    if (adv.open) { document.getElementById("train-start").textContent = "each from its best fitting model, else scratch"; return; }
+    if (adv.open) { document.getElementById("train-start").textContent = "each from its best fitting model, else COCO, else scratch"; return; }
     const s = starts[pick.value] || {}, out = [];
     typesPicked().forEach(i => {
       const w = s[i.value] || "scratch"; out.push(w === "scratch" ? "from scratch" : "from " + w); });

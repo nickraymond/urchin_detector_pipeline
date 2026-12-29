@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-29 — Urchins — Restart trains the stopped run's own type (follow-up to PR 347)
+**Branch:** claude/project-thread-u2pd3l
+**Done:** `studio.train.again` plans a restart from the run's recipe: RF-DETR stays RF-DETR with its own epochs, an Urchinbot run learns from Urchinbot again from the weights it began with. The line under Advanced names COCO. Planned against 33 real recipes on the SSD (nothing written).
+**Broke/surprised us:** Restart knew only "boxes" or "outlines", so any other type became a Nano.
+**Next:** the ranked list of app gaps; the Compare page once Nick approves the mockup.
+
 ## 2026-12-29 — Urchins — Nano, Tiny and Small on Train; labels that teach without background (D209–D212)
 **Branch:** claude/project-thread-u2pd3l
 **Done:** a Size line on Train new (laptop and phone); YOLOX-S and published COCO starts brought in from PR 292, never merged; a start may be an Urchinbot model that itself began from COCO; stills with some checked urchins train on those boxes only (D212). All three sizes started from the page in a test copy of the app, on Dataset 001 plus the 1,858 urchins Nick answered himself in RF-DETR-Reef-Check.

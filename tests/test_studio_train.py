@@ -2,6 +2,7 @@
 model types standing in for YOLOX and yoloxproto (no torch)."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -228,6 +229,77 @@ def test_restart_keeps_the_stopped_runs_size(page, monkeypatch):
     jid = client.get("/p/p/studio/models").text.split('action="/jobs/')[1].split("/")[0]
     client.post(f"/jobs/{jid}/cancel", data={"back": "/p/p/studio/models"})
     assert wait_for(lambda: ">Cancel<" not in client.get("/p/p/studio/models").text, 60)
+
+
+def test_restart_keeps_a_type_train_new_does_not_offer(page, monkeypatch):
+    """QC on PR 347: a stopped RF-DETR Nano restarted as a YOLOX Nano. Its own type and epochs are kept."""
+    _, folder = page
+    monkeypatch.setitem(studio_train.train_job.MODEL_TYPES, "rfdetr-nano", {**BOXES, "name": "Fake RF-DETR", "starts": ("scratch",),
+                                                                             "inputs": [256, 384]})
+    frozen(folder)
+    rec = {"train": {"model_type": "rfdetr-nano", "dataset": {"version": 1}, "class_ids": [1], "epochs": 7, "tile": 384,
+                     "augment": "none", "seed": 3, "val_every": 2}}
+    ((_, recipe),) = studio_train.again(folder, rec)
+    assert {k: recipe["train"][k] for k in rec["train"] if k != "dataset"} == \
+        {k: v for k, v in rec["train"].items() if k != "dataset"}                 # its own input size and settings
+    assert recipe["train"]["start"]["kind"] == "scratch"
+    with pytest.raises(ValueError, match="gone-type cannot be trained here"):
+        studio_train.again(folder, {"train": {**rec["train"], "model_type": "gone-type"}})
+
+
+def test_urchinbot_runs_and_their_restart_reach_the_trainer_with_the_folder(page, monkeypatch, tmp_path):
+    """QC on PR 348: the plan was right but the job had no outside_dir, so the run died in seconds, from Train new
+    as from Restart. Runs both on the fake trainer and reads their jobs."""
+    from app.datasets import versions
+    from tests.dataset_fixtures import dive, fake_export
+    from tests.test_outside_data import make_outside
+    client, folder = page
+    monkeypatch.setattr(train_job, "MODEL_TYPES", {"yolox-nano-relu6-conv": {**BOXES, "outside": True,
+                        "defaults": {**BOXES["defaults"], "epochs": 500}}})      # still running when it is cancelled
+    root = make_outside(tmp_path / "outside")
+    fake_export(folder, dive("reef", 1, 6) + dive("cove", 2, 2) + dive("wall", 3, 1))
+    versions.freeze(folder, outside_keys=["urchinbot"], outside_dir=root)
+    cfg = next(tmp_path.glob("*.toml"))
+    cfg.write_text(cfg.read_text() + f'\noutside_data_dir = "{root}"\n')
+
+    def job_folder(mid):                          # the fake trainer runs without the folder: read the submitted job
+        found = [json.loads(p.read_text()) for p in (folder.parents[1] / "jobs").glob("*.json")]
+        (job,) = [j for j in found if Path(j.get("model_dir", "")).name == mid]
+        return job.get("outside_dir")
+
+    def idle():
+        return wait_for(lambda: ">Cancel<" not in client.get("/p/p/studio/models").text, 60)
+
+    r = client.post("/p/p/studio/new", data={"version": f"outside:{folder.name}:1", "types": ["boxes"]}, follow_redirects=False)
+    assert "error" not in r.headers["location"], r.headers["location"]
+    (old,) = models.list_ids(folder)
+    assert wait_for(lambda: models.read_metrics(models.root(folder) / old), 60)
+    assert job_folder(old) == str(root)
+    jid = client.get("/p/p/studio/models").text.split('action="/jobs/')[1].split("/")[0]
+    client.post(f"/jobs/{jid}/cancel", data={"back": "/p/p/studio/models"})
+    assert idle()
+    rp = models.root(folder) / old / "recipe.json"
+    rec = json.loads(rp.read_text())
+    rec["train"]["epochs"] = 2                                       # the stopped run's own epochs, not the default 500
+    rp.write_text(json.dumps(rec))
+    r = client.post("/p/p/studio/restart", data={"model": old}, follow_redirects=False)
+    assert "error" not in r.headers["location"], r.headers["location"]
+    (new,) = [m for m in models.list_ids(folder) if m != old]
+    assert wait_for(lambda: len(models.read_metrics(models.root(folder) / new)) == 2, 60) and idle()
+    assert job_folder(new) == str(root)
+
+
+def test_restart_of_an_urchinbot_run_learns_from_urchinbot_again(monkeypatch):
+    """QC on PR 347: it was planned on the project's own classes and refused. A COCO start is kept."""
+    seen = []
+    monkeypatch.setitem(studio_train.train_job.MODEL_TYPES, "yolox-tiny-conv", BOXES)
+    monkeypatch.setattr(studio_train.train_pages, "plan", lambda f, v, form, mt, kind, start, out: seen.append(
+        (v, form["data"], mt, kind, form["start_published"], form["epochs"])))
+    rec = {"train": {"model_type": "yolox-tiny-conv", "data": "outside", "dataset": {"version": 2}, "class_ids": [], "epochs": 9}}
+    studio_train.again("f", rec)
+    studio_train.again("f", {"train": {**rec["train"], "start": {"kind": "published", "name": "yolox-tiny-coco"}}})
+    assert seen == [(2, "outside", "yolox-tiny-conv", "scratch", "", "9"),
+                    (2, "outside", "yolox-tiny-conv", "published", "yolox-tiny-coco", "9")]
 
 
 def test_urchinbot_is_a_training_set_for_object_detection_only(tmp_path, monkeypatch):

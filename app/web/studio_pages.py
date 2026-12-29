@@ -113,20 +113,14 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             old = models.root(folder) / model
             try:                          # as Train new would plan it today (same set and type, today's start)
                 rec = models.read_recipe(old)
-                mtype = rec["train"].get("model_type")       # D211: the stopped run's own size, not Nano
-                choice = "outlines" if (rec.get("arch") or {}).get("kind") == "instance" else "boxes"
-                planned = studio_train.plans(folder, int(rec["train"]["dataset"]["version"]), [choice],
-                                             lambda: cfg.outside_data_dir, rec["train"].get("class_ids"),
-                                             best_scores(cfg, folder),      # QE: the stopped run's own classes
-                                             [mtype] if mtype in [t for t, _, _ in studio_train.COMPARE] else None)
+                planned = studio_train.again(folder, rec, lambda: cfg.outside_data_dir, best_scores(cfg, folder))
                 for _, recipe in planned:
                     train_job.tool_python(recipe["train"]["trainer"], cfg.tools_dir)
             except (loaders.DatasetError, models.ModelError, starting.StartError, ValueError, KeyError, TypeError) as e:
                 return RedirectResponse(with_error(to, str(e)), status_code=303)
             for key, recipe in planned:
                 mdir = models.create(folder, key, recipe)
-                jc.submit("train", {"model_dir": str(mdir), "trainer": recipe["train"]["trainer"],
-                                    "tools_dir": str(cfg.tools_dir)}, project=str(folder))
+                jc.submit("train", train_job.job_params(cfg, mdir, recipe), project=str(folder))
             studio_listing.set_archived(old, True)
             return RedirectResponse(to, status_code=303)
         return with_project(request, name, work)
@@ -281,8 +275,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                 return back(str(e))
             for key, recipe in planned:     # an Urchinbot run lives in the project that holds it (lead 8)
                 mdir = models.create(where, key, recipe)
-                jc.submit("train", {"model_dir": str(mdir), "trainer": recipe["train"]["trainer"],
-                                    "tools_dir": str(cfg.tools_dir)}, project=str(where))
+                jc.submit("train", train_job.job_params(cfg, mdir, recipe), project=str(where))
             # the new rows show at the top; on the phone, of the project the models went in (D203)
             return RedirectResponse(f"/p/{where.name if ticked_sets else name}/studio/models", status_code=303)
         return with_project(request, name, work)
