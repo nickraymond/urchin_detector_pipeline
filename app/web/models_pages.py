@@ -3,8 +3,6 @@ key scores, file size and status from its files (app/evaluate/listing.py); a sta
 notes in Nick's words; archive hides a model (never removes it); Evaluate starts the `evaluate` job (D90).
 Bite 3: /p/<name>/models/<id>/eval/<key> shows one eval's test frames, worst first, in the large viewer.
 Bite 5c: /p/<name>/compare compares models on one test set (D92, D93; app/evaluate/compare.py).
-Bite 7b: /p/<name>/sizes is the combined view (D96, D99): sensor width x tile size, ms per frame per board, the
-share within +/-20 % and recall by urchin size; it starts the sensor-width evals.
 `register` gets the helpers of create_app it needs."""
 
 from __future__ import annotations
@@ -14,7 +12,6 @@ from urllib.parse import quote, urlencode
 from fastapi import Form, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
-from app.evaluate import combined
 from app.evaluate import compare as cmp
 from app.evaluate import frames as eval_frames
 from app.evaluate import listing
@@ -128,22 +125,6 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
             return RedirectResponse(page_url(name, archived=0 if archive == "1" else 1), status_code=303)
         return with_project(request, name, work)
 
-    def sizes_url(name: str, **query) -> str:
-        return f"/p/{name}/sizes" + ("?" + urlencode({k: v for k, v in query.items() if v}) if query else "")
-
-    @app.get("/p/{name}/sizes", response_class=HTMLResponse)
-    def sizes_page(request: Request, name: str, error: str = ""):
-        """S9 bite 7b (D96, D99): the combined view; reads files only."""
-        def work(cfg, info, conn):
-            data = combined.pairs(info["folder"], cfg.bench_dirs)
-            by_class = {c: combined.sorted_for(data["rows"], c) for c in sorted(
-                {c for r in data["rows"] for c in r["within_20"]}, key=int)}
-            return templates.TemplateResponse(request, "sizes.html", {
-                "cfg": cfg, "info": info, "error": error, "data": data, "by_class": by_class,
-                "bench_dirs": cfg.bench_dirs, "widths_min": min(eval_runs.SENSOR_WIDTHS),
-                "job": job_view(jobctl(cfg).latest("evaluate", str(info["folder"])))})
-        return with_project(request, name, work)
-
     def compare_url(name: str, key: str = "", ids=(), **query) -> str:
         q = [("key", key)] * bool(key) + [("m", m) for m in ids] + [(k, v) for k, v in query.items() if v]
         return f"/p/{name}/compare" + ("?" + urlencode(q) if q else "")
@@ -200,14 +181,13 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
         return with_project(request, name, work)
 
     @app.post("/p/{name}/models/{model_id}/evaluate")
-    def models_evaluate(request: Request, name: str, model_id: str, sensor_width: str = Form(""),
+    def models_evaluate(request: Request, name: str, model_id: str,
                         back_to: str = Form(""), test_set: str = Form("")):
-        """Evaluate on the model's own version's test split (D90), or at a simulated sensor width (D96, from the
-        combined view); refused with the reason params gives."""
+        """Evaluate on the model's own version's test split (D90), or on a test set picked on Compare; refused with
+        the reason params gives."""
         def work(cfg, info, conn):
             folder, jc = info["folder"], jobctl(cfg)
-            sizes = back_to == "sizes"
-            to = (lambda **q: sizes_url(name, **q)) if sizes else (lambda **q: page_url(name, **q))
+            to = lambda **q: page_url(name, **q)  # noqa: E731
             if back_to.startswith(f"/p/{name}/compare"):           # bite 5c: back to the same comparison
                 to = lambda **q: back_to + ("&" if "?" in back_to else "?") + urlencode(q) if q else back_to  # noqa: E731
             _, back = model_or_back(name, folder, model_id)
@@ -217,18 +197,15 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                 return RedirectResponse(to(error="An evaluation of this project is waiting or "
                                                  "running: let it finish, or cancel it, first."),
                                         status_code=303)
-            if sensor_width and not sensor_width.isdigit():
-                return RedirectResponse(to(error=f"Sensor width {sensor_width!r} is not a whole number of px."),
-                                        status_code=303)
             try:
-                p = eval_runs.params(folder, model_id, sensor_width=int(sensor_width) if sensor_width else None,
-                                     test_set=test_set or None, outside_dir=cfg.outside_data_dir)
+                p = eval_runs.params(folder, model_id, test_set=test_set or None,
+                                     outside_dir=cfg.outside_data_dir)
                 p["tools_dir"] = str(cfg.tools_dir)
                 eval_runs.prepare(p)                  # S9 bite 6b: a missing tool environment, refused here
             except (JobError, ValueError) as e:
                 return RedirectResponse(to(error=str(e)), status_code=303)
             jc.submit("evaluate", p, project=str(folder))
-            return RedirectResponse(to() + ("" if sizes or back_to.startswith("/p/") else f"#{model_id}"),
+            return RedirectResponse(to() + ("" if back_to.startswith("/p/") else f"#{model_id}"),
                                     status_code=303)
         return with_project(request, name, work)
 

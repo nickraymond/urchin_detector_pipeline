@@ -1,10 +1,5 @@
-"""The combined view (S9 bite 7b; D96, D99): per sensor width x tile size, tiles per frame, ms per frame per board
-(tiles per frame x S7's ms per tile) and the count and recall figures, from files only.
+"""ms per tile per board, from the bench's real runs (D99; the page that crossed it with sensor width is gone, D213).
 
-    pairs        one per finished eval at a simulated sensor width (bite 7a, key ...-w<W>) of a model that is not
-                 archived: the model's tile (its trained canvas) and W; tiles per frame = eval.json's tiles / frames;
-                 per class the share of frames within +/-20 % (D91) with its interval, and recall by urchin size
-                 (metrics.json `by_size`). No pass or fail: the spec sets no target share (D99 (3)).
     ms per tile  from bench runs (D99 (1)): every folder of `[evaluate] bench_data_dirs` (default: the app's own data
                  folder), its bench/<run>/run.json and card.json; real units only, outcome "done", the run's median
                  (run.summary, which leaves an end window out, D83h). A bench model matches a trained model when its
@@ -13,7 +8,7 @@
                  and the probe are diagnostics, listed apart); the value is the median of those runs' medians, with
                  the run ids behind it.
 
-Reads only; writes nothing. The page is app/web/models_pages.py (`/p/<name>/models/sizes`)."""
+Reads only; writes nothing. Used by Deploy (app/studio/deploy.py) and Fit (app/fit/measured.py, report.py)."""
 
 from __future__ import annotations
 
@@ -24,14 +19,8 @@ from pathlib import Path
 
 from app import sidecars
 from app.bench import run as bench_runs
-from app.datasets import loaders
-from app.evaluate import listing
-from app.evaluate import run as eval_runs
-from app.modeldefs import ModelDefError, arch_key
-from app.train import models
 
 BOARDS = ("pi", "n6", "ae3")          # the page's column order (Nick, 2026-11-27: Pi, N6, AE3)
-WIDTH_KEY = re.compile(r"-w(\d+)(?:-b[0-9a-f]{8})?$")
 
 
 def _read(p: Path) -> dict | None:
@@ -110,61 +99,3 @@ def ms_per_tile(runs: list[dict], key: str) -> dict:
                                  for m in sorted({r["method"] for r, _ in found} - {meth}, key=_rank)],
                       "names": sorted({n for r, _ in best for n in r["medians"] if speed_key(n) == key})}
     return out
-
-
-def pairs(folder: Path, dirs: list[Path]) -> dict:
-    """Every (model, sensor width) pair with its tiles, ms per frame per board and figures, and the widths each model
-    has no eval at yet (so the page can start them)."""
-    runs = bench_runs_in(dirs)
-    rows, classes, todo = [], {}, {}
-    for r in listing.rows(folder):
-        if r.get("error"):
-            continue
-        mdir = models.root(folder) / r["id"]
-        try:
-            key = speed_key(arch_key(models.read_recipe(mdir)["arch"]))
-        except (models.ModelError, ModelDefError, KeyError, TypeError, ValueError):
-            key = speed_key(re.sub(r"^m\d+-", "", r["id"]))      # the id is m<n>-<arch key> (models.create)
-        speed = ms_per_tile(runs, key)
-        classes.update(r.get("class_names") or {})
-        done = set()
-        for e in r["evals"]:
-            w = WIDTH_KEY.search(e["key"])
-            if not w or e["stale"] or not e["own"]:      # QE PR 173: another model's test set is not its own
-                continue
-            done.add(int(w.group(1)))
-            ev = _read(mdir / "eval" / e["key"] / "eval.json") or {}
-            m = _read(mdir / "eval" / e["key"] / "metrics.json") or {}
-            frames, tiles = ev.get("frames") or 0, ev.get("tiles")
-            per_frame = tiles / frames if frames and tiles is not None else None
-            rows.append({
-                "model": r["id"], "key": e["key"], "width": int(w.group(1)), "tile": r["input"], "speed_key": key,
-                "frames": frames, "tiles_per_frame": per_frame,
-                "ms_per_frame": {b: {**s, "frame_ms": s["ms"] * per_frame if s["ms"] is not None else None}
-                                 for b, s in speed.items() if per_frame is not None},
-                "within_20": {c: (fig.get("within_20") or {}) for c, fig in (m.get("classes") or {}).items()},
-                "by_size": (m.get("by_size") or {}).get("classes", {})})
-        can = widths(folder, mdir)
-        todo[r["id"]] = {"missing": [w for w in can if w not in done], "can": can}
-    return {"rows": rows, "classes": classes, "boards": BOARDS, "bench_runs": len(runs), "todo": todo}
-
-
-def widths(folder: Path, mdir: Path) -> list[int]:
-    """The simulated widths this model's test set can show (bite 7a's rule); none when it cannot be evaluated."""
-    try:
-        t = models.read_recipe(mdir).get("train", {})
-        if t.get("data") == "outside" or not (mdir / "checkpoints" / "best.pt").is_file():
-            return []
-        return eval_runs.sensor_widths(eval_runs.test_frames(folder, int(t["dataset"]["version"]),
-                                                             list(t["class_ids"])))
-    except (models.ModelError, loaders.DatasetError, KeyError, TypeError, ValueError):
-        return []
-
-
-def sorted_for(rows: list[dict], cls: str) -> list[dict]:
-    """The pairs for one class, best share within +/-20 % first; ties by the fastest frame on any board."""
-    def fastest(r):
-        return min((v["frame_ms"] for v in r["ms_per_frame"].values() if v["frame_ms"] is not None),
-                   default=float("inf"))
-    have = [r for r in rows if (r["within_20"].get(cls) or {}).get("value") is not None]
-    return sorted(have, key=lambda r: (-r["within_20"][cls]["value"], fastest(r)))

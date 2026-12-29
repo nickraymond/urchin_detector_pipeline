@@ -264,8 +264,10 @@ def again(folder: Path, rec: dict, cfg_outside=lambda: None, scores: dict | None
     if t.get("data") == "outside":
         began = t.get("start") or {}
         form = _Form(data="outside", classes=[], start_published=began.get("name", ""), **_own(t))
-        return [train_pages.plan(folder, version, form, mtype, began.get("kind") or "scratch",
-                                 began.get("model") or began.get("name") or "", cfg_outside)]
+        start = began.get("model") or began.get("name") or ""
+        if began.get("project"):                     # the record splits "<project>/<model id>" (starting.record)
+            start = f"{began['project']}/{start}"
+        return [train_pages.plan(folder, version, form, mtype, began.get("kind") or "scratch", start, cfg_outside)]
     if mtype in [x for x, _, _ in COMPARE]:
         return plans(folder, version, [], cfg_outside, t.get("class_ids"), scores, [mtype])
     manifest = next((m for m in versions.list_versions(folder) if m["number"] == version), None)

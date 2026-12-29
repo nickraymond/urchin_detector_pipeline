@@ -6,7 +6,7 @@ bench_data_dirs`, real units, outcome "done", a model's median only from 3 windo
 (D83, D83h), and only the plain timing script (D83i): a diagnostic run is listed by its reason, never in a figure.
 A bench model belongs to a candidate when its name is the candidate's arch key, any class count (D99 (a)). Runs are
 grouped by method ("one exec, /flash", "one exec, ROMFS0", "litert, 4 threads", ...), never mixed; the first method
-in combined's ranking is the board's figure, the same value the combined view uses, and the others are shown beside it.
+in combined's ranking is the board's figure, the same value Deploy uses, and the others are shown beside it.
 
     ms        the median of the runs' medians; spread: the lowest and highest window mean over those runs
     memory    camera: what the load took from the heap (gc.mem_free before minus after load; on /flash that holds the

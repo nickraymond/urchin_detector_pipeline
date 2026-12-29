@@ -5,6 +5,11 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-29 — Urchins — The Sensor width page is removed (D213)
+**Branch:** claude/project-thread-u2pd3l
+**Done:** `/p/<name>/sizes`, its link and the code only it used. Saved evals are untouched; Deploy and Fit still read ms per tile from `app/evaluate/combined.py`. Also: Restart of an Urchinbot run that began from another project's model keeps that project (QC on PR 348).
+**Next:** the new Dataset page once Nick has answered on the picture.
+
 ## 2026-12-29 — Urchins — Restart trains the stopped run's own type (follow-up to PR 347)
 **Branch:** claude/project-thread-u2pd3l
 **Done:** `studio.train.again` plans a restart from the run's recipe: RF-DETR stays RF-DETR with its own epochs, an Urchinbot run learns from Urchinbot again from the weights it began with. The line under Advanced names COCO. Planned against 33 real recipes on the SSD (nothing written).
