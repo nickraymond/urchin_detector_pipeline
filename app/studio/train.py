@@ -9,7 +9,7 @@ from pathlib import Path
 
 from app.datasets import loaders, versions
 from app.train import job as train_job
-from app.train import models, starting
+from app.train import clean, models, starting
 from app.web import train_pages
 
 # what the user picks -> (model type key, plain name)
@@ -118,20 +118,23 @@ def _start(folder: Path, recipe: dict, model_type: str, scores: dict | None = No
     model of the same type whose weights fit (`scores`: model id -> headline score, trained and not archived
     models only), else the newest finished model trained on outside data that fits (Urchinbot), else the size's
     published COCO weights if their file is in the data folder (D211; a key of starting.PUBLISHED), else "" for
-    scratch. Train (all settings) still lets a person pick another."""
+    scratch. A model that has seen a dive or picture the set holds in Test or Validate is passed over (D229: its
+    scores would read too well). Train (all settings) still lets a person pick another."""
     a = recipe["arch"]
     families = train_job.MODEL_TYPES[model_type].get("start_families") or (a.get("family"),)
     if "pretrained" not in train_job.MODEL_TYPES[model_type].get("starts", ()):
         return ""
     records = train_pages.start_records(folder)
+    version = recipe["train"]["dataset"]["version"]
     own = [(sc, mid) for mid, sc in (scores or {}).items()
            if sc is not None and mid in records and (records[mid]["arch"] or {}).get("family") == a.get("family")
            and _fits(a, records[mid]["arch"], families)]
-    if own:
-        return max(own)[1]
+    for _, mid in sorted(own, reverse=True):
+        if clean.clean(folder, version, mid):
+            return mid
     found = [(mid, r) for mid, r in records.items() if r["outside"]]
     for mid, r in sorted(found, key=lambda x: _newest(x[0]), reverse=True):
-        if _fits(a, r["arch"], families):
+        if _fits(a, r["arch"], families) and clean.clean(folder, version, mid):
             return mid
     if "published" in train_job.MODEL_TYPES[model_type].get("starts", ()):
         for name, pub in starting.PUBLISHED.items():     # the plan checks the file's sha256 before any run is made

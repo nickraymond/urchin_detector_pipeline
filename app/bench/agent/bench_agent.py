@@ -315,8 +315,8 @@ print('NB:' + json.dumps({'board_type': omv.board_type(), 'firmware': sys.versio
 # D230: which firmware an N6 runs, asked before anything may be written to it. The "BM camera" firmware keeps its update
 # loader, its firmware backup and its models in the model area our image replaces. Its USB name is the stock one's.
 # "import bm" works only there; the stock values are those of OpenMV's release firmware_v5.0.1.zip, OPENMV_N6/firmware.bin
-# (sha256 479c7a16...), the build the bench runs (read back byte-equal, 2026-12-08). The build's date is in it too,
-# because a custom build made from the v5.0.1 tag gives the same version.
+# (sha256 479c7a16...), read from that file and not yet from an N6 of ours. The build's date is in it too, because a
+# custom build made from the v5.0.1 tag gives the same version.
 BM_LINE = re.compile(rb"^\s*(\[n6\]|n6:)", re.M)       # how that firmware's own lines start
 LISTEN_S = 3.0                 # listened to before the first question; silence proves nothing
 STOCK_N6 = {"board_type": "N6", "openmv": "5.0.1", "build": "v1.28.0-64 on 2026-09-05"}
