@@ -1,0 +1,82 @@
+{# Deploy step 3 with the runs ticked on Optimize (D222; pictures 9_deploy_*, approved 2026-12-29 11:51 PM PT): `chosen`
+   from handoff.listed, each row with its Models row `m`. A tick is saved at once, for Optimize too. chosen.others = the
+   models on the board without a ticked run: ticked as in the usual lists, untick to remove (QC PR 358). ph = phone. #}
+{% macro secs() %}{% for k in kinds %}{% set rs = chosen.rows | selectattr("type", "equalto", k) | list %}{% set os = chosen.others | selectattr("kind", "equalto", k) | list %}{% if rs or os %}{{ caller(k, rs, os) }}{% endif %}{% endfor %}{% endmacro %}
+{% macro tickbox(r) %}<input type="checkbox" class="dr-t" data-id="{{ r.id }}" data-model="{{ r.model }}" data-bytes="{{ r.m.size.bytes or 0 }}" data-est="{{ 1 if r.m.size.estimated or not r.m.size.bytes }}" data-on="{{ 1 if r.m.on_board else 0 }}" aria-label="{{ r.size }} {{ use(r) }}, shrink {{ r.shrink }}"{% if r.on %} checked{% endif %}>{% endmacro %}
+{% macro keepbox(m) %}<input type="checkbox" class="dr-t" data-other="1" data-model="{{ m.id }}" data-bytes="{{ m.size.bytes or 0 }}" data-est="{{ 1 if m.size.estimated or not m.size.bytes }}" data-on="1" aria-label="{{ m.code }}, on the board"{% if m.ticked %} checked{% endif %}>{% endmacro %}
+{% macro use(r) %}{{ "Live" if r.use == "live" else "After recording" }}{% endmacro %}
+{% macro speed(r) %}{% if r.use == "live" %}{{ "~" if r.about }}{{ "%.1f" | format(r.pace) }}/s{% else %}~{{ r.wait | round | int }} s / 5 s{% endif %}{% endmacro %}
+{% macro found(r) %}{% if r.found is none %}–{% else %}{{ (100 * r.found) | round | int }}%{% endif %}{% endmacro %}
+{% if ph %}
+<style>.dr-t{width:16px!important;height:16px!important;min-height:0!important;margin:0!important}.dr-board .st.warn{background:#fdf0dc;color:#b45309}</style>
+<div class="lbl" style="padding-bottom: 6px">Space</div>
+<div id="dr-bar" aria-hidden="true" style="display: flex; gap: 2px; height: 16px; border: 1px solid #dcdce1; background: #f3f3f5"></div>
+<div id="dr-key" style="display: flex; flex-wrap: wrap; gap: 2px 18px; font: 12px 'JetBrains Mono', ui-monospace, monospace; color: #5f5f64; padding: 7px 0 4px"></div>
+{% call(k, rs, os) secs() %}
+<div style="display: flex; align-items: baseline; gap: 10px; border-bottom: 2px solid #141414; padding: 18px 0 7px"><span style="font-weight: 600; font-size: 15px">{{ titles[k] }}</span><span class="m" style="font-size: 12px; color: #6b6b70">{{ rs[0].version if rs }}</span></div>
+{% for r in rs %}<label class="dr-row" style="display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; border-bottom: 1px solid #dcdce1; padding: 9px 0; font-size: 15px; line-height: 1.4; min-height: 0">{{ tickbox(r) }}<span><span style="font-weight: 600">{{ r.size }}</span> <span style="color: #5f5f64">{{ use(r) }}</span> <span class="dr-board"></span></span><span class="m dr-file" style="font-size: 12px; text-align: right"></span><span></span><span style="font-size: 12px; color: #5f5f64">{{ r.res }}p · Shrink {{ r.shrink }} · Windows {{ r.windows }} · Look {{ r.second or "Off" }}</span><span style="font-size: 12px; color: #5f5f64; text-align: right">{{ speed(r) }}</span></label>{% endfor %}
+{% for m in os %}<label class="dr-row" style="display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; border-bottom: 1px solid #dcdce1; padding: 9px 0; font-size: 15px; line-height: 1.4; min-height: 0">{{ keepbox(m) }}<span><span style="font-weight: 600">{{ m.arch_size }}</span> <span class="m" style="font-size: 13px; color: #5f5f64">{{ m.code }}</span> <span class="dr-board"></span></span><span class="m dr-file" style="font-size: 12px; text-align: right"></span></label>{% endfor %}
+{% endcall %}
+<div style="display: flex; justify-content: flex-end; padding: 16px 0"><a class="btn" id="dr-next" style="min-width: 132px" href="{{ here_url }}">Install →</a></div>
+{% else %}
+<style>.dr-table th, .dr-table td { white-space: nowrap; overflow-wrap: normal !important; font-size: 14px; } .dr-table th { font-size: 11px; letter-spacing: .06em; } .dr-table td.mono { font-size: 13px; } #dr-next { min-width: 132px; box-sizing: border-box; text-align: center; justify-content: center; }</style>
+<div class="wbody">
+<div class="space"><div class="lbl">Model area (ROMFS0)</div><div class="space-bar" id="dr-bar"></div><div class="space-key" id="dr-key"></div></div>
+{% call(k, rs, os) secs() %}
+<section class="type-block" id="runs-{{ k }}"><h2 class="type-head">{{ type_icon(k) }} {{ titles[k] }} <span class="est">{{ rs[0].version if rs }}</span></h2>
+<table class="data deploy-models dr-table"><colgroup><col style="width: 4%"><col style="width: 7%"><col style="width: 12.5%"><col style="width: 9.5%"><col style="width: 7.5%"><col style="width: 8.5%"><col style="width: 11%"><col style="width: 11%"><col style="width: 8%"><col style="width: 10%"><col></colgroup>
+<thead><tr><th></th><th>Size</th><th>For</th><th>Resolution</th><th>Shrink</th><th>Windows</th><th>Second look</th><th class="num">Speed</th><th class="num">Found</th><th class="num">File</th><th>Board</th></tr></thead><tbody>
+{% for r in rs %}<tr class="dr-row"><td>{{ tickbox(r) }}</td><td><strong>{{ r.size }}</strong></td><td>{{ use(r) }}</td><td>{{ r.res }}p</td><td>{{ r.shrink }}</td><td>{{ r.windows }}</td><td>{{ r.second or "Off" }}</td>
+<td class="num mono">{{ speed(r) }}</td><td class="num mono">{{ found(r) }}</td><td class="num mono dr-file"></td><td class="dr-board"></td></tr>{% endfor %}
+{% for m in os %}<tr class="dr-row"><td>{{ keepbox(m) }}</td><td><strong>{{ m.arch_size }}</strong></td><td class="mono" colspan="7">{{ m.code }}</td><td class="num mono dr-file"></td><td class="dr-board"></td></tr>{% endfor %}
+</tbody></table></section>
+{% endcall %}
+<div class="wnext"><a class="button" id="dr-next" href="{{ here_url }}">Install →</a></div>
+</div>
+{% endif %}
+<p class="err" id="dr-err" role="alert" style="text-align: right" hidden></p>
+<script>
+(function () {
+  var ph = {{ "true" if ph else "false" }}, limit = {{ limit.bytes or 0 }}, vendor = {{ vendor }}, run = {{ run_no }}, wait = 0;
+  var boxes = Array.prototype.slice.call(document.querySelectorAll(".dr-t")), next = document.getElementById("dr-next"), err = document.getElementById("dr-err");
+  function mb(b) { return (b / 1048576).toFixed(1) + " MB"; }
+  function key(c, t) { return ph ? '<span style="display: inline-flex; align-items: center; gap: 7px"><span style="width: 10px; height: 10px; background: ' + c + '"></span>' + t + "</span>" : '<span><i style="background: ' + c + '"></i>' + t + "</span>"; }
+  function draw() {
+    var seen = {}, keep = 0, add = 0, drop = 0, held = {}, rough = "";
+    boxes.forEach(function (b) { if (b.checked) held[b.dataset.model] = 1; });
+    boxes.forEach(function (b) {
+      var m = b.dataset.model, n = +b.dataset.bytes, on = b.dataset.on === "1", row = b.closest(".dr-row"), size = n ? (b.dataset.est ? "~" : "") + mb(n) : "–";
+      row.querySelector(".dr-file").textContent = b.checked && seen[m] ? "Same file" : size;
+      var cell = row.querySelector(".dr-board");
+      if (cell) cell.innerHTML = b.checked ? (on ? '<span class="st done">On board</span>' : ph ? "" : '<span class="st runn">Add</span>') : on && !held[m] ? '<span class="st warn">Remove</span>' : "";
+      if (b.checked && !seen[m]) { seen[m] = 1; if (on) keep += n; else add += n; if (b.dataset.est) rough = "~"; }
+      if (!b.checked && on && !held[m] && !seen["-" + m]) { seen["-" + m] = 1; drop += n; }
+    });
+    if (!keep && !add) rough = "~";                 /* OpenMV's own files are an estimate too */
+    var used = vendor + keep + add, over = limit && used > limit, c = over ? "#b42318" : "#c026d3";
+    function part(cls, col, n) { return n ? "<" + (ph ? "span" : 'i class="' + cls + '"') + ' style="width: ' + (100 * n / limit) + "%" + (col ? "; background: " + col : "") + '"></' + (ph ? "span" : "i") + ">" : ""; }
+    document.getElementById("dr-bar").innerHTML = part("vendor", "#c9c9cf", vendor) + (ph ? part("", c, Math.min(keep + add, limit - vendor)) : part("keep", "", keep) + part("add", c, Math.min(add, Math.max(0, limit - vendor - keep))));
+    var left = rough + (over ? mb(used - limit) + " over" : mb(limit - used) + " free of " + Math.round(limit / 1048576) + " MB"), ink = over ? "; color: #b42318" : "";
+    document.getElementById("dr-key").innerHTML = ph
+      ? key("#c9c9cf", "OpenMV ~" + Math.round(vendor / 1048576) + " MB") + key(c, "Models " + (keep + add ? rough + mb(keep + add) : "–")) + '<span style="margin-left: auto' + ink + '">' + left + "</span>"
+      : '<span class="keys">' + key("#c9c9cf", "OpenMV files ~" + mb(vendor)) + key("#0b949e", "Keep " + mb(keep)) + key(c, "Add " + (rough && !add ? "–" : rough + mb(add))) + (drop ? '<span><i class="drop"></i>Remove ' + mb(drop) + "</span>" : "") + '</span><span class="left" style="' + ink.slice(2) + '">' + left + "</span>";
+    var off = over || wait || !Object.keys(held).length;
+    next.style.opacity = off ? ".45" : ""; next.style.pointerEvents = off ? "none" : "";
+    if (off) { next.setAttribute("aria-disabled", "true"); next.tabIndex = -1; } else { next.removeAttribute("aria-disabled"); next.removeAttribute("tabindex"); }
+  }
+  boxes.forEach(function (b) { b.addEventListener("change", function () {
+    if (b.dataset.other) {                             /* no run of Optimize: only this install needs to know */
+      var u = new URL(next.href), off = boxes.filter(function (x) { return x.dataset.other && !x.checked; }).map(function (x) { return x.dataset.model; }).join(",");
+      if (off) u.searchParams.set("off", off); else u.searchParams.delete("off");
+      next.href = u.href;
+      return draw();
+    }
+    var on = b.checked; wait += 1; err.hidden = true; draw();
+    function back(t) { b.checked = !on; err.textContent = t; err.hidden = false; }
+    fetch({{ (base_url ~ "/p/" ~ info.name ~ "/studio/optimize/pick") | tojson }}, {method: "POST", headers: {"Content-Type": "application/json"}, keepalive: true, body: JSON.stringify({run: run, key: b.dataset.id, on: on})})
+      .then(function (r) { return r.json(); }).then(function (r) { if (r.error) back(r.error); }).catch(function () { back("Not saved. Reload the page."); }).then(function () { wait -= 1; draw(); });
+  }); });
+  window.addEventListener("pageshow", draw);
+  draw();
+})();
+</script>

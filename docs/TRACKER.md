@@ -1292,8 +1292,8 @@ needs beyond it is asked, not added. A separate UI reviewer compares every page 
 - [x] bite 5: Dataset: ID, Name, Create dataset, the class table with its Total row, the Datasets table (D189)
 - [x] Train / Validate / Test at Add media: the slider, Use for per file, one part per dive, long videos cut (D220)
 - [~] Optimize, step 03 between Train and Deploy (D221): the N6's camera settings tried on the Validate stills, best for
-      live and for after a recording, every run listed. Open: the ticked runs' settings saved for Deploy; videos counted
-      by hand; a first run on real models on the Mac
+      live and for after a recording, every run listed. Any run ticked for Deploy, its settings saved next to the model
+      (D222, docs/CAMERA_SETTINGS.md). Open: the settings copied to the board and read there; videos counted by hand; a first run on real models on the Mac
 **Demo (Nick):** add a Nereus entry and a local video, slice, leave stills out, label all, clean up on the phone,
 create the dataset, and see it in Train.
 

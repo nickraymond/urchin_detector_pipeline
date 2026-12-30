@@ -36,7 +36,9 @@ def test_change_during_a_run_never_hides_the_results(site):  # noqa: F811
     finally:
         srv.should_exit = True
     got = {r["stage"]: r for r in (json.loads(x) for x in out.stdout.splitlines() if x.startswith("{"))}
-    assert len(got) == 4, out.stderr
+    assert len(got) == 5, out.stderr
+    ticks = got.pop("ticks")
+    assert (ticks["before"], ticks["other"], ticks["here"]) == ("true", "false", "true")
     assert not got["again"]["errors"]
     seen = {k: (r["sizes"], r["stop"], r["results"]) for k, r in got.items()}
     assert seen == {"none": (3, 1, 0), "half": (3, 1, 1), "done": (0, 0, 1), "again": (3, 0, 0)}

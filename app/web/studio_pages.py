@@ -15,6 +15,7 @@ from app.datasets import versions as ds_versions
 from app.evaluate import listing as studio_listing
 from app.fit import table as fit_table
 from app.jobctl import JobError
+from app.optimize import handoff, runs
 from app.studio import compare as studio_compare
 from app.studio import deploy as studio_deploy
 from app.studio import example as studio_example
@@ -390,12 +391,15 @@ def register(app, templates, with_project, jobctl, job_view):
     @app.get("/p/{name}/studio/deploy", response_class=HTMLResponse)
     def studio_deploy_page(request: Request, name: str, device: str = "", model: str = "", sort: str = "date",
                            error: str = "", find: int = 0, host: str = "", types: str = "", step: int = 0,
-                           pick: str = ""):
+                           pick: str = "", run: int = 0, sets: str = "", off: str = ""):
         """Nick, 2026-12-09 (D149): Deploy walks through an install on one page: 1 hardware, 2 model types (one or
         both), 3 the models the board should hold (ticked = on the board after Install; untick one on it to remove
         it), with the space bar, 4 pre-checks, then Build / Install with progress and the final check."""
         def work(cfg, info, conn):
             folder, jc = info["folder"], jobctl(cfg)
+            # D222 (Nick, 2026-12-29: the settings "follow me to the deploy tab"): opened from the rail, it starts on them
+            if not request.query_params and (to := handoff.opened(folder)):
+                return RedirectResponse(deploy_url(name, **to), status_code=303)
             device_ = device if device in studio_models.DEVICES else ""
             all_rows = [r for r in model_rows(cfg, folder) if r["deployable"]]
             scored_now(cfg, jc, folder, all_rows, queue=False)
@@ -428,6 +432,9 @@ def register(app, templates, with_project, jobctl, job_view):
             for r in all_rows:
                 r["ms"] = studio_deploy.speeds(folder, r["id"], cfg.bench_dirs).get(device_)
                 r["size"] = size.get(r["id"]) or {}
+                # D222: no build of its kind yet, but Optimize made its 8-bit file: about that file's size
+                if device_ == "n6" and not r["size"].get("bytes") and (f := runs.int8_file(folder, r["id"])).is_file():
+                    r["size"] = {"bytes": f.stat().st_size, "estimated": True}
                 b = studio_deploy.building(jc, folder, r["id"], [device_])[0]
                 r["build"] = b
                 r["build_job"] = jobs.get(b["job"]) if b["active"] else None
@@ -435,7 +442,22 @@ def register(app, templates, with_project, jobctl, job_view):
                 busy = busy or b["active"] or (r["install"] or {}).get("step") in ("Queued", "Testing", "Comparing")
                 r["on_board"] = short in r["on"]
             line = studio_station.newest(folder, device_) if device_ in studio_station.CAMERAS else None
+            chosen = None                                    # D222: the runs ticked on Optimize, instead of the model lists
+            if run and device_ == "n6" and step != 2:
+                try:
+                    chosen = handoff.listed(folder, run, sets.split(","))
+                except runs.RunError as e:
+                    ctx["error"] = error or str(e)
+            by_id = {r["id"]: r for r in all_rows}
+            if chosen:
+                chosen["rows"] = [{**x, "m": by_id[x["model"]]} for x in chosen["rows"] if x["model"] in by_id]
+                chosen = chosen if chosen["rows"] else None
+            if chosen:                                       # QC on 358: what is on the board is never removed unseen
+                off_, listed_ = set(off.split(",")), {x["model"] for x in chosen["rows"]}
+                chosen["others"] = [r for r in all_rows if r["on_board"] and r["id"] not in listed_]
             want = [k for k in types.split(",") if k in kinds]
+            if chosen:
+                want = [k for k in kinds if any(x["type"] == k for x in chosen["rows"]) or any(r["kind"] == k for r in chosen["others"])]
             if not want and (step >= 3 or (busy and not step) or model or pick):
                 want = kinds                                 # a link straight to the models (or a running job) shows both
             vendor = fit_table.VENDOR_BYTES.get(device_, 0)
@@ -447,24 +469,29 @@ def register(app, templates, with_project, jobctl, job_view):
                 r["too_big"] = bool(b_ and not r["on_board"] and (
                     (size["_limit"]["bytes"] and b_ > size["_limit"]["bytes"] - vendor) or (per_model and b_ > per_model)))
             ids = {r["id"] for r in all_rows if not r["too_big"]}
-            if pick:
+            if chosen:
+                ticked = list(dict.fromkeys(x["model"] for x in chosen["rows"] if x["on"] and x["model"] in ids))
+                ticked += [r["id"] for r in chosen["others"] if r["id"] not in off_]
+            elif pick:
                 ticked = [m for m in pick.split(",") if m in ids]
             elif busy and line:
                 ticked = [m for m in studio_station.line_models(line) if m in ids]
             else:
                 ticked = [r["id"] for r in all_rows if r["on_board"]] + ([model] if model in ids else [])
+                if device_ == "n6" and not model:            # Optimize's ticks count in the usual lists too
+                    ticked += [m for m in handoff.models_of(folder) if m in ids and m not in ticked]
             for r in all_rows:                               # a build in progress counts until the ticks say otherwise
-                r["ticked"] = r["id"] in ticked or (bool(r["build_job"]) and not pick and r["id"] in ids)
+                r["ticked"] = r["id"] in ticked or (bool(r["build_job"]) and not pick and not chosen and r["id"] in ids)
             rows = [r for r in all_rows if r["kind"] in want]
             # a running job opens step 4, unless a Change link asked for an earlier step
-            step_ = 2 if not want else (4 if (step >= 4 or (busy and not step)) and ticked else 3)
+            step_ = 2 if not want or step == 2 else (4 if (step >= 4 or (busy and not step)) and ticked else 3)
             picked = [r for r in all_rows if r["ticked"]]
             used = vendor + sum(r["size"].get("bytes") or 0 for r in picked)
             todo = [r for r in picked if r["build"]["step"] != "Built"]
             checks_ = prechecks(cfg, device_, picked, unit_, used, size["_limit"]["bytes"]) \
                 if step_ == 4 and not busy and not todo else []
             q = {"device": device_, "types": ",".join(want), "step": "4", "pick": ",".join(r["id"] for r in picked),
-                 "sort": sort if sort != "date" else ""}
+                 "sort": sort if sort != "date" else "", **({"run": run, "sets": sets, "off": off} if chosen else {})}
             here = f"/p/{name}/studio/deploy?" + urlencode({k: v for k, v in q.items() if v})
             last = [{"row": r, "state": install_state(cfg, jc, folder, r["id"], device_)
                      or {"step": "Failed", "rows": [], "error": "not in the newest install"}} for r in all_rows
@@ -473,7 +500,7 @@ def register(app, templates, with_project, jobctl, job_view):
             for s in secs:                                   # QE on 293: what is on the board comes first
                 s["rows"] = sorted(s["rows"], key=lambda r: not r["on_board"])
             return templates.TemplateResponse(request, "studio_deploy.html", {**ctx,
-                "step": step_, "types": want, "sections": secs,
+                "step": step_, "types": want, "sections": secs, "chosen": chosen, "run_no": run,
                 # QE on 293 (must fix): ticked models of a type not shown stay ticked, so picking one type never
                 # removes the other type's models from the board
                 "hidden_keep": [r for r in picked if r["kind"] not in want],

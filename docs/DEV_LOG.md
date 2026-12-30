@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-30 — Urchins — Ticked runs go to Deploy with their settings (D222)
+**Branch:** claude/project-thread-hug7aa
+**Done:** Deploy lists the runs ticked on Optimize, laptop and phone; `camera_settings.json` next to each model, its format in docs/CAMERA_SETTINGS.md with a test that the windows in it are the ones that were scored.
+**Broke/surprised us:** a model already on the board without a ticked run was taken off by Install and nothing said so (QC on PR 358). It is now its own row, ticked; unticking it says Remove, on the phone too.
+**Next:** the file on the board and a camera program that reads it (N6 project); not installed on a real board yet.
+
 ## 2026-12-30 — Urchins — Optimize on stills (D221)
 **Branch:** claude/project-thread-hug7aa
 **Done:** the Optimize page, laptop and phone, and its job. Clicked through in Chromium on both sizes with made-up stills and a stand-in for the 8-bit model that finds painted animals; not yet run with a real model. The live ranking puts all 18 pairs of counted setups that differ by more than 5 urchins in the right order.

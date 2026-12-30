@@ -20,6 +20,7 @@
 .okbig span.c{width:32px;height:32px;background:#0b949e;color:#fff;display:flex;align-items:center;justify-content:center}
 {% endblock %}
 {% block body %}
+{% if chosen and step == 3 %}<style>.ws{margin:0 16px}.wh{padding:12px 0}.wh .n{width:20px;font-weight:500}.ws.done .wh .n{font-size:14px;font-weight:600}.wh h2{font-size:15px;flex:0 1 auto}.wh .ans{font-size:14px}.wh .ans a{color:#6b6b70;margin-left:8px}</style>{% endif %}
 {% set dp = "/p/" ~ info.name ~ "/studio/deploy" %}
 {% set SPACE = {"pi": "SD card", "n6": "24 MB", "ae3": "4.1 MB a model"} %}
 {% set dev_name = devices[device] if device else "" %}
@@ -28,18 +29,19 @@
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
 {% if not rows %}<p class="sub">No trained model yet.</p><div class="next"><a class="btn" href="{{ base }}/p/{{ info.name }}/studio/new">Train →</a></div>{% else %}
 
-<section class="ws{{ ' done' if step > 1 }}"><div class="wh"><span class="n">{{ "✓" if step > 1 else "01" }}</span><h2>Hardware</h2>{% if step > 1 %}<span class="ans">{{ dev_name }} · <a href="{{ base }}{{ dp }}">Change</a></span>{% endif %}</div>
+<section class="ws{{ ' done' if step > 1 }}"><div class="wh"><span class="n">{{ "✓" if step > 1 else "01" }}</span><h2>Hardware</h2>{% if step > 1 %}<span class="ans">{{ dev_name }}{% if chosen %}, {{ "moving" if chosen.moving else "fixed" }}{% endif %}{{ " ·" if not (chosen and step == 3) }} <a href="{{ base }}{{ dp }}?step=1">Change</a></span>{% endif %}</div>
 {% if step == 1 %}<div class="tl3">{% for key, label in devices.items() %}<a class="tile" href="{{ base }}{{ dp }}?device={{ key }}"><div class="tt" style="font-size: 13px">{{ label | replace("Raspberry ", "") }}</div><div class="d">{{ SPACE[key] }}</div><div class="d">{{ on_now[key] }} on board</div></a>{% endfor %}</div>{% endif %}
 </section>
 
-<section class="ws{{ ' done' if step > 2 }}{{ ' lock' if step < 2 }}"><div class="wh"><span class="n">{{ "✓" if step > 2 else "02" }}</span><h2>Model types</h2>{% if step > 2 %}<span class="ans">{% for k in types %}{{ " + " if not loop.first }}{{ titles[k] }}{% endfor %} · <a href="{{ base }}{{ dp }}?device={{ device }}&amp;step=2">Change</a></span>{% endif %}</div>
+<section class="ws{{ ' done' if step > 2 }}{{ ' lock' if step < 2 }}"><div class="wh"><span class="n">{{ "✓" if step > 2 else "02" }}</span><h2>Model types</h2>{% if step > 2 %}<span class="ans">{% for k in types %}{{ " + " if not loop.first }}{{ titles[k] }}{% endfor %}{{ " ·" if not (chosen and step == 3) }} <a href="{{ base }}{{ dp }}?device={{ device }}&amp;step=2">Change</a></span>{% endif %}</div>
 {% if step == 2 %}<form method="get" action="{{ base }}{{ dp }}" id="tf"><input type="hidden" name="device" value="{{ device }}"><input type="hidden" name="types" id="types" value="{{ kinds | join(',') }}">
 <div class="tiles" style="padding-top: 0">{% for k in kinds %}<label class="tile on ty"><input type="checkbox" class="cb" value="{{ k }}" checked hidden><div class="tt">{{ titles[k] }}</div><div class="d">{{ rows | selectattr("kind", "equalto", k) | list | length }} models</div></label>{% endfor %}</div>
 <div class="next" style="border: 0; margin-top: 4px"><button class="btn" id="tnext">Models →</button></div></form>{% endif %}
 </section>
 
-<section class="ws{{ ' done' if step > 3 }}{{ ' lock' if step < 3 }}"><div class="wh"><span class="n">{{ "✓" if step > 3 else "03" }}</span><h2>Models</h2>{% if step > 3 %}<span class="ans m">{{ picked | map(attribute="code") | join(" · ") }} · <a href="{{ base }}{{ here | replace('step=4', 'step=3') }}">Change</a></span>{% endif %}</div>
-{% if step == 3 %}
+<section class="ws{{ ' done' if step > 3 }}{{ ' lock' if step < 3 }}"><div class="wh"><span class="n">{{ "✓" if step > 3 else "03" }}</span><h2>{{ "Models on the board" if chosen and step == 3 else "Models" }}</h2>{% if step > 3 %}<span class="ans m">{{ picked | map(attribute="code") | join(" · ") }} · <a href="{{ base }}{{ here | replace('step=4', 'step=3') }}">Change</a></span>{% endif %}</div>
+{% if step == 3 and chosen %}{% with ph = true, base_url = base, here_url = base ~ here %}{% include "_deploy_runs.html" %}{% endwith %}
+{% elif step == 3 %}
 <form method="get" action="{{ base }}{{ dp }}" id="pf"><input type="hidden" name="device" value="{{ device }}"><input type="hidden" name="types" value="{{ types | join(',') }}"><input type="hidden" name="step" value="4"><input type="hidden" name="pick" id="pick" value="{{ picked | map(attribute='id') | join(',') }}"></form>
 <div class="sp" id="sp" data-limit="{{ limit.bytes or 0 }}" data-vendor="{{ vendor }}" data-hidden="{{ hidden_bytes }}" data-hidden-ids="{{ hidden_keep | map(attribute='id') | join(',') }}">
 <div style="display: flex; justify-content: space-between"><span class="lbl">Space</span><span class="m" style="font-size: 12px" id="spt"></span></div><span class="bar" style="display: block; margin-top: 4px"><span id="spb"></span></span></div>
@@ -79,7 +81,8 @@
 {% endif %}
 </section>
 {# D205 (Nick, 2026-12-21; QC PR 343): the step before, bottom left, as its Change link; only a link #}
-{% if step > 1 %}<div class="next"><a class="btn back" id="back" href="{{ base }}{% if step == 2 %}{{ dp }}{% elif step == 3 %}{{ dp }}?device={{ device }}&amp;step=2&amp;types={{ types | join(',') }}{% else %}{{ here | replace('step=4', 'step=3') }}{% endif %}">← {{ {2: "Hardware", 3: "Model types", 4: "Models"}[step] }}</a></div>{% endif %}
+{% if step == 3 and chosen %}<div class="next"><a class="btn back" id="back" href="{{ base }}/p/{{ info.name }}/studio/optimize">← Optimize</a></div>
+{% elif step > 1 %}<div class="next"><a class="btn back" id="back" href="{{ base }}{% if step == 2 %}{{ dp }}?step=1{% elif step == 3 %}{{ dp }}?device={{ device }}&amp;step=2&amp;types={{ types | join(',') }}{% else %}{{ here | replace('step=4', 'step=3') }}{% endif %}">← {{ {2: "Hardware", 3: "Model types", 4: "Models"}[step] }}</a></div>{% endif %}
 {% endif %}
 {% if active %}<span data-reload-done hidden></span><script>setTimeout(function () { location.reload(); }, 5000);</script>{% endif %}
 {% endblock %}

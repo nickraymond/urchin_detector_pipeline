@@ -21,6 +21,14 @@ const { chromium } = require('playwright');
   await p.locator('[data-a="size Nano"]').click();
   await say('none');
   stage = 'half'; await p.waitForSelector('[data-a="type detector"]', { timeout: 9000 }); await say('half');
+  // a tick changed on another device reaches this page; one pressed here stays
+  const tile = p.locator('[data-a^="pick detector/live"]').first(), key = (await tile.getAttribute('data-a')).slice(5), on = () => tile.getAttribute('aria-checked');
+  const before = await on(), { run } = await (await p.request.get(at + '/state')).json();
+  await p.request.post(at + '/pick', { headers: { origin: new URL(at).origin }, data: { run, key, on: before !== 'true' } });
+  await p.waitForTimeout(3600);
+  const other = await on();
+  await tile.click(); await p.waitForTimeout(3600);
+  console.log(JSON.stringify({ stage: 'ticks', before, other, here: await on(), errors }));
   stage = 'done'; await p.waitForSelector('[data-a=stop]', { state: 'detached', timeout: 9000 }); await say('done');
   await p.locator('[data-a=edit]').first().click(); await say('again');
   await b.close();
