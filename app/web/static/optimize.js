@@ -90,7 +90,7 @@
     var total = used.length ? time(sum) + (used.length > 1 ? " for both" : "") : "–", off = !used.length || st.wait;
     var ln = '<span style="font-size: 14px; color: ' + (short ? "#141414" : MUT) + "; " + (ph ? "flex: 1 0 100%" : "margin-right: auto") + '">' + esc(line) + "</span>";
     var err = st.error ? '<p class="err" role="alert" style="' + (ph ? "padding: 0 0 10px" : "margin: 0 0 12px") + '">' + esc(st.error) + "</p>" : "";
-    if (v.state === "run") return out + going(err);      /* "Change" during a run: these choices are the next run's */
+    if (v.state === "run") return out + going(err) + (finished().length ? results(finished(), true) : "");      /* "Change" during a run: these choices are the next run's */
     if (short) out += sec(err + '<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 22px' + (ph ? "; padding: 16px 0" : "") + '">' + ln + big("dataset", "Dataset →") + "</div>");
     else if (ph) out += sec('<div style="padding: 16px 0">' + err + '<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 22px">' + ln + '<span style="font-size: 22px; font-weight: 600' + (off ? "; opacity: .45" : "") + '">' + total + "</span>" + big("run", "Run", true, off) + "</div></div>");
     else out += sec(err + '<div class="act" style="margin: 0; align-items: flex-start">' + ln + "<div>" + big("run", "Run", true, off) + '<span class="est">' + total + "</span></div></div>");
@@ -111,13 +111,14 @@
       + v.bars.map(function (x) { var full = x.pct === 100; return '<div style="display: grid; grid-template-columns: ' + (ph ? 128 : 150) + "px minmax(0, 1fr) 48px; align-items: center; column-gap: 14px; min-height: " + (ph ? 36 : 38) + 'px"><span><span style="color: ' + MUT + '">' + TITLE[x.type] + '</span> <span style="font-weight: 600">' + x.size + '</span></span><span style="display: block; height: 8px; background: #dcdce1"><span style="display: block; height: 8px; background: ' + (full ? "#0b949e" : PINK) + "; width: " + x.pct + '%"></span></span><span style="text-align: right; font-weight: 600; color: ' + (x.failed ? "#b42318" : full ? "#07717a" : "#141414") + '">' + (x.failed ? "Failed" : full ? "✓" : x.pct ? x.pct + "%" : "") + "</span></div>"; }).join("")
       + '<div style="display: flex; justify-content: flex-end; gap: 12px; border-top: 1px solid #dcdce1; margin-top: 18px; padding-top: 16px">' + (v.paused ? big("resume", "Resume", true, st.wait) : "") + big("stop", "Stop", false, st.wait) + "</div></div>");
   }
+  function finished() { return v.types.filter(function (t) { return v.results[t]; }); }
   function later() {
     var sum = v.types.map(function (t) { return TITLE[t] + " " + v.asked.types[t].sizes.join(", "); }).join(" · "), run = v.state === "run";
     var h = sec(head("✓", "Models", "<span>" + sum + "</span>" + link("edit", "Change"))) + sec(head("✓", "Camera", "<span>" + CAMERAS[0] + ", " + (v.asked.moving ? "moving" : "fixed") + "</span>" + link("edit", "Change")));
     var err = st.error ? '<p class="err" role="alert" style="margin: 0; padding: 10px 0">' + esc(st.error) + "</p>" : "";
     if (run) h += going(err);
     else h += err;
-    var ready = v.types.filter(function (t) { return v.results[t]; });
+    var ready = finished();
     return ready.length ? h + results(ready, run) : h;
   }
   function share(t) { var x = v.bars.filter(function (y) { return y.type === t; }); return Math.round(x.reduce(function (a, y) { return a + (y.failed ? 100 : y.pct); }, 0) / x.length); }
@@ -190,7 +191,7 @@
     }).catch(function () { st.wait = false; st.error = "No answer from the app. Reload the page."; draw(); });
   }
   function edit() {             /* a run goes on: only Stop stops it */
-    var go = function () { fill(); st.edit = true; };
+    var go = function () { if (!st.mine) fill(); st.mine = false; st.edit = true; };
     st.error = ""; if (v.groups) go(); else reload(go); }
   function reload(then) { fetch(at + "/state?groups=1", {cache: "no-store"}).then(function (r) { return r.json(); }).then(function (r) { take(r); if (then) then(); draw(); }); }
   function stop() { post("stop", {}, function (r) { take(r); st.runs = null; if (!st.edit) fill(); st.edit = true; }); }
@@ -209,7 +210,7 @@
     cams: function () { st.cams = !st.cams; },
     dataset: function () { location.href = O.at + "/annotate/dataset"; },
     run: function () { var types = {}; v.groups.map(group).forEach(function (x) { if (x.on) types[x.g.type] = {version: x.ver.number, sizes: x.sizes, factors: x.fx}; });
-      post("run", {moving: moving, types: types}, function (r) { take(r); st.edit = false; st.runs = null; st.type = null; st.all = false; }); },
+      post("run", {moving: moving, types: types}, function (r) { take(r); st.edit = st.mine = false; st.runs = null; st.type = null; st.all = false; }); },
     stop: stop,
     resume: function () { post("resume", {}, take); },
     edit: edit,
@@ -245,7 +246,11 @@
       if (st.wait || v.run !== run || v.state !== "run") return;       /* pressed something meanwhile */
       var t = v.ticks; take(r);
       if (r.run === run) Object.keys(t).forEach(function (k) { v.ticks[k] = t[k]; });
-      if (v.state === "setup") { st.error = v.error; if (!st.edit) fill(); } else if (v.state === "done" && v.error) st.error = v.error;
+      if (v.state === "setup") { st.error = v.error; if (!st.edit) fill(); }
+      else if (v.state === "done") {        /* it ended by itself: its results, and the changed choices wait behind "Change" */
+        if (v.error) st.error = v.error;
+        if (st.edit) { st.edit = false; st.mine = true; }
+      }
       draw();
     }).catch(function () {});
   }, 3000);
