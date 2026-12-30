@@ -10,6 +10,7 @@ extract.apply_filters, so a stop in between is repaired by the next Apply or Ext
 from __future__ import annotations
 
 import sqlite3
+import uuid
 from pathlib import Path
 
 from app import db, images
@@ -132,7 +133,7 @@ def thumbnail(folder: Path, file: str) -> Path | None:
     out.parent.mkdir(parents=True, exist_ok=True)
     im = images.open_upright(src)  # a rotated still must not show sideways (D27)
     im.thumbnail((THUMB_WIDTH, THUMB_WIDTH * 4))
-    tmp = out.with_name(out.name + ".tmp")
+    tmp = out.with_name(f"{out.name}.{uuid.uuid4().hex}.tmp")          # its own: two open pages can make it at once
     im.convert("RGB").save(tmp, format="JPEG", quality=85)
     tmp.replace(out)
     return out

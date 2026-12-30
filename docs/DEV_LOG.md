@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-30 — Urchins — Optimize after its first real run (D224)
+**Branch:** claude/project-thread-hug7aa
+**Done:** near ties prefer a timed speed, then the larger recording, then fewer wrong; 1080p, which costs video frames, only wins clearly; a damaged 8-bit file is made again by the next Run; the results name a size that failed; first time guesses from the real run.
+**Broke/surprised us:** the first real run picked 360p by a hair, and guessed 1.5 h for 25 min.
+**Next:** a run on the Mac with these changes.
+
 ## 2026-12-30 — Urchins — Counting animals in a clip, without a screen (D223)
 **Branch:** claude/project-thread-hug7aa
 **Done:** `app/count/`: tracker, following animals, scores. Same found and wrong as the benchmark in all six setups checked.

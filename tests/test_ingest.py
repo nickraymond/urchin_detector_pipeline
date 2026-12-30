@@ -3,6 +3,7 @@
 import hashlib
 import shutil
 import subprocess
+from pathlib import Path
 from urllib.parse import urlencode
 
 import pytest
@@ -218,3 +219,23 @@ def test_a_video_that_goes_away_while_the_folder_is_read_is_left_out(tmp_path, m
         return real(p)
     monkeypatch.setattr(ingest, "recording_of", and_remove)
     assert [v.path for v in ingest.scan(tmp_path)] == [here]
+
+
+def test_the_same_thumbnail_made_twice_at_once(tmp_path, monkeypatch):
+    """The import job and an open page shared one temporary name; the second found its picture gone (2026-12-30)."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    from types import SimpleNamespace
+    movie, both = tmp_path / "a.mp4", threading.Barrier(2)
+    movie.write_bytes(b"video")
+    v = ingest.Video(path=movie, size=5, recording="a", chapter=1, duration_s=10.0)
+
+    def ffmpeg(cmd, **_):
+        Path(cmd[-1]).write_bytes(b"picture")
+        both.wait(10)                                   # neither goes on before the other has written too
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(ingest.subprocess, "run", ffmpeg)
+    with ThreadPoolExecutor(2) as pool:
+        got = [f.result() for f in [pool.submit(ingest.thumbnail, v, tmp_path / "thumbs") for _ in range(2)]]
+    assert got[0] == got[1] and got[0].read_bytes() == b"picture"
+    assert sorted(p.suffix for p in (tmp_path / "thumbs").iterdir()) == [".jpg", ".key"]       # nothing left over

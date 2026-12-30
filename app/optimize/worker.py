@@ -10,6 +10,7 @@ from __future__ import annotations
 import importlib
 import json
 import re
+import shutil
 import time
 import traceback
 from pathlib import Path
@@ -40,22 +41,45 @@ def picture(sample: dict) -> np.ndarray:
     return np.asarray(images.open_upright(Path(sample["image"])).convert("RGB"))
 
 
+def settled(folder: Path) -> None:
+    """End a rebuild: the new 8-bit file stays and what was compiled from another one goes, or the old folder comes back."""
+    new, old = folder / "int8", folder / "int8.old"
+    if not old.is_dir():
+        return
+    if convert.int8_path(folder).is_file():
+        was = old / convert.int8_path(folder).name
+        if not was.is_file() or was.read_bytes() != convert.int8_path(folder).read_bytes():
+            shutil.rmtree(folder / "targets", ignore_errors=True)
+        shutil.rmtree(old)
+    else:
+        shutil.rmtree(new, ignore_errors=True)
+        old.rename(new)
+
+
 def built(m: dict, ctl, data_dir: Path) -> str:
-    """The model's 8-bit file: "" when it is there, else why it is not."""
+    """The model's 8-bit file: "" when it is there, else why it is not. One that did not run last time is made again; the
+    old one is kept until the new one is there."""
     if not m["build"]:
         return ""
     job = convert.build_job(m["build"])
     folder = Path(job["folder"])
-    if convert.int8_path(folder).is_file():
+    settled(folder)                                                   # a rebuild cut short by a crash
+    if convert.int8_ready(folder):
         return ""
+    if convert.int8_damaged_path(folder).is_file():
+        (folder / "int8").rename(folder / "int8.old")
     convert.int8_failed_path(folder).unlink(missing_ok=True)          # Run was pressed again: try again
     t = time.perf_counter()
-    trained.prepare(job, folder)
-    state = convert_worker.run_int8(job, folder, ctl)
+    try:
+        trained.prepare(job, folder)
+        state = convert_worker.run_int8(job, folder, ctl)
+        said = runs.read(convert.int8_failed_path(folder), {}) or {}
+    finally:
+        settled(folder)
     if state == "paused":
         raise Paused
     if state == "failed":
-        why = str((runs.read(convert.int8_failed_path(folder), {}) or {}).get("error") or "").strip().splitlines()
+        why = str(said.get("error") or "").strip().splitlines()
         return why[-1][:300] if why else "the 8-bit step failed"
     runs.note_speed(data_dir, "int8_s", time.perf_counter() - t)
     return ""
@@ -112,6 +136,8 @@ def main() -> None:
                     raise
                 except Exception as e:                      # this model's fault is not the others'
                     why = reason(e)
+                    if isinstance(e, predict.Damaged) and m["build"]:
+                        runs.write(convert.int8_damaged_path(Path(m["build"]["folder"])), {"error": why})
                 if why:
                     left_out(m, why)
                     at = start + len(todo)
