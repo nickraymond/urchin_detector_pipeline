@@ -15,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 
 from app import images, project
-from app.web import mobile
+from app.web import animals_pages, mobile
 from app.annotate import (cleanup, crops, dataset, owl_stills, phone, phone_server, review_view, slice_worker, sources, split,
                           spotcheck, usefor)
 from app.cloud import settings as cloud_settings
@@ -704,6 +704,8 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                 # QC PR 321: SAM refuses to start on a still OWL has not boxed (a paused or failed OWL job ahead of it)
                 jc.submit("sam", {**label.job_params(info["folder"], files), "owl_first": True, "sort": True},
                           project=str(info["folder"]))
+                if mode == "all":
+                    in_video.queue(cfg, info)       # D231: the clips of the videos that validate and test
             return RedirectResponse(back, status_code=303)
         return with_project(request, name, work)
 
@@ -750,6 +752,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             return cleanup_page(request, cfg, info, conn, "annotate_cleanup.html", error=error, note=note,
                                 running=running_text(job, 0, 0) if job else "", fix=fix_count(info, conn),
                                 fix_mac=len(spotcheck.to_fix(info["folder"], conn, cleanup_files(info, conn))),
+                                animals=in_video.row(cfg, info, conn),
                                 phone={"problem": problem, "path": f"/m/{tok}"},      # D201: the phone app's own link
                                 next={"title": "Dataset", "href": url(name, "dataset")})
         return with_project(request, name, work)
@@ -823,7 +826,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         return await run_in_threadpool(with_project, request, name, work)
 
     @app.get("/p/{name}/annotate/cleanup/crop/{file}/{mask}.jpg")
-    def annotate_cleanup_crop(request: Request, name: str, file: str, mask: int, c: str = ""):
+    def annotate_cleanup_crop(request: Request, name: str, file: str, mask: int, c: str = "", s: int = 260):
         """A square of the spot check: the mask in its class's color, as the phone review's cards draw it."""
         def work(cfg, info, conn):
             from app.sam import results
@@ -832,7 +835,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             colour = next((classes.colour(x["id"], class_list_of(info)) for x in class_list_of(info)
                            if c in (x["name"], x.get("sam_group"))), "#e0218a")
             try:
-                return Response(phone.closeup(info["folder"], file, mask, colour, 260), media_type="image/jpeg",
+                return Response(phone.closeup(info["folder"], file, mask, colour, min(720, max(96, s))), media_type="image/jpeg",
                                 headers={"Cache-Control": "no-store"})
             except (FileNotFoundError, OSError, ValueError):
                 return PlainTextResponse("Not found.", status_code=404)
@@ -859,6 +862,9 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             phone.new_token(info["folder"])      # UI review PR 324: each clean-up gives a new phone link
             return RedirectResponse(url(name, "cleanup"), status_code=303)
         return with_project(request, name, work)
+
+    in_video = animals_pages.register(app, templates, with_project, jobctl, jobs_of, cleanup_page, cleanup_files, class_list_of,
+                                      every_s, progress_text)
 
     # --- Step 5: Dataset (D189) ---------------------------------------------------------------------------------------
 

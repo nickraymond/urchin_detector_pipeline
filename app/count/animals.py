@@ -115,9 +115,26 @@ def _box(marks: dict[int, list], i: int, at: list[np.ndarray], size: tuple[int, 
 
 def through(animals: dict, motions: list[np.ndarray], size: tuple[int, int]) -> dict[int, dict]:
     """{frame: {name: box}} for every frame an animal is in view."""
-    at, out = places(motions), {}
-    for i in range(len(motions)):
-        out[i] = {n: b for n, a in animals.items() if (b := _box(a["marks"], i, at, size))}
+    out: dict[int, dict] = {i: {} for i in range(len(motions))}
+    if not motions:
+        return out
+    at = np.array(places(motions))
+    back, frame, edge = np.linalg.inv(at), np.arange(len(at)), np.array([*size, *size], float)
+    for n, a in animals.items():                            # _box() for all frames at once: a clip has 1,200 at 60 a second
+        ks = np.array(sorted(a["marks"]))
+        total, weight = np.zeros((len(at), 4)), np.zeros(len(at))
+        for j, k in enumerate(ks):
+            near = (frame >= (ks[j - 1] if j else 0)) & (frame <= (ks[j + 1] if j + 1 < len(ks) else len(at)))
+            near &= (frame == k) | ~np.isin(frame, ks)      # on a mark, that mark alone
+            m, b = at[near] @ back[k], np.array(a["marks"][k], float)
+            c = m[:, :2, :2] @ ((b[:2] + b[2:4]) / 2) + m[:, :2, 2]
+            half = np.outer(np.hypot(m[:, 0, 0], m[:, 1, 0]), (b[2:4] - b[:2]) / 2)
+            w = 1 / (np.abs(frame[near] - k) + .01)
+            total[near] += w[:, None] * np.hstack([c - half, c + half])
+            weight[near] += w
+        b = np.clip(total / weight[:, None], 0, edge)
+        for i in np.flatnonzero((b[:, 2] - b[:, 0] > SMALL) & (b[:, 3] - b[:, 1] > SMALL)):
+            out[int(i)][n] = b[i].tolist()
     return out
 
 

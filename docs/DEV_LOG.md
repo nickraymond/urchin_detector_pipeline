@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-30 — Urchins — Animals in video: the review (D231)
+**Branch:** claude/project-thread-hug7aa
+**Done:** Clean up shows the animals of the Validate and Test videos; each is asked once, on the laptop and the phone, then what was missed.
+**Broke/surprised us:** nothing in the data; working out every animal's place on every frame one by one was too slow, so it is done at once.
+**Next:** only made-up videos were reviewed here; try a real dive. Then found, wrong and twice in Optimize's results.
+
 ## 2026-12-30 — Urchins — No writes to an N6 with other firmware (D230)
 **Branch:** claude/project-thread-hug7aa
 **Done:** the agent asks an N6 what it runs before every write and goes on only for the stock v5.0.1 build; the page says why and Install is off.

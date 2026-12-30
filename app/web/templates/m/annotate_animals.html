@@ -1,0 +1,65 @@
+<!doctype html>
+{# Animals in video on the phone (D231), as the approved pictures 3_animal, 4_same_as_another and 5_any_missed draw it: the
+   phone review's look, one animal at a time. #}
+{% import "_animals.html" as ani %}
+{% set p = "/p/" ~ info.name ~ "/annotate/cleanup" %}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{ info.name }}</title>
+<style>
+[hidden]{display:none!important}
+body{margin:0;font-family:Inter,-apple-system,"SF Pro Text",system-ui,sans-serif;color:#141414;font-variant-numeric:tabular-nums;background:#fff}
+button{font:600 14px Inter,-apple-system,system-ui,sans-serif;border:1px solid #bdbdc3;background:#fff;color:#141414;padding:12px 8px;border-radius:0;cursor:pointer;touch-action:manipulation}
+button:disabled{opacity:.45}
+.pri{background:#c026d3;border-color:#c026d3;color:#fff}
+.mono,.ani-p .t{font-family:"JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace}
+.mut{color:#6b6b70}
+main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;box-sizing:border-box;display:flex;flex-direction:column}
+@media (max-height:500px){main{height:auto;overflow:visible}}
+.top{background:#f3f3f5;border-bottom:1px solid #dcdce1;padding:14px 16px 12px;display:flex;flex-direction:column;gap:8px}
+.top .row{display:flex;justify-content:space-between;align-items:baseline}
+.top .nm{font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px;color:inherit;text-decoration:none}
+.bar{display:block;height:4px;background:#dcdce1}.bar span{display:block;height:4px;background:#c026d3}
+.q{padding:14px 16px 0;display:flex;align-items:center;gap:8px}.q i{width:12px;height:12px}.q b{font-size:22px;font-weight:600}.q .mono{margin-left:auto;font-size:12px}
+.err{color:#b4235a;font-size:14px;padding:6px 16px 0;margin:0}.err:empty{display:none}
+.pic{padding:12px 16px 0;flex:0 1 auto;min-height:0;display:flex;justify-content:center}.pic img{display:block;width:100%;max-height:100%;aspect-ratio:1;object-fit:contain;background:#35514f}
+[data-mode=same] .pic img{width:60%}[data-mode=miss] .pic{display:none}
+.file{padding:6px 16px 0;font-size:12px;color:#6b6b70}
+.vid{padding:12px 16px 0}
+.near{grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:8px 16px 0}.near button{border:0;padding:0}.near img{display:block;width:100%;aspect-ratio:1;object-fit:cover;background:#35514f}
+.act{margin-top:auto;padding:12px 16px 16px;flex:none}
+.four{grid-template-columns:1fr 1fr;gap:8px}.four .big{padding:18px 0;font-size:17px}
+.foot{justify-content:space-between;padding-top:10px;font-size:12px;color:#6b6b70}
+.foot button{border:0;padding:0;font:inherit;color:inherit;text-decoration:underline;text-underline-offset:3px;background:none}
+.end{justify-content:space-between;align-items:center;font-size:15px}.end button{width:50%;padding:18px 0;font-size:17px}
+</style>{{ ani.css() }}
+</head>
+<body>
+<main data-mode="ask">
+<div class="top">
+<div class="row"><a class="nm" href="{{ base }}{{ p }}"><svg width="14" height="14" aria-hidden="true"><rect width="14" height="5" fill="#e0218a"></rect><rect y="5" width="14" height="5" fill="#7c3aed"></rect><rect y="9" width="14" height="5" fill="#0b949e"></rect></svg>{{ info.name }}</a><span class="mono mut" style="font-size: 12px" data-a="pos"></span></div>
+<span class="bar"><span data-a="bar"></span></span>
+</div>
+<div class="q"><i data-a="sq"></i><b data-a="q"></b><span class="mono mut" data-a="sam"></span></div>
+<p class="err" data-a="err"></p>
+<div class="pic"><img data-a="pic" alt="Close-up of the animal"></div>
+<div class="ask mono file"><span data-a="name"></span> · <span data-a="at"></span></div>
+<div class="miss vid">{{ ani.stage() }}</div>
+<div class="same g near" data-a="near"></div>
+<div class="act">
+<div class="ask g four">
+<button type="button" data-what="cant">Can't tell</button><button type="button" data-what="merged">Several merged</button>
+<button type="button" data-what="partial">Partly covered</button><button type="button" data-a="sameas">Same as another</button>
+<button type="button" class="big" data-what="no">✕ No</button><button type="button" class="big pri" data-what="yes">✓ Yes</button>
+</div>
+<div class="ask f foot mono"><span>← swipe no</span><button type="button" data-undo>Undo</button><span>swipe yes →</span></div>
+<div class="same"><button type="button" style="padding: 12px 16px" data-a="back">← Back</button></div>
+<div class="miss f end"><span>Tap any missed</span><button type="button" class="pri" data-a="done">Done</button></div>
+</div>
+</main>
+{{ ani.script(base ~ p ~ "/animals", base ~ p ~ "/crop/", data) }}
+</body>
+</html>

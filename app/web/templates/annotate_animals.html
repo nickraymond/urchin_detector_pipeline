@@ -1,0 +1,31 @@
+{% extends "annotate_base.html" %}
+{# Animals in video (D231), as the approved pictures 3_animal, 4_same_as_another and 5_any_missed draw the laptop. #}
+{% import "_animals.html" as ani %}
+{% block step %}
+{% set p = "/p/" ~ info.name ~ "/annotate/cleanup" %}{{ ani.css() }}
+<div class="ani" data-mode="ask">
+<div class="an-look-h"><a class="button" href="{{ p }}" aria-label="Back to Clean up">‹</a><h2><i data-a="msq" hidden></i><span data-a="title"></span></h2><span class="est pos" data-a="pos"></span></div>
+<p class="err" data-a="err"></p>
+<div class="ani-g">
+<div class="ani-l">
+<div class="est miss ani-tap">Tap any missed</div>
+<div class="ani-n"><span><span data-a="name"></span> · <span data-a="at"></span></span><span class="mut" data-a="len"></span></div>
+{{ ani.stage() }}
+<div class="miss f ani-ft"><span><b data-a="n">0</b> added</span><button type="button" class="primary" data-a="done">Done</button></div>
+</div>
+<div class="ani-r">
+<div class="ani-q"><i data-a="sq"></i><h2 data-a="q"></h2><span class="est" data-a="sam"></span></div>
+<img data-a="pic" class="ani-pic" alt="Close-up of the animal">
+<div class="ask g ani-b">
+<button type="button" data-what="cant">Can't tell</button><button type="button" data-what="merged">Several merged</button>
+<button type="button" data-what="partial">Partly covered</button><button type="button" data-a="sameas">Same as another</button>
+<button type="button" class="big" data-what="no">✕ No <kbd>X</kbd></button><button type="button" class="big primary" data-what="yes">✓ Yes <kbd>Enter</kbd></button>
+</div>
+<div class="ask f ani-u"><button type="button" data-undo>Undo <kbd>Z</kbd></button></div>
+<div class="same g ani-near" data-a="near"></div>
+<div class="same f ani-u"><button type="button" data-a="back">← Back</button></div>
+</div>
+</div>
+</div>
+{{ ani.script(p ~ "/animals", p ~ "/crop/", data) }}
+{% endblock %}
