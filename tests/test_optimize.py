@@ -65,7 +65,7 @@ def _picked(tmp_path, shares, animals, moving=True):
     return r, r["rows"][r["live"][0]]["key"], r["rows"][r["after"][0]]["key"]
 
 
-def test_a_near_tie_goes_to_a_timed_speed_then_the_larger_recording_then_fewer_wrong(tmp_path):
+def test_a_near_tie_goes_to_a_timed_speed_then_the_better_recording_then_fewer_wrong(tmp_path):
     """The first real run (2026-12-30) picked 360p, never timed on the camera, over 720p a hair behind it."""
     near = {"360-640-64-0": (.52, .2), "720-640-64-0": (.515, .2), "720-768-64-0": (.57, .22)}
     r, live, _ = _picked(tmp_path, near, 300)
@@ -73,8 +73,11 @@ def test_a_near_tie_goes_to_a_timed_speed_then_the_larger_recording_then_fewer_w
     assert max(near, key=lambda k: by[k]["rank"][0]) == "360-640-64-0" and not by["720-768-64-0"]["about"]
     assert live == "720-768-64-0"
     assert _picked(tmp_path, near, 300, moving=False)[1].startswith("720-")            # nothing timed: the larger recording
-    after = {"540-960-64-0": (.85, .29), "720-960-64-0": (.845, .29), "720-1152-64-0": (.845, .28)}
+    after = {"540-960-64-0": (.85, .29), "720-960-64-0": (.845, .29), "720-1152-64-0": (.845, .28), "1080-960-64-0": (.845, .28)}
     assert _picked(tmp_path, after, 300)[2] == "720-1152-64-0"
+    after = {"540-960-64-0": (.85, .29), "1080-960-64-0": (.845, .29)}
+    assert _picked(tmp_path, after, 300)[2] == "1080-960-64-0"                         # no 720p near: the larger
+    assert _picked(tmp_path, {"720-960-64-0": (.8, .29), "1080-960-64-0": (.85, .29)}, 300)[2] == "1080-960-64-0"    # clearly better
     # many animals: the same small lead is no longer chance
     assert _picked(tmp_path, {"540-960-64-0": (.85, .29), "720-960-64-0": (.838, .29)}, 300)[2] == "720-960-64-0"
     assert _picked(tmp_path, {"540-960-64-0": (.85, .29), "720-960-64-0": (.838, .29)}, 30000)[2] == "540-960-64-0"

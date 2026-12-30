@@ -346,8 +346,8 @@ def noise(got: list[dict], per: dict, share) -> float:
 
 def best_first(rows: list[dict], order: list[int], k: int) -> list[int]:
     """The order by score, with the pick on top: of the runs within noise of the best score, one whose speed was timed on
-    the camera (live only: afterwards none was), then the larger recording, then the fewest wrong; the better score names
-    what is still a tie. Afterwards a run that takes much longer than the best is no tie."""
+    the camera (live only: afterwards none was), then the better recording (st.liked), then the fewest wrong; the better
+    score names what is still a tie. Afterwards a run that takes much longer than the best is no tie."""
     if not order:
         return order
     top = rows[order[0]]["rank"][k] - rows[order[0]]["noise"][k]
@@ -357,7 +357,7 @@ def best_first(rows: list[dict], order: list[int], k: int) -> list[int]:
         w = [w or 0.0 for f, w in r["per"].values() if f is not None]
         return sum(w) / len(w) if w else 0.0
     pick = max((i for i in order if rows[i]["rank"][k] >= top and rows[i]["wait"] <= most),
-               key=lambda i: (not k and not rows[i]["about"], rows[i]["res"], -round(wrong(rows[i]), 4)))
+               key=lambda i: (not k and not rows[i]["about"], st.liked(rows[i]["res"]), -round(wrong(rows[i]), 4)))
     return [pick] + [i for i in order if i != pick]
 
 

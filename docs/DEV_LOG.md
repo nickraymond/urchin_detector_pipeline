@@ -7,7 +7,7 @@ what broke, what's next.*
 
 ## 2026-12-30 — Urchins — Optimize after its first real run (D224)
 **Branch:** claude/project-thread-hug7aa
-**Done:** near ties prefer a timed speed, then the larger recording, then fewer wrong; a damaged 8-bit file is made again by the next Run; the results name a size that failed; first time guesses from the real run.
+**Done:** near ties prefer a timed speed, then 720p (the largest at 25 frames a second), then fewer wrong; a damaged 8-bit file is made again by the next Run; the results name a size that failed; first time guesses from the real run.
 **Broke/surprised us:** the first real run picked 360p by a hair, and guessed 1.5 h for 25 min.
 **Next:** a run on the Mac with these changes.
 

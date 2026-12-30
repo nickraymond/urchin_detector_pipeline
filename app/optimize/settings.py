@@ -13,6 +13,7 @@ import math
 
 TILE = 256
 WIDE = {1080: 1920, 720: 1280, 540: 960, 360: 640}            # a recording's height -> its width
+RECORDS = {1080: 17.5, 720: 29.3}                             # frames a second of recording alone, where measured
 SHRINK = (1920, 1536, 1280, 1152, 960, 768, 640, 456)
 OVERLAP = (64, 16, 112)                                       # the camera app's own rule first, so it names a tie
 SECOND = (0, 640, 456)
@@ -48,6 +49,11 @@ def windows(width: int, over: int) -> int:
 
 def count(s: dict) -> int:
     return windows(s["shrink"], s["over"]) + (windows(s["second"], 64) if s["second"] else 0)
+
+
+def liked(res: int) -> tuple[bool, int]:
+    """In a near tie: the largest recording kept at 25 frames a second or more, then the larger one."""
+    return res == max(r for r, fps in RECORDS.items() if fps >= 25), res
 
 
 def key(s: dict) -> str:
