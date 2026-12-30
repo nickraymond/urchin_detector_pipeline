@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-30 — Urchins — Optimize counts on the video around the checked stills (D237)
+**Branch:** claude/project-thread-hug7aa
+**Done:** each size's best few settings are counted as the camera would, against the animals of the Validate stills; Found, Wrong and Twice on the results; Test the same way.
+**Broke/surprised us:** following every animal through whole clips asked a person about 2,822 animals; the checked stills already hold the answers.
+**Next:** a run on the real dives on the Mac: how many stills can be used, and how long it takes.
+
 ## 2026-12-30 — Urchins — Camera settings for one model in one mode (D234)
 **Branch:** claude/project-thread-hug7aa
 **Done:** the settings file has the class numbers, the tracker's scores, the mode and the detections a second; one file for one camera can be made from any run.

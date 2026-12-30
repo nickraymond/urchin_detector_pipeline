@@ -22,6 +22,7 @@ from app.datasets import loaders, versions
 from app.fit import convert, trained
 from app.jobctl import JobError, Kind
 from app.modeldefs import ModelDefError
+from app.optimize import around
 from app.optimize import settings as st
 from app.studio import deploy
 from app.train import models
@@ -34,7 +35,8 @@ PREDICTOR_HOOK: str | None = None      # tests and the review copy: "module:Clas
 # Until this laptop has run each once: seconds a window as Nick's laptop took on 2026-12-30 (D224), and for the segmenter's
 # Nano and Tiny, not run yet, the detector's times its Small over the detector's Small
 GUESS = {"int8_s": 369.0, "detector/Nano": .0017, "detector/Tiny": .0034, "detector/Small": .0049,
-         "instance/Nano": .0025, "instance/Tiny": .005, "instance/Small": .0072}
+         "instance/Nano": .0025, "instance/Tiny": .005, "instance/Small": .0072,
+         "film_s": 6.0}                # reading the seconds of video around a still, not timed yet
 LONGER = 1.5                           # after recording: a near tie may take this many times the best run's wait
 
 
@@ -112,10 +114,18 @@ def mask(factors) -> int:
     return sum(1 << i for i, f in enumerate(st.FACTORS) if f in factors)
 
 
+def filmed(folder: Path, number: int, ids, split: str) -> list[dict]:
+    """Of those stills the ones to count around (around.py); none when too few come from a video that can be read: then
+    the stills alone decide."""
+    got = around.filmed(folder, number, stills(folder, number, ids, split)["samples"])
+    return got if len(got) >= FEWEST_STILLS or split == "test" else []
+
+
 @functools.lru_cache(maxsize=64)
-def _works(side: int) -> tuple[int, ...]:
-    """Windows the laptop runs per still, for every choice of factors (bit i = FACTORS[i])."""
-    return tuple(st.work(st.grid(side, [f for i, f in enumerate(st.FACTORS) if m >> i & 1])) for m in range(16))
+def _works(side: int) -> tuple[tuple[int, int], ...]:
+    """Windows the laptop runs per still, and per look around it, for every choice of factors (bit i = FACTORS[i])."""
+    grids = [st.grid(side, [f for i, f in enumerate(st.FACTORS) if m >> i & 1]) for m in range(16)]
+    return tuple((st.work(g), st.few_work(g)) for g in grids)
 
 
 def choices(folder: Path, rows: list[dict], data_dir: Path) -> list[dict]:
@@ -146,6 +156,7 @@ def choices(folder: Path, rows: list[dict], data_dir: Path) -> list[dict]:
             try:
                 v = stills(folder, number, ids, "valid")
                 tested = stills(folder, number, ids, "test")
+                films = len(filmed(folder, number, ids, "valid"))
             except (loaders.DatasetError, OSError):
                 continue
             most = max(v["animals"].items(), key=lambda kv: kv[1], default=(ids[0] if ids else 0, 0))
@@ -159,8 +170,8 @@ def choices(folder: Path, rows: list[dict], data_dir: Path) -> list[dict]:
             got.append({"number": number, "name": m.get("dataset_id") or f"Dataset {number:03d}", "day": _day(m.get("created", "")),
                         "sizes": by[number], "stills": len(v["samples"]), "videos": v["videos"],
                         "test_videos": tested["videos"], "short": short, "side": v["side"],
-                        "work": list(_works(v["side"])) if v["side"] else []})
-        out.append({"type": kind, "title": title, "versions": got, "int8": speed["int8_s"],
+                        "films": films, "work": list(_works(v["side"])) if v["side"] else []})
+        out.append({"type": kind, "title": title, "versions": got, "int8": speed["int8_s"], "film": speed["film_s"], "looks": around.LOOKS,
                     "second": {s: speed[f"{kind}/{s}"] for s in st.SIZES}})
     return out
 
@@ -219,7 +230,7 @@ def start(cfg, jc, folder: Path, groups: list[dict], asked: dict) -> int:
         ids = sorted({c for s in sizes for c in v["sizes"][s]["classes"]})
         parts.append({"type": g["type"], "version": v["number"], "name": v["name"], "factors": factors, "side": v["side"],
                       "settings": settings, "classes": ids, "stills": v["stills"], "videos": v["videos"],
-                      "test_videos": v["test_videos"], "work": st.work(settings),
+                      "test_videos": v["test_videos"], "films": v["films"], "work": st.work(settings), "few_work": st.few_work(settings),
                       "models": [{"size": s, "id": v["sizes"][s]["id"], "code": v["sizes"][s]["code"],
                                   "classes": v["sizes"][s]["classes"],
                                   "build": None if PREDICTOR_HOOK else trained.params(
@@ -236,7 +247,7 @@ def start(cfg, jc, folder: Path, groups: list[dict], asked: dict) -> int:
                                        for g in groups for v in g["versions"][:1]}}
     for t in parts:
         for m in t["models"]:
-            _carry(folder, d, t, m)
+            _carry(folder, d, t, m, moving)
     write(d / "run.json", run)
     try:
         run["job"] = int(jc.submit(KIND, {"folder": str(folder), "data_dir": str(cfg.data_dir), "run": number,
@@ -248,7 +259,7 @@ def start(cfg, jc, folder: Path, groups: list[dict], asked: dict) -> int:
     return number
 
 
-def _carry(folder: Path, d: Path, t: dict, m: dict) -> None:
+def _carry(folder: Path, d: Path, t: dict, m: dict, now_moving: bool) -> None:
     """What an earlier run already scored for this model with these settings is not run again (a stopped run, or one with
     the camera changed from Moving to Fixed)."""
     if m["build"] and convert.int8_damaged_path(m["build"]["folder"]).is_file():      # scored again with its new file
@@ -267,6 +278,9 @@ def _carry(folder: Path, d: Path, t: dict, m: dict) -> None:
                 if have:
                     d.mkdir(parents=True, exist_ok=True)
                     (d / f'{m["id"]}.jsonl').write_text("".join(json.dumps(x) + "\n" for x in have))
+                    if t.get("films") == o.get("films") and (old["moving"], want) == (now_moving, {s["key"] for s in o["settings"]}):
+                        for x in lines(rdir(folder, number), f'{m["id"]}_film'):
+                            add(d, f'{m["id"]}_film', x)
                     if with_:
                         note_int8(d, m["id"], with_)
                     return
@@ -298,6 +312,11 @@ def lines(d: Path, model_id: str) -> list[dict]:
     return list(out.values())
 
 
+def add(d: Path, name: str, line: dict) -> None:
+    with open(d / f"{name}.jsonl", "a") as f:
+        f.write(json.dumps(line) + "\n")
+
+
 def _scored(d: Path, model_id: str) -> int:
     try:
         with open(d / f"{model_id}.jsonl", "rb") as f:
@@ -312,12 +331,14 @@ def progress(d: Path, run: dict, speed: dict) -> tuple[list[dict], float]:
     for t in run["types"]:
         for m in t["models"]:
             n, bad = min(_scored(d, m["id"]), t["stills"]), m["id"] in failed
-            each = t["work"] * speed[f'{t["type"]}/{m["size"]}']
+            films = t.get("films", 0)
+            seen, window = min(_scored(d, f'{m["id"]}_film'), films) if films else 0, speed[f'{t["type"]}/{m["size"]}']
+            each, film = t["work"] * window, speed["film_s"] + around.LOOKS * t.get("few_work", 0) * window
             first = speed["int8_s"] if m["build"] and not n and not convert.int8_ready(m["build"]["folder"]) else 0
-            whole = (speed["int8_s"] if m["build"] else 0) + each * t["stills"]
-            rest = 0 if bad else first + each * (t["stills"] - n)
+            whole = (speed["int8_s"] if m["build"] else 0) + each * t["stills"] + film * films
+            rest = 0 if bad else first + each * (t["stills"] - n) + film * (films - seen)
             left += rest
-            pct = 100 if n >= t["stills"] else min(99, int(100 * (1 - rest / whole))) if whole else 0
+            pct = 100 if n >= t["stills"] and seen >= films else min(99, int(100 * (1 - rest / whole))) if whole else 0
             bars.append({"type": t["type"], "size": m["size"], "pct": 0 if bad else pct, "failed": bad})
     return bars, left
 
@@ -325,8 +346,9 @@ def progress(d: Path, run: dict, speed: dict) -> tuple[list[dict], float]:
 def progress_items(params: dict) -> tuple[int, int]:
     d = rdir(Path(params["folder"]), params["run"])
     run = read(d / "run.json") or {"types": []}
-    return (sum(min(t["stills"], _scored(d, m["id"])) for t in run["types"] for m in t["models"]),
-            sum(t["stills"] for t in run["types"] for _ in t["models"]))
+    parts = [(_scored(d, name), n) for t in run["types"] for m in t["models"]
+             for name, n in ((m["id"], t["stills"]), (f'{m["id"]}_film', t.get("films", 0)))]
+    return sum(min(n, of) for n, of in parts), sum(of for _, of in parts)
 
 
 # ---- results
@@ -361,17 +383,29 @@ def _mean(per: dict, share) -> float:
     return sum(vals) / len(vals) if vals else 0.0
 
 
-def _finds(r: dict) -> bool:
-    return any(f for f, _ in r["per"].values())
+def counted_shares(v: list[int]) -> tuple[float | None, float | None]:
+    """[animals, found, wrong, twice] as shares() gives the stills': found of the animals, wrong of the IDs."""
+    n, found, wrong, _twice = v
+    return (found / n if n else None), (wrong / (found + wrong) if found + wrong else None)
 
 
-def noise(got: list[dict], per: dict, share) -> float:
+def of_use(r: dict, k: int) -> dict:
+    """A run's {class: (found, wrong)} live (0) or after a recording (1): as counted on video when it was."""
+    c = (r.get("count") or {}).get(("live", "after")[k])
+    return {i: counted_shares(v) for i, v in c.items()} if c else r["per"]
+
+
+def _finds(r: dict, k: int) -> bool:
+    return any(f for f, _ in of_use(r, k).values())
+
+
+def noise(animals: dict, per: dict, share) -> float:
     """How far a run's score can be off by chance: its fall when every class's found share is one standard error lower,
-    by the number of animals on the Validate stills. (n + 2) and (+ 1): all or none found is not certainty either."""
+    by the number of animals there ({class: n}). (n + 2) and (+ 1): all or none found is not certainty either."""
     falls = []
     for c, (found, wrong) in per.items():
         if found is not None:
-            n = sum(x["n"].get(str(c), 0) for x in got)
+            n = animals[c]
             p = (found * n + 1) / (n + 2)
             low = max(0.0, found - math.sqrt(p * (1 - p) / n))
             falls.append(share(found, wrong or 0.0) - share(low, wrong or 0.0))
@@ -385,17 +419,17 @@ def best_first(rows: list[dict], order: list[int], k: int) -> list[int]:
     tie. Afterwards a run that takes much longer than the best is no tie."""
     def close(of: list[int]) -> list[int]:
         best = rows[of[0]]
-        return [i for i in of if _finds(rows[i]) == _finds(best) and rows[i]["rank"][k] >= best["rank"][k] - best["noise"][k]
+        return [i for i in of if _finds(rows[i], k) == _finds(best, k) and rows[i]["rank"][k] >= best["rank"][k] - best["noise"][k]
                 and (not k or rows[i]["wait"] <= best["wait"] * LONGER)]
 
     def wrong(r: dict) -> float:
-        w = [w or 0.0 for f, w in r["per"].values() if f is not None]
+        w = [w or 0.0 for f, w in of_use(r, k).values() if f is not None]
         return sum(w) / len(w) if w else 0.0
     if not order:
         return order
     quick = [i for i in order if not st.slow(rows[i]["res"])]
     top = rows[order[0]]
-    near = close(quick if quick and _finds(rows[quick[0]]) == _finds(top)
+    near = close(quick if quick and _finds(rows[quick[0]], k) == _finds(top, k)
                  and rows[quick[0]]["rank"][k] >= top["rank"][k] - top["noise"][k] else order)
     pick = max(near, key=lambda i: (not k and not rows[i]["about"], rows[i]["res"], -round(wrong(rows[i]), 4)))
     return [pick] + [i for i in order if i != pick]
@@ -421,7 +455,7 @@ def matter(rows: list[dict], settings: dict, factors: list[str], score: int) -> 
             by: dict = {}
             for r in rows:
                 if r["size"] == size:
-                    by.setdefault(settings[r["key"]][field[f]], []).append(r["rank"][score])
+                    by.setdefault(settings[r["key"]][field[f]], []).append(r["stills"][score])
             means = [sum(v) / len(v) for v in by.values()]
             if len(means) > 1:
                 spans.append(max(means) - min(means))
@@ -431,31 +465,81 @@ def matter(rows: list[dict], settings: dict, factors: list[str], score: int) -> 
     return [[f, 1 if top < .01 or m < top / 2 else 3 if m == top else 2] for m, f in sorted(moved, key=lambda x: -x[0])]
 
 
+def scored(d: Path, run: dict, t: dict, m: dict) -> tuple[list[dict], float]:
+    """(a model's runs by its stills, its score limit); no runs without stills."""
+    got, rows = lines(d, m["id"]), []
+    if not got:
+        return [], 0.0
+    limit = limit_of(got, st.base(t["settings"])["key"], m["classes"])
+    animals = {c: sum(x["n"].get(str(c), 0) for x in got) for c in m["classes"]}
+    for s in t["settings"]:
+        per = {c: shares(got, s["key"], str(c), limit) for c in m["classes"]}
+        a_second, about = st.pace(t["type"], m["size"], s, run["moving"])
+        each = {c: an_animal(got, s["key"], str(c), limit) for c in m["classes"]}
+        live = lambda f, w, a=a_second: st.f1(st.counted(f, a), w)                          # noqa: E731
+        rank = [round(v, 4) for v in (_mean(per, live), _mean(each, st.net))]
+        rows.append({"size": m["size"], "model": m["id"], "key": s["key"], "res": s["res"], "shrink": s["shrink"],
+                     "windows": s["windows"], "second": s["second"],
+                     "per": {str(c): [None if v is None else round(v, 4) for v in p] for c, p in per.items()},
+                     "pace": round(a_second, 2), "about": about,
+                     "wait": round(st.wait(t["type"], m["size"], s, run["moving"]), 1), "rank": rank, "stills": rank,
+                     "noise": [round(noise(animals, per, u), 4) for u in (live, st.net_of_share)]})
+    return rows, limit
+
+
+def in_order(rows: list[dict], k: int, of: list[int] | None = None) -> list[int]:
+    """The runs (all, or those in `of`) best first, live (0) or after a recording (1)."""
+    of = range(len(rows)) if of is None else of
+    if k:
+        order = sorted(of, key=lambda i: (not _finds(rows[i], 1), -rows[i]["rank"][1], rows[i]["wait"]))
+    else:
+        order = sorted(of, key=lambda i: (-rows[i]["rank"][0], rows[i]["windows"]))
+    return best_first(rows, order, k)
+
+
+def few(rows: list[dict]) -> dict[str, list[str]]:
+    """{"live" / "after": the keys of a model's best few settings by its stills}: the ones counted on video."""
+    return {use: [rows[i]["key"] for i in in_order(rows, k)[:st.FEW]] for k, use in enumerate(("live", "after"))}
+
+
+def count(rows: list[dict], films: list[dict]) -> None:
+    """Give the runs of one model that were counted on video their counts, {"live" / "after": {class: [animals, found, wrong,
+    twice]}}, and the rank and noise these say. Counted at the camera's own pace, so live nothing is left to work out."""
+    used = [x for x in films if x.get("count")]
+    for r in rows:
+        r["count"] = {}
+        for k, use in enumerate(("live", "after")):
+            if not used or not all(r["key"] in x["count"][use] for x in used):
+                continue
+            r["count"][use] = c = around.together(used, use, r["key"])
+            per, each = of_use(r, k), {i: (v[1] / v[0], v[2] / v[0]) if v[0] else (None, None) for i, v in c.items()}
+            r["rank"], r["noise"] = [*r["rank"]], [*r["noise"]]
+            r["rank"][k] = round(_mean(each, st.net) if k else _mean(per, st.f1), 4)
+            r["noise"][k] = round(noise({i: v[0] for i, v in c.items()}, per, st.net_of_share if k else st.f1), 4)
+
+
 def results(d: Path, run: dict, t: dict, failed: dict) -> dict:
-    """Every run of one type with its scores and speeds, best first per use; the Test scores are added by the worker."""
-    settings, rows, limits = {s["key"]: s for s in t["settings"]}, [], {}
+    """Every run of one type with its scores and speeds, best first per use; the Test scores are added by the worker. The
+    runs counted on video come first, unless too few stills could be counted around."""
+    settings, rows, limits, seen = {s["key"]: s for s in t["settings"]}, [], {}, []
     for m in t["models"]:
-        got = lines(d, m["id"])
-        if m["id"] in failed or not got:
-            continue
-        limits[m["size"]] = limit = limit_of(got, st.base(t["settings"])["key"], m["classes"])
-        for s in t["settings"]:
-            per = {c: shares(got, s["key"], str(c), limit) for c in m["classes"]}
-            a_second, about = st.pace(t["type"], m["size"], s, run["moving"])
-            each = {c: an_animal(got, s["key"], str(c), limit) for c in m["classes"]}
-            live = lambda f, w, a=a_second: st.f1(st.counted(f, a), w)                      # noqa: E731
-            rank, off = (_mean(per, live), _mean(each, st.net)), (noise(got, per, live), noise(got, per, st.net_of_share))
-            rows.append({"size": m["size"], "model": m["id"], "key": s["key"], "res": s["res"], "shrink": s["shrink"],
-                         "windows": s["windows"], "second": s["second"],
-                         "per": {str(c): [None if v is None else round(v, 4) for v in p] for c, p in per.items()},
-                         "pace": round(a_second, 2), "about": about,
-                         "wait": round(st.wait(t["type"], m["size"], s, run["moving"]), 1),
-                         "rank": [round(v, 4) for v in rank], "noise": [round(v, 4) for v in off]})
-    live = sorted(range(len(rows)), key=lambda i: (-rows[i]["rank"][0], rows[i]["windows"]))
-    after = sorted(range(len(rows)), key=lambda i: (not _finds(rows[i]), -rows[i]["rank"][1], rows[i]["wait"]))
-    live, after = best_first(rows, live, 0), best_first(rows, after, 1)
-    return {"type": t["type"], "rows": rows, "live": live, "after": after, "limits": limits, "classes": t["classes"],
-            "videos": t["videos"], "test_videos": 0, "test": None,
+        mine, limit = scored(d, run, t, m) if m["id"] not in failed else ([], 0.0)
+        if mine:
+            limits[m["size"]] = limit
+            seen.append((mine, lines(d, f'{m["id"]}_film') if t.get("films") else []))
+            rows += mine
+    used = [sum(1 for x in films if x.get("count")) for _, films in seen]
+    counted = bool(used) and min(used) >= FEWEST_STILLS
+    if counted:
+        for mine, films in seen:
+            count(mine, films)
+    order = []
+    for k, use in enumerate(("live", "after")):
+        first = [i for i, r in enumerate(rows) if counted and use in r["count"]]
+        rest = [i for i in range(len(rows)) if i not in set(first)]
+        order.append(in_order(rows, k, first) + (sorted(rest, key=lambda i, k=k: -rows[i]["rank"][k]) if counted else in_order(rows, k, rest)))
+    return {"type": t["type"], "rows": rows, "live": order[0], "after": order[1], "limits": limits, "classes": t["classes"],
+            "videos": t["videos"], "test_videos": 0, "test": None, "counted": counted, "used": min(used) if counted else 0,
             "matter": [matter(rows, settings, t["factors"], k) for k in (0, 1)]}
 
 
@@ -488,7 +572,7 @@ def ticks(folder: Path, d: Path, done: dict[str, dict]) -> dict[str, bool]:
             if not g[use]:
                 continue
             r = g["rows"][g[use][0]]
-            if not any(p[0] for p in r["per"].values()):     # it finds nothing: not offered to the board by itself
+            if not _finds(r, ("live", "after").index(use)):     # it finds nothing: not offered to the board by itself
                 continue
             if r["model"] not in held:
                 need = (size.get(r["model"]) or {}).get("bytes")
