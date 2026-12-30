@@ -1,5 +1,8 @@
 """Dataset (Annotate step 5, D189): the checked stills become one frozen dataset with its own ID, the input of Train.
 
+The page (D216, app/annotate/split.py) hands the job the approved masks and each still's part; nothing is accepted then.
+A call without a split (the flywheel) works as D189 did:
+
 Which stills: every kept still with SAM results and nothing left to check (Clean up's own count, spotcheck.masks).
 A still with a mask still to check is left out until it is checked. Create dataset is one job (`dataset`):
 
