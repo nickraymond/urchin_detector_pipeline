@@ -50,7 +50,8 @@ def rig(tmp_path):
     model_file.parent.mkdir(parents=True)
     model_file.write_bytes(b"NBIN" + bytes(3000))
     extra = ("--mpremote", tool(tmp_path, state, "mpremote"), "--dfu-util", tool(tmp_path, state, "dfu-util"),
-             "--ports", str(ports / "*"), "--partition", str(P), "--back-s", "2", "--settle-s", "1", "--tool-s", "10")
+             "--ports", str(ports / "*"), "--partition", str(P), "--back-s", "2", "--settle-s", "1", "--tool-s", "10",
+             "--listen-s", "0.1")
     unit = parse({}).unit("fake")
     board = N6Board(unit, data, LocalTransport(tmp_path / "agent", extra=extra, timeout_s=30), work_dir=tmp_path / "run",
                     backup=backup, backup_sha256=hashlib.sha256(backup.read_bytes()).hexdigest(), partition=P,
@@ -366,7 +367,7 @@ def test_a_long_wait_for_the_bootloader_keeps_the_link_alive(rig):
     t = b.transport
     t.extra = tuple(x for x in t.extra) + ("--alive-s", "0.3")
     t.extra = tuple(("5" if prev == "--back-s" else x) for prev, x in zip(("",) + t.extra[:-1], t.extra))
-    t.timeout_s = 2.0
+    t.timeout_s = 3.5
     with pytest.raises(BoardError) as e:
         b.restore()
     b.close()

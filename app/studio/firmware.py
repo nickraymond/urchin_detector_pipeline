@@ -1,5 +1,6 @@
 """The firmware label (Nick, 2026-12-07): is a board's firmware marked as working with a model type? It never blocks
-an install: the station pages show "Loading onto untested firmware" instead.
+an install: the station pages show "Loading onto untested firmware" instead. (D230 does block: an N6 that is not the stock
+v5.0.1 build gets nothing written, app/bench/agent/bench_agent.py `only_stock`.)
 
 Two files, read together:
     app/bench/firmware_compat.toml          in git: the measured entries, each with its evidence (docs/BOARD_FIRMWARE.md)

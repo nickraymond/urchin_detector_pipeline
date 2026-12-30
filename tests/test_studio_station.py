@@ -240,3 +240,27 @@ def test_one_type_shown_keeps_the_other_types_models_on_the_board(site, monkeypa
     html = client.get("/p/p/studio/deploy?device=n6&types=instance&step=3").text
     assert 'id="also-kept"' in html and "d-001" in html and "s-001" in html
     assert f'id="pick-field" value="{mdir.name}"' in html and f'data-hidden-ids="{mdir.name}"' in html
+
+
+def test_a_board_with_other_firmware_blocks_install_with_one_sentence(site, monkeypatch):
+    """D230: the pre-check says it and Install is off. The run itself refuses in the agent (tests/test_n6_guard.py)."""
+    from app.bench import board as bb
+    client, folder, cfg, mdir = site
+    built(folder, mdir)
+    why = "This OpenMV N6 runs the BM camera firmware, so nothing was written to it."
+    walk = f"/p/p/studio/deploy?device=n6&types=detector&step=4&pick={mdir.name}"
+    assert 'id="install-go"' in client.get(walk).text
+
+    class Theirs:
+        def info(self):
+            raise bb.BoardError(bb.NOT_STOCK, why)
+
+    class Older:
+        def info(self):
+            return {"openmv": "5.0.0", "write_refused": why}
+    for kind in (Theirs, Older):
+        monkeypatch.setattr(bb, "open_board", lambda *a, _k=kind, **k: _k())
+        html = client.get(walk).text
+        assert html.count(why) == 1 and "Install anyway" not in html
+        button = html[html.rindex("<button", 0, html.index('id="install-go"')):]
+        assert "disabled" in button[:button.index(">")]
