@@ -49,6 +49,7 @@ from app.fit import convert as fit_convert
 from app.fit import pages as fit_pages
 from app.bench import pages as bench_pages
 from app.bench import run as bench_run
+from app.evaluate import golden
 from app.evaluate import run as evaluate_run
 from app.fit import setup as fit_setup
 from app.sam import add, class_sets, classes
@@ -117,7 +118,8 @@ JOB_NAMES = {"sam": "SAM labeling", "extract": "Extraction", "playback": "Playba
              "export": "Create dataset", "sam_add": "Add a missed object",
              "freeze": "Freeze a dataset version", "train": "Training",
              "screen": "OWL screen", "rescreen": "Re-screen (Suggest clips)", "nereus_import": "Import from Nereus",
-             "nereus_convert": "Convert an uploaded video", "nereus_publish": "Publish to Nereus", "slice": "Slicing", "owl_stills": "OWL on stills", "cleanup": "Clean up", "dataset": "Create dataset"}
+             "nereus_convert": "Convert an uploaded video", "nereus_publish": "Publish to Nereus", "slice": "Slicing", "owl_stills": "OWL on stills", "cleanup": "Clean up", "dataset": "Create dataset",
+             "golden": "Golden score"}
 AWAKE_CMD: list[str] | None = None   # tests: a fake keep-awake command (D38); None = the real one
 # A duration as the pages show it: "7 min", or "2.5 h" from 90 min on.
 templates.env.globals["cos"] = lambda deg: round(math.cos(math.radians(deg)), 4)   # Train new's picture tiles
@@ -215,6 +217,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             jc.register(bench_run.bench_kind())       # Build 2 (S7): one test card on one board
             jc.register(bench_run.score_kind())       # D116 part 2: the laptop scores an images run
             jc.register(evaluate_run.evaluate_kind())  # Build 2 (S9): one model x one test set
+            jc.register(golden.golden_kind())         # D218: one model on the golden set, when its evaluation could not
             jc.register(fit_setup.setup_kind())       # Build 2 (S6): the tool environments
             # QE on PR 290: a finished training run is scored at once, so it counts as a start right away
             jc.runner.on_done.append(lambda job, cfg=cfg, jc=jc: studio_score.after_train(cfg, jc, job))

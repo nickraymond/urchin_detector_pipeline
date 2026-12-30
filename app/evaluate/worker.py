@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from app.datasets import versions
-from app.evaluate import metrics
+from app.evaluate import golden, metrics
 from app.evaluate import run as runs
 from app.jobctl import worker as jw
 from app.train import models, samples, tiles
@@ -169,6 +169,11 @@ def main() -> None:
     tmp = out / ".eval.json.tmp"
     tmp.write_text(json.dumps(body, indent=1, sort_keys=True))
     os.replace(tmp, out / "eval.json")
+    if not outside and not width and not instance:    # D218: a report for Compare; it never fails the evaluation
+        try:
+            golden.score_model(folder.parent.parent, folder, mid, predictor)     # <data folder>/projects/<name>
+        except Exception as e:
+            jw.emit("warning", message=f"The golden set was not scored: {type(e).__name__}: {e}")
     on = outside["label"] if outside else f"version {version}"
     jw.emit("done", message=f"evaluated {n} test frames ({on}); results in {out}")
 

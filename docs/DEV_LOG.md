@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-29 — Urchins — Compare: accuracy, N6 speed and versions per size (D218)
+**Branch:** claude/project-thread-u2pd3l
+**Done:** the page Nick approved, laptop and phone, and the golden score at the end of each evaluation. On eight real models it gives the numbers of the benchmark's own scorer (December 11: Nano 0.8763, Tiny 0.9183, Small 0.9275; the new Nano 0.8639).
+**Broke/surprised us:** the way a still is shrunk moves the score by 0.004, so the scorer uses OpenCV's INTER_AREA like the benchmark. The phone serves only listed pages: a new page needs a line in `mobile.ALLOWED`.
+**Next:** segmenters on the page once there is a golden score for masks.
+
 ## 2026-12-29 — Urchins — The N6 accuracy option in every N6 compile (D217)
 **Branch:** claude/project-thread-u2pd3l
 **Done:** `--backward-range-estimation` in both N6 compilers. The December 11 Nano compiled by the app is byte-identical to the file the N6 project made and tested on the board; same size and same steps on the NPU as without the option.

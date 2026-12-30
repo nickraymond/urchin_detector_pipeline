@@ -15,6 +15,7 @@ from app.datasets import versions as ds_versions
 from app.evaluate import listing as studio_listing
 from app.fit import table as fit_table
 from app.jobctl import JobError
+from app.studio import compare as studio_compare
 from app.studio import deploy as studio_deploy
 from app.studio import example as studio_example
 from app.studio import ids as studio_ids
@@ -71,6 +72,33 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                 "back": f"/p/{name}/studio/models" + (f"?{urlencode(q)}" if (q := {k: v for k, v in
                         {"sort": sort if sort != "date" else "", "stopped": "1" if stopped else ""}.items() if v}) else "")},
                 headers={"Cache-Control": "no-store"})
+        return with_project(request, name, work)
+
+    @app.get("/p/{name}/studio/compare", response_class=HTMLResponse)
+    def studio_compare_page(request: Request, name: str, kind: str = "", score: str = "map50"):
+        """Accuracy, N6 speed and versions per model size (D218), with the trained models that have no
+        golden score yet; reads only."""
+        def work(cfg, info, conn):
+            if kind == "segmentation":
+                page = {"any": False}
+            else:
+                page = {**studio_compare.page(info["folder"], score), **studio_score.unscored(
+                    cfg, jobctl(cfg), info["folder"], model_rows(cfg, info["folder"]))}
+            if page["any"]:
+                small = mobile.is_mobile(request)
+                page["speed"] = studio_compare.speed_chart(page["cards"], *((358, 330) if small else (1004, 380)))
+                page["history"] = studio_compare.version_chart(page["versions"], page["score"],
+                                                               *((358, 220) if small else (1004, 270)))
+            return templates.TemplateResponse(request, "studio_compare.html", {
+                "cfg": cfg, "info": info, "kind": kind, "score_names": studio_compare.SCORES, **page})
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/studio/compare/score")
+    def studio_compare_score(request: Request, name: str, model: str = Form("")):
+        """Score one trained model on the golden set."""
+        def work(cfg, info, conn):
+            studio_score.score_golden(cfg, jobctl(cfg), info["folder"], model_rows(cfg, info["folder"]), model)
+            return RedirectResponse(f"/p/{name}/studio/compare", status_code=303)
         return with_project(request, name, work)
 
     def back_to(name: str, back: str) -> str:

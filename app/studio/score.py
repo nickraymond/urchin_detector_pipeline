@@ -5,13 +5,21 @@ evaluation did not fail. `scoring` says which models have one waiting or running
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
+from app.evaluate import golden
 from app.evaluate import run as eval_runs
 from app.jobctl import JobError
+from app.train import models
 
 BUSY = ("scheduled", "queued", "running", "pausing", "paused", "interrupted")
 GAVE_UP = ("failed", "error", "cancelled")
+
+
+def why(job: dict) -> str:
+    """Why a job ended without a result, as its record says it."""
+    return job.get("message") or job.get("stop_reason") or job["state"]
 
 
 def _evals(jc, folder: Path) -> list[dict]:
@@ -61,7 +69,7 @@ def notes(jc, folder: Path, rows: list[dict]) -> dict[str, str]:
         elif not r.get("deployable"):
             out[r["id"]] = "Not scored here: score it on Advanced › Models."
         elif j and j["state"] in GAVE_UP:
-            out[r["id"]] = (f"Scoring {j['state']}" + (f": {j.get('error')}" if j.get("error") else "") +
+            out[r["id"]] = (f"Scoring {j['state']}" + (f": {why(j)}" if why(j) != j["state"] else "") +
                             ". It is not tried again by itself: run Evaluate on Advanced › Models.")
         elif j and j["state"] == "done":
             out[r["id"]] = "Its last score was of older weights or another test set: run Evaluate on Advanced › Models."
@@ -79,3 +87,42 @@ def after_train(cfg, jc, job: dict | None) -> str:
     from app.studio import models as studio_models
     folder = Path(job["project"])
     return queue(cfg, jc, folder, studio_models.rows(folder, cfg.data_dir))
+
+
+def unscored(cfg, jc, folder: Path, rows: list[dict]) -> dict:
+    """D218, for Compare: {"note": why the golden set cannot be used, or "", "unscored": [{"id", "name", "scoring",
+    "why"}]}, the trained models with no golden score (the set's disk was away when they were evaluated). Reads only:
+    opening the page never starts a job. Only a queued or running job counts as scoring."""
+    try:
+        gold = golden.settings(cfg.data_dir)
+    except golden.GoldenError as e:
+        return {"note": str(e), "unscored": []}
+    if gold is None:
+        return {"note": "", "unscored": []}
+    last: dict = {}
+    for j in jc.list():                            # newest first: the newest job per model wins
+        if j["kind"] in ("golden", "evaluate") and j.get("project") == str(folder):
+            last.setdefault(j["params"].get("model_id"), j)
+    out = []
+    for r in rows:
+        try:
+            if r["status"] != "Trained" or not golden.due(models.root(folder) / r["id"], gold):
+                continue
+        except (models.ModelError, KeyError):
+            continue                               # a model that cannot be read says so on Models
+        j = last.get(r["id"]) or {}
+        out.append({"id": r["id"], "name": r["name"], "scoring": j.get("state") in ("queued", "running"),
+                    "why": why(j) if j.get("kind") == "golden" and j["state"] in GAVE_UP else ""})
+    return {"note": "", "unscored": out}
+
+
+_one_at_a_time = threading.Lock()
+
+
+def score_golden(cfg, jc, folder: Path, rows: list[dict], model_id: str) -> bool:
+    """Compare's Score button: queue one `golden` job; a second press while it waits or runs queues nothing."""
+    with _one_at_a_time:
+        if not any(u["id"] == model_id and not u["scoring"] for u in unscored(cfg, jc, folder, rows)["unscored"]):
+            return False
+        jc.submit("golden", {"data_dir": str(cfg.data_dir), "folder": str(folder), "model_id": model_id}, project=str(folder))
+        return True

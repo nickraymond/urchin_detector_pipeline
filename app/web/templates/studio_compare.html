@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{# Compare (D218), as Nick's approved picture of 2026-12-29: no tables, no bars, no hint lines. #}
+{% block title %}Compare · {{ info.name }}{% endblock %}
+{% block crumb %}<span class="crumb">{{ info.name }} / Compare</span>{% endblock %}
+{% block content %}
+<style>
+.cm-h{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.cm-h h1,.cm-h h2{margin:0}.cm-h h2{font:600 16px Inter,system-ui,sans-serif;letter-spacing:0;text-transform:none;color:#141414;border:0;padding:0}
+.cm-seg{display:inline-flex;border:1px solid #bdbdc3}.cm-seg a{padding:5px 11px;font-size:13px;font-weight:600;color:#141414;text-decoration:none}.cm-seg a+a{border-left:1px solid #bdbdc3}.cm-seg a.on{background:#141414;color:#fff}
+.cm-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid #dcdce1;margin-top:18px;padding-top:18px}.cm-cards>div{padding:0 24px}.cm-cards>div:first-child{padding-left:0}.cm-cards>div+div{border-left:1px solid #dcdce1}
+.cm-r{display:flex;justify-content:space-between;align-items:baseline;gap:10px}.cm-r b{font-weight:600}.cm-r .n{font-size:36px;line-height:1.25}.cm-r .s{font-size:22px}.cm-r em{font:600 13px "JetBrains Mono",ui-monospace,Menlo,monospace;color:#07717a;background:#d8eeef;padding:2px 6px;margin-left:10px;vertical-align:4px}.cm-r em.dn{color:#8a4b00;background:#f7e8d3}
+.cm-r .k{font:12px "JetBrains Mono",ui-monospace,Menlo,monospace;color:#6b6b70}.cm-r .t{font-size:17px}
+.cm-note{margin-top:14px;font-size:14px}
+.cm-s{border-top:1px solid #dcdce1;margin-top:26px;padding-top:18px}
+svg.c{display:block;width:100%;height:auto;margin-top:12px}svg.c text{font:500 11px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:#6b6b70}svg.c text.d,svg.c tspan.d{font:600 12.5px Inter,system-ui,sans-serif;fill:#141414;paint-order:stroke;stroke:#fff;stroke-width:3px}
+</style>
+<div class="cm-h"><h1>Compare</h1><nav class="cm-seg" aria-label="Model type"><a href="?"{% if kind != "segmentation" %} class="on" aria-current="page"{% endif %}>Detection</a><a href="?kind=segmentation"{% if kind == "segmentation" %} class="on" aria-current="page"{% endif %}>Segmentation</a></nav></div>
+{% if note %}<div class="cm-note">{{ note }}</div>{% endif %}
+{% for u in unscored or [] %}<form class="cm-note" method="post" action="/p/{{ info.name }}/studio/compare/score"><input type="hidden" name="model" value="{{ u.id }}"><span>{{ u.name }}{% if u.why %} · {{ u.why }}{% endif %}</span> {% if u.scoring %}<span>Scoring</span>{% else %}<button>Score</button>{% endif %}</form>{% endfor %}
+{% if not any %}<p class="cm-s">No model scored yet.</p>{% else %}
+<div class="cm-cards">{% for c in cards %}<div>
+<div class="cm-r"><b class="t">{{ c.name }}</b><span class="k">{{ c.best.v | upper if c.best }}</span></div>
+<div class="cm-r"><span><b class="n">{{ "%.2f" | format(c.best.map50) if c.best else "–" }}</b>{% if c.gain %}<em{% if c.gain < 0 %} class="dn"{% endif %}>{{ "%+.2f" | format(c.gain) }}</em>{% endif %}</span><b class="s">{{ "%.2f" | format(c.picture_s) }} s</b></div>
+<div class="cm-r"><span class="k">mAP50</span><span class="k">N6, full frame</span></div></div>{% endfor %}</div>
+<section class="cm-s"><div class="cm-h"><h2>Accuracy and speed while recording · N6</h2></div>{{ speed | safe }}</section>
+<section class="cm-s" id="versions"><div class="cm-h"><h2>Versions · golden set, on the Mac</h2><nav class="cm-seg" aria-label="Score">{% for k, t in score_names %}<a href="?score={{ k }}#versions"{% if k == score %} class="on" aria-current="true"{% endif %}>{{ t }}</a>{% endfor %}</nav></div>{{ history | safe }}</section>
+{% endif %}
+{% endblock %}
