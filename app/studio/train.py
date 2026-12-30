@@ -14,9 +14,12 @@ from app.web import train_pages
 
 # what the user picks -> (model type key, plain name)
 CHOICES = {"boxes": ("yolox-nano-relu6-conv", "Object detection"), "outlines": ("yoloxproto-nano-conv", "Instance segmentation")}
-# D211 (Nick, 2026-12-29: "my urchin training should have all three sizes as options"): object detection's sizes,
-# (form value, name on the page, model type). Nano is the one verified on both cameras, so it is ticked by default
-SIZES = [("nano", "Nano", CHOICES["boxes"][0]), ("tiny", "Tiny", "yolox-tiny-conv"), ("s", "Small", "yolox-s-conv")]
+# D211, D219 (Nick, 2026-12-29: "my urchin training should have all three sizes as options", "support the three different
+# segmenter sizes as standard"): one Size line for both kinds, (form value, name on the page, {choice: model type}). Nano
+# is the one verified on both cameras, so it is ticked by default
+SIZES = [("nano", "Nano", {k: t for k, (t, _) in CHOICES.items()}),
+         ("tiny", "Tiny", {"boxes": "yolox-tiny-conv", "outlines": "yoloxproto-tiny-conv"}),
+         ("s", "Small", {"boxes": "yolox-s-conv", "outlines": "yoloxproto-s-conv"})]
 EPOCHS = 300                   # m2's and m3's runs (D134)
 
 # Nick, 2026-12-08 6:02 PM: Train new's Advanced fold (closed by default) trains several models on the same set to
@@ -28,7 +31,8 @@ COMPARE = [
     ("yolox-tiny-conv", "detector", "not verified on hardware"),
     ("yolox-s-conv", "detector", "N6 only: 50.6 ms per tile, too big for the AE3"),
     ("yoloxproto-nano-conv", "instance", "verified on the N6 and AE3 (m3)"),
-    ("yoloxproto-tiny-conv", "instance", "not verified on hardware"),
+    ("yoloxproto-tiny-conv", "instance", "not verified on hardware; too big for the AE3"),
+    ("yoloxproto-s-conv", "instance", "not verified on hardware; too big for the AE3"),
 ]
 VERIFIED = [CHOICES["boxes"][0], CHOICES["outlines"][0]]
 
@@ -151,22 +155,22 @@ def _newest(mid: str) -> tuple:
     return (int(head) if head.isdigit() else -1, "/" not in mid)
 
 
-def size_types(sizes: list[str] | None) -> list[str]:
-    """The object detection model types of the sizes ticked (D211); None (a form without sizes) = Nano."""
+def size_types(choice: str, sizes: list[str] | None) -> list[str]:
+    """The choice's model types of the sizes ticked (D211, D219); None (a form without sizes) = Nano."""
     if sizes is None:
-        return [CHOICES["boxes"][0]]
+        return [CHOICES[choice][0]]
     bad = [s for s in sizes if s not in [k for k, _, _ in SIZES]]
     if bad:
         raise ValueError(f"Not a size this page trains: {', '.join(bad)}.")
     if not sizes:
         raise ValueError("Pick at least one size.")
-    return [t for k, _, t in SIZES if k in sizes]
+    return [t[choice] for k, _, t in SIZES if k in sizes]
 
 
 def size_list(folder: Path) -> list[dict]:
-    """The sizes the trainer has, with their time here (0 = not known yet): Nano ticked."""
-    return [{"key": k, "name": name, "type": t, "ticked": t in VERIFIED, "secs": estimate_one(folder, t)}
-            for k, name, t in SIZES if t in train_job.MODEL_TYPES]
+    """The sizes, each with its time here per choice (0 = not known yet): Nano ticked."""
+    return [{"key": k, "name": name, "ticked": t["boxes"] in VERIFIED, "secs": {c: estimate_one(folder, x) for c, x in t.items()}}
+            for k, name, t in SIZES if any(x in train_job.MODEL_TYPES for x in t.values())]
 
 
 def compare_list(folder: Path) -> list[dict]:
@@ -194,7 +198,7 @@ def plans(folder: Path, version: int, picked: list[str], cfg_outside=lambda: Non
         picked = [p for p in CHOICES if p in picked]
         if not picked:
             raise ValueError("Pick object detection, instance segmentation or both.")
-        types = [t for p in picked for t in (size_types(sizes) if p == "boxes" else [CHOICES[p][0]])]
+        types = [t for p in picked for t in size_types(p, sizes)]
     manifest = next((m for m in versions.list_versions(folder) if m["number"] == version), None)
     if manifest is None:
         raise ValueError(f"Training set {version} cannot be read.")
@@ -238,7 +242,7 @@ def plan_set(folder: Path, value: str, picked: list[str], cfg_outside=lambda: No
     if "outlines" in picked:
         raise ValueError("Instance segmentation cannot learn from Urchinbot: it has boxes only. Train object "
                          "detection on it; instance segmentation then starts from that model.")
-    types = size_types(sizes)
+    types = size_types("boxes", sizes)
     for mtype in types:
         if mtype not in train_job.MODEL_TYPES:
             raise ValueError(f"{CHOICES['boxes'][1]} cannot be trained here: model type {mtype} is missing.")
@@ -279,14 +283,14 @@ def again(folder: Path, rec: dict, cfg_outside=lambda: None, scores: dict | None
 
 
 def starts(folder: Path, sets_: list[dict], scores: dict | None = None) -> dict[str, dict[str, str]]:
-    """For the grey line under Train: per set value, per choice, what the run starts from: a model's ID ("d-001"),
+    """For the grey line under Train: per set value, per choice and "<choice>:<size>", what the run starts from: a model's ID ("d-001"),
     "Urchinbot", "COCO", or "scratch"."""
     from app.studio import ids as studio_ids
     records = train_pages.start_records(folder)
     out = {}
     for st in sets_:
         out[st["value"]] = {}
-        for key, mtype in [*((k, t) for k, (t, _) in CHOICES.items()), *((k, t) for k, _, t in SIZES)]:   # D211: sizes too
+        for key, mtype in [*((k, t) for k, (t, _) in CHOICES.items()), *((f"{c}:{k}", x) for k, _, t in SIZES for c, x in t.items())]:
             label = "scratch"
             if not st["outside"] and mtype in train_job.MODEL_TYPES:
                 try:

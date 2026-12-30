@@ -381,7 +381,7 @@ def test_three_sizes_of_object_detection(page, monkeypatch):
     frozen(folder)
     html = client.get("/p/p/studio/new").text
     line = html.split('id="sizes"', 1)[1].split("</fieldset>", 1)[0]
-    assert "box.checked && !sizes.querySelector" in html       # QC: no size ticked, no Train button
+    assert "b.disabled = n === 0" in html       # QC: no size ticked, no Train button (a type counts once per size)
     assert 'value="nano" checked' in line and 'value="tiny">' in line and 'value="s">' in line and "Small" in line
     r = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"], "sizes_shown": "1"}, follow_redirects=False)
     assert "Pick+at+least+one+size" in r.headers["location"] and models.list_ids(folder) == []
@@ -393,4 +393,27 @@ def test_three_sizes_of_object_detection(page, monkeypatch):
     assert r.headers["location"] == "/p/p/studio/models"
     kinds = [json.loads((models.root(folder) / m / "recipe.json").read_text())["train"]["model_type"] for m in models.list_ids(folder)]
     assert kinds == ["yolox-nano-relu6-conv", "yolox-tiny-conv", "yolox-s-conv"]
+    assert wait_for(lambda: ">Cancel<" not in client.get("/p/p/studio/models").text, 60)
+
+
+def test_three_sizes_of_instance_segmentation(page, monkeypatch):
+    """D219 (Nick, 2026-12-29: "support the three different segmenter sizes as standard"): the Size line counts for both types."""
+    client, folder = page
+    kinds = {f"yoloxproto-{k}-conv": {**OUTLINES, "name": f"Fake {k}", "size": k} for k in ("tiny", "s")}
+    boxes = {f"yolox-{k}-conv": {**BOXES, "name": f"Fake {k}"} for k in ("tiny", "s")}
+    monkeypatch.setattr(train_job, "MODEL_TYPES", {**train_job.MODEL_TYPES, **boxes, **kinds})
+    frozen(folder)
+    html = client.get("/p/p/studio/new").text
+    line = html.split('id="sizes"', 1)[1].split("</fieldset>", 1)[0]
+    assert line.count("data-boxes=") == line.count("data-outlines=") == 3
+    assert studio_train.size_types("outlines", None) == ["yoloxproto-nano-conv"]
+    r = client.post("/p/p/studio/new", data={"version": 1, "types": ["outlines"], "sizes_shown": "1"}, follow_redirects=False)
+    assert "Pick+at+least+one+size" in r.headers["location"] and models.list_ids(folder) == []
+    _, got = studio_train.plan_set(folder, "1", ["boxes", "outlines"], sizes=["nano", "s"])
+    assert [r["train"]["model_type"] for _, r in got] == ["yolox-nano-relu6-conv", "yolox-s-conv", "yoloxproto-nano-conv", "yoloxproto-s-conv"]
+    keys = set(studio_train.starts(folder, [{"value": "1", "number": 1, "outside": False}])["1"])
+    assert {"boxes", "outlines", "outlines:nano", "outlines:tiny", "outlines:s", "boxes:s"} <= keys
+    client.post("/p/p/studio/new", data={"version": 1, "types": ["outlines"], "sizes_shown": "1", "sizes": ["s", "tiny"]})
+    made = [json.loads((models.root(folder) / m / "recipe.json").read_text())["train"]["model_type"] for m in models.list_ids(folder)]
+    assert made == ["yoloxproto-tiny-conv", "yoloxproto-s-conv"]
     assert wait_for(lambda: ">Cancel<" not in client.get("/p/p/studio/models").text, 60)

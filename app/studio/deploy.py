@@ -115,6 +115,14 @@ def building(jc, folder: Path, model_id: str, devices: list[str]) -> list[dict]:
 
 # UI review 2 (Nick, 2026-12-08): Deploy is one page per device type. Each model row shows its score, its speed and
 # its file size on that device, and its build (with Pause, Cancel and time left) and install, in place.
+# D219: file bytes per (family, size) and device, measured from our own 256 px builds (2026-11-27 to 2026-12-29): the size
+# hardly changes with classes or input (under 5 %), so Deploy knows before a build that a model is too big for a camera
+BUILT_BYTES = {("yolox", "nano"): {"n6": 1_203_736, "ae3": 1_022_048, "pi": 1_188_464},
+               ("yolox", "tiny"): {"n6": 5_275_192, "ae3": 5_184_576, "pi": 5_297_616},
+               ("yolox", "s"): {"n6": 9_208_480, "ae3": 9_075_664, "pi": 9_264_808},
+               ("yoloxproto", "nano"): {"n6": 1_321_792, "ae3": 1_113_056, "pi": 1_309_232},
+               ("yoloxproto", "tiny"): {"n6": 5_463_136, "ae3": 5_361_424, "pi": 5_479_728},
+               ("yoloxproto", "s"): {"n6": 9_525_520, "ae3": 9_383_552, "pi": 9_579_560}}
 NO_LIMIT = {"pi": "no model-area limit: the file sits on the SD card"}
 
 
@@ -128,7 +136,7 @@ def fit_on(folder: Path, model_id: str, device: str) -> dict | None:
 def sizes(folder: Path, model_ids: list[str], device: str) -> dict[str, dict]:
     """model id -> {"bytes", "estimated"}: the device file's size from its build, or, before a build, the size of a
     built model of the same architecture on this device (the file's size depends on the architecture, not the
-    weights), marked estimated; None when neither exists. Also "_limit": the device's model area and its source."""
+    weights) or of the same family and size (BUILT_BYTES), marked estimated; None when neither exists. Also "_limit": the device's model area and its source."""
     built, by_arch, limit = {}, {}, {"bytes": None, "source": NO_LIMIT.get(device, "")}
     if device in ("n6", "ae3"):     # UI review PR 330: the model area is known before any build (the boards' own config)
         from app.fit import ae3 as fit_ae3, n6 as fit_n6
@@ -147,10 +155,11 @@ def sizes(folder: Path, model_ids: list[str], device: str) -> dict[str, dict]:
             out[mid] = {"bytes": built[mid], "estimated": False}
             continue
         try:
-            key = modeldefs.arch_key(arch(folder, mid))
+            a = arch(folder, mid)
+            guess = by_arch.get(modeldefs.arch_key(a)) or BUILT_BYTES.get((a["family"], a["size"]), {}).get(device)
         except (JobError, models.ModelError, modeldefs.ModelDefError):
-            key = None
-        out[mid] = {"bytes": by_arch.get(key), "estimated": True} if by_arch.get(key) else {"bytes": None}
+            guess = None
+        out[mid] = {"bytes": guess, "estimated": True} if guess else {"bytes": None}
     return out
 
 
