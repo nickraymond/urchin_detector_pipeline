@@ -5,6 +5,7 @@ import json
 import re
 
 import pytest
+import shutil
 
 from app import config
 from app.optimize import look, runs
@@ -223,7 +224,7 @@ def test_a_file_that_did_not_run_is_made_again(site, monkeypatch, tmp_path):
     file.write_bytes(b"cut sh")
     (fit / "targets" / "n6").mkdir(parents=True)
     with pytest.raises(predict.Damaged):
-        predict.Int8(file, {}, Path("/bin/true"))
+        predict.Int8(file, {}, Path(shutil.which("true")))        # /bin on Linux, /usr/bin on a Mac
     monkeypatch.setattr(convert, "build_job", lambda b: b)
     # the job: the model fails, and its file is remembered as the reason
     monkeypatch.setattr(worker.jw, "load_job", lambda: {"folder": str(folder), "data_dir": str(cfg.data_dir), "run": 1})
