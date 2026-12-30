@@ -9,7 +9,7 @@ import sqlite3
 import pytest
 from PIL import Image
 
-from app.annotate import cleanup, owl_stills, phone, phone_server, spotcheck
+from app.annotate import cleanup, dataset, owl_stills, phone, phone_server, spotcheck
 from app.review import state
 from app.stages import label
 from tests.test_annotate_label import files
@@ -223,6 +223,80 @@ def test_a_dataset_does_not_approve_what_nobody_looked_at(tmp_path):
     conn.close()
 
 
+def test_a_failed_spot_check_reopens_stills_only_a_dataset_accepted(tmp_path):
+    """QC PR 350: they were To check on the page but in no review, and went into the next dataset unchecked."""
+    folder = tmp_path / "p"
+    fs = put(folder, 120)
+    conn = database(folder)
+    conn.executemany("INSERT INTO frames (file, video, status) VALUES (?, '', 'kept')", [(f,) for f in fs])
+    conn.commit()
+    suggest(folder, conn, fs[:-1])
+    for f in fs[:-1]:
+        state.accept(conn, folder, f, CL, action="dataset")
+    of = spotcheck.suggested(spotcheck.masks(folder, conn, fs, CL)[0])["urchin"]
+    shown = spotcheck.sample("urchin", of)
+    entered = next(f for f, _ in of if (f, 1) not in shown)
+    state.set_all_checked(conn, entered, CL)                        # Enter on it: a person's answer
+    assert spotcheck.summary(folder, conn, fs, CL)["approved"] == 1
+    of = spotcheck.suggested(spotcheck.masks(folder, conn, fs, CL)[0])["urchin"]
+    shown = spotcheck.sample("urchin", of)
+    got = spotcheck.finish(conn, folder, fs, CL, "urchin", shown, shown[:2])
+    assert got == {"passed": False, "wrong": 2, "rest": 69} and (entered, 1) not in shown
+    back = {f for f, m in of if (f, m) not in shown}
+    assert {m["file"] for m in spotcheck.masks(folder, conn, fs, CL)[0] if m["kind"] == "to_check"} == back
+    assert {q["file"] for q in phone.queue(folder, conn, fs)} == back              # the review has them
+    assert not back & set(dataset.included(folder, conn, fs, CL)) and entered in dataset.included(folder, conn, fs, CL)
+    f = sorted(back)[0]
+    state.undo(conn, f)                                             # Undo gives the accept back with the mask
+    assert state.frame_state(conn, f)["accepted"] and spotcheck.summary(folder, conn, fs, CL)["suggested"] == 1
+    conn.close()
+
+
+def test_an_answer_given_while_a_spot_check_is_working_is_never_lost(tmp_path, monkeypatch):
+    """QC PR 350: the masks were read before the write lock, so a class changed in between was erased."""
+    folder = tmp_path / "p"
+    fs = put(folder, 60)
+    conn, other = database(folder), database(folder)
+    other.execute("PRAGMA busy_timeout = 0")
+    suggest(folder, conn, fs[:-1])
+    of = spotcheck.suggested(spotcheck.masks(folder, conn, fs, CL)[0])["urchin"]
+    shown, real, tried = spotcheck.sample("urchin", of), spotcheck.masks, []
+    target = next(x for x in of if x not in shown)
+
+    def read_then_answer(*a):
+        got = real(*a)
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            state.keep(other, folder, target[0], [1])
+        other.rollback()
+        tried.append(1)
+        return got
+    monkeypatch.setattr(spotcheck, "masks", read_then_answer)
+    spotcheck.finish(conn, folder, fs, CL, "urchin", shown, shown[:2])
+    monkeypatch.setattr(spotcheck, "masks", real)
+    assert tried and not conn.in_transaction
+    state.keep(other, folder, target[0], [1])                       # it waited, then counts
+    assert spotcheck.summary(folder, conn, fs, CL)["approved"] == 49
+    with pytest.raises(state.ReviewError):
+        spotcheck.finish(conn, folder, fs, CL, "urchin", shown, [])
+    assert not conn.in_transaction                                  # a refused one lets go of the lock
+    conn.close()
+    other.close()
+
+
+def test_an_animal_on_a_blank_still_a_dataset_took_goes_to_fix(tmp_path):
+    """QC PR 350: it was not under Fix and stayed in the dataset as blank."""
+    folder = tmp_path / "p"
+    fs = put(folder, 1)
+    conn = database(folder)
+    conn.executemany("INSERT INTO frames (file, video, status) VALUES (?, '', 'kept')", [(f,) for f in fs])
+    conn.commit()
+    state.accept(conn, folder, fs[1], CL, action="dataset")
+    assert fs[1] in dataset.included(folder, conn, fs, CL)
+    spotcheck.finish_blank(folder, conn, fs, CL, [fs[1]], [fs[1]])
+    assert spotcheck.to_fix(folder, conn, fs) == [fs[1]] and fs[1] not in dataset.included(folder, conn, fs, CL)
+    conn.close()
+
+
 def test_blank_scenes_are_looked_through_once_and_an_animal_goes_to_fix(tmp_path):
     folder = tmp_path / "p"
     fs = put(folder, 2)
@@ -259,7 +333,7 @@ def test_the_spot_check_and_blank_pages_on_the_laptop_and_the_phone(cs, monkeypa
     assert "error=" in r.headers["location"]
     r = client.post("/p/p/annotate/cleanup/spot", data={"c": "urchin", "shown": shown, "wrong": shown[:1]})
     words = text_of(r.text)
-    assert "urchin: 1 wrong of 2. All approved. 1 Masks 1 Approved 0 Suggested 0 To check 1 Blank scenes Look through" in words
+    assert "urchin: 1 wrong of 2. The rest approved. 1 Masks 1 Approved 0 Suggested 0 To check 1 Blank scenes Look through" in words
     page = client.get("/p/p/annotate/cleanup/blank").text
     assert "Blank scenes 1 Tap any with an animal 0 not blank Rest are blank" in text_of(page)
     f = re.search(r'name="shown" value="([^"]+)"', page)[1]

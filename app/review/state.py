@@ -225,14 +225,18 @@ def keep(conn, folder: Path, frame: str, mask_ids: list[int]) -> None:
     conn.commit()
 
 
-def spot_check(conn, delete: dict, keep: dict, approve: dict, release: dict) -> None:
+def spot_check(conn, delete: dict, keep: dict, approve: dict, release: dict, reopen=()) -> None:
     """D215 Clean up's spot check, each {frame: [mask ids]}: `delete` and `keep` are the masks a person looked at,
     `approve` the rest of a class that passed (marked reviewed), `release` the rest of one that did not (their
-    auto-sort row goes, so they are to check). One log action per frame and kind; all or nothing."""
+    auto-sort row goes, so they are to check). A frame of `reopen` with a
+    released mask is no longer accepted. One log action per frame and kind; all or nothing."""
     with conn:                                  # one transaction: a crash never leaves a class half settled
         for action, group in (("delete", delete), ("keep", keep), ("spot check", approve), ("to check", release)):
             for frame, ids in group.items():
-                _log(conn, frame, action, ids)
+                back = action == "to check" and frame in reopen
+                _log(conn, frame, action, ids, with_frame=back)
+                if back:
+                    _put_frame(conn, frame, accepted=0)
                 for mid in ids:
                     if action == "to check":
                         conn.execute("DELETE FROM mask_review WHERE frame = ? AND mask_id = ?", (frame, mid))

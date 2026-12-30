@@ -36,15 +36,16 @@ MACHINE = ("auto-sort", "dataset")      # log actions no person looked at: Clean
 
 
 def _log(conn) -> tuple[dict[str, set[int]], set[str]]:
-    """({still: the masks a person acted on}, the stills only Create dataset accepted) from the review log."""
+    """({still: the masks a person acted on}, the stills only Create dataset accepted) from the review log. Enter on a
+    still Create dataset accepted ("all checked") is a person's accept too."""
     out: dict[str, set[int]] = {}
-    seen: dict[str, set[str]] = {}
-    for frame, action, before in conn.execute("SELECT frame, action, before FROM label_review_log"):
-        if action in ("accept", "dataset"):
-            seen.setdefault(frame, set()).add(action)
+    last: dict[str, str] = {}           # who accepted the still last
+    for frame, action, before in conn.execute("SELECT frame, action, before FROM label_review_log ORDER BY id"):
+        if action in ("accept", "all checked", "dataset"):
+            last[frame] = action
         if action not in MACHINE:
             out.setdefault(frame, set()).update(int(i) for i in json.loads(before).get("masks", {}))
-    return out, {f for f, a in seen.items() if a == {"dataset"}}
+    return out, {f for f, a in last.items() if a == "dataset"}
 
 
 def masks(folder: Path, conn, files: list[str], class_list: list[dict]) -> tuple[list[dict], list[str]]:
@@ -131,7 +132,18 @@ def _by_still(pairs) -> dict[str, list[int]]:
 def finish(conn, folder: Path, files: list[str], class_list: list[dict], name: str, shown: list[tuple[str, int]],
            wrong: list[tuple[str, int]]) -> dict:
     """Done on the spot check of class `name`. `shown` must be the whole sample as it is now, so a page left open
-    since something changed settles nothing. {"passed", "wrong", "rest"}."""
+    since something changed settles nothing. The masks are read under the write lock, so an answer given meanwhile is
+    either seen here or waits. A still only Create dataset accepted is reopened when its masks go to To check.
+    {"passed", "wrong", "rest"}."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        return _finish(conn, folder, files, class_list, name, shown, wrong)
+    finally:
+        if conn.in_transaction:         # refused or failed: nothing was settled
+            conn.rollback()
+
+
+def _finish(conn, folder: Path, files: list[str], class_list: list[dict], name: str, shown, wrong) -> dict:
     from app.review import state
     of = suggested(masks(folder, conn, files, class_list)[0]).get(name, [])
     want = sample(name, of)
@@ -142,7 +154,8 @@ def finish(conn, folder: Path, files: list[str], class_list: list[dict], name: s
     passed = len(bad) <= MAX_WRONG
     state.spot_check(conn, delete=_by_still(x for x in want if x in bad),
                      keep=_by_still(x for x in want if x not in bad),
-                     approve=_by_still(rest if passed else ()), release=_by_still(() if passed else rest))
+                     approve=_by_still(rest if passed else ()), release=_by_still(() if passed else rest),
+                     reopen=_log(conn)[1])
     return {"passed": passed, "wrong": len(bad), "rest": len(rest)}
 
 
@@ -167,8 +180,12 @@ def blank_left(folder: Path, conn, files: list[str], class_list: list[dict]) -> 
 
 def finish_blank(folder: Path, conn, files: list[str], class_list: list[dict], shown: list[str],
                  not_blank: list[str]) -> None:
-    """Rest are blank: only stills shown that are still blank and not answered count."""
+    """Rest are blank: only stills shown that are still blank and not answered count. A still with an animal that only
+    Create dataset accepted is reopened, so it waits under Fix and stays out of the next dataset."""
+    from app.review import state
     left = set(blank_left(folder, conn, files, class_list)) & set(shown)
+    for f in sorted(left & set(not_blank) & _log(conn)[1]):
+        state.reopen(conn, f)
     b = read_blank(folder)
     b["not_blank"] |= left & set(not_blank)
     b["blank"] |= left - set(not_blank)

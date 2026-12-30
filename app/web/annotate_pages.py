@@ -761,7 +761,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             except ValueError as e:
                 return RedirectResponse(url(name, "cleanup/spot", c=cur, error=str(e)), status_code=303)
             note = f"{cur}: {got['wrong']} wrong of {len(shown)}. " + (
-                "All approved." if got["passed"] else f"{got['rest']:,} moved to To check." if got["rest"] else "")
+                "The rest approved." if got["passed"] else f"{got['rest']:,} moved to To check." if got["rest"] else "")
             return RedirectResponse(url(name, "cleanup", note=note.strip()), status_code=303)
         return await run_in_threadpool(with_project, request, name, work)
 
