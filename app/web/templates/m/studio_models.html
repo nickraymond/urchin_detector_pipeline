@@ -4,7 +4,8 @@
 {% block page %}Train{% endblock %}
 {% block tab %}train{% endblock %}
 {% block css %}.sc{width:52px;text-align:right;font-family:"JetBrains Mono",ui-monospace,monospace;font-size:14px}
-.md{padding:6px 16px 12px;border-bottom:1px solid #dcdce1;display:flex;flex-direction:column;gap:8px;font-size:14px}{% endblock %}
+.md{padding:6px 16px 12px;border-bottom:1px solid #dcdce1;display:flex;flex-direction:column;gap:8px;font-size:14px}
+.next .btn{flex:1;min-width:0;padding:11px 8px;white-space:nowrap}{% endblock %}
 {% block body %}
 {% macro sc(v) %}{% if v is none or v is undefined %}<span class="mut">–</span>{% else %}{{ "%.2f" | format(v) }}{% endif %}{% endmacro %}
 <h1>Models</h1>
