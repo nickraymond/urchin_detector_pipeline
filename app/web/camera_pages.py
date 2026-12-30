@@ -41,7 +41,8 @@ def page(templates, request, jc, folder, ctx: dict, step: int, number: int, key:
     if step == 4:
         settings = handoff.one(folder, got["run"], one["id"])
         try:
-            title = camera.name_of(folder, one["model"], settings)[0]
+            f = camera.built(folder, one["model"])
+            title = camera.name_of(folder, one["model"], settings, f.read_bytes() if f else None)[0]
         except camera.PackError as e:
             title, ctx["error"] = "", str(e)
         pack = {"name": title, "state": camera.state(jc, folder, one["model"]), "run": got["run"], "key": one["id"]}

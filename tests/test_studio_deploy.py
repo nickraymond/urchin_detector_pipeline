@@ -223,6 +223,8 @@ def test_an_n6_file_from_before_the_accuracy_option_says_build_again_and_only_co
     monkeypatch.setattr(worker, "emit", lambda *a, **k: None)
     monkeypatch.setattr(n6, "compile", lambda *a: {**old, "tool_args": f"{old['tool_args']} {n6.ACCURACY_OPTION}"})
     convert_worker.main()
+    assert deploy.building(FakeJobs(), folder, mdir.name, ["n6"])[0]["step"] == "Build again"       # its file is not there
+    (convert.fit_path(fdir, "n6").parent / "m.tflite").write_bytes(b"n6")
     assert convert.int8_path(fdir).read_bytes() == b"int8" and convert.fit_path(fdir, "ae3").is_file()
     assert deploy.building(jc, folder, mdir.name, ["n6"])[0]["step"] == "Built"
 

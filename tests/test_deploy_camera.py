@@ -5,11 +5,15 @@ import io
 import json
 import re
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import pytest
 
+from app.fit import convert, trained
 from app.optimize import handoff
 from app.studio import camera, deploy, station
+from app.train import models
 from tests.test_mobile_app import phone_client
 from tests.test_optimize import URL
 from tests.test_optimize_handoff import DEPLOY, ran, site  # noqa: F401
@@ -68,7 +72,7 @@ def test_live_is_chosen_first_and_a_model_too_big_cannot_be(sized):
         assert rounds(get(DEPLOY + f"?device=bm&run=1&key={after}").text)[after] == (True, False)      # Change comes back to it
         four = get(DEPLOY + f"?device=bm&run=1&key={after}&step=4").text
         assert "Nano, after recording" in four and "Download" in four and camera.DASHBOARD in four and "← Model<" in four
-        assert re.search(r"<span>Name</span><span>d-\d+-s1</span>", four)
+        assert re.search(r"<span>Name</span><span id=.dc-name.>d-\d+-s1</span>", four)
         assert not rounds(four)
         assert rounds(get(DEPLOY + f"?device=bm&run=1&key={big}&step=4").text)[live] == (True, False)  # not by address either
 
@@ -82,19 +86,60 @@ def test_nothing_ticked_leads_back_to_optimize(sized):
     assert client.get(DEPLOY + "?device=bm&run=99").status_code == 200
 
 
-def test_the_number_goes_up_only_with_other_settings(sized):
+def test_a_name_belongs_to_one_model_file_and_what_the_camera_does_with_it(sized):
     client, folder, v = sized
     live, after = keys(v, "Nano", "live")[0], keys(v, "Nano", "after")[0]
     one, two = (handoff.one(folder, 1, k) for k in (live, after))
-    mid = one["model"]
-    assert camera.name_of(folder, mid, one) == (f'{one["code"]}-s1', 1)
+    mid, code = one["model"], one["code"]
+    first, n = camera.name_of(folder, mid, one, b"a")
+    assert re.fullmatch(code + "-s1-[0-9a-f]{6}", first) and n == 1
+    assert camera.name_of(folder, mid, one, None) == (f"{code}-s1", 1)              # not built: the code is not known yet
+    assert camera.name_of(folder, mid, one, b"b")[0] != first                       # another project's d-001, nothing made here
     made = camera._home(folder, mid) / "made.json"
     made.parent.mkdir(parents=True)
-    made.write_text(json.dumps({camera._sha(one): 1}))
-    assert camera.name_of(folder, mid, {**one, "written": "later", "optimize_run": 7})[1] == 1
-    assert camera.name_of(folder, mid, two)[1] == 2
+    made.write_text(json.dumps({camera._sha(b"a", one): 1}))
+    scored = {**one, "written": "later", "optimize_run": 7, "setups": [
+        {**s, "best": False, "speed": {}, "validate": {}} for s in one["setups"]]}
+    assert camera.name_of(folder, mid, scored, b"a") == (first, 1)
+    assert camera.name_of(folder, mid, two, b"a")[1] == camera.name_of(folder, mid, one, b"b")[1] == 2
+    assert camera.name_of(folder, mid, {**one, "setups": [{**s, "score_limit": .99} for s in one["setups"]]}, b"a")[1] == 2
     with pytest.raises(camera.PackError, match="too long"):
-        camera.name_of(folder, mid, {**two, "code": "d" * 23})
+        camera.name_of(folder, mid, {**two, "code": "d" * 23}, b"a")
+
+
+def test_downloads_at_the_same_moment_get_their_own_names(sized, monkeypatch, tmp_path):
+    client, folder, v = sized
+    model = tmp_path / "m.tflite"
+    model.write_bytes(b"m" * 200_000)
+    monkeypatch.setattr(station, "board_file", lambda f, i, d: model)
+    jc = SimpleNamespace(list=lambda: [])
+    want = [keys(v, "Nano", "live")[0], keys(v, "Nano", "after")[0]] * 4
+    with ThreadPoolExecutor(8) as ex:
+        got = [r["name"] for r in ex.map(lambda k: camera.order(jc, None, folder, 1, k), want)]
+    assert got[:2] * 4 == got and {n.split("-")[2] for n in got[:2]} == {"s1", "s2"}
+    mid = handoff.one(folder, 1, want[0])["model"]
+    for name, use in zip(got[:2], ("live", "after")):
+        z = zipfile.ZipFile(camera.package(folder, mid, f"{name}/{name}.zip"))
+        assert f'"default_use": "{use}"'.encode() in z.read(z.namelist()[0]) and f'"name": "{name}"'.encode() in z.read(z.namelist()[0])
+    before = (camera._home(folder, mid) / got[0] / f"{got[0]}.zip").read_bytes()
+    model.write_bytes(b"n" * 200_000)                                               # built again
+    new = camera.order(jc, None, folder, 1, want[0])["name"]
+    assert new.split("-")[2] == "s3" and (camera._home(folder, mid) / got[0] / f"{got[0]}.zip").read_bytes() == before
+
+
+def test_a_built_file_that_is_gone_is_built_again(sized, monkeypatch):
+    client, folder, v = sized
+    live = keys(v, "Nano", "live")[0]
+    mid = handoff.one(folder, 1, live)["model"]
+    fdir = trained.fit_folder(models.root(folder) / mid, deploy.arch(folder, mid))
+    fit = convert.fit_path(fdir, "n6")
+    fit.parent.mkdir(parents=True, exist_ok=True)
+    fit.write_text(json.dumps({"converts": True, "file": "gone.tflite"}))
+    queued = []
+    monkeypatch.setattr(trained, "params", lambda *a, **k: {"folder": str(fdir), "camera": "n6"})
+    jc = SimpleNamespace(list=lambda: [], submit=lambda kind, p, project: queued.append(p))
+    got = camera.order(jc, SimpleNamespace(tools_dir="", outside_data_dir="", fit=None), folder, 1, live)
+    assert not got["ready"] and got["file"] == "" and queued[0]["again"] is True
 
 
 def test_download_builds_first_then_gives_the_file(sized, monkeypatch, tmp_path):
@@ -120,7 +165,7 @@ def test_download_builds_first_then_gives_the_file(sized, monkeypatch, tmp_path)
     model.write_bytes(b"m" * 400_000)
     for post, get in ((client.post, client.get), (lambda u, **k: m.post(f"/a/{tok}{u}", **k), lambda u: m.get(f"/a/{tok}{u}"))):
         file = post(PACK, json=ask).json()["file"]
-        assert file.endswith("-s1.zip")
+        assert re.fullmatch(r"(d-\d+-s1-[0-9a-f]{6})/\1\.zip", file)
         r = get(PACK + f"/file?model={mid}&file={file}")
         z = zipfile.ZipFile(io.BytesIO(r.content))
         assert z.namelist() == [f"{file.split('/')[0]}_{n}.bin" for n in (1, 2, 3, 4)]

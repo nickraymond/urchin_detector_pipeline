@@ -13,6 +13,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import zipfile
 from pathlib import Path
 
@@ -25,8 +26,10 @@ NAME = "BM camera N6"
 BOARD = "n6"
 KINDS = ("detector",)                   # the camera's program reads boxes, no outlines (N6 project, 2026-12-30)
 LIMIT_BYTES = 1_327_104                 # its packer's MODEL_SLOT (a test compares them); 12,582,912 is planned
+CODE = 6                                # characters of the code in a name: 4 would clash about once in 340 for 20 projects
 NAME_MAX = 23                           # characters of a name the camera's messages and the dashboard show
 DASHBOARD = "https://staging.nereus-vision.com/staff/models"        # "Upload a model"; only staging has it so far
+_packing = threading.Lock()              # one package at a time: the number and the files of a name are never shared
 PACKER = Path(__file__).parents[1] / "fit" / "n6_packer" / "firmware" / "bm_n6c" / "fwup" / "pack.py"
 
 
@@ -67,18 +70,22 @@ def _home(folder: Path, model_id: str) -> Path:
     return models.root(folder) / model_id / "camera"
 
 
-def _sha(settings: dict) -> str:
-    """What the camera would do differently: not when the file was written, nor from which run."""
-    said = {k: v for k, v in settings.items() if k not in ("written", "optimize_run")}
-    return hashlib.sha256(json.dumps(said, sort_keys=True).encode()).hexdigest()
+def _sha(model: bytes, settings: dict) -> str:
+    """The model file and what the camera does with it: not when or from which run the settings were written, nor how they
+    scored (QC on PR 372)."""
+    said = {k: v for k, v in settings.items() if k not in ("written", "optimize_run", "dataset")}
+    said["setups"] = [{k: v for k, v in s.items() if k not in ("best", "speed", "validate")} for s in settings["setups"]]
+    return hashlib.sha256(hashlib.sha256(model).digest() + json.dumps(said, sort_keys=True).encode()).hexdigest()
 
 
-def name_of(folder: Path, model_id: str, settings: dict) -> tuple[str, int]:
-    """("d-012-s1", 1): the camera tells packages apart by name, so other settings for a model get the next number, and the
-    same settings keep theirs. A number is taken when a package is made."""
+def name_of(folder: Path, model_id: str, settings: dict, model: bytes | None) -> tuple[str, int]:
+    """("d-012-s1-7f3a2b", 1): the camera tells packages apart by name. The number goes up with another model file or other
+    settings; the code at the end is made from both, as every project has its own d-001. Before the model is built the code
+    is not known yet: "d-012-s1". A number is taken when a package is made."""
     made = runs.read(_home(folder, model_id) / "made.json") or {}
-    n = made.get(_sha(settings)) or max(made.values(), default=0) + 1
-    name = f'{settings["code"]}-s{n}'
+    sha = _sha(model, settings) if model is not None else ""
+    n = made.get(sha) or max(made.values(), default=0) + 1
+    name = f'{settings["code"]}-s{n}' + (f"-{sha[:CODE]}" if sha else "")
     if len(name) > NAME_MAX:
         raise PackError(f"The name {name} is too long for the camera ({NAME_MAX} characters at most).")
     return name, n
@@ -135,16 +142,25 @@ def order(jc, cfg, folder: Path, number: int, key: str) -> dict:
         if not state(jc, folder, mid)["busy"]:
             deploy.submit(jc, cfg, folder, mid, [BOARD])
         return {**state(jc, folder, mid), "error": "", "file": ""}
-    if f.stat().st_size > LIMIT_BYTES:
-        raise PackError(f"Too big for the {NAME}: {f.stat().st_size / 1048576:.1f} MB of {space()}.")
-    name, n = name_of(folder, mid, settings)
+    model = f.read_bytes()
+    if len(model) > LIMIT_BYTES:
+        raise PackError(f"Too big for the {NAME}: {len(model) / 1048576:.1f} MB of {space()}.")
     home = _home(folder, mid)
-    home.mkdir(parents=True, exist_ok=True)
-    runs.write(home / name / handoff.FILE, settings)
-    p = pack(f, home / name / handoff.FILE, name, home / name)
-    made = runs.read(home / "made.json") or {}
-    runs.write(home / "made.json", {**made, _sha(settings): n})
-    return {**state(jc, folder, mid), "file": f"{name}/{p.name}"}
+    with _packing:
+        name, n = name_of(folder, mid, settings, model)
+        p = home / name / f"{name}.zip"
+        if not p.is_file():                                          # a name's package never changes once it is made
+            home.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(dir=home) as tmp:       # the very bytes the name is made from
+                (Path(tmp) / "model.tflite").write_bytes(model)
+                runs.write(Path(tmp) / handoff.FILE, settings)
+                half = pack(Path(tmp) / "model.tflite", Path(tmp) / handoff.FILE, name, Path(tmp))
+                p.parent.mkdir(exist_ok=True)
+                os.replace(Path(tmp) / handoff.FILE, p.parent / handoff.FILE)
+                os.replace(half, p)
+            made = runs.read(home / "made.json") or {}
+            runs.write(home / "made.json", {**made, _sha(model, settings): n})
+    return {**state(jc, folder, mid), "name": name, "file": f"{name}/{p.name}"}
 
 
 def package(folder: Path, model_id: str, file: str) -> Path | None:
