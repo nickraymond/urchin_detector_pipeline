@@ -54,7 +54,7 @@ def _where(f: dict, row: dict) -> tuple:
     return _when({"file": f["file"], "timestamp_ms": _ms(row)})[:2]
 
 
-def _dive(f: dict, row: dict) -> str:
+def dive_of(f: dict, row: dict) -> str:
     """The still's dive, as the Dataset page has it (split.view)."""
     src = f.get("source") or ""
     return (usefor.dive(src) or benchmark.source(src, _ms(row))[0]) if src else f["group"]
@@ -126,7 +126,7 @@ def plan(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dic
         whole: dict[str, set[str]] = {}
         for f in m["frames"]:
             if not _timed(m, f) and f["file"] not in held:
-                whole.setdefault(_dive(f, row_of.get(f["file"], {})), set()).add(f["split"])
+                whole.setdefault(dive_of(f, row_of.get(f["file"], {})), set()).add(f["split"])
         for f in m["frames"]:
             if f["image"] in seen_image:
                 repeats += 1
@@ -134,7 +134,7 @@ def plan(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dic
             seen_image.add(f["image"])
             new = dict(f)
             place = _where(f, row_of.get(f["file"], {}))
-            timed, dive = _timed(m, f), _dive(f, row_of.get(f["file"], {}))
+            timed, dive = _timed(m, f), dive_of(f, row_of.get(f["file"], {}))
             if len(newer.get(dive, ())) == 1:        # one that the newer dataset spreads over parts goes by its videos, below
                 (new["split"],) = newer[dive]
                 if new["split"] != f["split"] or timed:
