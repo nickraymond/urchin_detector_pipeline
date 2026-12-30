@@ -321,58 +321,6 @@ def apply(conn, folder: Path, file: str, got: dict, applied: set[int]) -> set[in
 
 # --- the page's numbers ------------------------------------------------------------------------------------------
 
-def summary(folder: Path, conn, files: list[str], class_list: list[dict]) -> dict:
-    """{"masks", "removed", "precheck", "to_check", "cleaned", "stills", "rules": [(name, n)], "classes": [rows]}
-    over the stills in `files` that have SAM results, from the review state as it is now: a mask Clean up deleted is
-    removed, one it marked reviewed is accepted (by Pre-check when it has a verdict), any other review row or an
-    accepted still is checked by a person, the rest is to check."""
-    from app.review import state
-    mins = min_scores(class_list)
-    by_unit: dict[str, dict] = {}
-    rules: dict[str, int] = {}
-    tot = {"masks": 0, "removed": 0, "precheck": 0, "to_check": 0, "cleaned": 0, "stills": 0}
-    for f in files:
-        raw = results.read(folder, f)
-        if raw is None:
-            continue
-        tot["stills"] += 1
-        d = read(folder, f)
-        cur = d if d is not None and d.get("rules") == RULES and _newer(folder, f) else None
-        tot["cleaned"] += cur is not None
-        rows = state.mask_rows(conn, f)
-        accepted = state.frame_state(conn, f).get("accepted")
-        mine = set((cur or {}).get("applied") or [])
-        for unit, m in object_masks(raw):
-            i = m["mask_id"]
-            v = (cur or {}).get("masks", {}).get(str(i), {})
-            row = by_unit.setdefault(unit, {"name": unit, "masks": 0, "accepted": 0, "to_check": 0, "checked": 0})
-            r = rows.get(i)
-            tot["masks"] += 1
-            row["masks"] += 1
-            if r is not None and i in mine and not accepted:      # Clean up's own action (Undo removes the row)
-                if r["deleted"]:
-                    tot["removed"] += 1
-                    key = v.get("rule", "")
-                    rules[key] = rules.get(key, 0) + 1
-                else:
-                    row["accepted"] += 1
-                    tot["precheck"] += bool(v.get("verdict"))
-            elif r is not None or accepted:                       # a person's action, or a still they accepted
-                row["checked"] += 1
-            else:
-                row["to_check"] += 1
-                tot["to_check"] += 1
-    colour = {}
-    for c in class_list:
-        colour.setdefault(c.get("sam_group") or c["name"], classes.colour(c["id"], class_list))
-    order = {c.get("sam_group") or c["name"]: k for k, c in enumerate(sorted(class_list, key=lambda c: c["id"]))}
-    out_rows = sorted(by_unit.values(), key=lambda r: (order.get(r["name"], 1 << 30), r["name"]))
-    for r in out_rows:
-        r["colour"] = colour.get(r["name"], "#6b6b70")
-    return {**tot, "classes": out_rows,
-            "rules": sorted(((rule_name(k, mins), n) for k, n in rules.items()), key=lambda x: -x[1])}
-
-
 def _newer(folder: Path, file: str) -> bool:
     """The still's clean-up is not older than its SAM results (QC PR 323: SAM may add masks after a clean-up)."""
     try:

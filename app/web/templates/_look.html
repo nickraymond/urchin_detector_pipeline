@@ -1,0 +1,32 @@
+{# D215: Clean up's two quick checks, the same grid on the laptop and the phone: every square is a tick, ticked = wrong. #}
+{% macro css() %}<style>
+.look{display:grid;gap:6px;padding:10px 0}
+.look label{position:relative;display:block;background:#dcdce1;aspect-ratio:1;cursor:pointer;overflow:hidden}.look.wide label{aspect-ratio:16/9}
+.look img{display:block;width:100%;height:100%;object-fit:cover}
+.look input{position:absolute;opacity:0;width:100%;height:100%;min-height:0;margin:0;top:0;left:0;cursor:pointer}
+.look span{display:none;position:absolute;inset:0;border:4px solid #c026d3;pointer-events:none}
+.look span::after{content:"✕";position:absolute;right:0;top:0;width:28px;height:28px;background:#c026d3;color:#fff;font:600 16px/28px system-ui;text-align:center}
+.look input:checked~span{display:block}.look input:focus-visible~span{display:block;border-color:#141414}.look input:focus-visible:not(:checked)~span::after{display:none}
+.look-ft{position:sticky;bottom:var(--look-b,0);display:flex;align-items:center;gap:12px;background:#fff;border-top:1px solid #dcdce1;padding:12px 0}.look-ft button{margin-left:auto;min-width:140px}
+</style>{% endmacro %}
+{% macro spot(p, base, cur, shown, cols, btn) %}
+<form method="post" action="{{ base }}{{ p }}/spot"><input type="hidden" name="c" value="{{ cur }}">
+<div class="look" style="grid-template-columns:repeat({{ cols }},minmax(0,1fr))">{% for f, m in shown %}<label><input type="checkbox" name="wrong" value="{{ m }}:{{ f }}" aria-label="Wrong"><img loading="lazy" alt="" src="{{ base }}{{ p }}/crop/{{ f | urlencode }}/{{ m }}.jpg?c={{ cur | urlencode }}"><span></span></label>{% endfor %}</div>
+{% for f, m in shown %}<input type="hidden" name="shown" value="{{ m }}:{{ f }}">{% endfor %}
+<div class="look-ft"><span><b data-n>0</b> wrong</span><button class="{{ btn }}">Done</button></div></form>{{ js() }}
+{% endmacro %}
+{% macro blank(p, base, name, shown, cols, btn) %}
+<form method="post" action="{{ base }}{{ p }}/blank">
+<div class="look wide" style="grid-template-columns:repeat({{ cols }},minmax(0,1fr))">{% for f in shown %}<label><input type="checkbox" name="wrong" value="{{ f }}" aria-label="Not blank"><img loading="lazy" alt="" src="{{ base }}/p/{{ name }}/framethumbs/{{ f | urlencode }}"><span></span></label>{% endfor %}</div>
+{% for f in shown %}<input type="hidden" name="shown" value="{{ f }}">{% endfor %}
+<div class="look-ft"><span><b data-n>0</b> not blank</span><button class="{{ btn }}">Rest are blank</button></div></form>{{ js() }}
+{% endmacro %}
+{% macro js() %}<script>
+(function () {
+  var form = document.querySelector(".look").closest("form"), n = form.querySelector("[data-n]");
+  function count() { n.textContent = form.querySelectorAll(".look input:checked").length; }
+  form.addEventListener("change", count);
+  window.addEventListener("pageshow", count);
+  form.addEventListener("submit", function () { form.querySelector("button").disabled = true; });
+})();
+</script>{% endmacro %}

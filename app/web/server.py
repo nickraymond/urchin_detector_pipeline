@@ -1996,7 +1996,8 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                     only_set = {"dataset": dataset, "split": split, "frames": len(want), "shown": len(frames),
                                 "out_of_use": sum(1 for f in frames if use is not None and not use(f["file"], vids.get(f["file"])))}
             if fix:   # Clean up's Fix (Nick, 2026-12-16): only the stills answered Partly covered, the first one opened
-                fixing = phone.to_fix(info["folder"], conn)
+                from app.annotate import spotcheck
+                fixing = {*phone.to_fix(info["folder"], conn), *spotcheck.to_fix(info["folder"], conn, [f["file"] for f in frames])}
                 frames = [f for f in frames if f["file"] in fixing]
             # UI review PR 329: the viewer's caption is the still's human name as Label shows it, never a media id
             names = {s["file"]: s["name"] for s in review_view.label_stills(

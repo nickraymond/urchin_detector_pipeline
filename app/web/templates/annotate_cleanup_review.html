@@ -1,0 +1,24 @@
+{% extends "annotate_base.html" %}
+{# Clean up's Review (D215): the phone's link and code (D185), Review here, and Fix. #}
+{% block step %}
+<div class="an-look-h"><a class="button" href="/p/{{ info.name }}/annotate/cleanup" aria-label="Back to Clean up">‹</a><h2>Review</h2><span class="est">{{ "{:,}".format(s.to_check) }} to check</span></div>
+<div class="an-cu-phone">
+{% if not phone.problem %}<div class="qr" role="img" aria-label="QR code for the phone review link">{{ phone.qr | safe }}</div>{% endif %}
+<div class="side">
+<div class="lbl">Review on phone</div>
+{% if phone.problem %}<span class="est">{{ phone.problem }}</span>{% else %}
+<a href="{{ phone.link }}" class="mono link" id="an-link">{{ phone.link }}</a>
+<div class="btns"><a class="button primary" href="{{ phone.link }}">Review</a><button type="button" id="an-copy">Copy link</button></div>{% endif %}
+<a href="{{ review_href }}" class="here">Review here instead</a>
+{% if fix %}<div class="fix"><span class="est">{{ fix }} to fix</span><a class="button" href="{{ review_href }}?fix=1">Fix</a></div>{% endif %}
+</div>
+</div>
+<script>
+(function () {
+  var copy = document.getElementById("an-copy");
+  if (copy) copy.addEventListener("click", function () {
+    if (navigator.clipboard) navigator.clipboard.writeText(document.getElementById("an-link").textContent).then(function () { copy.textContent = "Copied"; });
+  });
+})();
+</script>
+{% endblock %}

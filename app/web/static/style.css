@@ -610,20 +610,25 @@ header .crumb { color: var(--mut); font-size: 14px; margin-left: 2px; }
 .an-lb-folds .an-tile.on .pic { outline: 5px solid var(--pri); outline-offset: 1px; }
 .an-lb-folds .an-tile.on:not(.done) .pic { outline-color: #bdbdc3; }
 /* Annotate step 4, Clean up (D184) */
-.an-cu-band { display: flex; flex-wrap: wrap; align-items: flex-start; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 16px 0; margin-bottom: 22px; }
-.an-cu-band .big { flex: 1 1 90px; min-width: 0; border-left: 1px solid var(--rule); padding: 4px 16px; }
-.an-cu-band .big .n { font-size: 28px; font-weight: 600; color: var(--ink); }
-.an-cu-band .big .n.ok { color: var(--ok-ink); }
-.an-cu-band .big .n.you { color: #a21caf; }
-.an-cu-band > .st { margin: 4px 0 0 16px; white-space: nowrap; }
-.an .st.run { background: var(--tint); color: #a21caf; }
-.an-cu-band .go-row { margin-left: auto; flex: 0 0 auto; display: flex; gap: 22px; align-items: flex-start; padding-left: 16px; }
-.an-cu-band .chk { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; padding-top: 7px; }
-.an .an-cu-band .chk input { accent-color: var(--ink); width: 16px; height: 16px; padding: 0; }
-.an-cu-band .chk .model { color: var(--mut); font-size: 13px; }
-.an-cu-band .go { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
-.an-cu-band .go button.primary { width: 132px; }
-.an-cu-body { display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start; }
+.an .approved { background: #0b949e; } .an .suggested { background: #8fd0d4; } .an .to_check { background: #c026d3; }
+.an-cu-tot { display: flex; align-items: baseline; gap: 12px; border-top: 1px solid var(--rule); padding: 18px 0 12px; }
+.an-cu-tot b { font: 600 34px var(--mono); }
+.an-cu-tot span { font-size: 16px; }
+.an-cu-bar { display: flex; height: 10px; gap: 2px; margin-bottom: 14px; }
+.an table.an-cu-todo { margin-bottom: 24px; }
+.an table.an-cu-todo td { height: 58px; padding: 0 10px; font-size: 16px; }
+.an table.an-cu-todo .n { width: 120px; text-align: right; font: 600 22px var(--mono); }
+.an table.an-cu-todo .gap td { border-top: 2px solid var(--ink); }
+.an-cu-todo i, .an-cu-classes i { display: inline-block; width: 11px; height: 11px; margin-right: 12px; }
+.an a.button { font: 600 14px var(--sans); text-decoration: none; padding: 8px 16px; display: inline-block; border-radius: 0; }
+.an table.an-cu-classes { margin-bottom: 24px; }
+.an-cu-classes .total td { font-weight: 600; border-top: 2px solid var(--ink); }
+.an-look-h { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--rule); padding: 16px 0 10px; }
+.an .an-look-h h2 { margin: 0; padding: 0; border: 0; font: 600 22px var(--sans); letter-spacing: 0; text-transform: none; color: var(--ink); }
+.an-look-h .est { margin-left: auto; }
+.an-look-c { display: flex; margin: 0 0 10px; }
+.an-look-c a.button { margin-left: -1px; }
+.an-look-c a.button.on { background: var(--ink); border-color: var(--ink); color: #fff; }
 .an-cu-phone { flex: 0 0 auto; display: flex; gap: 18px; align-items: flex-start; }
 .an-cu-phone .qr svg { display: block; width: 168px; height: 168px; background: #fff; }
 .an-cu-phone .side { display: flex; flex-direction: column; gap: 10px; max-width: 240px; }
@@ -633,12 +638,7 @@ header .crumb { color: var(--mut); font-size: 14px; margin-left: 2px; }
 .an-cu-phone .here { font-size: 13px; color: var(--mut); }
 .an-cu-phone .fix { display: flex; align-items: center; gap: 10px; }
 .an-cu-phone .fix a.button { font: 600 14px var(--sans); text-decoration: none; padding: 6px 14px; }
-.an-cu-right { flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 22px; }
 .an table.t .r { text-align: right; }
-.an-cu-right .cls, .an-ds-classes .cls { display: inline-flex; align-items: center; gap: 8px; }
-.an-cu-right .sw, .an-ds-classes .sw { width: 10px; height: 10px; display: inline-block; }
-.an-cu-right summary { cursor: pointer; }
-.an-cu-right details .t { margin-top: 8px; }
 /* Nick, 2026-12-15: the top bar (with the running job) stays on screen on every page */
 header { position: sticky; top: 0; z-index: 50; }
 /* Nick, 2026-12-15: the open section's pages under it in the rail */
@@ -651,6 +651,8 @@ header { position: sticky; top: 0; z-index: 50; }
 .an-ds-top .name input { width: 280px; }
 .an-ds-top .go { margin-left: auto; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
 .an-ds-classes { margin-bottom: 22px; }
+.an-ds-classes .cls { display: inline-flex; align-items: center; gap: 8px; }
+.an-ds-classes .sw { width: 10px; height: 10px; display: inline-block; }
 .an-ds-classes .total td { font-weight: 600; border-top: 1px solid var(--rule); }
 .an-ds-h { border-top: 1px solid var(--rule); padding-top: 18px; }
 .an-ds-made .id { font-weight: 600; }

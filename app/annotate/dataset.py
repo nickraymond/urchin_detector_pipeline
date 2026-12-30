@@ -1,6 +1,6 @@
 """Dataset (Annotate step 5, D189): the checked stills become one frozen dataset with its own ID, the input of Train.
 
-Which stills: every kept still with SAM results and nothing left to check (Clean up's own count, cleanup.summary).
+Which stills: every kept still with SAM results and nothing left to check (Clean up's own count, spotcheck.masks).
 A still with a mask still to check is left out until it is checked. Create dataset is one job (`dataset`):
 
 1. accept each of those stills for export, as Review's Enter does (state.accept); a still with an urchin that has no
@@ -19,7 +19,6 @@ import re
 from pathlib import Path
 
 from app import project
-from app.annotate import cleanup
 from app.datasets import versions
 from app.jobctl import Kind
 from app.sam import classes, results
@@ -35,10 +34,11 @@ def included(folder: Path, conn, files: list[str], class_list: list[dict]) -> li
     from app.review import state
     # QC PR 326: the export takes every accepted kept still, so those count too (the page's total = the manifest's)
     done = {r["file"] for r in writers.accepted_frames(conn)}
-    from app.annotate import phone
+    from app.annotate import phone, spotcheck
     # Partly covered on the phone: out until its box is redrawn (a still a person accepted since stays in, as the
     # export takes it)
-    fix = set(phone.to_fix(folder, conn))
+    fix = {*phone.to_fix(folder, conn), *spotcheck.to_fix(folder, conn, files)}      # D215: an animal nobody drew yet
+    waiting = {m["file"] for m in spotcheck.masks(folder, conn, files, class_list)[0] if m["kind"] == "to_check"}
     out = []
     for f in list(files) + sorted(done - set(files)):
         if f in fix:
@@ -48,8 +48,7 @@ def included(folder: Path, conn, files: list[str], class_list: list[dict]) -> li
             continue
         if results.read(folder, f) is None:
             continue
-        if cleanup.summary(folder, conn, [f], class_list)["to_check"] == 0 \
-                and not state.final(folder, conn, f, class_list)["untagged"]:
+        if f not in waiting and not state.final(folder, conn, f, class_list)["untagged"]:
             out.append(f)
     return out
 

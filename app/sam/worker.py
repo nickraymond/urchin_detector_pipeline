@@ -339,6 +339,27 @@ def report_cpu_fallback() -> None:
     warnings.showwarning = show
 
 
+def sorter(folder: Path, job: dict):
+    """D215: Annotate's Label sorts each still's masks as soon as SAM is done with it (cleanup.run_still, rules only), so
+    Clean up opens ready. A still sorted since its newest masks is left alone; without the job's "sort": nothing."""
+    if not job.get("sort"):
+        return lambda file: None
+    from app import db
+    from app.annotate import cleanup
+    from app.sam import classes
+    mins = cleanup.min_scores(classes.ensure(folder)["classes"])
+
+    def sort(file: str) -> None:
+        if (cleanup.read(folder, file) or {}).get("rules") == cleanup.RULES and cleanup._newer(folder, file):
+            return
+        conn = db.connect(folder / "state.sqlite")
+        try:
+            cleanup.run_still(folder, conn, file, mins, False, log=lambda s: print(s, file=sys.stderr, flush=True))
+        finally:
+            conn.close()
+    return sort
+
+
 def main(job: dict) -> None:
     folder, settings = Path(job["folder"]), job["settings"]
     if job.get("device") == "mps":
@@ -350,6 +371,7 @@ def main(job: dict) -> None:
     job = {**job, "owl_boxes": any(owl.values())}
     from app.annotate import crops
     crop = crops.for_files(folder, [fr["file"] for fr in job["frames"]])
+    sort = sorter(folder, job)
     ctl = jw.listen()
     t = time.perf_counter()
     pred = make_predictor(job)
@@ -366,6 +388,8 @@ def main(job: dict) -> None:
         except ValueError as e:  # an unreadable sam_raw file: leave the frame, go on (QE PR 24)
             todo, rec = [], {**rec, "skipped": True, "unreadable": str(e)}
         if not todo:
+            if not rec.get("unreadable"):
+                sort(fr["file"])
             recs.append({"skipped": True, **rec})
             item(i, n, recs[-1])
             continue
@@ -375,6 +399,7 @@ def main(job: dict) -> None:
                           owl.get(fr["file"]) or None, crop.get(fr["file"]))
         results.write_frame(folder, fr["file"], image.width, image.height, settings, done,
                             review_state.reviewed_ids(folder, fr["file"]))
+        sort(fr["file"])
         recs.append({**rec, "seconds": round(time.perf_counter() - t, 2),
                      "masks": {k: len(v["dets"]) for k, v in done.items()},
                      # QE nits on 253 / 260: per class, the seam re-looks (D23b) and the straddling OWL boxes given a

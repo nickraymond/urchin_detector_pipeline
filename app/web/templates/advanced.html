@@ -8,6 +8,7 @@
     ("Frames + SAM", "/labeling"), ("Review labels", "/labels"), ("Export", "/export"), ("Datasets", "/datasets"),
     ("Models", "/models"), ("Train new", "/studio/new"), ("Models (Train and Deploy)", "/studio/models")] %}
 <tr><td><a href="/p/{{ info.name }}{{ href }}">{{ label }}</a></td></tr>{% endfor %}
+<tr><td><form method="post" action="/p/{{ info.name }}/annotate/cleanup/run"><input type="hidden" name="precheck" value="1"><button>Pre-check</button></form></td></tr>
 </tbody></table>
 </div>
 {% endblock %}

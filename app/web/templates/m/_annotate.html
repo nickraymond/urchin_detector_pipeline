@@ -8,6 +8,15 @@
 .strip a.done{border-top-color:#0b949e}.strip a.on{border-top-color:#c026d3;background:#fae5fc}
 .strip .t{display:block;font-size:11.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .strip .n{display:block;font:10px "JetBrains Mono",ui-monospace,monospace;color:#6b6b70;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.approved{background:#0b949e}.suggested{background:#8fd0d4}.to_check{background:#c026d3}
+.cu-tot{display:flex;align-items:baseline;gap:10px;padding:4px 16px 8px}.cu-tot b{font:600 32px "JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace}
+.cu-bar{display:flex;height:8px;gap:2px;margin:0 16px 6px}
+.cu-r{display:flex;align-items:center;gap:10px;margin:0 16px;border-bottom:1px solid #dcdce1;min-height:56px}.cu-r>b{flex:none;width:76px;text-align:right;font:600 19px "JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace}
+.cu-r>i{flex:none;width:11px;height:11px}.cu-r>span{margin-right:auto;white-space:nowrap}.cu-r .btn{flex:none}.cu-r.gap{border-top:2px solid #141414;margin-top:-1px}
+.cu-c{width:calc(100% - 32px);margin:16px;border-collapse:collapse}.cu-c th{font:500 9.5px "JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace;color:#6b6b70;text-transform:uppercase;text-align:right;padding:9px 0;border-bottom:1px solid #dcdce1}
+.cu-c td{font:12.5px "JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace;text-align:right;padding:9px 0;border-bottom:1px solid #dcdce1}.cu-c th:first-child,.cu-c td:first-child{text-align:left}.cu-c td:first-child{font:15px/1.2 Inter,-apple-system,system-ui,sans-serif}
+.cu-c i{display:inline-block;width:10px;height:10px;margin-right:8px}.cu-c .total td{font-weight:600;border-top:2px solid #141414}
+.lk{padding:10px 16px 0;--look-b:calc(56px + env(safe-area-inset-bottom))}.lk .hh{display:flex;align-items:center;gap:4px}.lk .hh h1{padding:0}.lk .hh a{font-size:26px;text-decoration:none;min-width:36px;min-height:44px;line-height:40px;margin-left:-4px}.lk .hh .m{margin-left:auto;font-size:13px}
 {% block css2 %}{% endblock %}
 {% endblock %}
 {% block body %}
@@ -18,5 +27,5 @@
 {% block step %}{% endblock %}
 {% if next %}{% set href = next.href[:-6] ~ "/studio/new" if next.href.endswith("/train") else next.href %}{% set next = {"title": "Crop", "href": "/p/" ~ info.name ~ "/annotate/crop"} if next.href.endswith("/annotate/label") and not crop_on else next %}{% set href = next.href if next.title == "Crop" else href %}{% endif %}{# D205 (Nick, 2026-12-21: "a back arrow with a label at the bottom left to help get back to the previous screen"): the step before, Crop included #}
 {% set ns = namespace(prev=none, last=none) %}{% for s in steps %}{% if s.on %}{% set ns.prev = ns.last %}{% endif %}{% set ns.last = {"title": s.title, "href": s.href} %}{% if s.key == "review" %}{% if crop_on %}{% set ns.prev = ns.last %}{% endif %}{% set ns.last = {"title": "Crop", "href": "/p/" ~ info.name ~ "/annotate/crop"} %}{% endif %}{% endfor %}
-{% if next or ns.prev %}<div class="next">{% if ns.prev %}<a class="btn back" id="back" href="{{ base }}{{ ns.prev.href }}">← {{ ns.prev.title }}</a>{% endif %}{% if next %}<a class="btn" href="{{ base }}{{ href }}">{{ next.title }} →</a>{% endif %}</div>{% endif %}{# the laptop's Train page is the studio's Train new on the phone (QE, PR 338) #}
+{% if next or (ns.prev and not look) %}<div class="next">{% if ns.prev %}<a class="btn back" id="back" href="{{ base }}{{ ns.prev.href }}">← {{ ns.prev.title }}</a>{% endif %}{% if next %}<a class="btn" href="{{ base }}{{ href }}">{{ next.title }} →</a>{% endif %}</div>{% endif %}{# the laptop's Train page is the studio's Train new on the phone (QE, PR 338) #}
 {% endblock %}

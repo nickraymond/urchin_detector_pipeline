@@ -100,7 +100,7 @@ def build_job(params: dict) -> dict:
             raise LabelError(f"The file of frame {f} is missing from the project folder.")
         frames.append({"file": f, "path": str(p)})
     repo_id, ckpt = MODELS[settings["model"]]
-    return {"folder": str(folder), "frames": frames, "units": units, "settings": settings,
+    return {"folder": str(folder), "frames": frames, "units": units, "settings": settings, "sort": bool(params.get("sort")),
             "repo_id": repo_id, "checkpoint": ckpt, "predictor": predictor,
             "device": params.get("device") or ("cpu" if predictor else
                                                pick_device(params.get("limits") or {})),
