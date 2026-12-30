@@ -2,7 +2,8 @@
 
 Site and dive date come from the source file name, ReefCheck style `<site>-<yy>-<mm>-<dd>-…`
 (SPEC facts; a site may itself contain dashes), else from its folder's name, else the group is
-the source file itself. Whole groups go to one split, so near-identical frames never leak
+the source file itself. The date may also be 21-7-30, 2021-7-30 or 2021-07-30, and spaces, dashes and
+underscores around it or in the site are the same thing, so one dive written two ways is one group (D226). Whole groups go to one split, so near-identical frames never leak
 between sets. Groups are assigned largest first to the split furthest below its share of
 70 / 20 / 10 frames; the same input always gives the same answer. With fewer than 3 groups a
 fair split is impossible: each video is split by time instead (Nick, 2026-12-08: first 70 % of
@@ -13,21 +14,29 @@ high, as frames either side of a cut look alike.
 from __future__ import annotations
 
 import re
+from datetime import date
 from pathlib import Path
 
 SPLITS = ("train", "valid", "test")
 SHARES = {"train": 0.7, "valid": 0.2, "test": 0.1}
 BY_TIME = "time in each video"
-SITE_DATE = re.compile(r"^(?P<site>.+?)-(?P<yy>\d{2})-(?P<mm>\d{2})-(?P<dd>\d{2})(?:-|$)")
+# after a separator, before one or the end; a date written with underscores needs its four-digit year
+DATE = re.compile(r"(?<=[-_ ])(?=(?:(?P<y>(?:19|20)?\d{2})-(?P<m>\d{1,2})-(?P<d>\d{1,2})|(?P<y_>(?:19|20)\d{2})_(?P<m_>\d{1,2})_(?P<d_>\d{1,2}))(?:[-_ ]|$))")
 
 
 def site_date(source: str) -> str | None:
     """'<site> 20yy-mm-dd' from a file name, else from its folder's name, else None."""
     p = Path(source)
     for name in (p.stem, p.parent.name):
-        m = SITE_DATE.match(name)
-        if m:
-            return f"{m['site']} 20{m['yy']}-{m['mm']}-{m['dd']}"
+        for m in DATE.finditer(name):
+            site = re.sub(r"[-_ ]+", "-", name[:m.start()]).strip("-")
+            y, month, day = (int(m[k] or m[k + "_"]) for k in "ymd")
+            try:
+                when = date(y if y > 99 else 2000 + y, month, day)
+            except ValueError:                       # three numbers that are no date (clip-10-20-30)
+                continue
+            if site:
+                return f"{site} {when}"
     return None
 
 

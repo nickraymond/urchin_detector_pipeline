@@ -7,6 +7,7 @@ Deploy). `<data folder>/optimize_speed.json` keeps how long this laptop took, fo
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 import math
 import os
@@ -252,8 +253,11 @@ def _carry(folder: Path, d: Path, t: dict, m: dict) -> None:
     the camera changed from Moving to Fixed)."""
     if m["build"] and convert.int8_damaged_path(m["build"]["folder"]).is_file():      # scored again with its new file
         return
-    want = {s["key"] for s in t["settings"]}
+    want, now = {s["key"] for s in t["settings"]}, int8_sum(m)
     for number in numbers(folder):
+        with_ = (read(rdir(folder, number) / "int8.json", {}) or {}).get(m["id"])
+        if with_ and with_ != now:               # scored with another 8-bit file, since made again or about to be
+            continue
         old = read(rdir(folder, number) / "run.json") or {}
         for o in old.get("types", []):
             if (o["type"], o["version"], o["side"]) == (t["type"], t["version"], t["side"]) \
@@ -263,7 +267,20 @@ def _carry(folder: Path, d: Path, t: dict, m: dict) -> None:
                 if have:
                     d.mkdir(parents=True, exist_ok=True)
                     (d / f'{m["id"]}.jsonl').write_text("".join(json.dumps(x) + "\n" for x in have))
+                    if with_:
+                        note_int8(d, m["id"], with_)
                     return
+
+
+def int8_sum(m: dict) -> str:
+    """What the model's 8-bit file holds, as a checksum; "" without one."""
+    f = convert.int8_path(m["build"]["folder"]) if m["build"] else None
+    return hashlib.sha256(f.read_bytes()).hexdigest() if f and f.is_file() else ""
+
+
+def note_int8(d: Path, model_id: str, sum_: str) -> None:
+    """Remember which 8-bit file a run's stills are scored with. Runs from before 2026-12-30 have no note."""
+    write(d / "int8.json", {**(read(d / "int8.json", {}) or {}), model_id: sum_})
 
 
 def lines(d: Path, model_id: str) -> list[dict]:

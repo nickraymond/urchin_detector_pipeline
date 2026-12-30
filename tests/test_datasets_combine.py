@@ -181,3 +181,65 @@ def test_the_newer_cut_of_a_video_holds_in_a_combined_dataset(tmp_path):
     first = {s: min(t for t, x in at.items() if x == s) for s in ("valid", "test")}
     assert first["valid"] - last["train"] >= 4 * step and p["left_out"] >= 3               # the gap is still there
     assert {i["file_name"]: i["split"] for i in json.loads(p["coco"])["images"]} == {f["file"]: f["split"] for f in p["manifest"]["frames"]}
+
+
+def test_a_newer_datasets_part_for_a_dive_goes_before_an_older_split_by_time(tmp_path):
+    """QC PR 360: a dive that is Test in the newer dataset also got Train stills from an older one split by time (D226).
+    The combined dataset keeps that rule when it is combined again."""
+    from app.export.splits import site_date
+    from tests.dataset_fixtures import frame
+    client, a = make_project(tmp_path, 1)
+    for name in ("q", "r"):
+        client.post("/projects", data={"name": name})
+    b, c = a.parent / "q", a.parent / "r"
+    reef, late, alone = (f"/videos/{s}-xx-GOPR.MP4" for s in ("reef-25-10-01-0900", "reef-25-10-01-1100", "wall-25-10-06-0900"))
+    fake_export(a, [frame(v, i) for v in (reef, alone) for i in range(10)])               # 2 dives: by time
+    versions.freeze(a, "first", dataset_id="s-001")
+    mine = {reef: "test", late: "test", "/videos/bay-25-10-03-0900-xx-GOPR.MP4": "train"}
+    frames = [frame(v, i) for v in mine for i in range(20, 26)]
+    fake_export(b, frames)
+    versions.freeze(b, "second", dataset_id="s-002", placed={
+        "grouped_by": "video", "files": {f["file"]: [mine[f["source"]], site_date(f["source"])] for f in frames}})
+    before = [(p, p.read_bytes()) for x in (a, b) for p in sorted((versions.root(x) / "v1").rglob("*")) if p.is_file()]
+
+    def parts(m, source):
+        return [f["split"] for f in m["frames"] if f["source"] == source]
+    m = combine.combine(b, [(a, 1), (b, 1)], "s-003")["manifest"]
+    assert parts(m, reef) == ["test"] * 16 and set(parts(m, late)) == {"test"}
+    assert sorted(set(parts(m, alone))) == ["test", "train", "valid"]                     # nobody else holds it: by time
+    assert {f["group"] for f in m["frames"] if f["source"] == reef} == {"reef 2025-10-01"}
+    assert m["split_warning"].startswith("s-001: Only 2")
+    assert before == [(p, p.read_bytes()) for p, _ in before]                             # the datasets it reads stay as they were
+    # an older dataset with another video of that dive, and one split by time in between
+    fake_export(c, [frame("/videos/reef-25-10-01-1500-xx-GOPR.MP4", i) for i in range(10)])
+    versions.freeze(c, "third", dataset_id="s-000")
+    again = combine.plan(b, [(c, 1), (b, 2)])["manifest"]
+    assert {f["split"] for f in again["frames"] if site_date(f["source"]) == "reef 2025-10-01"} == {"test"}
+
+
+@pytest.mark.parametrize("old,late,other", [
+    ("reef-25-10-01-0900-xx-a.MP4", "reef-25-10-01-1100-xx-b.MP4", "reef-25-10-01-1500-xx-c.MP4"),       # names as before
+    ("South Wreck 21-7-30 f9.MP4", "South_Wreck_2021-07-30_f2.MP4", "South-Wreck-21-07-30-f3.MP4"),      # one date, three ways
+    ("GX010042.MP4", "GX020042.MP4", "GX030042.MP4")])                                                    # GoPro chapters
+@pytest.mark.parametrize("how", ["time", "page"])
+def test_another_video_of_a_newer_datasets_dive_follows_it(tmp_path, how, old, late, other):
+    """QC PR 362: the Dataset page names its groups by video, so the dive's other videos were not found in it."""
+    from tests.dataset_fixtures import frame
+    client, a = make_project(tmp_path, 1)
+    client.post("/projects", data={"name": "q"})
+    b = a.parent / "q"
+
+    def page(folder, name, parts):
+        frames = [frame(f"/videos/{v}", i) for v in parts for i in range(6)]
+        fake_export(folder, frames)
+        versions.freeze(folder, name, dataset_id=name, placed={"grouped_by": "video", "files": {
+            f["file"]: [parts[f["source"].split("/")[-1]], f["source"].split("/")[-1][:-4]] for f in frames}})
+    if how == "time":
+        fake_export(a, [frame(f"/videos/{old}", i) for i in range(10)])
+        versions.freeze(a, "s-001", dataset_id="s-001")
+    else:
+        page(a, "s-001", {old: "train", "wall-25-10-06-0900-xx-a.MP4": "valid"})
+    page(b, "s-002", {late: "test", other: "test", "bay-25-10-03-0900-xx-a.MP4": "train"})
+    m = combine.plan(b, [(a, 1), (b, 1)])["manifest"]
+    assert {f["split"] for f in m["frames"] if f["source"].split("/")[-1] in (old, late, other)} == {"test"}
+    assert len({(g["group"]) for g in m["groups"]}) == len(m["groups"])                      # no group in two parts

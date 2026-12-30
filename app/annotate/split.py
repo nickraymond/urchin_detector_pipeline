@@ -10,7 +10,8 @@ page (web/templates/_split.js) suggests the parts from the two handles and posts
 every still its part.
 
 A video that was Test before stays Test or Off, so a score never comes from stills a model trained on: one named in
-<data folder>/benchmark.json (Benchmark; app/datasets/benchmark.py), or one whose stills were all Test in this project's frozen datasets. The other way round, a
+<data folder>/benchmark.json (Benchmark; app/datasets/benchmark.py), one whose stills were all Test in this project's frozen datasets, or a
+new one of a dive that was all Test in the newest of them that holds it (D226). The other way round, a
 video that was Train in one is never suggested for Test: Train starts from a model that may have learned from it.
 
 A benchmark.json that can't be read stops Create dataset; a missing one, or a name no project's video has, is a line on
@@ -41,23 +42,35 @@ def standing(folder: Path, rows: dict[str, tuple[str, int | None]]) -> dict:
     names}."""
     folder = Path(folder)
     before: dict[str, dict[str, str]] = {}
+    dives: dict[str, tuple[set[str], str]] = {}           # {dive: (its parts, the dataset)}, the newest that holds it
     for v in versions.list_versions(folder):
+        named, now = v.get("dataset_id") or f"version {v.get('number', '')}", {}
+        alone = {g["group"] for g in v.get("groups", []) if g.get("carried") == "benchmark"}
         for f in v["frames"]:
-            before.setdefault(f["file"], {}).setdefault(f["split"], v.get("dataset_id") or f"version {v.get('number', '')}")
+            before.setdefault(f["file"], {}).setdefault(f["split"], named)
+            if f.get("group") not in alone and (d := usefor.dive(f.get("source") or "")):
+                now.setdefault(d, set()).add(f["split"])
+        dives.update({d: (s, named) for d, s in now.items()})
     known = benchmark.read(folder.parents[1]) or {"test": {}, "validate": {}}
     names: dict[str, str] = {}
+    dive: dict[str, str] = {}
     old: dict[str, list[dict]] = {}
     for f, (src, ms) in rows.items():
         key, names[key] = (got := benchmark.source(src, ms))[0], got[1]
+        dive[key] = usefor.dive(src)
         if f in before:
             old.setdefault(key, []).append(before[f])
     videos = {}
     for key, name in names.items():
         o = old.get(key, [])
         mark, tested = benchmark.norm(name) in known["test"], bool(o) and all("test" in x for x in o)
+        parts, where = dives.get(dive[key], (set(), "")) if not o else (set(), "")
+        if tested:
+            where = o[0]["test"]
+        tested = tested or parts == {"test"}
         videos[key] = (2 if mark or tested else 3 if any("train" in x for x in o)
                        else 1 if benchmark.norm(name) in known["validate"] or o and all("valid" in x for x in o) else 0,
-                       "Benchmark" if mark else f"Was Test in {o[0]['test']}" if tested else "")
+                       "Benchmark" if mark else f"Was Test in {where}" if tested else "")
     return {"stills": {f: 1 if "test" in x else 2 for f, x in before.items() if "test" in x or "train" in x},
             "videos": videos, "test": known["test"], "validate": known["validate"]}
 

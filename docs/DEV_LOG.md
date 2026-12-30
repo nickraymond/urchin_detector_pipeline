@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-30 — Urchins — A Test dive stays out of Train (D226)
+**Branch:** claude/project-thread-hug7aa
+**Done:** when datasets are combined, a dive follows the newest dataset that holds it, whatever the groups are called; dates like 21-7-30 and 2022-10-15 are read, so such a dive is one group; a dive that was Test stays Test when its group's name changes.
+**Broke/surprised us:** the "one dive, one part" rule skipped datasets split by time, so scores on combined ones could read too high; the first fix matched group names, and the Dataset page names groups by video.
+**Next:** datasets combined before this keep their split; combine them again before comparing scores on them.
+
 ## 2026-12-30 — Urchins — Optimize after its first real run (D224)
 **Branch:** claude/project-thread-hug7aa
 **Done:** near ties prefer a timed speed, then the larger recording, then fewer wrong; 1080p, which costs video frames, only wins clearly; a damaged 8-bit file is made again by the next Run; the results name a size that failed; first time guesses from the real run.

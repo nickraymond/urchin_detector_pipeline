@@ -274,3 +274,26 @@ def test_a_benchmark_video_is_test_whoever_freezes(tmp_path, dives):
     (tmp_path / benchmark.FILE).write_text('{"tset": []}')
     with pytest.raises(versions.FreezeError, match="Fix it first"):
         versions.freeze(folder)
+
+
+@pytest.mark.parametrize("by_time", [False, True])
+def test_a_dive_that_was_test_stays_test_when_its_date_is_read_now(tmp_path, monkeypatch, by_time):
+    """D226: v1 was made when "21-7-30" was not read, so each video was its own group. A new video of the dive, with none
+    of the old stills left, does not train a model that is scored on v1's Test."""
+    from app.export import splits as export_splits
+    old = "/videos/South Wreck-21-7-30-0946-x-f4.MP4"
+    others = [v for v in ("/videos/reef-25-10-01-0900-x-a.MP4", "/videos/cove-25-10-02-0900-x-a.MP4")]
+    with monkeypatch.context() as was:
+        for mod in (export_splits, ds_splits):
+            was.setattr(mod, "site_date", lambda s, read=export_splits.site_date: None if "Wreck" in s else read(s))
+        fake_export(tmp_path, [frame(v, i) for v, n in zip([*others, old], (14, 4, 2)) for i in range(n)])
+        v1 = versions.freeze(tmp_path)["manifest"]
+    assert {f["group"]: f["split"] for f in v1["frames"]}[old] == "test"
+    before = tree(tmp_path / "datasets")
+    late = "/videos/South_Wreck_2021-07-30_f9.MP4"
+    now = [frame(late, i) for i in range(20)] + [frame(v, i) for v in others[:1 if by_time else 2] for i in range(4)]
+    fake_export(tmp_path, now)
+    v2 = versions.freeze(tmp_path)["manifest"]
+    assert (v2["grouped_by"] == export_splits.BY_TIME) == by_time
+    assert {f["split"] for f in v2["frames"] if f["source"] == late} == {"test"}
+    assert {k: v for k, v in tree(tmp_path / "datasets").items() if k in before} == before
