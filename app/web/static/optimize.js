@@ -195,6 +195,7 @@
     st.error = ""; if (v.groups) go(); else reload(go); }
   function reload(then) { fetch(at + "/state?groups=1", {cache: "no-store"}).then(function (r) { return r.json(); }).then(function (r) { take(r); if (then) then(); draw(); }); }
   function stop() { post("stop", {}, function (r) { take(r); st.runs = null; if (!st.edit) fill(); st.edit = true; }); }
+  var saving = {}, touched = {}, turn = 0;      /* ticks on their way to the app, and when each was last pressed */
   var act = {
     sel: function (t) { st.sel = t; st.hint = null; },
     "in": function (t) { var x = group(v.groups.filter(function (g) { return g.type === t; })[0]), it = x.it; st.sel = t; st.hint = null;
@@ -219,10 +220,14 @@
     use: function (u) { st.use = u; st.all = false; },
     cls: function (i) { st.cls = +i; },
     all: function () { st.all = true; },
-    pick: function (key) { var on = !v.ticks[key]; v.ticks[key] = on;
+    pick: function (key) { var on = !v.ticks[key], end = function () { saving[key] -= 1; touched[key] = ++turn; }; v.ticks[key] = on;
+      saving[key] = (saving[key] || 0) + 1; touched[key] = ++turn;
       fetch(at + "/pick", {method: "POST", headers: {"Content-Type": "application/json"}, keepalive: true, body: JSON.stringify({run: v.run, key: key, on: on})}).then(function (r) { return r.json(); })
-        .then(function (r) { if (r.error) { v.ticks[key] = !on; st.error = r.error; draw(); } }).catch(function () { v.ticks[key] = !on; st.error = "Not saved. Reload the page."; draw(); }); },
-    deploy: function () { post("deploy", {run: v.run}, function (r) { location.href = O.at + r.to; }); }
+        .then(function (r) { end(); if (r.error) { v.ticks[key] = !on; st.error = r.error; draw(); } }, function () { end(); v.ticks[key] = !on; st.error = "Not saved. Reload the page."; draw(); }); },
+    deploy: function () {
+      if (Object.keys(saving).some(function (k) { return saving[k]; })) return void setTimeout(act.deploy, 100);      /* a tick is on its way */
+      post("deploy", {run: v.run}, function (r) { location.href = O.at + r.to; });
+    }
   };
   box.addEventListener("click", function (e) {
     var x = e.target.closest("[data-a]");
@@ -240,11 +245,12 @@
   }
   setInterval(function () {
     if (v.state !== "run" || document.hidden || st.wait || (document.activeElement || {}).tagName === "SELECT") return;
-    var run = v.run;
+    var run = v.run, asked = turn;
     fetch(at + "/state?have=" + [run].concat(Object.keys(v.results || {})).join(","), {cache: "no-store"}).then(function (r) { return r.json(); }).then(function (r) {
       if (st.wait || v.run !== run || v.state !== "run") return;       /* pressed something meanwhile */
       var t = v.ticks; take(r);
-      if (r.run === run) Object.keys(t).forEach(function (k) { v.ticks[k] = t[k]; });
+      /* the project's ticks win (another device may have changed one), except those pressed here since the question */
+      if (r.run === run) Object.keys(touched).forEach(function (k) { if (saving[k] || touched[k] > asked) v.ticks[k] = t[k]; });
       if (v.state === "setup") { st.error = v.error; if (!st.edit) fill(); }
       else if (v.state === "done") {        /* it ended by itself: its results, and the changed choices wait behind "Change" */
         if (v.error) st.error = v.error;
