@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import functools
 import json
+import math
 import os
 import re
 import statistics
@@ -326,6 +327,34 @@ def _mean(per: dict, share) -> float:
     return sum(vals) / len(vals) if vals else 0.0
 
 
+def noise(got: list[dict], per: dict, share) -> float:
+    """How far a run's score can be off by chance: its fall when every class's found share is one standard error lower,
+    by the number of animals on the Validate stills. (n + 2) and (+ 1): all or none found is not certainty either."""
+    falls = []
+    for c, (found, wrong) in per.items():
+        if found is not None:
+            n = sum(x["n"].get(str(c), 0) for x in got)
+            p = (found * n + 1) / (n + 2)
+            low = max(0.0, found - math.sqrt(p * (1 - p) / n))
+            falls.append(share(found, wrong or 0.0) - share(low, wrong or 0.0))
+    return math.sqrt(sum(f * f for f in falls)) / len(falls) if falls else 0.0
+
+
+def best_first(rows: list[dict], order: list[int], k: int, timed: bool) -> list[int]:
+    """The order by score, with the pick on top: of the runs within noise of the best score, one whose speed was timed on
+    the camera, then the larger recording, then the fewest wrong; the better score names what is still a tie."""
+    if not order:
+        return order
+    top = rows[order[0]]["rank"][k] - rows[order[0]]["noise"][k]
+
+    def wrong(r: dict) -> float:
+        w = [w or 0.0 for f, w in r["per"].values() if f is not None]
+        return sum(w) / len(w) if w else 0.0
+    pick = max((i for i in order if rows[i]["rank"][k] >= top),
+               key=lambda i: (timed and not rows[i]["about"], rows[i]["res"], -round(wrong(rows[i]), 4)))
+    return [pick] + [i for i in order if i != pick]
+
+
 def limit_of(got: list[dict], key: str, classes: list[int]) -> float:
     """A model's own score limit: where found and right are best together with the usual setting, the same for all of the
     model's runs. Models of different sizes score the same animal differently, so one limit for all would favour a size."""
@@ -367,26 +396,16 @@ def results(d: Path, run: dict, t: dict, failed: dict) -> dict:
         for s in t["settings"]:
             per = {c: shares(got, s["key"], str(c), limit) for c in m["classes"]}
             a_second, about = st.pace(t["type"], m["size"], s, run["moving"])
+            uses = (lambda f, w, a=a_second: st.f1(st.counted(f, a), w)), st.f1
             rows.append({"size": m["size"], "model": m["id"], "key": s["key"], "res": s["res"], "shrink": s["shrink"],
                          "windows": s["windows"], "second": s["second"],
                          "per": {str(c): [None if v is None else round(v, 4) for v in p] for c, p in per.items()},
                          "pace": round(a_second, 2), "about": about,
                          "wait": round(st.wait(t["type"], m["size"], s, run["moving"]), 1),
-                         "rank": [round(_mean(per, lambda f, w: st.f1(st.counted(f, a_second), w)), 4), round(_mean(per, st.f1), 4)]})
+                         "rank": [round(_mean(per, u), 4) for u in uses], "noise": [round(noise(got, per, u), 4) for u in uses]})
     live = sorted(range(len(rows)), key=lambda i: (-rows[i]["rank"][0], rows[i]["windows"]))
-    if live:                         # as good as the best, but it costs fewer of the video's frames
-        fps = {i: st.video_fps(t["type"], rows[i]["size"], rows[i]) for i in live}
-        near = [i for i in live if fps[i] and rows[i]["rank"][0] >= rows[live[0]]["rank"][0] - st.NEAR]
-        if fps[live[0]]:
-            best = max(near, key=lambda i: fps[i])          # the first of equals is the better one
-            live.remove(best)
-            live.insert(0, best)
     after = sorted(range(len(rows)), key=lambda i: (-rows[i]["rank"][1], rows[i]["wait"]))
-    if after:                        # as good as the best, but sooner done
-        near = [i for i in after if rows[i]["rank"][1] >= rows[after[0]]["rank"][1] - st.TIE]
-        best = min(near, key=lambda i: rows[i]["wait"])
-        after.remove(best)
-        after.insert(0, best)
+    live, after = best_first(rows, live, 0, True), best_first(rows, after, 1, False)      # afterwards no speed was timed
     return {"type": t["type"], "rows": rows, "live": live, "after": after, "limits": limits, "classes": t["classes"],
             "videos": t["videos"], "test_videos": 0, "test": None,
             "matter": [matter(rows, settings, t["factors"], k) for k in (0, 1)]}

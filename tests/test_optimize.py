@@ -44,7 +44,6 @@ def test_measured_speeds_have_no_tilde_and_the_rest_do():
                                     ("detector", "Nano", "720-640-64-0", True), ("detector", "Nano", "720-768-64-0", False)):
         assert st.pace(kind, size, s[key], moving)[1]
     assert st.pace("detector", "Nano", s["720-768-64-0"], False)[0] > 3.01            # fixed: nothing to follow
-    assert st.video_fps("detector", "Tiny", s["720-768-64-0"]) == 20.8 and st.video_fps("detector", "Small", s["720-768-64-0"]) is None
 
 
 def test_the_live_rank_puts_the_counted_setups_in_order():
@@ -54,28 +53,37 @@ def test_the_live_rank_puts_the_counted_setups_in_order():
     assert len(pairs) == 18 and all(a[0] > b[0] for a, b in pairs)
 
 
-def _run(rows_per, kind="detector"):
-    settings = st.grid(1280, ["Shrink size"])
-    keys = [s["key"] for s in settings]
-    t = {"type": kind, "settings": settings, "classes": [1], "videos": 1, "factors": ["Shrink size"],
-         "models": [{"id": m, "size": size, "classes": [1]} for m, size in (("a", "Nano"), ("b", "Tiny"))]}
+def _picked(tmp_path, shares, animals, moving=True):
+    """The rows and picks of a Nano run with {setting: (found, wrong) of that many animals}."""
+    settings = [s for s in st.grid(1920, st.FACTORS) if s["key"] in shares]
+    got = {k: [[.9, 1]] * round(f * animals) + [[.9, 0]] * round(f * animals * w / (1 - w)) for k, (f, w) in shares.items()}
+    (tmp_path / "a.jsonl").write_text(json.dumps({"file": "x", "n": {"1": animals}, "s": {k: {"1": v} for k, v in got.items()}}) + "\n")
+    t = {"type": "detector", "settings": settings, "classes": [1], "videos": 1, "factors": list(st.FACTORS),
+         "models": [{"id": "a", "size": "Nano", "classes": [1]}]}
+    r = runs.results(tmp_path, {"moving": moving}, t, {})
+    assert sorted(r["live"]) == sorted(r["after"]) == list(range(len(shares)))        # nothing lost or doubled
+    return r, r["rows"][r["live"][0]]["key"], r["rows"][r["after"][0]]["key"]
 
-    def text(hit):
-        return json.dumps({"file": "x", "n": {"1": 1000}, "s": {k: {"1": [[.9, 1]] * hit.get(k, 0)} for k in keys}}) + "\n"
-    return t, {m: text(h) for m, h in rows_per.items()}
+
+def test_a_near_tie_goes_to_a_timed_speed_then_the_larger_recording_then_fewer_wrong(tmp_path):
+    """The first real run (2026-12-30) picked 360p, never timed on the camera, over 720p a hair behind it."""
+    near = {"360-640-64-0": (.52, .2), "720-640-64-0": (.515, .2), "720-768-64-0": (.57, .22)}
+    r, live, _ = _picked(tmp_path, near, 300)
+    by = {x["key"]: x for x in r["rows"]}
+    assert max(near, key=lambda k: by[k]["rank"][0]) == "360-640-64-0" and not by["720-768-64-0"]["about"]
+    assert live == "720-768-64-0"
+    assert _picked(tmp_path, near, 300, moving=False)[1].startswith("720-")            # nothing timed: the larger recording
+    after = {"540-960-64-0": (.85, .29), "720-960-64-0": (.845, .29), "720-1152-64-0": (.845, .28)}
+    assert _picked(tmp_path, after, 300)[2] == "720-1152-64-0"
+    # many animals: the same small lead is no longer chance
+    assert _picked(tmp_path, {"540-960-64-0": (.85, .29), "720-960-64-0": (.838, .29)}, 300)[2] == "720-960-64-0"
+    assert _picked(tmp_path, {"540-960-64-0": (.85, .29), "720-960-64-0": (.838, .29)}, 30000)[2] == "540-960-64-0"
 
 
-@pytest.mark.parametrize("tiny, winner", [(800, "Nano"), (990, "Tiny")])
-def test_near_ties_go_to_the_setup_that_keeps_more_video_frames(tmp_path, tiny, winner):
-    t, files = _run({"a": {"720-768-64-0": 560}, "b": {"720-768-64-0": tiny}})
-    for m, x in files.items():
-        (tmp_path / f"{m}.jsonl").write_text(x)
-    got = runs.results(tmp_path, {"moving": True}, t, {})
-    ranks = {r["size"]: r["rank"][0] for r in got["rows"] if r["key"] == "720-768-64-0"}
-    assert ranks["Tiny"] > ranks["Nano"]
-    assert got["rows"][got["live"][0]]["size"] == winner
-    assert (ranks["Tiny"] - ranks["Nano"] <= st.NEAR) == (winner == "Nano")
-    assert sorted(got["live"]) == list(range(len(got["rows"])))                        # nothing lost or doubled
+def test_noise_shrinks_with_the_animals_counted(tmp_path):
+    wide = [_picked(tmp_path, {"720-768-64-0": (.5, .2)}, n)[0]["rows"][0]["noise"] for n in (30, 300, 3000)]
+    assert wide[0] > wide[1] > wide[2] > [0, 0]
+    assert _picked(tmp_path, {"720-768-64-0": (1, 0)}, 30)[0]["rows"][0]["noise"][1] > 0       # all found is no certainty
 
 
 def test_a_finer_look_finds_the_smaller_animals(tmp_path):
@@ -125,7 +133,8 @@ def test_a_run_from_the_page_to_the_picks(site):
     assert got["test_videos"] == 1 and set(got["test"]) == {"live", "after"}
     assert [c["name"] for c in got["class_list"]] == ["Purple urchin", "Sea star"]
     after = got["rows"][got["after"][0]]["rank"][1]
-    assert after >= max(r["rank"][1] for r in got["rows"]) - st.TIE
+    top = max(got["rows"], key=lambda r: r["rank"][1])
+    assert after >= top["rank"][1] - top["noise"][1] - 1e-9
     assert sorted((p, p.stat().st_mtime_ns) for p in (folder / "datasets").rglob("*") if p.is_file()) == before
     # the best of each use is ticked; any other run can be, and stays
     assert len([k for k, on in v["ticks"].items() if on]) == 4
