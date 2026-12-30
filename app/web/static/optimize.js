@@ -222,8 +222,7 @@
     pick: function (key) { var on = !v.ticks[key]; v.ticks[key] = on;
       fetch(at + "/pick", {method: "POST", headers: {"Content-Type": "application/json"}, keepalive: true, body: JSON.stringify({run: v.run, key: key, on: on})}).then(function (r) { return r.json(); })
         .then(function (r) { if (r.error) { v.ticks[key] = !on; st.error = r.error; draw(); } }).catch(function () { v.ticks[key] = !on; st.error = "Not saved. Reload the page."; draw(); }); },
-    deploy: function () { var x = ticked(v.types.filter(function (t) { return v.results[t]; })), uniq = function (k) { return x.map(function (y) { return y[k]; }).filter(function (y, i, xs) { return xs.indexOf(y) === i; }).join(","); };
-      location.href = O.at + "/studio/deploy?device=n6&step=3&types=" + uniq("type") + "&pick=" + encodeURIComponent(uniq("model")); }
+    deploy: function () { post("deploy", {run: v.run}, function (r) { location.href = O.at + r.to; }); }
   };
   box.addEventListener("click", function (e) {
     var x = e.target.closest("[data-a]");

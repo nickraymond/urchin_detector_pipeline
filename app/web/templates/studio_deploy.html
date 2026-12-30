@@ -28,7 +28,7 @@
 {# 1 Hardware #}
 <section class="wstep{% if step > 1 %} done{% endif %}" id="step-hardware">
   <div class="wsh"><span class="n">{{ "✓" if step > 1 else "01" }}</span><h2>Hardware</h2>
-    {% if step > 1 %}<span class="ans">{{ dev_name }} <a href="{{ base }}">Change</a></span>{% endif %}</div>
+    {% if step > 1 %}<span class="ans">{{ dev_name }}{% if chosen %}, {{ "moving" if chosen.moving else "fixed" }}{% endif %} <a href="{{ base }}">Change</a></span>{% endif %}</div>
   {% if step == 1 %}<div class="wbody tiles">{% for key, label in devices.items() %}
     <a class="tile" href="{{ base }}?device={{ key }}" id="hw-{{ key }}"><span class="t">{{ label }}</span>
       <dl><dt>Runs on</dt><dd>{{ RUNS[key] }}</dd><dt>Link</dt><dd>{{ LINK[key] }}</dd><dt>Space</dt><dd>{{ SPACE[key] }}</dd>
@@ -54,7 +54,8 @@
   <div class="wsh"><span class="n">{{ "✓" if step > 3 else "03" }}</span><h2>Models on the board</h2>
     {% if step > 3 %}<span class="ans mono">{{ picked | map(attribute="code") | join(" · ") }}
       <a href="{{ here | replace('step=4', 'step=3') }}">Change</a></span>{% endif %}</div>
-  {% if step == 3 %}<div class="wbody">
+  {% if step == 3 and chosen %}{% with ph = false, base_url = "", here_url = here %}{% include "_deploy_runs.html" %}{% endwith %}
+  {% elif step == 3 %}<div class="wbody">
   <form method="get" action="{{ base }}" id="pick-form"><input type="hidden" name="device" value="{{ device }}">
     <input type="hidden" name="types" value="{{ types | join(',') }}"><input type="hidden" name="step" value="4">
     {% if sort != "date" %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}

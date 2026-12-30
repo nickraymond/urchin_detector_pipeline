@@ -1,0 +1,125 @@
+"""D222: the runs ticked on Optimize go to Deploy, with a settings file next to each model (docs/CAMERA_SETTINGS.md)."""
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from app.optimize import handoff, look, runs
+from app.optimize import settings as st
+from app.train import models
+from tests.test_optimize import URL, ask, done, site  # noqa: F401
+
+DEPLOY = "/p/p/studio/deploy"
+
+
+@pytest.fixture
+def ran(site):  # noqa: F811
+    client, folder, cfg = site
+    client.post(URL + "/run", json=ask(detector=["Nano", "Tiny"], instance=["Nano"]))
+    return client, folder, done(client)
+
+
+def go(client, run=1):
+    return client.post(URL + "/deploy", json={"run": run})
+
+
+def test_any_ticked_run_goes_to_deploy_with_its_settings(ran):
+    client, folder, v = ran
+    got = v["results"]["detector"]
+    far = got["rows"][got["live"][-1]]                                   # not the best: any run can go
+    key = f'detector/live/{far["size"]}/{far["key"]}'
+    client.post(URL + "/pick", json={"run": 1, "key": key, "on": True})
+    to = go(client).json()["to"]
+    page = client.get("/p/p" + to).text
+    rows = re.findall(r'data-id="([^"]+)" data-model="([^"]+)"', page)
+    assert key in [k for k, _ in rows] and len(rows) == 5
+    assert page.count("checked>") == 5 and "OpenMV N6, moving" in page and "Models on the board" in page
+    # unticked on Deploy: the row stays, Optimize knows, and the file follows
+    was = json.loads(handoff.path(folder, far["model"]).read_text())
+    assert any(not s["best"] for s in was["setups"])
+    assert client.post(URL + "/pick", json={"run": 1, "key": key, "on": False, "deploy": True}).json() == {"ok": True}
+    assert client.get("/p/p" + to).text.count("checked>") == 4
+    assert client.get(URL + "/state").json()["ticks"][key] is False
+    p = handoff.path(folder, far["model"])
+    assert not p.exists() or all(s["best"] for s in json.loads(p.read_text())["setups"])
+    # the install step keeps the runs on its way back
+    four = client.get("/p/p" + to.replace("step=3", "step=4")).text
+    assert "Not built" in four and "run=1" in four and "sets=detector" in four
+
+
+def test_the_file_says_what_was_scored(ran):
+    client, folder, v = ran
+    go(client)
+    got = v["results"]["detector"]
+    r = got["rows"][got["live"][0]]
+    d = json.loads(handoff.path(folder, r["model"]).read_text())
+    assert (d["format"], d["camera"], d["compensation"], d["input"]) == (1, "n6", True, [256, 256])
+    assert d["classes"] == ["purple urchin", "sea star"]
+    s = next(x for x in d["setups"] if x["use"] == "live")
+    assert (s["recording"]["height"], s["look"]["width"], s["score_limit"]) == (r["res"], r["shrink"], got["limits"][r["size"]])
+    assert len(s["look"]["windows"]) + len((s["second_look"] or {"windows": []})["windows"]) == r["windows"]
+    assert s["speed"] == {"looks_per_s": r["pace"], "estimate": r["about"]}
+    assert s["validate"]["purple urchin"] == {"found": r["per"]["1"][0], "wrong": r["per"]["1"][1]}
+
+
+def test_the_windows_in_the_file_are_the_ones_the_scoring_cuts():
+    import numpy as np
+    for wide, over in ((768, 64), (456, 16), (1280, 112), (640, 64)):
+        seen = []
+
+        class Spy:
+            batch = 99
+
+            def predict(self, stack):
+                seen.extend((int(t[0, 0, 0]), int(t[0, 0, 1]), int(t[0, 0, 2])) for t in stack)
+                return [[] for _ in stack]
+        tall = round(wide * 9 / 16)
+        pic = np.zeros((tall, wide, 3), np.uint8)                        # every pixel says where it is
+        pic[..., 0], pic[..., 1] = np.arange(wide) % 256, np.arange(tall)[:, None] % 256
+        pic[..., 2] = np.arange(wide) // 256 + 10 * (np.arange(tall)[:, None] // 256)
+        look.one(Spy(), pic, (wide, tall), wide, over)
+        want = handoff._pass(wide, over)["windows"]
+        assert seen == [(x % 256, y % 256, x // 256 + 10 * (y // 256)) for x, y in want]
+
+
+def test_a_model_that_lost_its_last_tick_loses_the_file_of_this_run_only(ran):
+    client, folder, v = ran
+    go(client)
+    mid = v["results"]["instance"]["rows"][0]["model"]
+    p = handoff.path(folder, mid)
+    assert p.is_file()
+    keys = [k for k in v["ticks"] if k.startswith("instance/")]
+    p.write_text(json.dumps({**json.loads(p.read_text()), "optimize_run": 99}))
+    for k in keys:
+        client.post(URL + "/pick", json={"run": 1, "key": k, "on": False})
+    go(client)
+    assert p.is_file()                                                   # another run's file stays
+    p.write_text(json.dumps({**json.loads(p.read_text()), "optimize_run": 1}))
+    go(client)
+    assert not p.exists()
+
+
+def test_what_cannot_go_is_refused(ran):
+    client, folder, v = ran
+    assert go(client, 7).status_code == 400 and go(client, "1").status_code == 400
+    for k in v["ticks"]:
+        client.post(URL + "/pick", json={"run": 1, "key": k, "on": False})
+    assert go(client).json()["error"] == "Tick a run."
+    assert not list(models.root(folder).glob(f"*/{handoff.FILE}"))
+    page = client.get(DEPLOY + "?device=n6&step=3&run=7&sets=x").text    # a gone run: the usual list and the reason
+    assert "That run is gone" in page and 'id="pick-form"' in page
+
+
+def test_the_page_and_the_format_agree(ran):
+    client, folder, v = ran
+    go(client)
+    text = (Path(__file__).parents[1] / "docs/CAMERA_SETTINGS.md").read_text()
+    said = json.loads(re.search(r"```json\n(.*?)```", text, re.S)[1])
+    for p in models.root(folder).glob(f"*/{handoff.FILE}"):
+        d = json.loads(p.read_text())
+        assert set(d) == set(said) and all(set(s) == set(said["setups"][0]) for s in d["setups"])
+        assert d["merge"] == said["merge"]
+    assert said["setups"][0]["look"] == handoff._pass(768, 64)
+    assert st.count({"shrink": 768, "over": 64, "second": 0}) == len(said["setups"][0]["look"]["windows"])

@@ -134,7 +134,7 @@ def choices(folder: Path, rows: list[dict], data_dir: Path) -> list[dict]:
                 continue
             by.setdefault(number, {}).setdefault(r["arch_size"], {
                 "id": r["id"], "code": r["code"], "classes": [int(c) for c in t.get("class_ids") or []],
-                "ready": _int8(folder, r["id"]).is_file()})
+                "ready": int8_file(folder, r["id"]).is_file()})
         got = []
         for number in sorted(by, reverse=True):
             m, names = made[number], {c["id"]: c["name"] for c in made[number]["classes"]}
@@ -161,7 +161,7 @@ def choices(folder: Path, rows: list[dict], data_dir: Path) -> list[dict]:
     return out
 
 
-def _int8(folder: Path, model_id: str) -> Path:
+def int8_file(folder: Path, model_id: str) -> Path:
     try:
         return convert.int8_path(trained.fit_folder(models.root(folder) / model_id, deploy.arch(folder, model_id)))
     except (JobError, models.ModelError, ModelDefError):
@@ -426,7 +426,7 @@ def ticks(folder: Path, d: Path, done: dict[str, dict]) -> dict[str, bool]:
             if r["model"] not in held:
                 need = (size.get(r["model"]) or {}).get("bytes")
                 if need is None:
-                    f = _int8(folder, r["model"])
+                    f = int8_file(folder, r["model"])
                     need = f.stat().st_size if f.is_file() else 0
                 if need > room:
                     continue

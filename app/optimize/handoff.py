@@ -1,0 +1,110 @@
+"""The runs ticked on Optimize, on their way to Deploy and the camera (D222): the rows Deploy lists, and
+`models/<model id>/camera_settings.json`, the file that says how the camera should use the model. Its format is written
+down in docs/CAMERA_SETTINGS.md; change both together."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from pathlib import Path
+
+from app.datasets import loaders
+from app.evaluate import golden
+from app.optimize import runs
+from app.optimize import settings as st
+from app.train import models
+
+FILE = "camera_settings.json"
+FORMAT = 1
+USES = ("live", "after")
+
+
+def path(folder: Path, model_id: str) -> Path:
+    return models.root(folder) / model_id / FILE
+
+
+def _view(folder: Path, number: int) -> tuple[dict, dict, dict]:
+    """(run.json, results per type, run key -> ticked) of a run, or RunError."""
+    if number not in runs.numbers(folder):
+        raise runs.RunError("That run is gone. Run Optimize again.")
+    d = runs.rdir(folder, number)
+    run = runs.read(d / "run.json") or {"types": []}
+    done = {t["type"]: g for t in run["types"] if (g := runs.read(d / f'results_{t["type"]}.json'))}
+    return run, done, runs.ticks(folder, d, done)
+
+
+def _rows(run: dict, done: dict) -> dict[str, dict]:
+    """Every run of every type by its key, best first per use."""
+    out = {}
+    for t in run["types"]:
+        g = done.get(t["type"])
+        for use in USES if g else ():
+            for i in g[use]:
+                r = g["rows"][i]
+                out[f'{t["type"]}/{use}/{r["size"]}/{r["key"]}'] = {**r, "type": t["type"], "use": use, "version": t["name"]}
+    return out
+
+
+def ticked(folder: Path, number: int) -> list[str]:
+    run, done, on = _view(folder, number)
+    return [k for k in _rows(run, done) if on.get(k)]
+
+
+def listed(folder: Path, number: int, keys: list[str]) -> dict:
+    """{"moving", "rows"}: the rows Deploy shows, in the order of Optimize's table; `keys` = what was ticked when Deploy
+    was opened, so a row stays to be ticked again. "found" is All runs' share, over the classes when there are more."""
+    run, done, on = _view(folder, number)
+    want, out = set(keys), []
+    for k, r in _rows(run, done).items():
+        if k in want:
+            found = [p[0] for p in r["per"].values() if p[0] is not None]
+            out.append({**r, "id": k, "on": bool(on.get(k)), "found": sum(found) / len(found) if found else None})
+    return {"moving": run["moving"], "rows": out}
+
+
+def _pass(width: int, overlap: int) -> dict:
+    tall = round(width * 9 / 16)
+    return {"width": width, "height": tall, "overlap": overlap,
+            "windows": [[x, y] for y in st.starts(tall, overlap) for x in st.starts(width, overlap)]}
+
+
+def save(folder: Path, number: int) -> list[Path]:
+    """Write every ticked model's file. A model of this run without a tick loses the file this run gave it; files of other
+    runs and models stay."""
+    run, done, on = _view(folder, number)
+    rows, names = _rows(run, done), {}
+    out = []
+    for t in run["types"]:
+        g = done.get(t["type"])
+        try:
+            names = {c["id"]: c["name"] for c in loaders.load(folder, t["version"])[0]["classes"]}
+        except loaders.DatasetError:
+            names = {}
+        over = {s["key"]: s["over"] for s in t["settings"]}
+        for m in t["models"] if g else ():
+            if not (models.root(folder) / m["id"]).is_dir():
+                continue
+            setups = []
+            for k, r in rows.items():
+                if r["model"] != m["id"] or not on.get(k):
+                    continue
+                wide = st.WIDE[r["res"]]
+                setups.append({
+                    "use": r["use"], "best": k == next(x for x, y in rows.items() if (y["type"], y["use"]) == (r["type"], r["use"])),
+                    "recording": {"width": wide, "height": r["res"]},
+                    "look": _pass(r["shrink"], over[r["key"]]), "second_look": _pass(r["second"], 64) if r["second"] else None,
+                    "score_limit": g["limits"][r["size"]],
+                    "speed": {"looks_per_s": r["pace"], "estimate": r["about"]} if r["use"] == "live" else
+                             {"looks_per_video_s": st.LOOKS_A_SECOND, "wait_s_for_5_s": r["wait"], "estimate": True},
+                    "validate": {str(names.get(int(c), c)): {"found": p[0], "wrong": p[1]} for c, p in r["per"].items()}})
+            p = path(folder, m["id"])
+            if setups:
+                runs.write(p, {"format": FORMAT, "model": m["id"], "code": m["code"], "type": t["type"], "size": m["size"],
+                               "input": [st.TILE, st.TILE], "classes": [str(names.get(c, c)) for c in m["classes"]],
+                               "camera": run["device"], "compensation": run["moving"], "dataset": t["name"], "optimize_run": number,
+                               "written": datetime.now().isoformat(timespec="seconds"),
+                               "merge": {"edge_px": golden.EDGE, "same_iou": golden.SAME, "inside_smaller": golden.INSIDE},
+                               "setups": setups})
+                out.append(p)
+            elif (runs.read(p) or {}).get("optimize_run") == number:
+                p.unlink(missing_ok=True)
+    return out

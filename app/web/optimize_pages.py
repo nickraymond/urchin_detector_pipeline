@@ -4,13 +4,14 @@ from `view`. The work is in app/optimize/."""
 from __future__ import annotations
 
 import time
+from urllib.parse import urlencode
 
 from fastapi import Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from app.jobctl import JobError
-from app.optimize import runs
+from app.optimize import handoff, runs
 from app.train import models
 
 
@@ -92,5 +93,23 @@ def register(app, templates, with_project, jobctl, model_rows) -> None:
     async def optimize_pick(request: Request, name: str):
         def do(cfg, info, body):
             runs.pick(info["folder"], body.get("run"), body.get("key"), body.get("on") is True)
+            if body.get("deploy") is True:                  # ticked on Deploy: the models' settings files follow (D222)
+                handoff.save(info["folder"], body["run"])
             return {"ok": True}
+        return await said(request, name, do)
+
+    @app.post("/p/{name}/studio/optimize/deploy")
+    async def optimize_deploy(request: Request, name: str):
+        """"Deploy N →": the ticked runs' settings are saved with their models, and Deploy opens on them (D222)."""
+        def do(cfg, info, body):
+            number = body.get("run")
+            if type(number) is not int:
+                raise runs.RunError("The page could not be read. Reload it.")
+            keys = handoff.ticked(info["folder"], number)
+            if not keys:
+                raise runs.RunError("Tick a run.")
+            handoff.save(info["folder"], number)
+            kinds = ",".join(dict.fromkeys(k.split("/")[0] for k in keys))
+            return {"to": "/studio/deploy?" + urlencode({"device": "n6", "types": kinds, "step": 3, "run": number,
+                                                          "sets": ",".join(keys)})}
         return await said(request, name, do)
