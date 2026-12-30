@@ -11,6 +11,12 @@ what broke, what's next.*
 **Broke/surprised us:** nothing new.
 **Next:** working out the lines takes about 7 s for the urchin project's four datasets.
 
+## 2026-12-30 — Urchins — No writes to an N6 with other firmware (D230)
+**Branch:** claude/project-thread-hug7aa
+**Done:** the agent asks an N6 what it runs before every write and goes on only for the stock v5.0.1 build; the page says why and Install is off.
+**Broke/surprised us:** the station only warned about other firmware; Install anyway would have overwritten the BM camera's update loader, backup and models.
+**Next:** one look at each kind of board on the rig: a stock N6 must pass, a BM camera must be refused and run on.
+
 ## 2026-12-30 — Urchins — Train new starts only from a model that hasn't seen the Test dives (D229)
 **Branch:** claude/project-thread-u2pd3l
 **Done:** the automatic start passes over models that learned from a dive or picture the dataset holds in Test or Validate, also through the models they started from.
