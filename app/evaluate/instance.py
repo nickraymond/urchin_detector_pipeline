@@ -9,7 +9,10 @@ in tiles as the detector (D90), and each predicted mask scored against the true 
 - the figures, per class: **mask AP50** (COCO's AP at mask IoU 0.5: predictions in score order each take the unmatched
   true object of their class with the highest mask IoU >= 0.5) and **mask IoU per object** (each true object's best
   mask IoU among predictions of its class at the figures' threshold, 0 when none; mean, and the share >= 0.5), with
-  D92's bootstrap over frames (or groups). The box figures stay the detector's (metrics.figures).
+  D92's bootstrap over frames (or groups). The box figures stay the detector's (metrics.figures);
+- a true object with a box but no outline (imported boxes) counts for the box figures only (D228): the mask figures leave
+  it out, and a prediction on it (box IoU >= 0.5, one per object, as COCO ignores) is not wrong. A class without any
+  outline has no mask figure.
 
 A test line in predictions.jsonl keeps the boxes as the detector's and adds "mask_iou": [[box index, true object
 index, IoU]] for every pair whose IoU is above 0, so the figures can be worked out again without the model.
@@ -188,9 +191,18 @@ def found(sample: dict, factor, canvas: int, overlap: int, predictor, nms_iou: f
 
 # ---- the figures ----
 
+def outlined(sample: dict, t: int) -> bool:
+    """Does true object t have an outline? A sample without "polygons" says nothing about them: all do."""
+    polys = sample.get("polygons")
+    return polys is None or t < len(polys) and any(len(p) >= 6 for p in polys[t] or [])
+
+
 def _frame_stats(sample: dict, boxes: list, ious: list, c: int, threshold: float) -> tuple[list, int, list]:
-    """One frame, one class (export id): ((score, hit) pairs for mask AP50, true objects, each one's mask IoU)."""
-    mine = [t for t, b in enumerate(sample["boxes"]) if b[0] == c]
+    """One frame, one class (export id): ((score, hit) pairs for mask AP50, true objects with an outline, each one's mask
+    IoU)."""
+    truth = [t for t, b in enumerate(sample["boxes"]) if b[0] == c]
+    mine = [t for t in truth if outlined(sample, t)]
+    bare = [t for t in truth if t not in mine]
     preds = [i for i, b in enumerate(boxes) if b[0] == c]
     table = {(p, t): v for p, t, v in ious}
     used, scored = set(), []
@@ -200,6 +212,12 @@ def _frame_stats(sample: dict, boxes: list, ious: list, c: int, threshold: float
             v = table.get((p, t), 0.0)
             if t not in used and v >= best:
                 best, at = v, t
+        if at < 0 and bare:                      # on an object without an outline: neither right nor wrong
+            over = metrics._iou(np.array([boxes[p][1:5]], float), np.array([sample["boxes"][t][1:5] for t in bare], float))[0]
+            free = [(v, t) for v, t in zip(over, bare) if t not in used and v >= metrics.IOU - 1e-12]
+            if free:
+                used.add(max(free)[1])
+                continue
         if at >= 0:
             used.add(at)
         scored.append((boxes[p][5], at >= 0))

@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-30 — Urchins — Mask scores without outline-less animals (D228)
+**Branch:** claude/project-thread-hug7aa
+**Done:** an animal with a box but no outline counts for the box scores only; a test set without outlines gives no mask score.
+**Broke/surprised us:** it was scored as an empty outline, so a perfect segmenter could read 0.36.
+**Next:** evaluations made before keep their old mask scores.
+
 ## 2026-12-30 — Urchins — The phone's Train ticks the project's own dataset (D225)
 **Branch:** claude/project-thread-u2pd3l
 **Done:** the phone lists the open project's datasets first and ticks the laptop's; other projects' are below, unticked.

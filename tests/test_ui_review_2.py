@@ -44,6 +44,21 @@ def test_sections_split_the_types_and_rank_against_older_models():
     assert [r["name"] for r in det["rows"]] == ["D1", "D0", "D3", "D2"] and det["hidden"] == 0     # unscored last
 
 
+def test_a_segmenter_without_a_mask_score_is_not_ranked_by_its_boxes(tmp_path):
+    """D228: its test set has no outlines. The page shows a dash, not its box score or 0."""
+    client, folder = make_project(tmp_path, 1)
+    scored(folder, model(folder, "a", kind="instance", family="yoloxproto"), 0.80, mask=0.40)
+    b = model(folder, "b", kind="instance", family="yoloxproto")
+    scored(folder, b, 0.95)
+    m = json.loads((b / "eval" / "e1" / "metrics.json").read_text())
+    m["masks"] = {"classes": {"1": {"mask_ap50": {"value": None, "interval": None}}}}
+    (b / "eval" / "e1" / "metrics.json").write_text(json.dumps(m))
+    ins = studio_models.sections(studio_models.rows(folder), sort="score")[1]
+    assert [studio_models.headline(r) for r in ins["rows"]] == [0.40, None] and ins["best"]["id"] != b.name
+    html = client.get("/p/p/studio/models").text
+    assert "—" in html[html.index(f'<tr id="{b.name}"'):].split("</tr>")[0] and "0.95" not in html
+
+
 def test_an_empty_type_still_gets_its_block():
     blocks = studio_models.sections([row("D1", "detector", 0.8)])
     assert [(b["kind"], b["count"]) for b in blocks] == [("detector", 1), ("instance", 0)]
