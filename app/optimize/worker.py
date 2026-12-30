@@ -104,6 +104,7 @@ def main() -> None:
     run = json.loads((d / "run.json").read_text())
     total, at = sum((t["stills"] + t.get("films", 0)) * len(t["models"]) for t in run["types"]), 0
     failed = runs.read(d / "failed.json", {}) or {}
+    runs.count_afresh(d, run)
 
     def left_out(m: dict, why: str) -> None:
         failed[m["id"]] = why
