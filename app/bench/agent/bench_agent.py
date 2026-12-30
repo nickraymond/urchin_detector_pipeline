@@ -47,6 +47,7 @@ NO_ANSWER, READBACK, LOAD_FAILED, NOT_LOADED, NOT_BUILT, LOW_MEMORY = (
     "no_answer", "readback_differs", "load_failed", "not_loaded", "not_built", "low_memory")
 INSTALL_FAILED = "install_failed"
 NO_ROOM = "no_room"            # S7 bite 6: the models do not fit in memory together (an answer, not a fault)
+NOT_STOCK = "not_stock"        # D229: an N6 that is not positively the stock firmware: nothing is written to it
 INPUT_DIFFERS = "input_differs"  # D83a / D116: the input the board got is not the one the laptop sent
 MEM_FLOOR = 50 * 1024 * 1024   # D89: no load and no window when MemAvailable is under 50 MB
 
@@ -311,6 +312,78 @@ vs = getattr(omv, 'version_string', None)
 print('NB:' + json.dumps({'board_type': omv.board_type(), 'firmware': sys.version, 'machine': os.uname().machine,
                           'openmv': vs() if vs else None, 'mem_free': gc.mem_free()}))
 """
+# D229: which firmware an N6 runs, asked before anything may be written to it. The "BM camera" firmware keeps its update
+# loader, its firmware backup and its models in the model area our image replaces. Its USB name is the stock one's.
+# "import bm" works only there; the stock values are those of OpenMV's release firmware_v5.0.1.zip, OPENMV_N6/firmware.bin
+# (sha256 479c7a16...), the build the bench runs (read back byte-equal, 2026-12-08). The build's date is in it too,
+# because a custom build made from the v5.0.1 tag gives the same version.
+BM_LINE = re.compile(rb"^\s*(\[n6\]|n6:)", re.M)       # how that firmware's own lines start
+LISTEN_S = 3.0                 # listened to before the first question; silence proves nothing
+STOCK_N6 = {"board_type": "N6", "openmv": "5.0.1", "build": "v1.28.0-64 on 2026-09-05"}
+STOCK_N6_VERSION = "OpenMV v5.0.1; MicroPython v1.28.0-64"
+NO_BM = ("no module named 'bm'", "module not found")      # MicroPython's words, normal and terse
+WHOSE_SCRIPT = """
+import os, sys, json, omv
+try:
+    import bm
+    b = 'yes'
+except ImportError as e:
+    b = str(e)
+try:
+    os.stat('/sdcard/bmcam')
+    d = True
+except OSError:
+    d = False
+vs = getattr(omv, 'version_string', None)
+print('NB:' + json.dumps({'bm': b, 'bmcam': d, 'board_type': omv.board_type(), 'firmware': sys.version,
+                          'build': os.uname()[3], 'openmv': vs() if vs else None}))
+"""
+BM_REFUSED = "This OpenMV N6 runs the BM camera firmware, so nothing was written to it."
+UNKNOWN_REFUSED = "This OpenMV N6 does not run the stock OpenMV v5.0.1 firmware, so nothing was written to it."
+SILENT_REFUSED = "This OpenMV N6 did not say which firmware it runs, so nothing was written to it."
+BUSY_REFUSED = "Another program is using this OpenMV N6, so it was left alone."
+
+
+def held_by_another(port):
+    """True when another process has the port open (the ones this user may see; a port taken with TIOCEXCL also fails
+    to open, which `heard` answers)."""
+    real, me = os.path.realpath(port), str(os.getpid())
+    for fd in glob.glob("/proc/[0-9]*/fd/*"):
+        try:
+            if fd.split("/")[2] != me and os.readlink(fd) == real:
+                return True
+        except OSError:                            # it ended, or it is another user's
+            continue
+    return False
+
+
+def heard(port, seconds):
+    """What the port says by itself in `seconds`, or as soon as it says a line of the BM camera's. Nothing is sent: a
+    terminal's echo is turned off first, so the board never gets its own words back. None when it cannot be opened."""
+    try:
+        fd = os.open(port, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
+    except OSError:
+        return None
+    try:
+        if os.isatty(fd):
+            import tty
+            tty.setraw(fd)
+        got, deadline = b"", time.monotonic() + seconds
+        while time.monotonic() < deadline and not BM_LINE.search(got):
+            try:
+                more = os.read(fd, 4096)
+            except BlockingIOError:
+                more = b""
+            except OSError:                        # the port dropped: the question after this says so
+                break
+            got += more
+            if not more:
+                time.sleep(0.05)
+        return got
+    finally:
+        os.close(fd)
+
+
 # D83 on a camera: free memory before and after the load, 2 warm-ups, ticks_us around each of N predicts, free memory
 # after. D83a (Lead call, lead 2): the input is made on the board from seed 0 (nothing is written to the camera's
 # /flash): every byte of the image's buffer from the LCG in `synthetic_bytes`, and the board sends the buffer's sha256,
@@ -704,10 +777,12 @@ class N6:
     when more than one 37c5:9206 device is present (QE PR 123)."""
     NAME, PORT_NAME = "N6", None             # PORT_NAME None: N6_PORT_NAME (a module name the tests patch)
     DFU_ID, ROMFS_ALT, BOOT_ALT, PREFIX = N6_DFU, ROMFS_ALT, BOOT_ALT, "n6"    # S7 bite 5b: the AE3 has its own
+    may_write = False                        # D229: True only once `only_stock` found the stock firmware (this session)
 
     def __init__(self, folder, mpremote, dfu_util, ports_glob, alive):
         self.folder, self.mpremote, self.dfu_util, self.ports_glob = folder, mpremote, dfu_util, ports_glob
         self.alive, self.port, self.serial = alive, None, None
+        self.no_go, self.whose = None, None      # D229: why this N6 is left alone; what WHOSE_SCRIPT answered
         self.usb_resets = []                     # D126: this step's resets, taken into its answer by serve()
 
     def waiting(self, last):
@@ -807,7 +882,52 @@ class N6:
         code, out = self.exec(port, "import omv; print('NB:' + omv.board_type())", 15)
         return code == 0 and (MARK + self.NAME) in out
 
+    def listen(self, port):
+        """D229: before the first question to a port, since a question stops the camera program running there."""
+        if held_by_another(port) or (words := heard(port, LISTEN_S)) is None:
+            self.no_go = Stop(NO_ANSWER, BUSY_REFUSED, written=False)
+        elif BM_LINE.search(words):
+            self.no_go = Stop(NOT_STOCK, BM_REFUSED, written=False)
+        if self.no_go:
+            raise self.no_go
+
+    def ask_whose(self):
+        """D229: which firmware this N6 runs -> "" (the stock build) or why nothing may be written to it. The BM camera's,
+        or one that does not say, is a Stop: it is reset, so its own program runs again, and not touched any more."""
+        if self.no_go:
+            raise self.no_go
+        if self.whose is None:
+            port = self.find()
+            rc, out = self.exec(port, WHOSE_SCRIPT)
+            got = board_json(out)
+            bm = got.get("bm") if rc == 0 and isinstance(got, dict) else None
+            if bm not in NO_BM:
+                self.no_go = Stop(NOT_STOCK, BM_REFUSED if bm == "yes" else SILENT_REFUSED, written=False)
+                self.run([self.mpremote, "connect", port, "reset"], TOOL_S)
+                raise self.no_go
+            self.whose = got
+        got = self.whose
+        if got.get("bmcam"):                       # an extra sign: their folder on the card
+            return BM_REFUSED
+        same = ({**got, "openmv": str(got.get("openmv")).lstrip("vV")}.items() >= STOCK_N6.items()
+                and str(got.get("firmware")).endswith(STOCK_N6_VERSION))
+        return "" if same else UNKNOWN_REFUSED
+
+    def only_stock(self):
+        """D229: called before every write. Goes on only for an N6 that is positively the stock build; one in its
+        bootloader is booted first (a read, no write), so it can be asked."""
+        if self.may_write:
+            return
+        if self.in_dfu():
+            self.boot()
+        why = self.ask_whose()
+        if why:
+            raise Stop(NOT_STOCK, why, written=False)
+        self.may_write = True
+
     def find(self):
+        if self.no_go:
+            raise self.no_go
         if self.port:                              # once found, only the board's own port is asked (never the other's)
             if os.path.exists(self.port) and self.asks_n6(self.port):
                 return self.port
@@ -815,6 +935,7 @@ class N6:
         port_name = self.PORT_NAME or N6_PORT_NAME
         ports = sorted(p for p in glob.glob(self.ports_glob) if port_name in os.path.basename(p))
         for p in ports:
+            self.listen(p)
             if self.asks_n6(p):
                 self.port = p
                 return p
@@ -974,6 +1095,8 @@ class N6:
         alt = self.ROMFS_ALT if alt is None else alt
         if alt != self.ROMFS_ALT:                  # D82: alt 0 (and every other alt) is never written
             raise Stop(LOAD_FAILED, f"refused: only alt {self.ROMFS_ALT} (ROMFS0) is ever written, not alt {alt}")
+        if not self.may_write:
+            raise Stop(NOT_STOCK, SILENT_REFUSED, written=False)
         rc, out = self.run(self.dfu("-a", str(self.ROMFS_ALT), "-D", path), FLASH_S)
         if rc != 0:
             raise Stop(LOAD_FAILED, f"dfu-util could not write ROMFS0 (exit {rc}): {out.strip()[-400:]}")
@@ -1004,7 +1127,7 @@ class N6:
                 self.find()
                 return
             except Stop:
-                if time.monotonic() >= deadline:
+                if self.no_go or time.monotonic() >= deadline:
                     return
                 last = self.waiting(last)
 
@@ -1022,6 +1145,8 @@ class N6:
             try:
                 return self.find()
             except Stop:
+                if self.no_go:
+                    raise
                 last = self.waiting(last)
         raise Stop(NO_ANSWER, f"the {self.NAME} did not answer within {BACK_S:g} s of leaving its bootloader")
 
@@ -1124,6 +1249,13 @@ class AE3(N6):
     only listed (to tell a board that reset itself), never written. No DFU serial is needed."""
     NAME, PORT_NAME = "AE3", AE3_PORT_NAME
     DFU_ID, ROMFS_ALT, BOOT_ALT, PREFIX = AE3_DFU, AE3_ROMFS_ALT, AE3_BOOT_ALT, "ae3"
+    may_write = True                         # D229 is about the N6: the BM camera firmware is an N6 one
+
+    def listen(self, port):
+        pass
+
+    def only_stock(self):
+        pass
 
     def lost_hint(self):
         return ("It may be in its bootloader: `usbreset 37c5:96e3` boots it, else power-cycle it (RESTORE.md, "
@@ -1373,8 +1505,9 @@ class Agent:
         if self.n6.in_dfu():                       # left in its bootloader (a Cancel, a dropped link): a normal start
             return {"kind": "n6", "state": "bootloader", "board_type": "N6", "firmware": None, "mem_free": None,
                     "rom": None, "model_area_bytes": PARTITION}
+        why = self.n6.ask_whose()                  # D229: also what the pre-check shows
         found = self.n6.script(INFO_SCRIPT)
-        return {"kind": "n6", **found, "port": os.path.basename(self.n6.port or ""), "rom": self.n6.rom(),
+        return {"kind": "n6", **found, **({"write_refused": why} if why else {}), "port": os.path.basename(self.n6.port or ""), "rom": self.n6.rom(),
                 "model_area_bytes": PARTITION}
 
     def n6_load(self, req):
@@ -1390,6 +1523,7 @@ class Agent:
             raise Stop(LOAD_FAILED, f"the image is {os.path.getsize(image):,} bytes, the laptop said "
                                     f"{req['image_len']:,} (model area {PARTITION:,})", written=False)
         try:
+            board.only_stock()
             board.enter_dfu()
         except Stop as e:
             e.extra["written"] = False
@@ -1408,6 +1542,7 @@ class Agent:
         return self._romfs_restore(self.n6, req)
 
     def _romfs_restore(self, board, req):
+        board.only_stock()
         try:
             backup = self._n6_file(req["backup"], req["backup_sha256"])
             length = int(req.get("length", PARTITION))       # D82g: the stock image is shorter than the partition
@@ -2078,7 +2213,8 @@ def main(argv):
     mpremote = os.path.expanduser("~/mpv/bin/mpremote")             # the Pi's mpremote (RESTORE.md)
     tools = {"mpremote": opt("--mpremote", mpremote if os.path.exists(mpremote) else "mpremote"),
              "dfu_util": opt("--dfu-util", "dfu-util"), "ports_glob": opt("--ports", N6_PORTS)}
-    global PARTITION, BACK_S, SETTLE_S, TOOL_S, RAM_ROOT
+    global PARTITION, BACK_S, SETTLE_S, TOOL_S, RAM_ROOT, LISTEN_S
+    LISTEN_S = float(opt("--listen-s", LISTEN_S))                 # tests only
     RAM_ROOT = opt("--ram-root", "")                              # tests only: a scratch folder stands for /dev/shm
     TOOL_S = float(opt("--tool-s", TOOL_S))                       # tests only: a hang found in seconds
     PARTITION = int(opt("--partition", PARTITION))                # tests only: a small fake model area

@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-30 — Urchins — No writes to an N6 with other firmware (D229)
+**Branch:** claude/project-thread-hug7aa
+**Done:** the agent asks an N6 what it runs before every write and goes on only for the stock v5.0.1 build; the page says why and Install is off.
+**Broke/surprised us:** the station only warned about other firmware; Install anyway would have overwritten the BM camera's update loader, backup and models.
+**Next:** one look at each kind of board on the rig: a stock N6 must pass, a BM camera must be refused and run on.
+
 ## 2026-12-30 — Urchins — Mask scores without outline-less animals (D228)
 **Branch:** claude/project-thread-hug7aa
 **Done:** an animal with a box but no outline counts for the box scores only; a test set without outlines gives no mask score.

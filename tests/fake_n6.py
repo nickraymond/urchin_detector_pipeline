@@ -165,6 +165,13 @@ def mpremote(s, args):
         s.put("kinds", s.get("kinds") + kind + " ")
         s.put("session", str(k))
         print("NB:" + json.dumps({"stage": k, **answers[kind]}))
+    elif "import bm" in code:                          # D229: whose firmware (faults: bm, bmcam, whose_fails, whose)
+        if s.faults.get("whose_fails"):
+            print("Traceback (most recent call last):\nMemoryError:")
+            return 1
+        print("NB:" + json.dumps({"bm": s.faults.get("bm", "no module named 'bm'"), "bmcam": bool(s.faults.get("bmcam")),
+                                  "board_type": "N6", "firmware": "3.4.0; OpenMV v5.0.1; MicroPython v1.28.0-64",
+                                  "build": "v1.28.0-64 on 2026-09-05", "openmv": "5.0.1", **s.faults.get("whose", {})}))
     elif "firmware" in code:
         print("NB:" + json.dumps({"board_type": "N6", "firmware": "fake N6 5.0.1", "machine": "fake N6",
                                   "mem_free": 25_000_000}))

@@ -22,7 +22,7 @@ from pathlib import Path
 
 from app.bench import riglog, romfs
 from app.bench.agent.bench_agent import SEED, file_name, synthetic_bytes
-from app.bench.board import INPUT_DIFFERS, LOAD_FAILED, NO_ROOM, NOT_LOADED, RESTORE_FAILED, BoardError, Model
+from app.bench.board import INPUT_DIFFERS, LOAD_FAILED, NO_ROOM, NOT_LOADED, NOT_STOCK, RESTORE_FAILED, BoardError, Model
 from app.bench.pi_board import PiBoard
 from app.bench.transport import Transport
 from app.bench.units import Unit
@@ -465,6 +465,8 @@ class N6Board(PiBoard):
                 done = self.transport.request("restore", kind="n6", dfu_serial=self.dfu_serial, backup=t.name,
                                               backup_sha256=t.sha256, rom=t.rom, length=len(t.data))
             except BoardError as r:
+                if r.stop == NOT_STOCK and not self.image_on_board:      # D229: nothing of ours is on it, nothing written
+                    raise
                 raise BoardError(RESTORE_FAILED, str(r)) from None
         done = {**done, "target": t.label, "target_sha256": t.sha256}
         self.image_on_board, self.rom_names, self.reached = False, {}, True

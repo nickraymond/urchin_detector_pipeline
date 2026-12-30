@@ -43,6 +43,7 @@ NO_ROOM = "no_room"                       # S7 bite 6: the models do not fit in 
 
 # the N6 (S7 bite 4b): the built-in restore of ROMFS0 from the backup did not verify
 RESTORE_FAILED = "restore_failed"
+NOT_STOCK = "not_stock"                   # D229: an N6 that is not positively the stock firmware: nothing was written
 INPUT_DIFFERS = "input_differs"           # D83a: the N6's input image is not the laptop's
 # the N6's timing in stages (after card 6): the board reset itself mid-stage; a board-side statement failed
 BOARD_RESET, SCRIPT_FAILED = "board_reset", "script_failed"

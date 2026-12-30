@@ -53,7 +53,7 @@ def unit(cfg, device: str) -> units.Unit:
 
 def look(cfg, device: str, open_board=None, model_type: str = "") -> dict:
     """Ask the station whether the device answers (read only): {"found", "info" | "error"}."""
-    from app.bench.board import BoardError
+    from app.bench.board import NOT_STOCK, BoardError
     from app.bench.board import open_board as real_open
     try:
         u = unit(cfg, device)
@@ -66,6 +66,9 @@ def look(cfg, device: str, open_board=None, model_type: str = "") -> dict:
         info = board.info()
         return {"found": True, "unit": u.name, "info": info, "firmware": firmware.check(device, info, model_type, cfg.data_dir)}
     except (BoardError, OSError, RuntimeError) as e:
+        if getattr(e, "stop", "") == NOT_STOCK:           # D229: it is there, and nothing may be written to it
+            info = {"write_refused": str(e)}
+            return {"found": True, "unit": u.name, "info": info, "firmware": firmware.check(device, info)}
         return {"found": False, "unit": u.name, "error": f"{DEVICES[device]} did not answer: {e}"}
     finally:
         close = getattr(board, "close", None)
