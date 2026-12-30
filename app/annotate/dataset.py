@@ -53,19 +53,6 @@ def included(folder: Path, conn, files: list[str], class_list: list[dict]) -> li
     return out
 
 
-def class_rows(folder: Path, conn, files: list[str], class_list: list[dict]) -> list[dict]:
-    """[{"id", "name", "colour", "objects"}] for the classes with objects on `files`, by class ID. Objects only
-    (areas such as kelp go into the masks but are not counted here)."""
-    from app.review import state
-    n: dict[int, int] = {}
-    for f in files:
-        for o in state.final(folder, conn, f, class_list)["objects"]:
-            if o["class_id"] is not None:
-                n[o["class_id"]] = n.get(o["class_id"], 0) + 1
-    return [{"id": c["id"], "name": c["name"], "colour": classes.colour(c["id"], class_list), "objects": n[c["id"]]}
-            for c in sorted(class_list, key=lambda c: c["id"]) if n.get(c["id"])]
-
-
 def made(data_dir: Path) -> list[dict]:
     """Every dataset with an ID in this data folder, newest ID first: {"id", "name", "date", "stills", "objects",
     "classes", "project"}."""
@@ -96,15 +83,20 @@ def seconds(n: int) -> float:
     return n * (ACCEPT_S + EXPORT_S + FREEZE_S)
 
 
-def job_params(folder: Path, files: list[str], name: str) -> dict:
+def job_params(folder: Path, files: list[str], name: str, approved: dict | None = None,
+               placed: dict | None = None) -> dict:
     """The ID is not chosen here: the job takes the next one just before it freezes (QC PR 326: two jobs queued
-    from two projects would otherwise get the same one; jobs run one at a time)."""
+    from two projects would otherwise get the same one; jobs run one at a time). So a name that is just an ID (the page fills in the next one) is no name. With `approved`
+    and `placed` (the page, D216) the job takes those masks and that split and accepts nothing."""
     name = " ".join((name or "").split())
+    if ID_RULE.match(name):
+        name = ""
     if not files:
         raise ValueError("No still is fully checked yet: finish Clean up first.")
     if len(name) > versions.NAME_MAX:
         raise ValueError(f"The name is too long (at most {versions.NAME_MAX} characters).")
-    return {"folder": str(folder), "files": list(files), "name": name, "letter": "s"}
+    return {"folder": str(folder), "files": list(files), "name": name, "letter": "s",
+            **({"approved": approved, "placed": placed} if placed else {})}
 
 
 def kind() -> Kind:

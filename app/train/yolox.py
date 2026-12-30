@@ -451,6 +451,10 @@ class Trainer:
         for cx, cy, w, h in got["ignore"]:            # not fully checked here: no lesson from it
             img[max(0, int(cy - h / 2)):int(cy + h / 2) + 1,
                 max(0, int(cx - w / 2)):int(cx + w / 2) + 1] = GREY
+        for _, cx, cy, w, h in got["boxes"] if got["ignore"] else []:       # D214: a target is never painted over
+            part = (slice(max(0, int(cy - h / 2)), int(cy + h / 2) + 1),
+                    slice(max(0, int(cx - w / 2)), int(cx + w / 2) + 1))
+            img[part] = got["image"][part]
         return got, img
 
     def _example(self, sample: dict, epoch: int, index: int, train: bool):

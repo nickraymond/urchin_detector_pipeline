@@ -48,8 +48,13 @@ def _log(conn) -> tuple[dict[str, set[int]], set[str]]:
     return out, {f for f, a in last.items() if a == "dataset"}
 
 
+def unseen(conn) -> set[str]:
+    """Stills accepted by Create dataset only: nobody looked."""
+    return _log(conn)[1]
+
+
 def masks(folder: Path, conn, files: list[str], class_list: list[dict]) -> tuple[list[dict], list[str]]:
-    """([{"file", "mask", "name", "kind"}] of every mask not taken off, [labeled stills with none left])."""
+    """([{"file", "mask", "name", "class_id", "kind"}] of every mask not taken off, [labeled stills with none left])."""
     from app.review import state
     settled, made = _log(conn)
     names = {c["id"]: c["name"] for c in class_list}
@@ -75,7 +80,7 @@ def masks(folder: Path, conn, files: list[str], class_list: list[dict]) -> tuple
                     continue
                 kind = ("approved" if accepted or hand or i in settled.get(f, ()) and r
                         else "to_check" if r is None else "suggested" if i in mine else "approved")
-                out.append({"file": f, "mask": i, "name": names.get(cid, unit), "kind": kind})
+                out.append({"file": f, "mask": i, "name": names.get(cid, unit), "class_id": cid, "kind": kind})
         if len(out) == n:
             empty.append(f)
     return out, empty

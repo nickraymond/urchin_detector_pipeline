@@ -92,7 +92,9 @@ def detector_samples(folder: Path, number: int, split: str, class_ids=None, outl
             left_out.append({"file": f["file"], "why": "none of the run's classes is fully "
                                                        "checked on it"})
             continue
-        boxes, ignore, polygons = [], [], []
+        # D214: "ignore_boxes" of a frame ([[x, y, w, h]]): places that may hold an unlabeled animal; the rest of the
+        # frame is checked and teaches "nothing here"
+        boxes, ignore, polygons = [], [list(b) for b in f.get("ignore_boxes") or []], []
         for a in by_image.get(img["id"], []):
             if a["category_id"] in checked:
                 boxes.append([a["category_id"], *a["bbox"]])

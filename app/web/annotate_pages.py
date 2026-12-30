@@ -16,7 +16,8 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 
 from app import images, project
 from app.web import mobile
-from app.annotate import cleanup, crops, dataset, owl_stills, phone, phone_server, review_view, slice_worker, sources, spotcheck
+from app.annotate import (cleanup, crops, dataset, owl_stills, phone, phone_server, review_view, slice_worker, sources, split,
+                          spotcheck)
 from app.cloud import settings as cloud_settings
 from app.cloud.client import Client as CloudClient, CloudError
 from app.sam import class_sets, classes
@@ -827,43 +828,41 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
     def dataset_job(cfg, info) -> dict | None:
         return next((j for j in jobs_of(cfg, info) if j["kind"] == "dataset" and j["state"] in ACTIVE), None)
 
-    def dataset_view(cfg, info, conn) -> dict:
-        cls = classes.read(info["folder"])["data"]
-        class_list = cls["classes"] if cls else []
-        files = dataset.included(info["folder"], conn, cleanup_files(info, conn), class_list)
-        return {"files": files, "rows": dataset.class_rows(info["folder"], conn, files, class_list)}
-
     @app.get("/p/{name}/annotate/dataset", response_class=HTMLResponse)
     def annotate_dataset(request: Request, name: str, error: str = ""):
+        """D216 (Nick approved the page 2026-12-29): the name, Create dataset, and which videos train, validate and test."""
         def work(cfg, info, conn):
             sources.adopt(info["folder"], conn)
-            v = dataset_view(cfg, info, conn)
+            v = split.view(info["folder"], conn, cleanup_files(info, conn), class_list_of(info))
             job = dataset_job(cfg, info)
             page = strip(info, conn, "dataset")
-            labeled = len(label.labeled_frames(info["folder"], cleanup_files(info, conn)))
-            page["sub"] = (f"{len(v['files']):,} stills · all checked" if len(v["files"]) == labeled
-                           else f"{len(v['files']):,} of {labeled:,} stills checked")
+            page["sub"] = f"{v['masks']:,} masks approved"
             return templates.TemplateResponse(request, "annotate_dataset.html", {
-                "cfg": cfg, "info": info, **page, "error": error, "rows": v["rows"], "stills": len(v["files"]),
-                "next_id": dataset.next_id(cfg.data_dir), "made": dataset.made(cfg.data_dir),
-                "running": progress_text(job) if job else "",
-                "est": owl_stills.time_text(dataset.seconds(len(v["files"]))),
-                "can_run": bool(v["files"]) and not job and not label_job(cfg, info) and not cleanup_job(cfg, info),
+                "cfg": cfg, "info": info, **page, "error": error, "videos": split.page_data(v), "left": v["left"],
+                "blank": v["blank"], "next_id": dataset.next_id(cfg.data_dir), "running": progress_text(job) if job else "",
+                "can_run": bool(v["masks"]) and not job and not label_job(cfg, info) and not cleanup_job(cfg, info),
                 "next": {"title": "Train", "href": f"/p/{name}/train"}})
         return with_project(request, name, work)
 
     @app.post("/p/{name}/annotate/dataset/run")
-    def annotate_dataset_run(request: Request, name: str, ds_name: str = Form("")):
-        """Create dataset: accept the checked stills, export, freeze with the next ID (one job)."""
+    def annotate_dataset_run(request: Request, name: str, ds_name: str = Form(""), posted: str = Form("", alias="split")):
+        """Create dataset, one job: export the approved masks and freeze them with the page's split and the next ID. A
+        call without a split (the flywheel, app/flywheel/round.py) makes it from every settled still, split by dive (D189)."""
         def work(cfg, info, conn):
             if dataset_job(cfg, info):
                 return RedirectResponse(url(name, "dataset"), status_code=303)
             if label_job(cfg, info) or cleanup_job(cfg, info):
                 return RedirectResponse(url(name, "dataset", error="Wait for Label and Clean up to finish."),
                                         status_code=303)
-            v = dataset_view(cfg, info, conn)
+            files, folder, class_list = cleanup_files(info, conn), info["folder"], class_list_of(info)
             try:
-                p = dataset.job_params(info["folder"], v["files"], ds_name)
+                if posted:
+                    v = split.view(folder, conn, files, class_list)
+                    placed = split.place(v, posted)
+                    p = dataset.job_params(folder, list(placed["files"]), ds_name,
+                                           {f: v["approved"][f] for f in placed["files"]}, placed)
+                else:
+                    p = dataset.job_params(folder, dataset.included(folder, conn, files, class_list), ds_name)
             except ValueError as e:
                 return RedirectResponse(url(name, "dataset", error=str(e)), status_code=303)
             jobctl(cfg).submit("dataset", p, project=str(info["folder"]))

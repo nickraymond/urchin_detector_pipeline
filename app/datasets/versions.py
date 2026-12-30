@@ -117,10 +117,11 @@ def _counts(coco: dict, by_frame: dict[str, str], class_names: dict[int, str]) -
 
 
 def plan(folder: Path, name: str = "", outside_keys=(), outside_dir: Path | None = None,
-         dataset_id: str = "") -> dict:
+         dataset_id: str = "", placed: dict | None = None) -> dict:
     """Read export/ (and the outside sources asked for) and work out the next version without
     writing anything. Returns {"manifest", "coco" (bytes), "metrics" (bytes), "outside":
-    {rows file name: bytes}, "same_as": N | None}."""
+    {rows file name: bytes}, "same_as": N | None}. `placed` (Annotate's Dataset page, D216:
+    split.place) = {"grouped_by", "files": {still: [split, group]}} decides the splits instead of the export's."""
     folder = Path(folder)
     summary = export_ready(folder)
     out = folder / "export"
@@ -162,7 +163,19 @@ def plan(folder: Path, name: str = "", outside_keys=(), outside_dir: Path | None
         outside_files[entry["rows"]] = data
     versions = list_versions(folder)
     prev = versions[-1] if versions else None
-    if split_info["grouped_by"] == BY_TIME:
+    if placed is not None:
+        missing = [f["file"] for f in frames if f["file"] not in placed["files"]]
+        if missing:
+            raise FreezeError(f"{missing[0]} has no place in the split: open the Dataset page and create it again.")
+        by_frame, members = {}, {}
+        for f in frames:
+            by_frame[f["file"]], f["group"] = placed["files"][f["file"]]
+            members.setdefault((f["group"], by_frame[f["file"]]), []).append(f)
+        groups = [{"group": g, "split": s, "frames": len(m), "carried": "page", "straddles": []}
+                  for (g, s), m in sorted(members.items())]
+        split_info = {"grouped_by": placed["grouped_by"],
+                      "warning": split_info.get("warning") if placed["grouped_by"] == BY_TIME else None}
+    elif split_info["grouped_by"] == BY_TIME:
         # each video split by time: an old frame keeps its split, a new one its video's 70 / 20 / 10 slice;
         # nothing is dealt again (QE on a06fa2f: dealing a new video's slices as new groups moved them)
         by_frame, groups = ds_splits.by_time(frames, versions)
@@ -170,6 +183,10 @@ def plan(folder: Path, name: str = "", outside_keys=(), outside_dir: Path | None
         by_frame, groups = ds_splits.assign(frames, versions)
     for f in frames:
         f["split"] = by_frame[f["file"]]
+    away = {i["file_name"]: i["ignore_boxes"] for i in coco["images"] if i.get("ignore_boxes")}
+    for f in frames:
+        if f["file"] in away:           # D214: places with an animal nobody approved
+            f["ignore_boxes"] = away[f["file"]]
     for i in coco["images"]:
         i["split"] = by_frame[i["file_name"]]
     for r in rows:
@@ -220,11 +237,12 @@ def _copy_once(src: Path, dst: Path) -> None:
 
 def freeze(folder: Path, name: str = "",
            progress: Callable[[int, int, str], None] | None = None,
-           outside_keys=(), outside_dir: Path | None = None, dataset_id: str = "") -> dict:
+           outside_keys=(), outside_dir: Path | None = None, dataset_id: str = "",
+           placed: dict | None = None) -> dict:
     """Freeze the current export as the next version. Returns {"number", "new": bool,
     "manifest"}; new is False when nothing changed since an earlier version (none is written)."""
     folder = Path(folder)
-    p = plan(folder, name, outside_keys, outside_dir, dataset_id)
+    p = plan(folder, name, outside_keys, outside_dir, dataset_id, placed)
     m = p["manifest"]
     if p["same_as"] is not None:
         return {"number": p["same_as"], "new": False, "manifest": m}

@@ -85,12 +85,15 @@ def _read(folder: Path, frame: str) -> dict:
     return raw
 
 
-def final(folder: Path, conn: sqlite3.Connection, frame: str, class_list: list[dict]) -> dict:
+def final(folder: Path, conn: sqlite3.Connection, frame: str, class_list: list[dict], drop=()) -> dict:
     """The frame as review shows and export writes it: {"frame", "width", "height", "objects",
     "areas", "untagged" (mask ids), "raw" (the overlaid record, for class_map)}. Each object is
     {mask_id, unit, class_id (None = untagged urchin), paint, score, box, area, flag, reviewed,
-    from_older_settings, added}; each area {mask_id, unit, class_id, box, area, reviewed}."""
+    from_older_settings, added}; each area {mask_id, unit, class_id, box, area, reviewed}. `drop`: mask ids taken as
+    deleted (Dataset's masks nobody approved, D216), so of two masks on one animal the one that stays counts."""
     raw = overlay(_read(folder, frame), mask_rows(conn, frame))
+    if drop:
+        raw = without({"raw": raw, "objects": [], "untagged": []}, drop)["raw"]
     objs = [{"mask_id": o["mask"]["mask_id"], "unit": o["unit"],
              "class_id": o["mask"].get("class_id"), "paint": o["paint"],
              "score": o["mask"]["score"], "box": o["mask"]["box"], "area": o["mask"]["area"],
