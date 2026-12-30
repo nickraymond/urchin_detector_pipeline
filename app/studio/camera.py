@@ -25,7 +25,8 @@ KEY = "bm"                              # the page's name for it; the model file
 NAME = "BM camera N6"
 BOARD = "n6"
 KINDS = ("detector",)                   # the camera's program reads boxes, no outlines (N6 project, 2026-12-30)
-LIMIT_BYTES = 1_327_104                 # its packer's MODEL_SLOT (a test compares them); 12,582,912 is planned
+LIMIT_BYTES = 1_327_104                 # what the camera and the dashboard take today, its packer's MODEL_SLOT (a test compares them).
+                                        # The packer itself goes to 12,582,912 and 80 files: ours follow when the camera has that room
 CODE = 6                                # characters of the code in a name: 4 would clash about once in 340 for 20 projects
 PARTS_MAX = 9                           # files of one model the dashboard takes, LIMIT_BYTES together
 NAME_MAX = 23                           # characters of a name the camera's messages and the dashboard show

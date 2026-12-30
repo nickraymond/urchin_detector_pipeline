@@ -290,8 +290,11 @@ def _carry(folder: Path, d: Path, t: dict, m: dict, now_moving: bool) -> None:
 def count_afresh(d: Path, run: dict) -> None:
     """A run that was stopped before an update of the app and goes on after it: video counts made another way go."""
     if run.get("method") != around.METHOD:
-        for m in (m for t in run["types"] for m in t["models"]):
-            (d / f'{m["id"]}_film.jsonl').unlink(missing_ok=True)
+        for t in run["types"]:
+            for m in t["models"]:
+                (d / f'{m["id"]}_film.jsonl').unlink(missing_ok=True)
+            if t.get("films"):                                          # else the type counts as finished and keeps its old result
+                (d / f'results_{t["type"]}.json').unlink(missing_ok=True)
         run["method"] = around.METHOD
         write(d / "run.json", run)
 
@@ -556,6 +559,14 @@ def results(d: Path, run: dict, t: dict, failed: dict) -> dict:
 
 # ---- what the page shows
 
+def finished(d: Path, kind: str) -> dict | None:
+    """A type's results; runs made before D241 may promise more looks a second live than the camera makes."""
+    got = read(d / f"results_{kind}.json")
+    for r in (got or {}).get("rows", ()):
+        r["pace"] = min(r["pace"], st.LOOKS_A_SECOND)
+    return got
+
+
 def classes(folder: Path, number: int, ids: list[int]) -> list[dict]:
     from app.sam import classes as sam_classes
     try:
@@ -605,7 +616,7 @@ def pick(folder: Path, number, key: str, on: bool) -> None:
         raise RunError("That run is gone. Reload the page.")
     kind, use, size, setting = key.split("/")
     d = rdir(folder, number)
-    got = read(d / f"results_{kind}.json") if kind in TITLES else None
+    got = finished(d, kind) if kind in TITLES else None
     if use not in ("live", "after") or not got or not any(r["size"] == size and r["key"] == setting for r in got["rows"]):
         raise RunError("That run is gone. Reload the page.")
     had = read(d / "picks.json", {}) or {}
@@ -630,7 +641,7 @@ def view(cfg, jc, folder: Path) -> dict:
             continue
         last = last or asked(run)
         on = job is not None and job["params"].get("run") == number
-        done = {t["type"]: g for t in run["types"] if (g := read(d / f'results_{t["type"]}.json'))}
+        done = {t["type"]: g for t in run["types"] if (g := finished(d, t["type"]))}
         if i == 0 and not on and run.get("job"):
             try:
                 j = jc.status(run["job"])

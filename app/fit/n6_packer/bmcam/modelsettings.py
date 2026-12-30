@@ -4,7 +4,7 @@ Purpose
   Nick, 2026-12-30: "when I deploy the models the camera app setting ride along
   with it". The urchin project writes the file, fwup/pack.py puts it beside
   model.json (--settings). This is the one place that says what is right in it.
-  The camera app does not read it yet (DESIGN D146). docs/MODEL_SETTINGS.md has the format.
+  bmcam/modelslot.py reads it on the camera (DESIGN D148). docs/MODEL_SETTINGS.md has the format.
 
 Use
   check(d, classes, side)   d: the file as json.loads gives it; classes, side: the
@@ -16,9 +16,10 @@ Failure modes
 """
 FORMAT = 1
 NAME = "camera_settings.json"
+SIDE = 256                      # pixels of a window: what every model of ours takes
 MOST = 16384                    # bytes of the file: the camera reads it whole
 USES = ("live", "after")
-PER_S = (1, 5)                  # the range of video.record.detections_per_s (bmcam/settings.py; a test compares them)
+PER_S = (1, 10)                 # the range of video.record.detections_per_s (bmcam/settings.py; a test compares them)
 WINDOWS_MOST = 64               # of one look: 40 would already be over a second with the smallest model
 
 
@@ -109,6 +110,8 @@ def check(d, classes=None, side=None):
         _look(_get(s, "look", at, dict), at + "look.", side)
         if s.get("second_look") is not None:
             _look(_get(s, "second_look", at, dict), at + "second_look.", side)
+            if s["second_look"]["width"] >= s["look"]["width"]:
+                _bad(at + "second_look.width", "less than the first look's {}".format(s["look"]["width"]), s["second_look"]["width"])
         _score(s, "score_limit", at)
         if not _whole(s.get("detections_per_s")) or not PER_S[0] <= s["detections_per_s"] <= PER_S[1]:
             _bad(at + "detections_per_s", "a whole number from {} to {}".format(*PER_S), s.get("detections_per_s"))

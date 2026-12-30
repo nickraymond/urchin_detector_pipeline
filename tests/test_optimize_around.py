@@ -100,12 +100,15 @@ def test_a_pause_and_a_second_run_count_no_still_again(make, tmp_path, monkeypat
 
 
 def test_a_run_that_goes_on_after_an_update_counts_again(tmp_path):
-    run_ = {"types": [{"models": [{"id": "m1"}]}]}
+    run_ = {"types": [{"type": "detector", "films": 11, "models": [{"id": "m1"}]}, {"type": "instance", "films": 0, "models": []}]}
     for method, there in ((around.METHOD, True), (around.METHOD - 1, False), (None, False)):
         for f in ("m1.jsonl", "m1_film.jsonl"):
             runs.add(tmp_path, f[:-6], {"file": "a.png"})
+        for t in ("detector", "instance"):
+            runs.write(tmp_path / f"results_{t}.json", {})
         runs.count_afresh(tmp_path, {**run_, "method": method})
         assert (tmp_path / "m1_film.jsonl").exists() is there and (tmp_path / "m1.jsonl").exists()
+        assert (tmp_path / "results_detector.json").exists() is there and (tmp_path / "results_instance.json").exists()
     assert runs.read(tmp_path / "run.json")["method"] == around.METHOD
 
 
