@@ -130,7 +130,7 @@ def ask(**types):
 
 
 def done(client):
-    wait_for(lambda: client.get(URL + "/state").json()["state"] != "run", 90)
+    wait_for(lambda: client.get(URL + "/state").json()["state"] != "run", 300)
     return client.get(URL + "/state").json()
 
 

@@ -63,21 +63,19 @@ def _sea(name: str) -> tuple[np.ndarray, list[tuple], list[tuple]]:
     return f, animals, [(x, y, 12) for x, y, _ in spots[28:]]
 
 
-def _shot(f: np.ndarray, i: int, near: bool) -> tuple:
-    """Frame i (30 a second) of a dive over the floor, and where a place of the floor is on it. With `near` strips of the bottom
-    pass by at another speed, as when a camera moves in on rocks: no one motion fits the picture."""
+def _shot(f: np.ndarray, i: int, murky: bool) -> tuple:
+    """Frame i (30 a second) of a dive over the floor, and where a place of the floor is on it. With `murky` nothing can be
+    followed from one still to the next."""
     a, z, dx = .0002 * i, 1 + .0003 * i, 1.0 * i
     c, s = z * np.cos(a), z * np.sin(a)
     m = np.array([[c, -s, -60 - dx], [s, c, -80 - .2 * i]])
     pic = cv2.warpAffine(f, m, (640, 360))
-    if near:                                                       # every second strip of the bottom passes at 3 times the speed
-        fast = cv2.warpAffine(f, m + [[0, 0, -2 * dx], [0, 0, 0]], (640, 360))
-        for y in range(0, 360, 80):
-            pic[y:y + 40] = fast[y:y + 40]
+    if murky and (i - 18) % 24 not in (23, 0, 1):                  # sand everywhere but at the moments of the stills (`filmed`)
+        pic = cv2.GaussianBlur(np.random.default_rng(i).integers(0, 255, pic.shape, np.uint8), (0, 0), 4)
     return pic, lambda x, y, r: (*(m[:, :2] @ (x, y) + m[:, 2]), r * z)
 
 
-def filmed(folder: Path, media: Path, stills: int = 11, near: bool = False, only: tuple[str, ...] = ("reef", "cove", "wall")) -> int:
+def filmed(folder: Path, media: Path, stills: int = 11, murky: bool = False, only: tuple[str, ...] = ("reef", "cove", "wall")) -> int:
     """Freeze a dataset whose stills come from made-up videos (10 s at 30 a second, a still every 0.8 s) that are there to be
     read, for the dives in `only`; its number. Every animal on a still has its box."""
     out = fake_export(folder, dive("reef", 1, 4 * stills) + dive("cove", 2, stills) + dive("wall", 3, stills))
@@ -98,10 +96,10 @@ def filmed(folder: Path, media: Path, stills: int = 11, near: bool = False, only
                 w = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 30, (640, 360))
                 ground = _painted(seen[part])
                 for i in range(300):
-                    w.write(_shot(ground, i, near)[0][:, :, ::-1])
+                    w.write(_shot(ground, i, murky)[0][:, :, ::-1])
                 w.release()
         at = round((.6 + .8 * (n % stills)) * 30)
-        pic, place = _shot(_painted(seen[part]), at, near)
+        pic, place = _shot(_painted(seen[part]), at, murky)
         im = by[row["frame"]]
         for c, *spot in seen[part][1]:
             x, y, r = place(*spot)

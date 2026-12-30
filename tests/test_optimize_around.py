@@ -94,7 +94,7 @@ def test_a_pause_and_a_second_run_count_no_still_again(make):
 
 
 def test_where_the_motion_cannot_be_followed_the_stills_decide(make):
-    client, folder = make(near=True)
+    client, folder = make(murky=True)
     got = run(client, "Nano")
     assert not got["counted"] and got["used"] == 0 and "count" not in got["rows"][0]
     assert isinstance(got["test"]["live"]["1"][0], float)
