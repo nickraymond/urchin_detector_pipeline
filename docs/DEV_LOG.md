@@ -11,6 +11,12 @@ what broke, what's next.*
 **Broke/surprised us:** following every animal through whole clips asked a person about 2,822 animals; the checked stills already hold the answers. One shift for the whole picture lost most stills on dives that move forward; now each animal is followed by the motion right where it is. Looser rules for wrong looked better on the real dives and worse against the hand counts, so they stayed out.
 **Next:** a run on the real dives on the Mac: how many stills can be used, and how long it takes.
 
+## 2026-12-30 — Urchins — Deploy says plainly that no N6 is set up (D239)
+**Branch:** claude/project-thread-u2pd3l
+**Done:** the N6s are off the laptop's install list; Deploy says "No N6 is set up for installing." and links to the camera's package, on laptop and phone.
+**Broke/surprised us:** the first real package (d-006, in a test copy) is eight parts, 1.15 MB, all checksums right.
+**Next:** nothing for this.
+
 ## 2026-12-30 — Urchins — A package for the BM camera on Deploy (D238)
 **Branch:** claude/project-thread-hug7aa
 **Done:** the camera is a fourth tile: pick one run, download one zip, upload its parts on the dashboard. The camera project's packer is carried as it is and gives its sample packages. Clicked through in Chromium, laptop at 1000 and 1440 px and phone, with a made-up N6 file.
