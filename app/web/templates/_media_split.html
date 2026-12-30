@@ -1,0 +1,83 @@
+{# Add media's Use for (D220, the page Nick approved 2026-12-29 11:51 PM): the bar, a choice per file, a cut video's
+   stretches under it. The rows are the page's own; the script finds them by data-use and saves what it shows. #}
+{% import "_split_bar.html" as sb %}
+{% macro head(cls="") %}<style>{{ sb.css() }}
+.us{position:relative;display:inline-flex;align-items:center;width:108px}.us i,.us-p i{width:10px;height:10px;flex:none}.us i{position:absolute;left:8px;border:1px solid #bdbdc3;pointer-events:none}
+.us::after{content:"▾";position:absolute;right:8px;pointer-events:none;font-size:14px}
+.us select{-webkit-appearance:none;appearance:none;width:100%;min-height:30px;margin:0;border:1px solid #bdbdc3;background:#fff;color:#141414;font:14px Inter,-apple-system,system-ui,sans-serif;padding:0 20px 0 26px}.us select.me{border:2px solid #141414;font-weight:600;padding:0 19px 0 25px}
+.us select:focus-visible{outline:3px solid #c026d3;outline-offset:2px}
+.us-p{display:flex;align-items:center;gap:8px;font-size:14px}.mv,.an table.t tr.mv td{background:#fae5fc}
+#us{border-top:1px solid #dcdce1;margin-top:14px;padding-top:6px}#us.in small{display:inline;margin-right:10px}
+</style><div class="ds {{ cls }}" id="us">{{ sb.bar() }}</div>{% endmacro %}
+{% macro choice(name) %}<span class="us ds" data-use><i></i><select aria-label="Use {{ name }} for"></select></span>{% endmacro %}
+{% macro script(rows, saved, url) %}<script>
+{% include "_split.js" %}
+(function () {
+  var V = {{ rows | tojson }}, saved = {{ saved | tojson }}, N = ["Train", "Validate", "Test", "Off", "Cut"], P = ["train", "valid", "test", "off", "cut"], ORDER = [0, 1, 2, 4, 3];
+  var reset = document.getElementById("us-reset"), err = document.getElementById("us-err"), last = null, now = {}, sent = JSON.stringify(saved), line = Promise.resolve();
+  var a = saved.a, b = saved.b, hand = {}, held = {}, cuts = {}, part = document.getElementById("us-part");
+  /* a mark stays put: one a person chose, and one of a file that has labels */
+  V.forEach(function (v) {
+    v.k = v.i;
+    var m = saved.videos[v.ks[0][0]];
+    if (!m || (v.b === 2 && m.use !== "test" && m.use !== "off")) return;
+    if (m.hand) hand[v.i] = P.indexOf(m.use);
+    if (m.hand || v.h) held[v.i] = P.indexOf(m.use);
+    if (v.h && m.cut) cuts[v.i] = v.ks.map(function (k) { return ((saved.videos[k[0]] || m).cut || m.cut).map(function (c) { return [c[0], c[1], P.indexOf(c[2])]; }); });
+  });
+  function clock(s) { s = Math.round(s); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+  function row(v) { return document.querySelector('[data-row="' + v.i + '"]'); }
+  function places() { var p = {}; Object.keys(held).forEach(function (k) { p[k] = held[k]; }); Object.keys(hand).forEach(function (k) { p[k] = hand[k]; }); return dsPlace(V, a, b, p); }
+  function stretches(v, tested) { return cuts[v.i] || v.ks.map(function (k) { return dsStretch(v.v ? v.l : k[1], v.v, a, b, tested); }); }
+  function draw() {
+    var g = places(), tested = V.some(function (v) { return g[v.i] === 2; }), sum = [0, 0, 0], n = [0, 0, 0], est = [false, false, false], out = {};
+    document.querySelectorAll("[data-stretch]").forEach(function (x) { x.remove(); });
+    V.forEach(function (v) {
+      var k = g[v.i], r = row(v), s = r.querySelector("select"), at = r, st = k === 4 ? stretches(v, tested) : null;
+      s.value = k; s.className = hand[v.i] !== undefined ? "me" : ""; r.querySelector("[data-use] i").className = k < 3 ? "c" + k : "";
+      r.classList.toggle("mv", !!last && last[v.i] !== k);
+      if (k < 3) { var pins = k === 2 ? 0 : dsPins(v); sum[k] += v.m - pins; sum[2] += pins; n[k] += 1; est[k] = est[k] || v.e; }
+      if (st) dsCount(v, st).forEach(function (c) {
+        if (!c.n) return;
+        sum[c.k] += c.n; n[c.k] += 1; est[c.k] = est[c.k] || v.e;
+        var e = part.content.firstElementChild.cloneNode(true), q = function (x) { return e.querySelector("[data-" + x + "]"); };
+        e.setAttribute("data-stretch", ""); q("span").textContent = c.from === undefined ? "" : v.v ? clock(c.from) + " to " + clock(c.to) : (c.from + 1) + " to " + c.to;
+        q("n").textContent = (v.e ? "~" : "") + c.n; q("part").className = "c" + c.k; q("part").nextSibling.textContent = N[c.k];
+        at.after(e); at = e;
+      });
+      v.ks.forEach(function (key, i) { out[key[0]] = {use: P[k], hand: hand[v.i] !== undefined}; if (st) out[key[0]].cut = st[i].map(function (c) { return [c[0], c[1], P[c[2]]]; }); });
+    });
+    var word = V.every(function (v) { return v.v; }) ? "video" : "file";
+    bar(a, b, sum, sum.map(function (m, k) { return [(est[k] ? "~" : "") + m.toLocaleString() + " stills", n[k] + " " + word + (n[k] === 1 ? "" : "s")]; }));
+    reset.hidden = a === 70 && b === 90 && !Object.keys(hand).length;
+    now = g;
+    return {a: a, b: b, videos: out};
+  }
+  function same(d) { return JSON.stringify([d.a, d.b, Object.keys(d.videos).sort().map(function (k) { var v = d.videos[k]; return [k, v.use, !!v.hand, v.cut || null]; })]); }
+  function save(d) {
+    if (same(d) === same(JSON.parse(sent))) return;
+    sent = JSON.stringify(d);
+    line = line.then(function () { return fetch("{{ url }}", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(d), keepalive: d.videos && JSON.stringify(d).length < 60000}); })
+      .then(function (r) { return r.json(); }).then(function (r) { err.textContent = r.error || ""; err.hidden = !r.error; })
+      .catch(function () { err.textContent = "Not saved. Reload the page."; err.hidden = false; });
+  }
+  var bar = dsBar(document.getElementById("us"), {
+    grab: function () { last = now; document.body.setAttribute("data-busy", ""); },
+    set: function (k, x) { if (k) b = x; else a = x; held = {}; cuts = {}; draw(); },
+    done: function () { document.body.removeAttribute("data-busy"); save(draw()); }});
+  V.forEach(function (v) {
+    var s = row(v).querySelector("select");
+    ORDER.forEach(function (k) { if (v.b === 2 && k !== 2 && k !== 3) return; var o = document.createElement("option"); o.value = k; o.textContent = N[k]; s.appendChild(o); });
+    if (v.w) s.title = v.w;
+    s.addEventListener("focus", function () { document.body.setAttribute("data-busy", ""); });
+    s.addEventListener("blur", function () { document.body.removeAttribute("data-busy"); });
+    s.addEventListener("change", function () {
+      last = now;
+      V.forEach(function (x) { if (x.d === v.d && !(x.b === 2 && +s.value !== 2 && +s.value !== 3)) { hand[x.i] = +s.value; delete cuts[x.i]; } });     /* one dive, one part */
+      s.blur(); save(draw());
+    });
+  });
+  reset.addEventListener("click", function () { a = 70; b = 90; hand = {}; held = {}; cuts = {}; last = null; save(draw()); });
+  save(draw());
+})();
+</script>{% endmacro %}

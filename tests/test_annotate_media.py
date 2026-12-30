@@ -52,7 +52,7 @@ def setup(tmp_path):
 def text_of(html: str) -> str:
     """The words a person sees in the page's main area."""
     main = html.split("<main>", 1)[1].split("</main>", 1)[0]
-    main = re.sub(r"<script.*?</script>|<svg.*?</svg>", " ", main, flags=re.S)
+    main = re.sub(r"<(script|style|svg|template).*?</\1>", " ", main, flags=re.S)
     return " ".join(unescape(re.sub(r"<[^>]+>", " ", main)).split())
 
 
@@ -76,7 +76,7 @@ def test_the_page_shows_what_the_mockup_shows_and_nothing_more(setup):
                      "05 Dataset not made Nereus Vision Entries 0 Media stills, video This computer Files 0 "
                      "Videos to slice 0 Customer Camera Dates Stills Videos Size Status Import nothing new Review →")
     local = text_of(client.get("/p/p/annotate/media?src=local").text)
-    assert local.endswith("Add files Add folder images or video Add Name Kind Size Length Stills Status "
+    assert local.endswith("Add files Add folder images or video Add Name Kind Size Length Stills Status Use for "
                           "Slice all nothing waiting Review →")
     form = client.get("/p/p/annotate/media/nereus").text
     assert "Bay team" in form and "Pier camera" in form and "Kelp camera" in form and KEY not in form

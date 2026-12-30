@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-30 — Urchins — Train, Validate and Test chosen at Add media (D220)
+**Branch:** claude/project-thread-hug7aa
+**Done:** the slider and Use for on Add media (laptop and phone), long videos cut into stretches with a gap, one part per dive, and Dataset starting from it. Clicked through in Chromium on both sizes with made-up videos, through to a frozen dataset (243 train, 68 validate, 41 test stills; the 14 in the gap with masks left out).
+**Broke/surprised us:** with two videos, choosing Train for one by hand left Validate empty by the mockup's own rule; the other is Cut now. The script test ran only on macOS; it runs in node too.
+**Next:** the Optimize page on stills; the gap is a guess until somebody measures how fast scenes change.
+
 ## 2026-12-29 — Urchins — Build again for old N6 files; three small Compare points (D217, D218)
 **Branch:** claude/project-thread-u2pd3l
 **Done:** an N6 file compiled before the accuracy option says Build again and is refused by Install; Build repeats only the compile. A failed build, or one that never started (Docker off), shows its reason on Deploy and can be tried again. Checked with the real compiler on a copy: missing toolchain, retry, rebuild over an old file. Compare says when a model is not scored because of its class name, and version names under the chart no longer touch from ten versions on.
