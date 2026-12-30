@@ -13,6 +13,7 @@ import math
 
 TILE = 256
 WIDE = {1080: 1920, 720: 1280, 540: 960, 360: 640}            # a recording's height -> its width
+RECORDS = {1080: 17.5, 720: 29.3}                             # frames a second of recording alone, where measured
 SHRINK = (1920, 1536, 1280, 1152, 960, 768, 640, 456)
 OVERLAP = (64, 16, 112)                                       # the camera app's own rule first, so it names a tie
 SECOND = (0, 640, 456)
@@ -23,7 +24,7 @@ FIRST = {"res": 720, "shrink": 768, "over": 64, "second": 0}  # what a factor st
 LIVE = {"Nano": (1.27, 56.0, 25.8), "Tiny": (1.23, 58.7, 46.2),    # stretch, ms a look, ms a window while
         "Small": (1.23, 58.7, 117.4)}                         # recording; Small not measured: the slow end, 27.7 / (4 n + 2)
 SHIFT_MS = 18.9                                               # following the camera, part of the ms a look
-MEASURED = {("Nano", 720): (3.01, 26.5), ("Tiny", 720): (1.90, 20.8), ("Nano", 1080): (1.73, 16.0)}   # looks/s, video fps
+MEASURED = {("Nano", 720): 3.01, ("Tiny", 720): 1.90, ("Nano", 1080): 1.73}   # looks a second
 MODEL_MS = {"Nano": 10.67, "Tiny": 31.1, "Small": 50.1}       # the detector alone on one window; Nano measured
 MASKS = 23.35 / 10.67                                         # the segmenter's time over the detector's (Nano, measured)
 AT_1080 = {"Nano": 1.73 / 3.01, "Tiny": 1.0, "Small": .15 / .25}   # Tiny, Small: app/studio/compare.py N6_SPEED
@@ -33,8 +34,6 @@ AFTER_SHIFT_MS, READ_MS, LOOKS_A_SECOND = 13.0, 140.0, 5      # reading the reco
 
 IN_VIEW_S = (.57, 1.3, 1.97, 2.6, 3.3, 4.0, 4.6, 5.23, 6.0, 7.0)   # how long an animal was in view (131 on 7 clips)
 SPREAD, SEEN = 2.0, 3
-TIE = .01                # after recording: as good, but sooner done
-NEAR = .04               # live: 5 of the 131 counted urchins, what the N6 project calls noise
 
 
 def starts(length: int, over: int = 64) -> list[int]:
@@ -50,6 +49,11 @@ def windows(width: int, over: int) -> int:
 
 def count(s: dict) -> int:
     return windows(s["shrink"], s["over"]) + (windows(s["second"], 64) if s["second"] else 0)
+
+
+def slow(res: int) -> bool:
+    """The camera is known to record this size below 25 frames a second."""
+    return RECORDS.get(res, 25) < 25
 
 
 def key(s: dict) -> str:
@@ -105,7 +109,7 @@ def pace(kind: str, size: str, s: dict, moving: bool) -> tuple[float, bool]:
     n = s["windows"]
     known = kind == "detector" and moving and (s["shrink"], n) == (768, 8) and MEASURED.get((size, s["res"]))
     if known:
-        return known[0], False
+        return known, False
     stretch, look, window = LIVE[size]
     ms = stretch * (look + window * n)
     if not moving:
@@ -113,13 +117,6 @@ def pace(kind: str, size: str, s: dict, moving: bool) -> tuple[float, bool]:
     if kind == "instance":
         ms += stretch * (MASKS - 1) * MODEL_MS[size] * n
     return 1000 / ms * (AT_1080[size] if s["res"] == 1080 else 1), True
-
-
-def video_fps(kind: str, size: str, s: dict) -> float | None:
-    """Frames a second the recording keeps while the model runs, or None where nobody measured it. It hangs on how long
-    one window takes, not on how many there are, so the measured setup stands for its size and resolution."""
-    got = MEASURED.get((size, s["res"])) if kind == "detector" else None
-    return got[1] if got else None
 
 
 def wait(kind: str, size: str, s: dict, moving: bool, video_s: float = 5) -> float:

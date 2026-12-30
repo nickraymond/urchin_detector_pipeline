@@ -18,6 +18,10 @@ class PredictError(RuntimeError):
     """The 8-bit model cannot be run."""
 
 
+class Damaged(PredictError):
+    """The file itself did not open, or stopped while running."""
+
+
 class Int8:
     """predict(windows) -> per window [cx, cy, w, h, score, class index], as the evaluate job's predictors return it."""
     batch = 16
@@ -31,7 +35,7 @@ class Int8:
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE)       # its errors go to the job's log
         line = self.child.stdout.readline()
         if not line:
-            raise PredictError("The 8-bit model did not open. The job's log says why.")
+            raise Damaged("The 8-bit model did not open. The job's log says why.")
         self.outputs = json.loads(line)["outputs"]
         self.quants = [o["quant"] for o in self.outputs]
 
@@ -41,7 +45,7 @@ class Int8:
             want = int(np.prod(o["shape"])) * np.dtype(o["dtype"]).itemsize
             raw = self.child.stdout.read(want)
             if len(raw) != want:
-                raise PredictError("The 8-bit model stopped while running. The job's log says why.")
+                raise Damaged("The 8-bit model stopped while running. The job's log says why.")
             got.append(np.frombuffer(raw, o["dtype"]).reshape(o["shape"]))
         return got
 
@@ -51,7 +55,7 @@ class Int8:
             self.child.stdin.write((json.dumps({"n": len(stack)}) + "\n").encode() + np.ascontiguousarray(stack).tobytes())
             self.child.stdin.flush()
         except OSError:
-            raise PredictError("The 8-bit model stopped while running. The job's log says why.") from None
+            raise Damaged("The 8-bit model stopped while running. The job's log says why.") from None
         outs = [self._read() for _ in stack]
         if score.is_instance(self.arch):
             return [score.decode_instance_tile(o, self.quants, self.arch)[0] for o in outs]

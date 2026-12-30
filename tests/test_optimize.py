@@ -44,7 +44,6 @@ def test_measured_speeds_have_no_tilde_and_the_rest_do():
                                     ("detector", "Nano", "720-640-64-0", True), ("detector", "Nano", "720-768-64-0", False)):
         assert st.pace(kind, size, s[key], moving)[1]
     assert st.pace("detector", "Nano", s["720-768-64-0"], False)[0] > 3.01            # fixed: nothing to follow
-    assert st.video_fps("detector", "Tiny", s["720-768-64-0"]) == 20.8 and st.video_fps("detector", "Small", s["720-768-64-0"]) is None
 
 
 def test_the_live_rank_puts_the_counted_setups_in_order():
@@ -54,28 +53,50 @@ def test_the_live_rank_puts_the_counted_setups_in_order():
     assert len(pairs) == 18 and all(a[0] > b[0] for a, b in pairs)
 
 
-def _run(rows_per, kind="detector"):
-    settings = st.grid(1280, ["Shrink size"])
-    keys = [s["key"] for s in settings]
-    t = {"type": kind, "settings": settings, "classes": [1], "videos": 1, "factors": ["Shrink size"],
-         "models": [{"id": m, "size": size, "classes": [1]} for m, size in (("a", "Nano"), ("b", "Tiny"))]}
+def _picked(tmp_path, shares, animals, moving=True):
+    """The rows and picks of a Nano run with {setting: (found, wrong) of that many animals}."""
+    settings = [s for s in st.grid(1920, st.FACTORS) if s["key"] in shares]
+    got = {k: [[.9, 1]] * round(f * animals) + [[.9, 0]] * round(f * animals * w / (1 - w)) for k, (f, w) in shares.items()}
+    (tmp_path / "a.jsonl").write_text(json.dumps({"file": "x", "n": {"1": animals}, "s": {k: {"1": v} for k, v in got.items()}}) + "\n")
+    t = {"type": "detector", "settings": settings, "classes": [1], "videos": 1, "factors": list(st.FACTORS),
+         "models": [{"id": "a", "size": "Nano", "classes": [1]}]}
+    r = runs.results(tmp_path, {"moving": moving}, t, {})
+    assert sorted(r["live"]) == sorted(r["after"]) == list(range(len(shares)))        # nothing lost or doubled
+    return r, r["rows"][r["live"][0]]["key"], r["rows"][r["after"][0]]["key"]
 
-    def text(hit):
-        return json.dumps({"file": "x", "n": {"1": 1000}, "s": {k: {"1": [[.9, 1]] * hit.get(k, 0)} for k in keys}}) + "\n"
-    return t, {m: text(h) for m, h in rows_per.items()}
+
+def test_a_near_tie_goes_to_a_timed_speed_then_the_larger_recording_then_fewer_wrong(tmp_path):
+    """The first real run (2026-12-30) picked 360p, never timed on the camera, over 720p a hair behind it."""
+    near = {"360-640-64-0": (.52, .2), "720-640-64-0": (.515, .2), "720-768-64-0": (.57, .22)}
+    r, live, _ = _picked(tmp_path, near, 300)
+    by = {x["key"]: x for x in r["rows"]}
+    assert max(near, key=lambda k: by[k]["rank"][0]) == "360-640-64-0" and not by["720-768-64-0"]["about"]
+    assert live == "720-768-64-0"
+    assert _picked(tmp_path, near, 300, moving=False)[1].startswith("720-")            # nothing timed: the larger recording
+    after = {"540-960-64-0": (.85, .29), "720-960-64-0": (.845, .29), "720-1152-64-0": (.845, .28), "1080-960-64-0": (.845, .28)}
+    assert _picked(tmp_path, after, 300)[2] == "720-1152-64-0"
+    # 1080p costs video frames: only when it is better than every other by more than chance
+    after = {"540-960-64-0": (.845, .29), "1080-960-64-0": (.85, .29)}
+    assert _picked(tmp_path, after, 300)[2] == "540-960-64-0"
+    assert _picked(tmp_path, {**after, "720-960-64-0": (.8, .29)}, 300)[2] == "540-960-64-0"
+    assert _picked(tmp_path, {"720-960-64-0": (.8, .29), "1080-960-64-0": (.85, .29)}, 300)[2] == "1080-960-64-0"    # clearly better
+    # many animals: the same small lead is no longer chance
+    assert _picked(tmp_path, {"540-960-64-0": (.85, .29), "720-960-64-0": (.838, .29)}, 300)[2] == "720-960-64-0"
+    assert _picked(tmp_path, {"540-960-64-0": (.85, .29), "720-960-64-0": (.838, .29)}, 30000)[2] == "540-960-64-0"
 
 
-@pytest.mark.parametrize("tiny, winner", [(800, "Nano"), (990, "Tiny")])
-def test_near_ties_go_to_the_setup_that_keeps_more_video_frames(tmp_path, tiny, winner):
-    t, files = _run({"a": {"720-768-64-0": 560}, "b": {"720-768-64-0": tiny}})
-    for m, x in files.items():
-        (tmp_path / f"{m}.jsonl").write_text(x)
-    got = runs.results(tmp_path, {"moving": True}, t, {})
-    ranks = {r["size"]: r["rank"][0] for r in got["rows"] if r["key"] == "720-768-64-0"}
-    assert ranks["Tiny"] > ranks["Nano"]
-    assert got["rows"][got["live"][0]]["size"] == winner
-    assert (ranks["Tiny"] - ranks["Nano"] <= st.NEAR) == (winner == "Nano")
-    assert sorted(got["live"]) == list(range(len(got["rows"])))                        # nothing lost or doubled
+def test_afterwards_a_much_slower_run_wins_no_near_tie(tmp_path):
+    near = {"540-960-64-0": (.85, .29), "1080-1280-112-0": (.848, .288)}                  # 45 windows against 15
+    r, _, after = _picked(tmp_path, near, 300)
+    slow, best = (next(x for x in r["rows"] if x["key"] == k) for k in ("1080-1280-112-0", "540-960-64-0"))
+    assert slow["rank"][1] > best["rank"][1] - best["noise"][1] and slow["wait"] > runs.LONGER * best["wait"]
+    assert after == "540-960-64-0"
+
+
+def test_noise_shrinks_with_the_animals_counted(tmp_path):
+    wide = [_picked(tmp_path, {"720-768-64-0": (.5, .2)}, n)[0]["rows"][0]["noise"] for n in (30, 300, 3000)]
+    assert wide[0] > wide[1] > wide[2] > [0, 0]
+    assert _picked(tmp_path, {"720-768-64-0": (1, 0)}, 30)[0]["rows"][0]["noise"][1] > 0       # all found is no certainty
 
 
 def test_a_finer_look_finds_the_smaller_animals(tmp_path):
@@ -125,7 +146,8 @@ def test_a_run_from_the_page_to_the_picks(site):
     assert got["test_videos"] == 1 and set(got["test"]) == {"live", "after"}
     assert [c["name"] for c in got["class_list"]] == ["Purple urchin", "Sea star"]
     after = got["rows"][got["after"][0]]["rank"][1]
-    assert after >= max(r["rank"][1] for r in got["rows"]) - st.TIE
+    top = max(got["rows"], key=lambda r: r["rank"][1])
+    assert after >= top["rank"][1] - top["noise"][1] - 1e-9
     assert sorted((p, p.stat().st_mtime_ns) for p in (folder / "datasets").rglob("*") if p.is_file()) == before
     # the best of each use is ticked; any other run can be, and stays
     assert len([k for k, on in v["ticks"].items() if on]) == 4
@@ -177,6 +199,74 @@ def test_one_bad_model_does_not_end_the_run(site, monkeypatch, how):
     monkeypatch.delenv(how)
     client.post(URL + "/run", json=ask(detector=["Nano"], instance=["Nano"]))         # the next Run tries it again
     assert not any(b["failed"] for b in done(client)["bars"])
+
+
+def test_a_file_that_did_not_run_is_made_again(site, monkeypatch, tmp_path):
+    """D224: the next Run rebuilds it and scores its stills afresh; the old file stays until the new one is there."""
+    from pathlib import Path
+
+    from app.fit import convert, convert_worker, trained
+    from app.optimize import predict, worker
+    client, folder, cfg = site
+    client.post(URL + "/run", json=ask(detector=["Nano"]))
+    done(client)
+    d, fit = runs.rdir(folder, 1), tmp_path / "fit"
+    run = json.loads((d / "run.json").read_text())
+    m = run["types"][0]["models"][0]
+    m["build"] = {"folder": str(fit), "tools_dir": str(tmp_path)}
+    (d / "run.json").write_text(json.dumps(run))
+    (d / "results_detector.json").unlink()
+    f = d / f'{m["id"]}.jsonl'
+    f.write_text("".join(f.read_text().splitlines(True)[:4]))
+    file = convert.int8_path(fit)
+    file.parent.mkdir(parents=True)
+    file.write_bytes(b"cut sh")
+    (fit / "targets" / "n6").mkdir(parents=True)
+    with pytest.raises(predict.Damaged):
+        predict.Int8(file, {}, Path("/bin/true"))
+    monkeypatch.setattr(convert, "build_job", lambda b: b)
+    # the job: the model fails, and its file is remembered as the reason
+    monkeypatch.setattr(worker.jw, "load_job", lambda: {"folder": str(folder), "data_dir": str(cfg.data_dir), "run": 1})
+    monkeypatch.setattr(worker.jw, "listen", lambda: type("Ctl", (), {"pause_requested": lambda self: False})())
+    monkeypatch.setattr(worker, "opened", lambda *a: (_ for _ in ()).throw(predict.Damaged("The 8-bit model did not open.")))
+    with pytest.raises(SystemExit):                                                   # no other model to go on with
+        worker.main()
+    assert m["id"] in runs.read(d / "failed.json") and file.is_file() and not convert.int8_ready(fit)
+    runs._carry(folder, tmp_path / "next", run["types"][0], m)
+    assert not (tmp_path / "next").exists()                                           # nothing it scored is used again
+    # the next run: a build that fails or stops brings the old folder back, a good one replaces it
+    monkeypatch.setattr(trained, "prepare", lambda *a: None)
+
+    def build(state, data=None):
+        def go(job, where, ctl):
+            assert not file.exists()
+            (where / "int8").mkdir()
+            if data:
+                file.write_bytes(data)
+            if state == "failed":
+                runs.write(convert.int8_failed_path(where), {"error": "no memory"})
+            return state
+        monkeypatch.setattr(convert_worker, "run_int8", go)
+        return worker.built(m, None, cfg.data_dir)
+    assert build("failed") == "no memory" and file.read_bytes() == b"cut sh" and not convert.int8_failed_path(fit).exists()
+    with pytest.raises(worker.Paused):
+        build("paused")
+    assert not convert.int8_ready(fit) and (fit / "targets").is_dir()
+    assert build("ok", b"whole") == "" and convert.int8_ready(fit) and file.read_bytes() == b"whole"
+    assert not (fit / "targets").exists() and not (fit / "int8.old").exists()          # compiled from the damaged file
+    assert worker.built(m, None, cfg.data_dir) == ""                                   # and it is not made a third time
+    # QC of PR 361: the damaged file's scores do not come back after the rebuild, those of the same file do
+    assert runs.read(d / "int8.json")[m["id"]] != runs.int8_sum(m)
+    runs._carry(folder, tmp_path / "next", run["types"][0], m)
+    assert not (tmp_path / "next").exists()
+    whole = file.rename(file.with_name("aside"))                                       # QC of PR 362: killed inside the rebuild
+    runs._carry(folder, tmp_path / "next", run["types"][0], m)
+    assert not (tmp_path / "next").exists()
+    whole.rename(file)
+    runs.note_int8(d, m["id"], runs.int8_sum(m))
+    runs._carry(folder, tmp_path / "next", run["types"][0], m)
+    assert len(runs.lines(tmp_path / "next", m["id"])) == 4
+    assert runs.read(tmp_path / "next" / "int8.json") == {m["id"]: runs.int8_sum(m)}
 
 
 def test_a_model_that_finds_nothing_is_not_ticked(tmp_path):

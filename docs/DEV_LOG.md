@@ -11,6 +11,23 @@ what broke, what's next.*
 **Broke/surprised us:** the phone ticked the newest ID of the whole data folder, so an urchin project would have trained on ship stills.
 **Next:** the "starts from" line for another project's dataset still reads the open project's models.
 
+## 2026-12-30 — Urchins — A Test dive stays out of Train (D226)
+**Branch:** claude/project-thread-hug7aa
+**Done:** when datasets are combined, a dive follows the newest dataset that holds it, whatever the groups are called; dates like 21-7-30 and 2022-10-15 are read, so such a dive is one group; a dive that was Test stays Test when its group's name changes.
+**Broke/surprised us:** the "one dive, one part" rule skipped datasets split by time, so scores on combined ones could read too high; the first fix matched group names, and the Dataset page names groups by video.
+**Next:** datasets combined before this keep their split; combine them again before comparing scores on them.
+
+## 2026-12-30 — Urchins — Optimize after its first real run (D224)
+**Branch:** claude/project-thread-hug7aa
+**Done:** near ties prefer a timed speed, then the larger recording, then fewer wrong; 1080p, which costs video frames, only wins clearly; a damaged 8-bit file is made again by the next Run; the results name a size that failed; first time guesses from the real run.
+**Broke/surprised us:** the first real run picked 360p by a hair, and guessed 1.5 h for 25 min.
+**Next:** a run on the Mac with these changes.
+
+## 2026-12-30 — Urchins — Counting animals in a clip, without a screen (D223)
+**Branch:** claude/project-thread-hug7aa
+**Done:** `app/count/`: tracker, following animals, scores. Same found and wrong as the benchmark in all six setups checked.
+**Next:** the review page, when Nick has approved its pictures; then found, wrong and twice in Optimize's results.
+
 ## 2026-12-30 — Urchins — Ticked runs go to Deploy with their settings (D222)
 **Branch:** claude/project-thread-hug7aa
 **Done:** Deploy lists the runs ticked on Optimize, laptop and phone; `camera_settings.json` next to each model, its format in docs/CAMERA_SETTINGS.md with a test that the windows in it are the ones that were scored.

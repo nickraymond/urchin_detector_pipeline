@@ -322,3 +322,16 @@ def test_annotate_dataset_export_skips_the_v1_in_use_rule(tmp_path, monkeypatch)
     assert summary and len(json.loads((tmp_path / "b" / "detector_coco.json").read_text())["images"]) == \
         len(writers.accepted_frames(sqlite3.connect(folder / "state.sqlite")))
     assert "use_filter=False" in inspect.getsource(dataset_worker)
+
+
+def test_a_new_video_of_a_dive_that_was_test_is_test_or_off_only(tmp_path, monkeypatch):
+    """D226: whatever way its date is written, and also when the old video is not in the project any more."""
+    old, late, wall = ("/v/South Wreck-21-7-30-0946-x-f4.MP4", "/v/South_Wreck_2021-07-30_f9.MP4", "/v/wall-25-10-06-0900-x-a.MP4")
+    folder = tmp_path / "projects" / "p"
+
+    def bench(parts):
+        monkeypatch.setattr(versions, "list_versions", lambda f: [{"number": 1, "dataset_id": "s-001", "frames": [
+            {"file": f"{i}.png", "source": s, "group": s, "split": p} for i, (s, p) in enumerate(parts)]}])
+        return split.standing(folder, {"n.png": (late, 0), "w.png": (wall, 0)})["videos"]
+    assert bench([(old, "test"), (wall, "train")]) == {late: (2, "Was Test in s-001"), wall: (0, "")}
+    assert bench([(old, "train"), (old.replace("f4", "f5"), "test")])[late] == (0, "")        # a dive in two parts locks nothing

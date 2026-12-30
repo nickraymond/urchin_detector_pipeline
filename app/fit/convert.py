@@ -59,6 +59,15 @@ def int8_failed_path(folder: Path) -> Path:
     return Path(folder) / "int8" / "failed.json"
 
 
+def int8_damaged_path(folder: Path) -> Path:
+    """Written by Optimize when the 8-bit file did not open or stopped while running: its next run makes it again (D224)."""
+    return Path(folder) / "int8" / "damaged.json"
+
+
+def int8_ready(folder: Path) -> bool:
+    return int8_path(folder).is_file() and not int8_damaged_path(folder).is_file()
+
+
 def fit_path(folder: Path, camera: str) -> Path:
     return Path(folder) / "targets" / camera / "fit.json"
 

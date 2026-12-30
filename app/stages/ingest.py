@@ -13,6 +13,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -159,16 +160,19 @@ def thumbnail(v: Video, thumbs_dir: Path) -> Path | None:
     if v.warning or not v.duration_s:
         return None
     out.parent.mkdir(parents=True, exist_ok=True)
-    tmp = out.with_name(out.stem + ".tmp.jpg")
+    tmp = out.with_name(f"{out.stem}.{uuid.uuid4().hex}.tmp.jpg")     # its own: an import and a page can make it at once
     try:
-        r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{v.duration_s * 0.1:.2f}",
-                            "-i", str(v.path), "-frames:v", "1", "-vf", "scale=240:-2",
-                            "-q:v", "4", "-y", str(tmp)], capture_output=True, timeout=TIMEOUT_S)
-    except (subprocess.TimeoutExpired, OSError):
-        return None
-    if r.returncode != 0 or not tmp.is_file():
-        return None
-    os.replace(tmp, out)
+        try:
+            r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{v.duration_s * 0.1:.2f}",
+                                "-i", str(v.path), "-frames:v", "1", "-vf", "scale=240:-2",
+                                "-q:v", "4", "-y", str(tmp)], capture_output=True, timeout=TIMEOUT_S)
+        except (subprocess.TimeoutExpired, OSError):
+            return None
+        if r.returncode != 0 or not tmp.is_file():
+            return None
+        os.replace(tmp, out)
+    finally:
+        tmp.unlink(missing_ok=True)
     key_file.write_text(key)
     return out
 

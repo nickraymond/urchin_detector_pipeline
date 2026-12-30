@@ -7,7 +7,9 @@ Deploy). `<data folder>/optimize_speed.json` keeps how long this laptop took, fo
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
+import math
 import os
 import re
 import statistics
@@ -29,9 +31,11 @@ TITLES = {"detector": "Detector", "instance": "Segmenter"}
 MOST_STILLS, FEWEST_STILLS, FEWEST_ANIMALS = 60, 10, 30
 ACTIVE = ("scheduled", "queued", "running", "pausing", "paused", "interrupted")
 PREDICTOR_HOOK: str | None = None      # tests and the review copy: "module:Class", a stand-in for the 8-bit model
-# Until this laptop has run each once: guesses, shown with "~" like every time on the page
-GUESS = {"int8_s": 240.0, "detector/Nano": .006, "detector/Tiny": .025, "detector/Small": .045,
-         "instance/Nano": .013, "instance/Tiny": .055, "instance/Small": .1}
+# Until this laptop has run each once: seconds a window as Nick's laptop took on 2026-12-30 (D224), and for the segmenter's
+# Nano and Tiny, not run yet, the detector's times its Small over the detector's Small
+GUESS = {"int8_s": 369.0, "detector/Nano": .0017, "detector/Tiny": .0034, "detector/Small": .0049,
+         "instance/Nano": .0025, "instance/Tiny": .005, "instance/Small": .0072}
+LONGER = 1.5                           # after recording: a near tie may take this many times the best run's wait
 
 
 class RunError(ValueError):
@@ -134,7 +138,7 @@ def choices(folder: Path, rows: list[dict], data_dir: Path) -> list[dict]:
                 continue
             by.setdefault(number, {}).setdefault(r["arch_size"], {
                 "id": r["id"], "code": r["code"], "classes": [int(c) for c in t.get("class_ids") or []],
-                "ready": int8_file(folder, r["id"]).is_file()})
+                "ready": convert.int8_ready(int8_file(folder, r["id"]).parents[1])})
         got = []
         for number in sorted(by, reverse=True):
             m, names = made[number], {c["id"]: c["name"] for c in made[number]["classes"]}
@@ -247,8 +251,13 @@ def start(cfg, jc, folder: Path, groups: list[dict], asked: dict) -> int:
 def _carry(folder: Path, d: Path, t: dict, m: dict) -> None:
     """What an earlier run already scored for this model with these settings is not run again (a stopped run, or one with
     the camera changed from Moving to Fixed)."""
-    want = {s["key"] for s in t["settings"]}
+    if m["build"] and convert.int8_damaged_path(m["build"]["folder"]).is_file():      # scored again with its new file
+        return
+    want, now = {s["key"] for s in t["settings"]}, int8_sum(m)
     for number in numbers(folder):
+        with_ = (read(rdir(folder, number) / "int8.json", {}) or {}).get(m["id"])
+        if with_ and with_ != now:               # scored with another 8-bit file, since made again or about to be
+            continue
         old = read(rdir(folder, number) / "run.json") or {}
         for o in old.get("types", []):
             if (o["type"], o["version"], o["side"]) == (t["type"], t["version"], t["side"]) \
@@ -258,7 +267,20 @@ def _carry(folder: Path, d: Path, t: dict, m: dict) -> None:
                 if have:
                     d.mkdir(parents=True, exist_ok=True)
                     (d / f'{m["id"]}.jsonl').write_text("".join(json.dumps(x) + "\n" for x in have))
+                    if with_:
+                        note_int8(d, m["id"], with_)
                     return
+
+
+def int8_sum(m: dict) -> str:
+    """What the model's 8-bit file holds, as a checksum; "" without one."""
+    f = convert.int8_path(m["build"]["folder"]) if m["build"] else None
+    return hashlib.sha256(f.read_bytes()).hexdigest() if f and f.is_file() else ""
+
+
+def note_int8(d: Path, model_id: str, sum_: str) -> None:
+    """Remember which 8-bit file a run's stills are scored with. Runs from before 2026-12-30 have no note."""
+    write(d / "int8.json", {**(read(d / "int8.json", {}) or {}), model_id: sum_})
 
 
 def lines(d: Path, model_id: str) -> list[dict]:
@@ -291,7 +313,7 @@ def progress(d: Path, run: dict, speed: dict) -> tuple[list[dict], float]:
         for m in t["models"]:
             n, bad = min(_scored(d, m["id"]), t["stills"]), m["id"] in failed
             each = t["work"] * speed[f'{t["type"]}/{m["size"]}']
-            first = speed["int8_s"] if m["build"] and not n and not convert.int8_path(m["build"]["folder"]).is_file() else 0
+            first = speed["int8_s"] if m["build"] and not n and not convert.int8_ready(m["build"]["folder"]) else 0
             whole = (speed["int8_s"] if m["build"] else 0) + each * t["stills"]
             rest = 0 if bad else first + each * (t["stills"] - n)
             left += rest
@@ -324,6 +346,41 @@ def _mean(per: dict, share) -> float:
     """The mean over the classes that Validate has animals of."""
     vals = [share(f, w or 0.0) for f, w in per.values() if f is not None]
     return sum(vals) / len(vals) if vals else 0.0
+
+
+def noise(got: list[dict], per: dict, share) -> float:
+    """How far a run's score can be off by chance: its fall when every class's found share is one standard error lower,
+    by the number of animals on the Validate stills. (n + 2) and (+ 1): all or none found is not certainty either."""
+    falls = []
+    for c, (found, wrong) in per.items():
+        if found is not None:
+            n = sum(x["n"].get(str(c), 0) for x in got)
+            p = (found * n + 1) / (n + 2)
+            low = max(0.0, found - math.sqrt(p * (1 - p) / n))
+            falls.append(share(found, wrong or 0.0) - share(low, wrong or 0.0))
+    return math.sqrt(sum(f * f for f in falls)) / len(falls) if falls else 0.0
+
+
+def best_first(rows: list[dict], order: list[int], k: int) -> list[int]:
+    """The order by score, with the pick on top. A recording that costs video frames (st.slow) is picked only when it beats
+    every other by more than the noise. Of the runs within noise of the best: one whose speed was timed on the camera (live
+    only: afterwards none was), then the larger recording, then the fewest wrong; the better score names what is still a
+    tie. Afterwards a run that takes much longer than the best is no tie."""
+    def close(of: list[int]) -> list[int]:
+        best = rows[of[0]]
+        return [i for i in of if rows[i]["rank"][k] >= best["rank"][k] - best["noise"][k]
+                and (not k or rows[i]["wait"] <= best["wait"] * LONGER)]
+
+    def wrong(r: dict) -> float:
+        w = [w or 0.0 for f, w in r["per"].values() if f is not None]
+        return sum(w) / len(w) if w else 0.0
+    if not order:
+        return order
+    quick = [i for i in order if not st.slow(rows[i]["res"])]
+    top = rows[order[0]]
+    near = close(quick if quick and rows[quick[0]]["rank"][k] >= top["rank"][k] - top["noise"][k] else order)
+    pick = max(near, key=lambda i: (not k and not rows[i]["about"], rows[i]["res"], -round(wrong(rows[i]), 4)))
+    return [pick] + [i for i in order if i != pick]
 
 
 def limit_of(got: list[dict], key: str, classes: list[int]) -> float:
@@ -367,26 +424,16 @@ def results(d: Path, run: dict, t: dict, failed: dict) -> dict:
         for s in t["settings"]:
             per = {c: shares(got, s["key"], str(c), limit) for c in m["classes"]}
             a_second, about = st.pace(t["type"], m["size"], s, run["moving"])
+            uses = (lambda f, w, a=a_second: st.f1(st.counted(f, a), w)), st.f1
             rows.append({"size": m["size"], "model": m["id"], "key": s["key"], "res": s["res"], "shrink": s["shrink"],
                          "windows": s["windows"], "second": s["second"],
                          "per": {str(c): [None if v is None else round(v, 4) for v in p] for c, p in per.items()},
                          "pace": round(a_second, 2), "about": about,
                          "wait": round(st.wait(t["type"], m["size"], s, run["moving"]), 1),
-                         "rank": [round(_mean(per, lambda f, w: st.f1(st.counted(f, a_second), w)), 4), round(_mean(per, st.f1), 4)]})
+                         "rank": [round(_mean(per, u), 4) for u in uses], "noise": [round(noise(got, per, u), 4) for u in uses]})
     live = sorted(range(len(rows)), key=lambda i: (-rows[i]["rank"][0], rows[i]["windows"]))
-    if live:                         # as good as the best, but it costs fewer of the video's frames
-        fps = {i: st.video_fps(t["type"], rows[i]["size"], rows[i]) for i in live}
-        near = [i for i in live if fps[i] and rows[i]["rank"][0] >= rows[live[0]]["rank"][0] - st.NEAR]
-        if fps[live[0]]:
-            best = max(near, key=lambda i: fps[i])          # the first of equals is the better one
-            live.remove(best)
-            live.insert(0, best)
     after = sorted(range(len(rows)), key=lambda i: (-rows[i]["rank"][1], rows[i]["wait"]))
-    if after:                        # as good as the best, but sooner done
-        near = [i for i in after if rows[i]["rank"][1] >= rows[after[0]]["rank"][1] - st.TIE]
-        best = min(near, key=lambda i: rows[i]["wait"])
-        after.remove(best)
-        after.insert(0, best)
+    live, after = best_first(rows, live, 0), best_first(rows, after, 1)
     return {"type": t["type"], "rows": rows, "live": live, "after": after, "limits": limits, "classes": t["classes"],
             "videos": t["videos"], "test_videos": 0, "test": None,
             "matter": [matter(rows, settings, t["factors"], k) for k in (0, 1)]}

@@ -67,6 +67,23 @@ def test_site_and_dive_date_from_the_name_or_folder():
     assert splits.site_date("/v/GX010001.MP4") is None
 
 
+def test_one_dive_is_one_group_in_every_way_its_date_is_written():
+    """D226: 21-7-30 and 2022-10-15 were not read, so such a dive was split up video by video."""
+    one = ["South Wreck 21-7-30 f9.MP4", "South-Wreck-21-07-30-f1.MP4", "South Wreck-2021-7-30-0946-x-f4.MP4",
+           "South_Wreck_2021-07-30_f2.MOV", "South_Wreck_2021_7_30_f3.MOV", "South Wreck - 2021-07-30.MP4",
+           "South Wreck 2021-7-30/IMG_1.MOV"]
+    assert {splits.site_date("/v/" + n) for n in one} == {"South-Wreck 2021-07-30"}
+    assert splits.site_date("/v/Reef 2022-10-15 0900.MP4") == "Reef 2022-10-15"
+    apart = ["Site 1-21-7-30-a", "Site 11-21-7-30-a", "Site 1-21-7-3-a", "Site 1-21-7-31-a", "Site 1-22-7-30-a", "Site-12-25-10-16-a"]
+    assert len({splits.site_date(f"/v/{n}.MP4") for n in apart} - {None}) == len(apart)
+    assert splits.site_date("/v/Site-12-25-10-16-a.MP4") == "Site-12 2025-10-16"
+    for no in ("clip-10-20-30", "IMG_10_1_2", "Reef-21-2-30-a", "2022-10-15", "Reef-121-7-30", "Reef-21-7-301", "med_2022-10"):
+        assert splits.site_date(f"/v/{no}.MP4") is None, no
+    frames = [{"file": f"{i}.png", "source": f"/v/{n}"} for i, n in enumerate([*one, "A-22-1-1-a.MP4", "B-22-1-1-a.MP4"])]
+    sp = splits.split(frames)
+    assert sp["grouped_by"] == "site and dive date" and len({sp["by_frame"][f"{i}.png"] for i in range(len(one))}) == 1
+
+
 def test_group_assignment_is_deterministic_close_to_70_20_10_and_never_empty():
     groups = {f"g{i}": n for i, n in enumerate([40, 30, 10, 10, 5, 5])}
     a = splits.assign(groups)

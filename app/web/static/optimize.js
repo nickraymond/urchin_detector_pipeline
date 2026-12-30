@@ -113,7 +113,8 @@
   }
   function finished() { return v.types.filter(function (t) { return v.results[t]; }); }
   function later() {
-    var sum = v.types.map(function (t) { return TITLE[t] + " " + v.asked.types[t].sizes.join(", "); }).join(" · "), run = v.state === "run";
+    var run = v.state === "run", bad = function (t, s) { return !run && v.bars.some(function (x) { return x.type === t && x.size === s && x.failed; }); };
+    var sum = v.types.map(function (t) { return TITLE[t] + " " + v.asked.types[t].sizes.map(function (s) { return bad(t, s) ? s + ' <span style="font-weight: 600; color: #b42318">Failed</span>' : s; }).join(", "); }).join(" · ");
     var h = sec(head("✓", "Models", "<span>" + sum + "</span>" + link("edit", "Change"))) + sec(head("✓", "Camera", "<span>" + CAMERAS[0] + ", " + (v.asked.moving ? "moving" : "fixed") + "</span>" + link("edit", "Change")));
     var err = st.error ? '<p class="err" role="alert" style="margin: 0; padding: 10px 0">' + esc(st.error) + "</p>" : "";
     if (run) h += going(err);
