@@ -3,6 +3,7 @@ known-good YOLOX-Nano run of 2026-11-27, the earlier NanoDet gate run, and the R
 and the two compiler modules' commands and missing-tool messages. No compiler runs here."""
 
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -166,3 +167,23 @@ def test_pi_run_exits_with_the_tool_fault_code_when_litert_is_missing(tmp_path):
                           capture_output=True, text=True)
     assert done.returncode == TOOL_FAULT and "tool fault: " in done.stderr
 
+
+
+def test_an_n6_rebuild_clears_the_earlier_build_before_the_compiler_runs(tmp_path, monkeypatch):
+    """PR 354: stedgeai stops with E103 when the workspace of an earlier build is already there."""
+    sdk, omv, out = tmp_path / "sdk", tmp_path / "omv", tmp_path / "out"
+    sdk.mkdir()
+    (omv / n6.PROFILE).parent.mkdir(parents=True)
+    (out / "m" / "workspace" / "neural_art__network").mkdir(parents=True)
+    (out / "m.tflite").write_bytes(b"old")
+    monkeypatch.setattr(n6, "write_profile", lambda *a: None)
+    seen = []
+
+    def run(cmd, **kw):
+        if cmd[1] == "run":
+            seen.append(((out / "m").exists(), (out / "m.tflite").exists()))
+        return subprocess.CompletedProcess(cmd, 0 if cmd[1] == "info" else 1, "", "stopped")
+    monkeypatch.setattr(n6.subprocess, "run", run)
+    fit = {"sdk_dir": str(sdk), "openmv_dir": str(omv), "docker_image": "x"}
+    assert n6.compile(tmp_path / "in" / "m.tflite", out, {"fit": fit})["converts"] is False
+    assert seen == [(False, False)]

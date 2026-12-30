@@ -91,7 +91,7 @@ def after_train(cfg, jc, job: dict | None) -> str:
 
 def unscored(cfg, jc, folder: Path, rows: list[dict]) -> dict:
     """D218, for Compare: {"note": why the golden set cannot be used, or "", "unscored": [{"id", "name", "scoring",
-    "why"}]}, the trained models with no golden score (the set's disk was away when they were evaluated). Reads only:
+    "can", "why"}]}, the trained models with no golden score (the set's disk was away when they were evaluated). Reads only:
     opening the page never starts a job. Only a queued or running job counts as scoring."""
     try:
         gold = golden.settings(cfg.data_dir)
@@ -106,12 +106,19 @@ def unscored(cfg, jc, folder: Path, rows: list[dict]) -> dict:
     out = []
     for r in rows:
         try:
-            if r["status"] != "Trained" or not golden.due(models.root(folder) / r["id"], gold):
+            if r["status"] != "Trained":
+                continue
+            mdir = models.root(folder) / r["id"]
+            other = golden.other_name(models.read_recipe(mdir), gold)
+            if other:
+                out.append({"id": r["id"], "name": r["name"], "scoring": False, "can": False,
+                            "why": f"not scored: its class is \"{other}\", the golden set's is \"{gold['class']}\""})
+            if other or not golden.due(mdir, gold):
                 continue
         except (models.ModelError, KeyError):
             continue                               # a model that cannot be read says so on Models
         j = last.get(r["id"]) or {}
-        out.append({"id": r["id"], "name": r["name"], "scoring": j.get("state") in ("queued", "running"),
+        out.append({"id": r["id"], "name": r["name"], "scoring": j.get("state") in ("queued", "running"), "can": True,
                     "why": why(j) if j.get("kind") == "golden" and j["state"] in GAVE_UP else ""})
     return {"note": "", "unscored": out}
 
@@ -122,7 +129,7 @@ _one_at_a_time = threading.Lock()
 def score_golden(cfg, jc, folder: Path, rows: list[dict], model_id: str) -> bool:
     """Compare's Score button: queue one `golden` job; a second press while it waits or runs queues nothing."""
     with _one_at_a_time:
-        if not any(u["id"] == model_id and not u["scoring"] for u in unscored(cfg, jc, folder, rows)["unscored"]):
+        if not any(u["id"] == model_id and u["can"] and not u["scoring"] for u in unscored(cfg, jc, folder, rows)["unscored"]):
             return False
         jc.submit("golden", {"data_dir": str(cfg.data_dir), "folder": str(folder), "model_id": model_id}, project=str(folder))
         return True

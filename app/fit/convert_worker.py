@@ -4,7 +4,7 @@ environment. Two steps, each skipped when its file is on disk:
 1. 8-bit model: starts `app.fit.to_int8` in the model's tool environment (D51) and saves its output as
    int8/convert.log. Pause or Cancel ends that child; nothing half-made counts (the 8-bit file is
    written last). If the step fails, int8/failed.json keeps the reason, so the other cameras' jobs do
-   not repeat a conversion that cannot work ("redo" clears it).
+   not repeat a conversion that cannot work ("redo" clears it, and "again", from Deploy's Build, tries once more).
 2. Compile: the camera's compiler module, `compile(tflite, out_dir, job) -> dict`, and fit.json.
 
 A failed conversion or compile is a result (fit.json, `converts: false`); the job still ends "done".
@@ -115,7 +115,9 @@ def main() -> None:
     if not job.get("trained"):                    # a trained model's recipe is written with its calibration (S11)
         write_json(folder / "recipe.json", {"arch": job["arch"]})
     worker.emit("loaded", seconds=0.0)
-    if fit_file.is_file():
+    if job.get("again"):                          # Deploy's Build on a failed or older result: only what is missing
+        convert.int8_failed_path(folder).unlink(missing_ok=True)      # a good 8-bit model and other cameras' files stay
+    elif fit_file.is_file():
         for i, name in enumerate(convert.STEPS, 1):
             worker.emit("item", i=i, n=n, name=name, skipped=True)
         worker.emit("done")

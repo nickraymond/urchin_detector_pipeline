@@ -19,6 +19,7 @@ import json
 from pathlib import Path
 
 from app import modeldefs
+from app.fit import n6
 from app.jobctl import JobError, Kind
 
 # The one camera order for every table on /fit, every list and every queue (Nick, 2026-11-27, through the lead:
@@ -86,6 +87,13 @@ def older_recipe(fit: dict | None, arch: dict) -> bool:
     return export is not None and export != now["export"]
 
 
+def build_again(fit: dict | None) -> bool:
+    """True for an N6 file compiled before ACCURACY_OPTION (D217): its scores stop at a ceiling on the board, so it is
+    not installed until it is built again. Its fit.json names the compiler's options in `tool_args`."""
+    args = (fit or {}).get("tool_args") or ""
+    return bool(fit and fit.get("converts")) and "--target stm32n6" in args and n6.ACCURACY_OPTION not in args
+
+
 def read_fit(folder: Path, camera: str) -> dict | None:
     """The fit report, or None when this cell has not been tried (or its file cannot be read)."""
     try:
@@ -121,7 +129,7 @@ def progress(p: dict) -> tuple[int, int]:
     folder = Path(p["folder"])
     if p.get("redo"):
         return 0, len(STEPS)
-    if fit_path(folder, p["camera"]).is_file():
+    if fit_path(folder, p["camera"]).is_file() and not p.get("again"):
         return len(STEPS), len(STEPS)
     return int(int8_path(folder).is_file() or int8_failed_path(folder).is_file()), len(STEPS)
 

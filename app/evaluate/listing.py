@@ -22,6 +22,7 @@ import re
 from pathlib import Path
 
 from app.datasets import versions
+from app.fit.convert import build_again
 from app.train import models
 
 NOTES_MAX = 2000
@@ -114,6 +115,7 @@ def fitted(mdir: Path) -> list[dict]:
         except (OSError, ValueError):
             continue
         out.append({"px": (fit.get("input") or [0])[0], "camera": f.parent.name, "converts": bool(fit.get("converts")),
+                    "again": build_again(fit),
                     "folder": str(f.parents[2])})
     return sorted(out, key=lambda r: (r["px"], order.get(r["camera"], 9), r["camera"]))
 

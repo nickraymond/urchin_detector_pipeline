@@ -58,7 +58,7 @@
 {% if step == 4 %}
 <form method="post" id="build" action="{{ base }}/p/{{ info.name }}/studio/deploy"><input type="hidden" name="device" value="{{ device }}"><input type="hidden" name="back" value="{{ here }}">{% for m in picked %}<input type="hidden" name="models" value="{{ m.id }}">{% endfor %}</form>
 {% if todo %}
-{% for m in todo %}{% set b = m.build %}{% set j = m.build_job %}<div class="row"><span class="m" style="font-weight: 600">{{ m.code }}</span><span class="g r">{% if j %}<span class="st run">{% if j.state in ("paused", "interrupted") %}Paused{% elif b.step == "Queued" %}Queued{% else %}{{ b.step }} {{ b.done + 1 }}/{{ b.of }}{% endif %}</span>{% elif b.step == "Failed" %}<span class="st">Build failed</span>{% else %}<span class="st">Not built</span>{% endif %}</span></div>
+{% for m in todo %}{% set b = m.build %}{% set j = m.build_job %}<div class="row"><span class="m" style="font-weight: 600">{{ m.code }}</span><span class="g r">{% if j %}<span class="st run">{% if j.state in ("paused", "interrupted") %}Paused{% elif b.step == "Queued" %}Queued{% else %}{{ b.step }} {{ b.done + 1 }}/{{ b.of }}{% endif %}</span>{% elif b.step == "Failed" %}<span class="st">Build failed</span>{% else %}<span class="st">{{ b.step if b.step == "Build again" else "Not built" }}</span>{% endif %}</span></div>
 {% if b.step == "Failed" and b.why %}<p class="sub" style="padding-top: 4px">{{ b.why }}</p>{% endif %}{% endfor %}
 {% if not active %}<div class="act"><button class="pri" form="build">Build {{ todo | length }}</button>{% if build_est %}<span class="est">{{ build_est }}</span>{% endif %}</div>{% endif %}
 {% else %}

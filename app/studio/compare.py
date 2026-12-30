@@ -154,7 +154,8 @@ def version_chart(got: dict[str, list[dict]], score: str, w: int, h: int) -> str
     y = lambda v: top + (ys[-1] - v) / (ys[-1] - ys[0]) * (h - top - bottom)  # noqa: E731
     first, room = left + 60, w - left - right - 80
     x = lambda i: first + i * min(room / max(1, n - 1), 330)  # noqa: E731
-    s = _axes(w, h, box, ys, y, ".1f", [(x(i), f"v{i + 1}") for i in range(n)], "VERSION")
+    every = next(k for k in range(1, n + 1) if k * (x(1) - x(0)) >= 34)     # names that would touch: every 2nd, 3rd ...
+    s = _axes(w, h, box, ys, y, ".1f", [(x(i), f"v{i + 1}") for i in range(n) if (n - 1 - i) % every == 0], "VERSION")
     labels = []
     for name, _, color in SIZES:
         if name not in rows:

@@ -182,6 +182,13 @@ def takes(recipe: dict, golden: dict) -> bool:
     return recipe["train"].get("trainer") == "yolox" and recipe["arch"].get("classes") == [golden["class"]]
 
 
+def other_name(recipe: dict, golden: dict) -> str:
+    """The class of a one-class YOLOX model that looks like the set's under another name ("purple urchin"), else ""."""
+    c = recipe["arch"].get("classes") or []
+    near = recipe["train"].get("trainer") == "yolox" and len(c) == 1 and golden["class"].lower() in str(c[0]).lower()
+    return c[0] if near and c[0] != golden["class"] else ""
+
+
 def due(mdir: Path, golden: dict) -> bool:
     """Has today's best.pt no score on this set yet?"""
     best, had = mdir / "checkpoints" / "best.pt", result(mdir)

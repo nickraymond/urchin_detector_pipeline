@@ -78,6 +78,9 @@ def board_file(folder: Path, model_id: str, device: str) -> Path:
     fit = convert.read_fit(fdir, device)
     if not fit or not fit.get("converts") or not fit.get("file"):
         raise StationError(f"{model_id} is not built for the {DEVICES[device]} yet: build it on the Deploy page.")
+    if convert.build_again(fit):
+        raise StationError(f"{model_id}'s file for the {DEVICES[device]} was built before the accuracy fix: build it again "
+                           "on the Deploy page.")
     path = convert.fit_path(fdir, device).parent / fit["file"]
     if not path.is_file():
         raise StationError(f"{path} is missing: build it again on the Deploy page.")

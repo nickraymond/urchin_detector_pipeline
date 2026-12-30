@@ -103,7 +103,7 @@
     {% for m in todo %}{% set b = m.build %}{% set j = m.build_job %}<tr id="build-{{ m.id }}"><td class="mono"><strong>{{ m.code }}</strong></td>
       <td>{% if j %}<span class="st runn">{% if j.state in ("paused", "interrupted") %}Paused{% elif b.step == "Queued" %}Queued{% else %}{{ b.step }} {{ b.done + 1 }} of {{ b.of }}{% endif %}</span>
         {% elif b.step == "Failed" %}<span class="st">Build failed</span> <span class="est">{{ b.why }}</span>
-        {% else %}<span class="st off">Not built</span>{% endif %}</td>
+        {% else %}<span class="st off">{{ b.step if b.step == "Build again" else "Not built" }}</span>{% endif %}</td>
       <td class="actions">{% if j %}{{ job_buttons(j, back) }}{% endif %}</td></tr>{% endfor %}</tbody></table>
   {% if not active %}<div class="act"><div><button class="primary" type="submit" form="deploy-build" id="deploy-go">Build {{ todo | length }}</button>
     {% if build_est %}<span class="est">{{ build_est }}</span>{% endif %}</div></div>{% endif %}
