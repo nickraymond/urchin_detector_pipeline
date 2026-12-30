@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-30 — Urchins — The phone's Train ticks the project's own dataset (D225)
+**Branch:** claude/project-thread-u2pd3l
+**Done:** the phone lists the open project's datasets first and ticks the laptop's; other projects' are below, unticked.
+**Broke/surprised us:** the phone ticked the newest ID of the whole data folder, so an urchin project would have trained on ship stills.
+**Next:** the "starts from" line for another project's dataset still reads the open project's models.
+
 ## 2026-12-30 — Urchins — A Test dive stays out of Train (D226)
 **Branch:** claude/project-thread-hug7aa
 **Done:** when datasets are combined, a dive follows the newest dataset that holds it, whatever the groups are called; dates like 21-7-30 and 2022-10-15 are read, so such a dive is one group; a dive that was Test stays Test when its group's name changes.

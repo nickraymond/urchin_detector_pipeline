@@ -212,7 +212,7 @@ def register(app, templates, with_project, jobctl, job_view):
             own = [st for st in sets if not st["outside"]]
             pre = studio_train.preview(folder, own[0]["number"] if own else None)
             if mobile.is_mobile(request):     # D203: the phone lists every dataset of the data folder, to tick one or more
-                sets = all_sets(cfg)
+                sets = all_sets(cfg, name)
             return templates.TemplateResponse(request, "studio_new.html", {
                 "cfg": cfg, "info": info, "error": error, "sets": sets,
                 "starts": studio_train.starts(folder, sets, best_scores(cfg, folder)),
@@ -230,33 +230,39 @@ def register(app, templates, with_project, jobctl, job_view):
                             headers={"Cache-Control": "no-store"})
         return with_project(request, name, work)
 
-    def all_sets(cfg) -> list[dict]:
+    def all_sets(cfg, name: str) -> list[dict]:
         """D203 (Nick, 2026-12-21, phone test: Train showed "No dataset yet" while s-001 to s-003 were in other
-        projects): every dataset with an ID in the data folder, newest first, as Train's sets; value "<project>:<n>"."""
+        projects): every dataset with an ID in the data folder as Train's sets; value "<project>:<n>". D225: the open
+        project's come first, newest first and with those without an ID, so the one ticked is the laptop's ("mine");
+        another project's are offered below, never ticked."""
         from app import project as app_project
         from app.annotate import dataset as annotate_dataset
         out = []
-        for d in annotate_dataset.made(cfg.data_dir):
+        listed = annotate_dataset.made(cfg.data_dir, every=name)
+        mine = sorted((d for d in listed if d["project"] == name), key=lambda d: -d["number"])
+        for d in mine + [d for d in listed if d["project"] != name]:
             f = app_project.project_path(cfg.data_dir, d["project"])
             m = next((v for v in ds_versions.list_versions(f) if v["number"] == d["number"]), None)
             if m is None:
                 continue
             classes = studio_train.trainable(f, m)
-            out.append({"value": f"{d['project']}:{d['number']}", "number": d["number"], "id": d["id"],
-                        "label": d["id"], "name": d["name"], "project": d["project"], "stills": d["stills"],
+            code = d["id"] or studio_ids.dataset_code(d["number"])
+            out.append({"value": f"{d['project']}:{d['number']}", "number": d["number"], "id": code,
+                        "mine": d["project"] == name, "label": code, "name": d["name"], "project": d["project"], "stills": d["stills"],
                         "classes": classes, "outside": False, "default": studio_train.default_classes(m, classes)})
         return out
 
-    def picked_sets(cfg, values: list[str]) -> tuple[Path, int, int]:
+    def picked_sets(cfg, name: str, values: list[str]) -> tuple[Path, int, int]:
         """(project folder, version to train on, stills seen twice) for the datasets ticked on the phone: one is
         used as it is; several are combined into a new version of the project holding the newest (D203)."""
         from app import project as app_project
         from app.annotate import dataset as annotate_dataset
-        known = {f"{d['project']}:{d['number']}": d for d in annotate_dataset.made(cfg.data_dir)}
+        known = {f"{d['project']}:{d['number']}": d for d in annotate_dataset.made(cfg.data_dir, every=name)}
         ticked = [known[v] for v in dict.fromkeys(values) if v in known]
         if not ticked:
             raise ValueError("Tick a dataset to train on.")
-        order = [d for d in reversed(list(known.values())) if d in ticked]      # oldest ID first
+        rank = list(known).index      # same second: by ID
+        order = sorted(ticked, key=lambda d: (d["created"], -rank(f"{d['project']}:{d['number']}")))     # oldest first
         newest = order[-1]
         dest = app_project.project_path(cfg.data_dir, newest["project"])
         if len(order) == 1:
@@ -289,7 +295,7 @@ def register(app, templates, with_project, jobctl, job_view):
                 if ticked_sets:
                     if not [p for p in studio_train.CHOICES if p in picked]:
                         raise ValueError("Pick object detection, instance segmentation or both.")
-                    where, number, _ = picked_sets(cfg, ticked_sets)
+                    where, number, _ = picked_sets(cfg, name, ticked_sets)
                     if where != folder and job_view(jc.latest("train", str(where))).get("state") in BUSY:
                         raise ValueError(f"A model is still training in {where.name}. Wait for it, or cancel it.")
                     planned = studio_train.plans(where, number, picked, lambda: cfg.outside_data_dir, classes,
