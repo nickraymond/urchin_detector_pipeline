@@ -1,4 +1,4 @@
-"""D229: nothing is written to an N6 that is not positively the stock OpenMV firmware we know. The "BM camera" firmware
+"""D230: nothing is written to an N6 that is not positively the stock OpenMV firmware we know. The "BM camera" firmware
 keeps its update loader, its firmware backup and its models where our image goes. Fake board only (tests/fake_n6.py)."""
 
 import json
@@ -19,6 +19,7 @@ PORT = "by-id/usb-MicroPython_Pyboard_Virtual_Comm_Port_N6-if00"
 BM = "This OpenMV N6 runs the BM camera firmware, so nothing was written to it."
 UNKNOWN = "This OpenMV N6 does not run the stock OpenMV v5.0.1 firmware, so nothing was written to it."
 SILENT = "This OpenMV N6 did not say which firmware it runs, so nothing was written to it."
+TWO = "More than one OpenMV N6 is connected, so nothing was written. Unplug all but one."
 BUSY = "Another program is using this OpenMV N6, so it was left alone."
 
 
@@ -49,6 +50,55 @@ def test_every_write_is_refused_unless_it_is_the_stock_build(rig, how, faults, w
         WRITES[how](rig)
     rig["board"].close()
     assert e.value.stop == NOT_STOCK and str(e.value) == why and untouched(rig) and not rig["board"].image_on_board
+    assert asked(rig)[-1][-1] == "reset"                            # its own program, stopped by the question, runs again
+
+
+@pytest.mark.parametrize("how", [*WRITES, "info"])
+@pytest.mark.parametrize("mode", ["app", "dfu"])
+def test_with_two_n6_nothing_is_asked_booted_or_written(rig, how, mode):  # noqa: F811
+    """QC of PR 366: the pinned one waits in its bootloader with their firmware, a stock one runs and would answer."""
+    (rig["tmp"] / "by-id" / "usb-MicroPython_Pyboard_Virtual_Comm_Port_SECOND-if00").touch()
+    (rig["state"] / "mode").write_text(mode)
+    with pytest.raises(BoardError) as e:
+        rig["board"].info() if how == "info" else WRITES[how](rig)
+    rig["board"].close()
+    assert e.value.stop == NOT_STOCK and str(e.value) == TWO and untouched(rig) and not asked(rig)
+    assert all("-l" in c for c in calls(rig["state"]))              # its bootloader was only listed
+
+
+def n6_that(monkeypatch, tmp_path, dfu, ports):
+    """The agent's N6 with a stock answer; `dfu` and `ports` say what is on the USB at each look (the last one stays)."""
+    n6 = ag.N6(str(tmp_path), "mpremote", "dfu-util", "", lambda done: None)
+    n6.serial, n6.port, n6.whose = "X", "A", {**ag.STOCK_N6, "firmware": "3.4.0; " + ag.STOCK_N6_VERSION}
+    take = lambda seq: seq.pop(0) if len(seq) > 1 else seq[0]                                    # noqa: E731
+    monkeypatch.setattr(ag, "BACK_S", 0.3)
+    monkeypatch.setattr(n6, "waiting", lambda last: time.sleep(0.05) or last)
+    monkeypatch.setattr(n6, "in_dfu", lambda: take(dfu))
+    monkeypatch.setattr(n6, "ports", lambda: take(ports))
+    monkeypatch.setattr(n6, "find", lambda: "A")
+    monkeypatch.setattr(n6, "run", lambda *a, **k: (0, ""))
+    return n6
+
+
+def test_only_the_board_that_answered_and_then_left_its_port_is_written_to(monkeypatch, tmp_path):
+    n6 = n6_that(monkeypatch, tmp_path, [False, False, True], [["A"], ["A"], []])
+    n6.only_stock()
+    assert not n6.may_write                                         # the answer alone is not enough
+    n6.enter_dfu()
+    assert n6.may_write
+    n6 = n6_that(monkeypatch, tmp_path, [False, False, True], [["A"]])      # a bootloader shows, but the one we asked still runs
+    n6.only_stock()
+    with pytest.raises(ag.Stop) as e:
+        n6.enter_dfu()
+    assert str(e.value) == TWO and not n6.may_write
+    n6 = n6_that(monkeypatch, tmp_path, [True], [[]])                       # a bootloader we did not send it to
+    with pytest.raises(ag.Stop):
+        n6.enter_dfu()
+    assert not n6.may_write
+    n6 = n6_that(monkeypatch, tmp_path, [True], [[]])                       # it does not leave its bootloader
+    with pytest.raises(ag.Stop):
+        n6.only_stock()
+    assert not n6.may_write
 
 
 @pytest.mark.parametrize("how", WRITES)
@@ -116,7 +166,7 @@ def test_the_stock_board_says_nothing_of_it_and_another_version_is_said_before_i
     rig["board"].close()
     rig["board"].hello = None
     fault(rig["state"], whose={"openmv": "5.0.0"})
-    assert rig["board"].info()["write_refused"] == UNKNOWN
+    assert rig["board"].info()["write_refused"] == UNKNOWN and asked(rig)[-1][-1] == "reset"
     rig["board"].close()
 
 

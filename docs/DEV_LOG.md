@@ -5,7 +5,7 @@ what broke, what's next.*
 
 ---
 
-## 2026-12-30 — Urchins — No writes to an N6 with other firmware (D229)
+## 2026-12-30 — Urchins — No writes to an N6 with other firmware (D230)
 **Branch:** claude/project-thread-hug7aa
 **Done:** the agent asks an N6 what it runs before every write and goes on only for the stock v5.0.1 build; the page says why and Install is off.
 **Broke/surprised us:** the station only warned about other firmware; Install anyway would have overwritten the BM camera's update loader, backup and models.

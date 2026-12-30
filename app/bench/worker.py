@@ -35,7 +35,7 @@ HINTS = {   # D84: what to do after each stop rule
     NOT_BUILT: "this board's route is not built yet: use the fake board or wait for its bite",
     NO_ROOM: "even one of the card's models alone does not fit in the board's memory, so they cannot run one after "
              "the other: on this camera only one kind runs at a time, with a smaller candidate (S7 bite 6)",
-    NOT_STOCK: "this N6's own firmware keeps its files where our models go: use a board with the stock OpenMV v5.0.1 (D229)",
+    NOT_STOCK: "this N6's own firmware keeps its files where our models go: use a board with the stock OpenMV v5.0.1 (D230)",
     BOARD_RESET: "the N6 reset itself during the timing (its port dropped or it showed its bootloader); the job put "
                  "ROMFS0 back. The message names the last stage that answered: report it; the next card isolates that "
                  "stage (a vendor model already in /rom needs no write)",

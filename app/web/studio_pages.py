@@ -387,7 +387,7 @@ def register(app, templates, with_project, jobctl, job_view):
                 info, want = seen.get("info") or {}, expected_firmware(device, cfg.data_dir)
                 fws = [studio_firmware.check(device, info, r["model_type"], cfg.data_dir) for r in picked] or [seen["firmware"]]
                 good, no = all(f["status"] == "compatible" for f in fws), info.get("write_refused")
-                out.append({"check": "Firmware", "ok": False if no else True if good else "warn",      # D229: `no` blocks
+                out.append({"check": "Firmware", "ok": False if no else True if good else "warn",      # D230: `no` blocks
                             "result": no or fws[0]["label"] + ("" if good else f" · {want or 'a marked firmware'} expected")})
         if limit:
             out.append({"check": "Space", "ok": used <= limit,

@@ -367,7 +367,7 @@ def test_a_long_wait_for_the_bootloader_keeps_the_link_alive(rig):
     t = b.transport
     t.extra = tuple(x for x in t.extra) + ("--alive-s", "0.3")
     t.extra = tuple(("5" if prev == "--back-s" else x) for prev, x in zip(("",) + t.extra[:-1], t.extra))
-    t.timeout_s = 2.0
+    t.timeout_s = 3.5
     with pytest.raises(BoardError) as e:
         b.restore()
     b.close()

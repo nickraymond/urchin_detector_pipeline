@@ -3,7 +3,7 @@
 # This laptop's own marks (the "Mark firmware as working" button) go to <data_dir>/bench/firmware_marks.toml.
 # One [[<board>]] entry per firmware. status: "compatible" (measured, with its evidence) or "untested".
 # The station pages say "Loading onto untested firmware" when no entry marks the board's firmware compatible for
-# the model's type. That never blocks; an N6 that is not the stock v5.0.1 build does, in the agent (D229).
+# the model's type. That never blocks; an N6 that is not the stock v5.0.1 build does, in the agent (D230).
 # Match: `openmv` equals the board's omv.version_string() (with or without a leading "v"), or `micropython` is in
 # its sys.version. Update docs/BOARD_FIRMWARE.md in the same change.
 

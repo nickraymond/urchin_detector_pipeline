@@ -465,7 +465,7 @@ class N6Board(PiBoard):
                 done = self.transport.request("restore", kind="n6", dfu_serial=self.dfu_serial, backup=t.name,
                                               backup_sha256=t.sha256, rom=t.rom, length=len(t.data))
             except BoardError as r:
-                if r.stop == NOT_STOCK and not self.image_on_board:      # D229: nothing of ours is on it, nothing written
+                if r.stop == NOT_STOCK and not self.image_on_board:      # D230: nothing of ours is on it, nothing written
                     raise
                 raise BoardError(RESTORE_FAILED, str(r)) from None
         done = {**done, "target": t.label, "target_sha256": t.sha256}

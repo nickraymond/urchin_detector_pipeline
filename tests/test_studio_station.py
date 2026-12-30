@@ -243,7 +243,7 @@ def test_one_type_shown_keeps_the_other_types_models_on_the_board(site, monkeypa
 
 
 def test_a_board_with_other_firmware_blocks_install_with_one_sentence(site, monkeypatch):
-    """D229: the pre-check says it and Install is off. The run itself refuses in the agent (tests/test_n6_guard.py)."""
+    """D230: the pre-check says it and Install is off. The run itself refuses in the agent (tests/test_n6_guard.py)."""
     from app.bench import board as bb
     client, folder, cfg, mdir = site
     built(folder, mdir)

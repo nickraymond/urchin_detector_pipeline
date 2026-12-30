@@ -47,7 +47,7 @@ NO_ANSWER, READBACK, LOAD_FAILED, NOT_LOADED, NOT_BUILT, LOW_MEMORY = (
     "no_answer", "readback_differs", "load_failed", "not_loaded", "not_built", "low_memory")
 INSTALL_FAILED = "install_failed"
 NO_ROOM = "no_room"            # S7 bite 6: the models do not fit in memory together (an answer, not a fault)
-NOT_STOCK = "not_stock"        # D229: an N6 that is not positively the stock firmware: nothing is written to it
+NOT_STOCK = "not_stock"        # D230: an N6 that is not positively the stock firmware: nothing is written to it
 INPUT_DIFFERS = "input_differs"  # D83a / D116: the input the board got is not the one the laptop sent
 MEM_FLOOR = 50 * 1024 * 1024   # D89: no load and no window when MemAvailable is under 50 MB
 
@@ -312,7 +312,7 @@ vs = getattr(omv, 'version_string', None)
 print('NB:' + json.dumps({'board_type': omv.board_type(), 'firmware': sys.version, 'machine': os.uname().machine,
                           'openmv': vs() if vs else None, 'mem_free': gc.mem_free()}))
 """
-# D229: which firmware an N6 runs, asked before anything may be written to it. The "BM camera" firmware keeps its update
+# D230: which firmware an N6 runs, asked before anything may be written to it. The "BM camera" firmware keeps its update
 # loader, its firmware backup and its models in the model area our image replaces. Its USB name is the stock one's.
 # "import bm" works only there; the stock values are those of OpenMV's release firmware_v5.0.1.zip, OPENMV_N6/firmware.bin
 # (sha256 479c7a16...), the build the bench runs (read back byte-equal, 2026-12-08). The build's date is in it too,
@@ -341,6 +341,7 @@ print('NB:' + json.dumps({'bm': b, 'bmcam': d, 'board_type': omv.board_type(), '
 BM_REFUSED = "This OpenMV N6 runs the BM camera firmware, so nothing was written to it."
 UNKNOWN_REFUSED = "This OpenMV N6 does not run the stock OpenMV v5.0.1 firmware, so nothing was written to it."
 SILENT_REFUSED = "This OpenMV N6 did not say which firmware it runs, so nothing was written to it."
+TWO_REFUSED = "More than one OpenMV N6 is connected, so nothing was written. Unplug all but one."
 BUSY_REFUSED = "Another program is using this OpenMV N6, so it was left alone."
 
 
@@ -777,12 +778,12 @@ class N6:
     when more than one 37c5:9206 device is present (QE PR 123)."""
     NAME, PORT_NAME = "N6", None             # PORT_NAME None: N6_PORT_NAME (a module name the tests patch)
     DFU_ID, ROMFS_ALT, BOOT_ALT, PREFIX = N6_DFU, ROMFS_ALT, BOOT_ALT, "n6"    # S7 bite 5b: the AE3 has its own
-    may_write = False                        # D229: True only once `only_stock` found the stock firmware (this session)
+    may_write = False    # D230: True only once an N6 said it runs the stock firmware and we then sent it to its bootloader
 
     def __init__(self, folder, mpremote, dfu_util, ports_glob, alive):
         self.folder, self.mpremote, self.dfu_util, self.ports_glob = folder, mpremote, dfu_util, ports_glob
         self.alive, self.port, self.serial = alive, None, None
-        self.no_go, self.whose = None, None      # D229: why this N6 is left alone; what WHOSE_SCRIPT answered
+        self.no_go, self.whose = None, None      # D230: why this N6 is left alone; what WHOSE_SCRIPT answered
         self.usb_resets = []                     # D126: this step's resets, taken into its answer by serve()
 
     def waiting(self, last):
@@ -883,7 +884,7 @@ class N6:
         return code == 0 and (MARK + self.NAME) in out
 
     def listen(self, port):
-        """D229: before the first question to a port, since a question stops the camera program running there."""
+        """D230: before the first question to a port, since a question stops the camera program running there."""
         if held_by_another(port) or (words := heard(port, LISTEN_S)) is None:
             self.no_go = Stop(NO_ANSWER, BUSY_REFUSED, written=False)
         elif BM_LINE.search(words):
@@ -891,9 +892,31 @@ class N6:
         if self.no_go:
             raise self.no_go
 
+    def ports(self):
+        port_name = self.PORT_NAME or N6_PORT_NAME
+        return sorted(p for p in glob.glob(self.ports_glob) if port_name in os.path.basename(p))
+
+    def only_one(self):
+        """D230: the board that answers must be the board that is written to, so one N6 at a time, running or in its
+        bootloader -> True when it is in its bootloader."""
+        waiting = self.in_dfu()
+        if len(self.ports()) + waiting > 1:
+            raise Stop(NOT_STOCK, TWO_REFUSED, written=False)
+        return waiting
+
+    def restart(self, port):
+        """D230: a refused board is reset, so its own program, which our question stopped, runs again. Nothing is asked
+        of it afterwards; its port is waited for only so that what comes next finds it."""
+        self.run([self.mpremote, "connect", port, "reset"], TOOL_S)
+        time.sleep(RESET_SETTLE_S[0])
+        deadline = time.monotonic() + REENUM_S
+        while not os.path.exists(port) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        time.sleep(RESET_SETTLE_S[1])
+
     def ask_whose(self):
-        """D229: which firmware this N6 runs -> "" (the stock build) or why nothing may be written to it. The BM camera's,
-        or one that does not say, is a Stop: it is reset, so its own program runs again, and not touched any more."""
+        """D230: which firmware this N6 runs -> "" (the stock build) or why nothing may be written to it. The BM camera's,
+        or one that does not say, is a Stop: it is restarted and not touched any more."""
         if self.no_go:
             raise self.no_go
         if self.whose is None:
@@ -901,29 +924,31 @@ class N6:
             rc, out = self.exec(port, WHOSE_SCRIPT)
             got = board_json(out)
             bm = got.get("bm") if rc == 0 and isinstance(got, dict) else None
-            if bm not in NO_BM:
-                self.no_go = Stop(NOT_STOCK, BM_REFUSED if bm == "yes" else SILENT_REFUSED, written=False)
-                self.run([self.mpremote, "connect", port, "reset"], TOOL_S)
+            if bm not in NO_BM or got.get("bmcam"):               # bmcam, an extra sign: their folder on the card
+                theirs = bm == "yes" or bm in NO_BM
+                self.no_go = Stop(NOT_STOCK, BM_REFUSED if theirs else SILENT_REFUSED, written=False)
+                self.restart(port)
                 raise self.no_go
             self.whose = got
         got = self.whose
-        if got.get("bmcam"):                       # an extra sign: their folder on the card
-            return BM_REFUSED
         same = ({**got, "openmv": str(got.get("openmv")).lstrip("vV")}.items() >= STOCK_N6.items()
                 and str(got.get("firmware")).endswith(STOCK_N6_VERSION))
         return "" if same else UNKNOWN_REFUSED
 
     def only_stock(self):
-        """D229: called before every write. Goes on only for an N6 that is positively the stock build; one in its
-        bootloader is booted first (a read, no write), so it can be asked."""
+        """D230: called before every write. Goes on only for an N6 that is positively the stock build, and the only one
+        there; one in its bootloader is booted first (a read, no write), so it can be asked. `enter_dfu` then allows the
+        write. Once that is done the pinned serial is known to be this board's, and -S keeps every write to it."""
         if self.may_write:
             return
-        if self.in_dfu():
+        if self.only_one():
             self.boot()
+            if self.only_one():                    # it is still, or again, in its bootloader: nobody was asked
+                raise Stop(NOT_STOCK, SILENT_REFUSED, written=False)
         why = self.ask_whose()
         if why:
+            self.restart(self.port)
             raise Stop(NOT_STOCK, why, written=False)
-        self.may_write = True
 
     def find(self):
         if self.no_go:
@@ -932,8 +957,7 @@ class N6:
             if os.path.exists(self.port) and self.asks_n6(self.port):
                 return self.port
             raise Stop(NO_ANSWER, f"the {self.NAME} does not answer on {os.path.basename(self.port)}")
-        port_name = self.PORT_NAME or N6_PORT_NAME
-        ports = sorted(p for p in glob.glob(self.ports_glob) if port_name in os.path.basename(p))
+        port_name, ports = self.PORT_NAME or N6_PORT_NAME, self.ports()
         for p in ports:
             self.listen(p)
             if self.asks_n6(p):
@@ -1079,14 +1103,20 @@ class N6:
 
     def enter_dfu(self):
         """The board's bootloader, with its ROMFS alt named ROMFS0 (checked on the day, as RESTORE.md says)."""
-        if self.in_dfu():
+        there = self.in_dfu() if self.may_write else self.only_one()
+        if there and self.may_write:
             return
+        if not self.may_write and (there or self.whose is None):      # D230: a bootloader we did not send it to
+            raise Stop(NOT_STOCK, SILENT_REFUSED, written=False)
         self.exec(self.find(), "import machine; machine.bootloader()", 15)   # an error as the port drops is normal
         deadline, last = time.monotonic() + BACK_S, time.monotonic()
         while time.monotonic() < deadline:
-            if self.in_dfu():
+            if self.in_dfu() and (self.may_write or not self.ports()):
+                self.may_write = True              # D230: the one that answered is gone, and this one came in its place
                 return
             last = self.waiting(last)
+        if not self.may_write and self.ports() and self.in_dfu():
+            raise Stop(NOT_STOCK, TWO_REFUSED, written=False)
         raise Stop(NO_ANSWER, f"the {self.NAME}'s bootloader ({self.DFU_ID}, alt {self.ROMFS_ALT} = ROMFS0) did not "
                               f"appear within {BACK_S:g} s of machine.bootloader(). The {self.NAME} may be in its "
                               "bootloader anyway: a restore-only card writes the backup and boots it")
@@ -1249,10 +1279,13 @@ class AE3(N6):
     only listed (to tell a board that reset itself), never written. No DFU serial is needed."""
     NAME, PORT_NAME = "AE3", AE3_PORT_NAME
     DFU_ID, ROMFS_ALT, BOOT_ALT, PREFIX = AE3_DFU, AE3_ROMFS_ALT, AE3_BOOT_ALT, "ae3"
-    may_write = True                         # D229 is about the N6: the BM camera firmware is an N6 one
+    may_write = True                         # D230 is about the N6: the BM camera firmware is an N6 one
 
     def listen(self, port):
         pass
+
+    def only_one(self):
+        return self.in_dfu()
 
     def only_stock(self):
         pass
@@ -1502,13 +1535,16 @@ class Agent:
         return {"sha256": sha256(path) if os.path.isfile(path) else None}
 
     def n6_info(self, req):
-        if self.n6.in_dfu():                       # left in its bootloader (a Cancel, a dropped link): a normal start
+        if self.n6.only_one():                       # left in its bootloader (a Cancel, a dropped link): a normal start
             return {"kind": "n6", "state": "bootloader", "board_type": "N6", "firmware": None, "mem_free": None,
                     "rom": None, "model_area_bytes": PARTITION}
-        why = self.n6.ask_whose()                  # D229: also what the pre-check shows
+        why = self.n6.ask_whose()                  # D230: also what the pre-check shows
         found = self.n6.script(INFO_SCRIPT)
-        return {"kind": "n6", **found, **({"write_refused": why} if why else {}), "port": os.path.basename(self.n6.port or ""), "rom": self.n6.rom(),
-                "model_area_bytes": PARTITION}
+        rom = self.n6.rom()
+        if why:
+            self.n6.restart(self.n6.port)
+        return {"kind": "n6", **found, **({"write_refused": why} if why else {}), "rom": rom,
+                "port": os.path.basename(self.n6.port or ""), "model_area_bytes": PARTITION}
 
     def n6_load(self, req):
         """Write our image (the base's entries + ours, D82a, D82h) to ROMFS0 and check it. Both files are checked

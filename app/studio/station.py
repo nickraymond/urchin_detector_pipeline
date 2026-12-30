@@ -66,7 +66,7 @@ def look(cfg, device: str, open_board=None, model_type: str = "") -> dict:
         info = board.info()
         return {"found": True, "unit": u.name, "info": info, "firmware": firmware.check(device, info, model_type, cfg.data_dir)}
     except (BoardError, OSError, RuntimeError) as e:
-        if getattr(e, "stop", "") == NOT_STOCK:           # D229: it is there, and nothing may be written to it
+        if getattr(e, "stop", "") == NOT_STOCK:           # D230: it is there, and nothing may be written to it
             info = {"write_refused": str(e)}
             return {"found": True, "unit": u.name, "info": info, "firmware": firmware.check(device, info)}
         return {"found": False, "unit": u.name, "error": f"{DEVICES[device]} did not answer: {e}"}
