@@ -5,8 +5,9 @@ Validate would make those scores read too well, so such a model is no start (stu
 
 - a model has learned from the Train stills of its own dataset, and from those of every model up its chain of starts;
   the stills it was validated on picked its best checkpoint, so they count against the new Test too;
-- the same picture (content hash), or any still of the same dive (combine.dive_of) when the new set has that dive in
-  its scored part only. A dive the new set also trains on (a set split by time in each video) goes by pictures;
+- the same picture (content hash); any still of a video, or of a dive (combine.dive_of), that the new set has in its
+  scored part only. A dive the new set also trains on goes by its videos, a video it also trains on (split by time)
+  by pictures;
 - a model whose recipe or dataset can no longer be read, or whose dataset changed since, can't be shown to be clean, so it is no start either.
   Outside data (Urchinbot) holds no dive of a project and never counts.
 """
@@ -18,7 +19,7 @@ import json
 from functools import lru_cache
 from pathlib import Path
 
-from app.datasets import versions
+from app.datasets import benchmark, versions
 from app.datasets.combine import dive_of
 from app.train import models
 
@@ -27,21 +28,30 @@ class Unknown(Exception):
     """What the model learned from can't be read."""
 
 
+def _video(f: dict, row: dict) -> str:
+    """The still's video by name, so the same video in another folder is the same; other stills by camera and day, or folder."""
+    src, ms = f.get("source") or "", str(row.get("timestamp_ms") or "")
+    if not src:
+        return f["group"]
+    key, name = benchmark.source(src, int(float(ms)) if ms else None)
+    return benchmark.norm(name) if ms else key
+
+
 @lru_cache(maxsize=64)
-def _read(vdir: str, _stamp: int) -> tuple[str, dict[str, tuple[frozenset, frozenset]]]:
+def _read(vdir: str, _stamp: int) -> tuple[str, dict[str, tuple[frozenset, ...]]]:
     m = json.loads((Path(vdir) / "manifest.json").read_text())
     with (Path(vdir) / "frame_metrics.csv").open(newline="") as fh:
         rows = {r["frame"]: r for r in csv.DictReader(fh)}
-    parts: dict[str, tuple[set, set]] = {}
+    parts: dict[str, tuple[set, ...]] = {}
     for f in m["frames"]:
-        pictures, dives = parts.setdefault(f["split"], (set(), set()))
-        pictures.add(f["image"])
-        dives.add(dive_of(f, rows.get(f["file"], {})))
-    return m["hash"], {s: (frozenset(p), frozenset(d)) for s, (p, d) in parts.items()}
+        row = rows.get(f["file"], {})
+        for have, x in zip(parts.setdefault(f["split"], (set(), set(), set())), (f["image"], _video(f, row), dive_of(f, row))):
+            have.add(x)
+    return m["hash"], {s: tuple(map(frozenset, p)) for s, p in parts.items()}
 
 
-def _parts(folder: Path, number) -> tuple[str, dict[str, tuple[frozenset, frozenset]]]:
-    """(content hash, {split: (its pictures, its dives)}) of a dataset version; a frozen version is read once."""
+def _parts(folder: Path, number) -> tuple[str, dict[str, tuple[frozenset, ...]]]:
+    """(content hash, {split: (its pictures, its videos, its dives)}) of a dataset version; a frozen version is read once."""
     try:
         vdir = versions.root(folder) / f"v{int(number)}"
         return _read(str(vdir), (vdir / "manifest.json").stat().st_mtime_ns)
@@ -72,10 +82,10 @@ def _chain(folder: Path, mid: str):
 
 def clean(folder: Path, number: int, mid: str) -> bool:
     """True when neither the model nor one it started from has seen what version `number` of `folder` scores with."""
-    none = (frozenset(), frozenset())
+    none = (frozenset(),) * 3
     try:
         new = _parts(folder, number)[1]
-        trained = new.get("train", none)[1]
+        trained = new.get("train", none)
         for where, t in _chain(folder, mid):
             if t.get("data") == "outside":
                 continue
@@ -83,10 +93,9 @@ def clean(folder: Path, number: int, mid: str) -> bool:
             if digest != t["dataset"].get("hash"):
                 raise Unknown("its dataset changed")
             for scored, saw in (("test", ("train", "valid")), ("valid", ("train",))):
-                pictures, dives = new.get(scored, none)
-                for s in saw:
-                    if pictures & old.get(s, none)[0] or (dives - trained) & old.get(s, none)[1]:
-                        return False
+                if any((mine - learned) & seen for s in saw
+                       for mine, learned, seen in zip(new.get(scored, none), trained, old.get(s, none))):
+                    return False
     except Unknown:
         return False
     return True
