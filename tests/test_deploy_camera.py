@@ -180,13 +180,15 @@ def test_download_builds_first_then_gives_the_file(sized, monkeypatch, tmp_path)
 
 
 def test_the_packer_is_the_cameras_own_and_gives_its_sample_packages(tmp_path):
-    """Hashes from the N6 project, commit 19ee94d (app/fit/n6_packer/README.md)."""
+    """Hashes from the N6 project, commit 1e683d9 (app/fit/n6_packer/README.md)."""
     def sha(b):
         return hashlib.sha256(b).hexdigest()
     root = camera.PACKER.parents[3]
-    for f, want in (("firmware/bm_n6c/fwup/pack.py", "673d6b299fc5db97f357f349e070e43561bfe7fb9873fd33fd15d7242335ea26"),
+    for f, want in (("firmware/bm_n6c/fwup/pack.py", "e5dbe5154b65216e901a701bb8aad86a0bca0a332f7ed0ece3d2d435bc95b0f1"),
                     ("firmware/bm_n6c/fwup/mcuimg.py", "8621c81381e63e05c6cb9bd78665d69ff17d0bbce742a8c1edf3a08c4fcaf4f0"),
-                    ("bmcam/modelsettings.py", "5ab981877f0688e288c45ed59f53f0b35dcfd64b18f35368715881736cd170d5")):
+                    ("bmcam/modelsettings.py", "c4871b3213987f9de63ad3af1b9a57749ac1039696b9c9350c065bc4b92c93bd"),
+                    ("bmcam/sjson.py", "aaeafcaf670f5bc87a35ca5327364782100eba7284f7fbe917a47b45501e401d"),
+                    ("bmcam/floats.py", "23424c2af8152fd27825fd5c025020a36ede77aa47f4d2b6e3c698051614cd90")):
         assert sha((root / f).read_bytes()) == want
     assert f"MODEL_SLOT = 0x{camera.LIMIT_BYTES:X} " in camera.PACKER.read_text()
     for name, times, want in (("packer-test-small", 4, ["b7ad5aa7278926956e9731932cee3e2652502442d3e2dfc0dd572774ab63d54d"]),
@@ -211,9 +213,14 @@ def test_the_packer_is_the_cameras_own_and_gives_its_sample_packages(tmp_path):
         else:
             with pytest.raises(camera.PackError, match="dashboard takes 9"):
                 camera.pack(model, root / "sample_settings.json", "y", tmp_path)
-    with pytest.raises(camera.PackError, match="slot has"):
-        model.write_bytes(b"m" * camera.LIMIT_BYTES)
+    model.write_bytes(b"m" * 5_300_000)                                                # a Tiny: the packer takes it, the camera not yet
+    with pytest.raises(camera.PackError, match="Too big.*dashboard takes 9"):
         camera.pack(model, root / "sample_settings.json", "x", tmp_path)
+    model.write_bytes(b"m" * 100)
+    twice = tmp_path / "twice.json"                                                    # what the camera would ignore stops here
+    twice.write_text((root / "sample_settings.json").read_text().replace('"tracking"', '"tracking": true, "tracking"', 1))
+    with pytest.raises(camera.PackError, match="duplicate key"):
+        camera.pack(model, twice, "x", tmp_path)
 
 
 def test_every_run_of_optimize_makes_a_package(sized, tmp_path):

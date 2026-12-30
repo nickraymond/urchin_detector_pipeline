@@ -2,8 +2,8 @@
 
 The Optimize page (D221, D222) writes one file per ticked model:
 `<project>/models/<model id>/camera_settings.json`, next to the model's `recipe.json`. It is written when Deploy opens on the ticked runs
-and again when a tick changes. For the BM camera, Deploy packs the chosen run's file with the model (D238). **Install does not copy it to the board yet**, and no camera program
-reads it yet. Written by `app/optimize/handoff.py`; `tests/test_optimize_handoff.py` checks it against this page.
+and again when a tick changes. For the BM camera, Deploy packs the chosen run's file with the model (D238). The camera's program reads it from the package since
+2026-12-30; its values count from the next clip on, and a new file replaces values that were set by command before. **Install does not copy it to a station's board.** Written by `app/optimize/handoff.py`; `tests/test_optimize_handoff.py` checks it against this page.
 
 ## Example
 
@@ -51,7 +51,7 @@ reads it yet. Written by `app/optimize/handoff.py`; `tests/test_optimize_handoff
 | `look` | Shrink the whole picture to `width` x `height`, then run the model on a window at each `[x, y]` (top left corner, in the shrunk picture). `overlap` is the least the windows share; it is already worked into `windows`. |
 | `second_look` | The same once more at a coarser size, for large animals; `null` for none. |
 | `score_limit` | Keep detections with this score or more. Set per model, not per setup. It is the limit for a single still. |
-| `detections_per_s` | How many looks a second to ask for, a whole number from 1 to 5. Live: `looks_per_s` rounded. After: looks for each second of video. |
+| `detections_per_s` | How many looks a second to ask for, a whole number from 1 to 10. **Our files say 5 or fewer**, because everything we measured and counted is at up to 5. Live: `looks_per_s` rounded; the camera makes about 3 to 5 whatever it is asked for. After: looks for each second of video. Asked for 10 with an older Nano (m4), the camera made 8.6 to 9 in 5 s clips, 7.7 in a 12 s clip and 7 at 1080p (N6 project, 2026-12-30). A camera with software older than live63 refuses a file with more than 5. |
 | `speed` | Live: looks a second while recording. After: `looks_per_video_s` looks for each second of video, and the wait in seconds for 5 s of video. `estimate: false` only where it was measured on an N6. |
 | `validate` | Per class, the share of the animals found and the share of the detections that were wrong, on the Validate stills. `null`: the stills had none. |
 

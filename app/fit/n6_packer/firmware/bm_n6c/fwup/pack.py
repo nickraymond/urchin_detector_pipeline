@@ -33,7 +33,7 @@ import zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".."))
 import mcuimg
-from bmcam import modelsettings
+from bmcam import modelsettings, sjson
 
 SECTOR = 0x1000
 EXEC_SIZE = 0x370000
@@ -41,6 +41,9 @@ STAGE_SIZE = 0x1D8000
 DESC_AT = 0xF000          # from the start of the loader
 EXEC_AT = 0x10000
 MODEL_SLOT = 0x144000     # model_core.h
+MODEL_LARGE = 0xC00000    # ... for a model that does not fit in a slot; the camera takes it
+                          # typed by the Pi only, not by `bridge dfu`
+MODEL_PARTS = 80          # what a camera's large area comes to; model_core.h has room for 96
 MODEL_SIDE = 256          # pixels of a window: every model of ours takes 256x256
 MODEL_ALIGN = 32          # what OpenMV's romfs_config.json gives its N6 models
 SPOTTER_MAX = 2048000 - 1024   # the bridge's update area (2,048,000 B) less
@@ -137,8 +140,9 @@ def split(packed, kind, codec, base_sha, target, git_sha, version, part_size=PAR
         tail = (len(packed) - 1) // SECTOR * SECTOR
         cuts = list(range(0, tail, part_size)) + [tail, len(packed)]
     n = len(cuts) - 1
-    if n > 32:
-        raise ValueError("%d parts, at most 32" % n)
+    most = MODEL_PARTS if kind == 2 else 32
+    if n > most:
+        raise ValueError("%d parts, at most %d" % (n, most))
     out = []
     for i in range(n):
         body = packed[cuts[i]:cuts[i + 1]]
@@ -188,14 +192,12 @@ def romfs(files):
 
 
 def settings_of(raw):
-    """A camera_settings.json's bytes -> what is in it; ValueError for what the camera's json (MicroPython) does not take."""
-    def no(word):
-        raise ValueError("%s is not JSON" % word)
+    """A camera_settings.json's bytes -> what is in it; ValueError for what the camera does not take: the same reader."""
     if len(raw) > modelsettings.MOST:
         raise ValueError("%s: %d B, at most %d" % (modelsettings.NAME, len(raw), modelsettings.MOST))
     try:
-        return json.loads(raw.decode("utf-8"), parse_constant=no)      # as text: from bytes json would also take a BOM and UTF-16
-    except (ValueError, RecursionError) as e:
+        return sjson.loads(raw.decode("utf-8"))
+    except ValueError as e:
         raise ValueError("%s: %s" % (modelsettings.NAME, e))
 
 
@@ -213,8 +215,8 @@ def model_files(tflite, name, classes, family="yolox", settings=None):
         modelsettings.check(settings_of(settings), classes, MODEL_SIDE)
         files.insert(1, (modelsettings.NAME, settings, 1))
     fs = romfs(files)
-    if len(fs) > MODEL_SLOT:
-        raise ValueError("model needs %d B, a slot has %d" % (len(fs), MODEL_SLOT))
+    if len(fs) > MODEL_LARGE:
+        raise ValueError("model needs %d B, the camera has %d" % (len(fs), MODEL_LARGE))
     ident = int(md, 16)
     return split(fs, 2, 2, b"\0" * 32, image(fs, ident, name), ident, name[:23]), info
 

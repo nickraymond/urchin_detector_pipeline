@@ -45,6 +45,7 @@ def test_measured_speeds_have_no_tilde_and_the_rest_do():
                                     ("detector", "Nano", "720-640-64-0", True), ("detector", "Nano", "720-768-64-0", False)):
         assert st.pace(kind, size, s[key], moving)[1]
     assert st.pace("detector", "Nano", s["720-768-64-0"], False)[0] > 3.01            # fixed: nothing to follow
+    assert max(st.pace("detector", z, x, m)[0] for z in st.SIZES for x in s.values() for m in (True, False)) == 5     # D241
 
     # the new Tiny after a recording, as the N6 project timed it: 877 ms a look for 18 windows, 420 for 8, and 100 to read a picture
     for n, ms in ((18, 877), (8, 420)):
@@ -366,3 +367,10 @@ def test_after_recording_a_class_with_none_found_counts_its_own_wrong_ones(tmp_p
         assert r["rows"][r["after"][0]]["key"] == best
         rank = {x["key"]: x["rank"][1] for x in r["rows"]}
         assert rank == {keys[0]: pytest.approx((.75 - stars / 5) / 2), keys[1]: pytest.approx(.1)}
+
+
+def test_a_run_finished_before_the_limit_promises_no_more_looks_either(tmp_path):
+    """D241: the camera makes about 3 to 5 looks a second live; runs.finished holds older results to that."""
+    runs.write(tmp_path / "results_detector.json", {"rows": [{"pace": 8.88}, {"pace": 3.01}]})
+    assert [r["pace"] for r in runs.finished(tmp_path, "detector")["rows"]] == [5, 3.01]
+    assert runs.finished(tmp_path, "instance") is None

@@ -17,7 +17,7 @@ FILE = "camera_settings.json"
 FORMAT = 1
 USES = ("live", "after")
 CONTINUE = .15                       # a track goes on at this share of its start score, where nobody tested the pair (D234)
-A_SECOND = (1, 5)                    # detections a second the camera's app takes, whole numbers
+A_SECOND = (1, 5)                    # detections a second we ask for, whole numbers; the camera takes up to 10, but all our counts are at 5 or fewer
 
 
 def path(folder: Path, model_id: str) -> Path:
@@ -30,7 +30,7 @@ def _view(folder: Path, number: int) -> tuple[dict, dict, dict]:
         raise runs.RunError("That run is gone. Run Optimize again.")
     d = runs.rdir(folder, number)
     run = runs.read(d / "run.json") or {"types": []}
-    done = {t["type"]: g for t in run["types"] if (g := runs.read(d / f'results_{t["type"]}.json'))}
+    done = {t["type"]: g for t in run["types"] if (g := runs.finished(d, t["type"]))}
     return run, done, runs.ticks(folder, d, done)
 
 

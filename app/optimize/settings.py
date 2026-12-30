@@ -112,7 +112,8 @@ def work(settings: list[dict]) -> int:
 
 
 def pace(kind: str, size: str, s: dict, moving: bool) -> tuple[float, bool]:
-    """(detections a second while recording, is it an estimate). Small: the slow end of its range."""
+    """(detections a second while recording, is it an estimate). Small: the slow end of its range. Never more than
+    LOOKS_A_SECOND: we ask for no more, and live the camera makes about 3 to 5 whatever it is asked for (N6 project)."""
     n = s["windows"]
     known = kind == "detector" and moving and (s["shrink"], n) == (768, 8) and MEASURED.get((size, s["res"]))
     if known:
@@ -123,7 +124,7 @@ def pace(kind: str, size: str, s: dict, moving: bool) -> tuple[float, bool]:
         ms -= stretch * SHIFT_MS
     if kind == "instance":
         ms += stretch * (MASKS - 1) * MODEL_MS[size] * n
-    return 1000 / ms * (AT_1080[size] if s["res"] == 1080 else 1), True
+    return min(LOOKS_A_SECOND, 1000 / ms * (AT_1080[size] if s["res"] == 1080 else 1)), True
 
 
 def wait(kind: str, size: str, s: dict, moving: bool, video_s: float = 5) -> float:

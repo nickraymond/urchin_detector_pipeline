@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-30 — Urchins — The camera's new packer, and no live speed over 5 a second (D241)
+**Branch:** claude/project-thread-hug7aa
+**Done:** the packer copy is at 1e683d9 (five files); size limits and our 5 looks a second stay. A run that goes on after an update also makes its finished results again (QC on PR 375).
+**Broke/surprised us:** Optimize showed up to ~8.9 detections a second live for a Nano with 2 windows; the camera makes about 3 to 5.
+**Next:** raise the limits when the camera has its large model area and the dashboard takes 80 files.
+
 ## 2026-12-30 — Urchins — Optimize counts again when the counting has changed (D240)
 **Branch:** claude/project-thread-hug7aa
 **Done:** a run writes down its counting method; video counts made another way are not taken over.
