@@ -76,7 +76,9 @@ def test_train_on_the_phone_lists_every_dataset_and_combines(tmp_path, monkeypat
     m = TestClient(phone_server.make_app(a.parents[1], lambda: None, lambda: client.app))
     tok = mobile.app_token(a.parents[1])
     html = m.get(f"/a/{tok}/p/p/studio/new").text
-    assert 'value="q:1" checked' in html and 'value="p:1"' in html and "No dataset yet" not in html
+    # D223: the open project's own is ticked, as on the laptop, though q's is newer; q's is offered, not ticked
+    assert 'value="p:1" checked' in html and 'value="q:1">' in html and "No dataset yet" not in html
+    assert html.index('value="p:1"') < html.index("Other projects") < html.index('value="q:1"')
     assert "No dataset yet" not in client.get("/p/q/studio/new").text          # the laptop: q's own, as before
     seen = []
     monkeypatch.setattr(studio_pages.studio_train, "plans",
@@ -91,6 +93,33 @@ def test_train_on_the_phone_lists_every_dataset_and_combines(tmp_path, monkeypat
     r = m.post(f"/a/{tok}/p/p/studio/new", data={"types": "boxes", "classes_shown": "1", "classes": "1",
                                                   "sets": ["x:9"]}, follow_redirects=False)
     assert "Tick+a+dataset" in r.headers["location"]
+
+
+def test_the_phone_ticks_the_laptops_dataset_also_without_an_id(tmp_path, monkeypatch):
+    """D223: Train in an urchin project ticked the newest dataset of a ship project (Nick's data, 2026-12-30)."""
+    import re
+
+    from app.annotate import phone_server
+    from app.web import studio_pages
+    from fastapi.testclient import TestClient
+    client, a, b = two_projects(tmp_path)
+    fake_export(a, dive("cove", 2, 4))
+    versions.freeze(a, "no id")                              # p's newest, made without an ID
+    m = TestClient(phone_server.make_app(a.parents[1], lambda: None, lambda: client.app))
+    page = f"/a/{mobile.app_token(a.parents[1])}/%s/studio/new"
+    html = m.get(page % "p/p").text
+    assert re.findall(r'name="sets" value="([^"]+)"( checked)?', html) == [("p:2", " checked"), ("p:1", ""), ("q:1", "")]
+    laptop = client.get("/p/p/studio/new").text
+    assert re.search(r'<select name="version".*?<option value="(\d+)"', laptop, re.S)[1] == "2"      # the same one
+    assert "Dataset 002" in html
+    seen = []
+    monkeypatch.setattr(studio_pages.studio_train, "plans",
+                        lambda folder, number, *a, **k: seen.append((folder.name, number)) or [])
+    m.post(page % "p/p", data={"types": "boxes", "sets": ["p:2"], "classes_shown": "1", "classes": "1"})
+    assert seen == [("p", 2)]
+    client.post("/projects", data={"name": "empty"})          # nothing of its own: others are offered, none is ticked
+    html = m.get(page % "p/empty").text
+    assert re.findall(r'name="sets" value="([^"]+)"( checked)?', html) == [("q:1", ""), ("p:1", "")]
 
 
 def test_one_dive_keeps_one_split_across_datasets(tmp_path):

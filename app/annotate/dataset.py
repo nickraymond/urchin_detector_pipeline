@@ -56,19 +56,22 @@ def included(folder: Path, conn, files: list[str], class_list: list[dict]) -> li
     return out
 
 
-def made(data_dir: Path) -> list[dict]:
-    """Every dataset with an ID in this data folder, newest ID first: {"id", "name", "date", "stills", "objects",
-    "classes", "project"}."""
+def made(data_dir: Path, every: str = "") -> list[dict]:
+    """Every dataset with an ID in this data folder, newest ID first: {"id", "name", "date", "created", "stills",
+    "objects", "classes", "project", "number"}. `every`: a project whose datasets without an ID are listed too, last,
+    newest first, with "" for the ID."""
     out = []
     for name in project.list_projects(data_dir):
         for m in versions.list_versions(project.project_path(data_dir, name)):
-            if not ID_RULE.match(m.get("dataset_id") or ""):
+            named = ID_RULE.match(m.get("dataset_id") or "")
+            if not named and name != every:
                 continue
             per = [sum(c["objects"].values()) for c in m["counts"]["classes"]]
-            out.append({"id": m["dataset_id"], "name": m.get("name") or "", "date": (m.get("created") or "")[:10],
+            out.append({"id": m["dataset_id"] if named else "", "name": m.get("name") or "",
+                        "date": (m.get("created") or "")[:10], "created": m.get("created") or "",
                         "stills": len(m["frames"]), "objects": sum(per), "classes": sum(1 for x in per if x),
                         "project": name, "number": m["number"]})
-    return sorted(out, key=lambda d: (d["id"][0], int(ID_RULE.match(d["id"])[2])), reverse=True)
+    return sorted(out, key=lambda d: (d["id"][:1], int(d["id"][2:] or 0), d["number"]), reverse=True)
 
 
 def next_id(data_dir: Path, letter: str = "s") -> str:

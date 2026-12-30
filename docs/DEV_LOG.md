@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-30 — Urchins — The phone's Train ticks the project's own dataset (D223)
+**Branch:** claude/project-thread-u2pd3l
+**Done:** the phone lists the open project's datasets first and ticks the laptop's; other projects' are below, unticked.
+**Broke/surprised us:** the phone ticked the newest ID of the whole data folder, so an urchin project would have trained on ship stills.
+**Next:** the "starts from" line for another project's dataset still reads the open project's models.
+
 ## 2026-12-30 — Urchins — Ticked runs go to Deploy with their settings (D222)
 **Branch:** claude/project-thread-hug7aa
 **Done:** Deploy lists the runs ticked on Optimize, laptop and phone; `camera_settings.json` next to each model, its format in docs/CAMERA_SETTINGS.md with a test that the windows in it are the ones that were scored.

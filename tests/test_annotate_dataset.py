@@ -33,8 +33,8 @@ def test_ids_count_per_letter_across_projects(tmp_path):
             m["dataset_id"] = did
         (v / "manifest.json").write_text(json.dumps(m))
     assert [d["id"] for d in dataset.made(tmp_path)] == ["s-003", "s-001", "d-002"]    # a version without an ID: not listed
-    assert dataset.made(tmp_path)[0] | {} == {"id": "s-003", "name": "", "date": "2026-12-15", "stills": 3,
-                                              "objects": 3, "classes": 1, "project": "a", "number": 2}
+    assert dataset.made(tmp_path)[0] | {} == {"id": "s-003", "name": "", "date": "2026-12-15",
+                                              "created": "2026-12-15T10:00:00", "stills": 3, "objects": 3, "classes": 1, "project": "a", "number": 2}
     assert dataset.next_id(tmp_path) == "s-004" and dataset.next_id(tmp_path, "d") == "d-003"
     assert dataset.next_id(tmp_path / "none") == "s-001"
 
