@@ -35,7 +35,7 @@ ALLOWED = [re.compile(p) for p in (
     rf"{_P}/annotate/crop", rf"{_P}/annotate/crop/pic/[^/]+",     # D203: the phone's Crop step
     rf"{_P}/review/act", rf"{_P}/framethumbs/[^/]+", rf"{_P}/frames/[^/]+",
     rf"{_P}/labeling/overlay/[^/]+", rf"{_P}/labels/picture/[^/]+",
-    rf"{_P}/studio/(models|compare|new|deploy|install|station|station/use|station/install|building|name|restart|delete|"
+    rf"{_P}/studio/(models|compare|compare/score|new|deploy|install|station|station/use|station/install|building|name|restart|delete|"
     rf"firmware/mark|example/(boxes|outlines)\.jpg)",
     rf"{_P}/train/metrics/[^/]+", rf"{_P}/train/live/models?",
 )]

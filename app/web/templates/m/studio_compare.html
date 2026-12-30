@@ -6,10 +6,11 @@
 .cd .n{display:flex;align-items:baseline;gap:10px}.cd .n b{font-size:32px;font-weight:600}.cd .n .s{margin-left:auto;font-size:22px}.cd em{font:600 13px "JetBrains Mono",ui-monospace,Menlo,monospace;color:#07717a;background:#d8eeef;padding:2px 6px}.cd em.dn{color:#8a4b00;background:#f7e8d3}
 .k{font:12px "JetBrains Mono",ui-monospace,Menlo,monospace;color:#6b6b70}.cd .ks{display:flex;justify-content:space-between}
 .cs{border-top:1px solid #dcdce1;margin-top:14px}.seg{padding:4px 16px 8px}.seg a{min-height:44px}
-svg.c{display:block;margin:0 16px;width:calc(100% - 32px);height:auto}svg.c text{font:500 11px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:#6b6b70}svg.c text.d{font:600 13px -apple-system,system-ui,sans-serif;fill:#141414}{% endblock %}
+svg.c{display:block;margin:0 16px;width:calc(100% - 32px);height:auto}svg.c text{font:500 11px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:#6b6b70}svg.c text.d,svg.c tspan.d{font:600 13px -apple-system,system-ui,sans-serif;fill:#141414;paint-order:stroke;stroke:#fff;stroke-width:3px}{% endblock %}
 {% block body %}
 <h1>Compare</h1>
 <div class="seg"><a class="btn sm{{ ' on' if kind != 'segmentation' }}" href="?">Detection</a><a class="btn sm{{ ' on' if kind == 'segmentation' }}" href="?kind=segmentation">Segmentation</a></div>
+{% if note %}<form class="sub" method="post" action="{{ base }}/p/{{ info.name }}/studio/compare/score"><span>{{ note }}</span>{% if again %} <button class="btn sm">Score again</button>{% endif %}</form>{% endif %}
 {% if not any %}<p class="sub cs" style="padding-top: 14px">No model scored yet.</p>{% else %}
 {% for c in cards %}<div class="cd"><div class="t"><i style="background: {{ c.color }}"></i><b>{{ c.name }}</b><span class="k">{{ c.best.v | upper if c.best }}</span></div>
 <div class="n"><b>{{ "%.2f" | format(c.best.map50) if c.best else "–" }}</b>{% if c.gain %}<em{% if c.gain < 0 %} class="dn"{% endif %}>{{ "%+.2f" | format(c.gain) }}</em>{% endif %}<b class="s">{{ "%.2f" | format(c.picture_s) }} s</b></div>

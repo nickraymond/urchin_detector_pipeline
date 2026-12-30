@@ -7,8 +7,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from app.evaluate import golden
 from app.evaluate import run as eval_runs
 from app.jobctl import JobError
+from app.train import models
 
 BUSY = ("scheduled", "queued", "running", "pausing", "paused", "interrupted")
 GAVE_UP = ("failed", "error", "cancelled")
@@ -79,3 +81,40 @@ def after_train(cfg, jc, job: dict | None) -> str:
     from app.studio import models as studio_models
     folder = Path(job["project"])
     return queue(cfg, jc, folder, studio_models.rows(folder, cfg.data_dir))
+
+
+def queue_golden(cfg, jc, folder: Path, rows: list[dict], again: bool = False) -> dict:
+    """D218: Compare calls this as it opens. A trained model without a golden score (the set's disk was away when it was
+    evaluated) gets a `golden` job, one at a time. Returns {"note", "again"}: a line for the page, and whether to offer
+    Score again. A failed job is tried again only with `again`."""
+    try:
+        gold = golden.settings(cfg.data_dir)
+    except golden.GoldenError as e:
+        return {"note": str(e), "again": False}
+    if gold is None:
+        return {"note": "", "again": False}
+    jobs = [j for j in jc.list() if j["kind"] in ("golden", "evaluate") and j.get("project") == str(folder)]
+    names = {r["id"]: r["name"] for r in rows}
+    busy = next((j for j in jobs if j["state"] in BUSY), None)
+    if busy:
+        return {"note": f"Scoring {names.get(busy['params'].get('model_id'), 'a model')}", "again": False}
+    last, failed = {}, None
+    for j in reversed(jobs):                       # newest first in jobs: the newest per model wins
+        if j["kind"] == "golden":
+            last[j["params"].get("model_id")] = j
+    for r in rows:
+        try:
+            if r["status"] != "Trained" or not golden.due(models.root(folder) / r["id"], gold):
+                continue
+        except (models.ModelError, KeyError):
+            continue                               # a model that cannot be read says so on Models
+        j = last.get(r["id"])
+        if j and j["state"] in GAVE_UP and not again:
+            failed = failed or (r, j)
+            continue
+        jc.submit("golden", {"data_dir": str(cfg.data_dir), "folder": str(folder), "model_id": r["id"]}, project=str(folder))
+        return {"note": f"Scoring {r['name']}", "again": False}
+    if failed:
+        r, j = failed
+        return {"note": f"{r['name']} was not scored: {j.get('error') or j['state']}", "again": True}
+    return {"note": "", "again": False}

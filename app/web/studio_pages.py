@@ -76,9 +76,13 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
 
     @app.get("/p/{name}/studio/compare", response_class=HTMLResponse)
     def studio_compare_page(request: Request, name: str, kind: str = "", score: str = "map50"):
-        """Accuracy, N6 speed and versions per model size (D218); reads files only."""
+        """Accuracy, N6 speed and versions per model size (D218), and a golden score queued for a model without one."""
         def work(cfg, info, conn):
-            page = studio_compare.page(info["folder"], score) if kind != "segmentation" else {"any": False}
+            if kind == "segmentation":
+                page = {"any": False}
+            else:
+                page = {**studio_compare.page(info["folder"], score), **studio_score.queue_golden(
+                    cfg, jobctl(cfg), info["folder"], model_rows(cfg, info["folder"]))}
             if page["any"]:
                 small = mobile.is_mobile(request)
                 page["speed"] = studio_compare.speed_chart(page["cards"], *((358, 330) if small else (1004, 380)))
@@ -86,6 +90,14 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                                                                *((358, 220) if small else (1004, 270)))
             return templates.TemplateResponse(request, "studio_compare.html", {
                 "cfg": cfg, "info": info, "kind": kind, "score_names": studio_compare.SCORES, **page})
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/studio/compare/score")
+    def studio_compare_score(request: Request, name: str):
+        """Score again: a golden job that failed is queued once more."""
+        def work(cfg, info, conn):
+            studio_score.queue_golden(cfg, jobctl(cfg), info["folder"], model_rows(cfg, info["folder"]), again=True)
+            return RedirectResponse(f"/p/{name}/studio/compare", status_code=303)
         return with_project(request, name, work)
 
     def back_to(name: str, back: str) -> str:

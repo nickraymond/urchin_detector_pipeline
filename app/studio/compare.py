@@ -5,7 +5,8 @@ Accuracy: `<model folder>/golden.json` (app/evaluate/golden.py), written when a 
 trained model of that size, oldest first, archived ones too. `<project>/golden_before.json` can add versions trained
 outside this project: [{"type", "id", "date", "map50", "found", "correct"}].
 
-Speed: measured by the N6 project on the board, 2026-12-29 (N6_SPEED). The N6 always detects on 1280 px copies of the
+Speed: measured by the N6 project on the board, 2026-12-29, 34 windows of 256 px per picture (N6_SPEED, N6_PICTURE_S):
+bench/results/2026-12-29_n6_live55_two_modes.md and 2026-12-27_n6_clip_looks.md in the bristlemouth-camera-n6 repo. The N6 always detects on 1280 px copies of the
 picture, so one accuracy holds for every camera setting and only the speed changes.
 """
 
@@ -28,13 +29,19 @@ N6_SPEED = (("1080p", "15–16 fps", "#0b3c8c", {"Nano": .46, "Tiny": .45, "Smal
 N6_PICTURE_S = {"Nano": .61, "Tiny": 1.34, "Small": 2.00}        # one whole picture (34 tiles), not recording
 
 
+def _before(folder: Path) -> list[dict]:
+    """golden_before.json's usable rows; a broken file or row is left out, never an error on the page."""
+    try:
+        rows = json.loads((Path(folder) / "golden_before.json").read_text())
+    except (OSError, ValueError):
+        return []
+    return [r for r in rows if isinstance(r, dict) and isinstance(r.get("map50"), (int, float))
+            and isinstance(r.get("date"), str) and r.get("type")] if isinstance(rows, list) else []
+
+
 def versions(folder: Path) -> dict[str, list[dict]]:
     """{size: [{"v": "v1", "id", "date", "map50", "found", "correct"}]}, oldest first; only scored ones."""
-    try:
-        got = json.loads((Path(folder) / "golden_before.json").read_text())
-    except FileNotFoundError:
-        got = []
-    top = models.root(folder)
+    got, top = _before(folder), models.root(folder)
     for mdir in top.iterdir() if top.is_dir() else []:
         r = golden.result(mdir)
         if r:
@@ -80,10 +87,9 @@ def _axes(w: int, h: int, box: tuple, ys: list[float], y, fmt: str, xs: list[tup
                 + _text(w - right, h - 4, label, "end"))
 
 
-def _ticks(values: list[float], steps: tuple, below: float = 0) -> list[float]:
-    """Round ticks around the values (`below`: free room under the lowest, as a share), at most 1."""
+def _ticks(values: list[float], steps: tuple) -> list[float]:
+    """Round ticks around the values, at most 1."""
     lo, hi = min(values), max(values)
-    lo -= below * max(hi - lo, .02)
     step = next((s for s in steps if (hi - lo) / s <= 5), steps[-1])
     a, b = math.floor(lo / step + 1e-9), math.ceil(hi / step - 1e-9)
     b = max(b, a + 1)
@@ -94,9 +100,8 @@ def _apart(labels: list[tuple], gap: float = 15) -> list[tuple]:
     """(x, y, text, anchor) labels, the ones that would touch moved up."""
     out: list[tuple] = []
     for x, y, t, a in sorted(labels, key=lambda v: -v[1]):
-        for ox, oy, *_ in out:
-            if abs(x - ox) < 60 and abs(y - oy) < gap:
-                y = oy - gap
+        while hit := [oy for ox, oy, *_ in out if abs(x - ox) < 60 and abs(y - oy) < gap]:
+            y = min(hit) - gap
         out.append((x, y, t, a))
     return out
 
@@ -107,19 +112,30 @@ def speed_chart(cards: list[dict], w: int, h: int) -> str:
     if not acc:
         return ""
     box = left, right, top, bottom = (42, 30, 34, 46)
-    ys = _ticks(list(acc.values()), (.01, .02, .05, .1, .2), below=.3)
-    y = lambda v: top + (ys[-1] - v) / (ys[-1] - ys[0]) * (h - top - bottom)  # noqa: E731
     x = lambda v: left + v / 1.6 * (w - left - right)  # noqa: E731
+    low = min(acc, key=acc.get)                    # the settings' names stand under the size with the lowest accuracy
+    names = sorted((x(per[low]), what, fps) for what, fps, _, per in N6_SPEED)
+    apart = min(b[0] - a[0] for a, b in zip(names, names[1:])) >= 64
+    room = 44 if apart else 16 * len(names) + 12   # px kept free for them between the lowest point and the axis
+    ys = _ticks(list(acc.values()), (.01, .02, .05, .1, .2))
+    y = lambda v: top + (ys[-1] - v) / (ys[-1] - ys[0]) * (h - top - bottom - room)  # noqa: E731
     s = _axes(w, h, box, ys, y, ".2f", [(x(t), f"{t:g}") for t in (0, .5, 1, 1.5)], "DETECTIONS PER SECOND")
     s += _text(left, top - 14, "MAP50", "start")
+    under = ""
+    for k, (at, what, fps) in enumerate(names):
+        if apart:
+            under += _text(at, y(acc[low]) + 22, what, strong=True) + _text(at, y(acc[low]) + 37, fps)
+        else:                                      # too close: one line each, the leftmost lowest, tied to its point
+            ty = y(acc[low]) + 8 + 16 * (len(names) - k)
+            s += f'<path d="M{at:.1f} {y(acc[low]):.1f}V{ty - 4:.1f}h5" fill="none" stroke="#9a9aa0"/>'
+            under += (f'<text x="{at + 8:.1f}" y="{ty:.1f}"><tspan class="d">{what}</tspan> {fps}</text>')
     for _, _, color, per in N6_SPEED:
         s += (f'<polyline fill="none" stroke="{color}" stroke-width="2.5" points="'
               + " ".join(f"{x(per[n]):.1f},{y(v):.1f}" for n, v in acc.items()) + '"/>')
+    s += under
     for what, fps, _, per in N6_SPEED:
         for n, v in acc.items():
             s += _mark(n, x(per[n]), y(v), f"{n}, {what} {fps}: {per[n]:.2f} a second, mAP50 {v:.2f}")
-        low = min(acc, key=acc.get)                                    # the setting's name, under its lowest point
-        s += _text(x(per[low]), y(acc[low]) + 22, what, strong=True) + _text(x(per[low]), y(acc[low]) + 37, fps)
     fast = N6_SPEED[-1][3]
     for lx, ly, t, a in _apart([(x(fast[n]) + (7 if n != "Nano" else 0), y(v) + (-7 if n != "Nano" else -13), n,
                                  "start" if n != "Nano" else "middle") for n, v in acc.items()]):
@@ -134,11 +150,11 @@ def version_chart(got: dict[str, list[dict]], score: str, w: int, h: int) -> str
         return ""
     box = left, right, top, bottom = (42, 60, 14, 42)
     n = max(len(r) for r in got.values())
-    ys = _ticks([v for r in rows.values() for _, v in r], (.05, .1, .2))
+    ys = _ticks([.5, 1, *(v for r in rows.values() for _, v in r)], (.1, .2))       # as Nick approved: 0.5 to 1.0
     y = lambda v: top + (ys[-1] - v) / (ys[-1] - ys[0]) * (h - top - bottom)  # noqa: E731
     first, room = left + 60, w - left - right - 80
     x = lambda i: first + i * min(room / max(1, n - 1), 330)  # noqa: E731
-    s = _axes(w, h, box, ys, y, ".2f" if ys[1] - ys[0] < .1 else ".1f", [(x(i), f"v{i + 1}") for i in range(n)], "VERSION")
+    s = _axes(w, h, box, ys, y, ".1f", [(x(i), f"v{i + 1}") for i in range(n)], "VERSION")
     labels = []
     for name, _, color in SIZES:
         if name not in rows:

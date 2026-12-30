@@ -9,7 +9,8 @@ or more (28 + 6 tiles of a 1920 x 1080 frame). Boxes cut by an inner tile edge a
 found when a box overlaps it by IoU 0.5. The rules are those of the benchmark that set golden v1
 (tracking_benchmark_v1/code: detect.py, stills.py, score_golden.py), kept to the letter so the numbers can be compared.
 
-The result is `<model folder>/golden.json`, written once per best.pt. It is a report: nothing picks weights, cut-offs or
+The result is `<model folder>/golden.json`, written once per best.pt at the end of the model's evaluation, or by the
+`golden` job, which Compare queues for a trained model that has none. It is a report: nothing picks weights, cut-offs or
 a starting model with it.
 """
 
@@ -27,6 +28,8 @@ from PIL import Image
 from app import images
 from app.datasets import versions
 from app.evaluate import run as runs
+from app.jobctl import Kind
+from app.jobctl import worker as jw
 from app.train import models
 
 SETTINGS, RESULT = "golden.json", "golden.json"
@@ -34,15 +37,29 @@ WIDTHS, TILE, STEP, EDGE, GREY = (1280, 640), 256, 192, 3, 114
 SAME, INSIDE, HIT = 0.45, 0.7, 0.5
 
 
+class GoldenError(RuntimeError):
+    """The golden set is named in golden.json but cannot be read."""
+
+
 def settings(data_dir: Path) -> dict | None:
-    """The golden set's {"name", "folder", "class", "truth"}, or None when this app has none."""
-    try:
-        d = json.loads((Path(data_dir) / SETTINGS).read_text())
-        folder = Path(d["folder"])
-        return {"name": d["name"], "folder": folder, "class": d["class"], "truth": json.loads((folder / "truth.json").read_text()),
-                "truth_sha256": versions.sha256_file(folder / "truth.json")}
-    except FileNotFoundError:
+    """The golden set's {"name", "folder", "class", "truth", "truth_sha256"}; None when this app has none (no
+    golden.json). A set that is named but not there raises GoldenError: nothing may skip it in silence (QC PR 353)."""
+    p = Path(data_dir) / SETTINGS
+    if not p.is_file():
         return None
+    try:
+        d = json.loads(p.read_text())
+        truth = Path(d["folder"]) / "truth.json"
+        got = {"name": d["name"], "folder": Path(d["folder"]), "class": d["class"], "truth": json.loads(truth.read_text()),
+               "truth_sha256": versions.sha256_file(truth)}
+        lost = [f for f in got["truth"] if not (got["folder"] / "frames" / f).is_file()]
+    except OSError as e:
+        raise GoldenError(f"The golden set was not found ({e.filename}). Connect its disk, or correct {p}.") from None
+    except (ValueError, KeyError, TypeError) as e:
+        raise GoldenError(f"The golden set could not be read ({type(e).__name__}: {e}). Correct {p}.") from None
+    if lost:
+        raise GoldenError(f"The golden set lacks {len(lost)} of its {len(got['truth'])} stills, e.g. {lost[0]}.")
+    return got
 
 
 def overlaps(b, others) -> tuple[np.ndarray, np.ndarray]:
@@ -130,7 +147,7 @@ def score(mdir: Path, predictor, golden: dict) -> dict:
     """Score one model's best.pt and write <mdir>/golden.json; the same weights on the same set are not scored twice."""
     sha, out = versions.sha256_file(mdir / "checkpoints" / "best.pt"), mdir / RESULT
     had = result(mdir)
-    if had and had["weights_sha256"] == sha and had["truth_sha256"] == golden["truth_sha256"]:
+    if had and had.get("weights_sha256") == sha and had.get("truth_sha256") == golden["truth_sha256"]:
         return had
     found = {}
     for f in golden["truth"]:
@@ -145,21 +162,34 @@ def score(mdir: Path, predictor, golden: dict) -> dict:
 
 
 def result(mdir: Path) -> dict | None:
+    """A model's golden.json; None when it has none or it holds no mAP50."""
     try:
-        return json.loads((mdir / RESULT).read_text())
-    except (OSError, ValueError):
+        d = json.loads((mdir / RESULT).read_text())
+        return d if isinstance(d["map50"], (int, float)) else None
+    except (OSError, ValueError, KeyError, TypeError):
         return None
 
 
+def takes(recipe: dict, golden: dict) -> bool:
+    """Only a one-class YOLOX detector of the set's own class is scored."""
+    return recipe["train"].get("trainer") == "yolox" and recipe["arch"].get("classes") == [golden["class"]]
+
+
+def due(mdir: Path, golden: dict) -> bool:
+    """Has today's best.pt no score on this set yet?"""
+    best, had = mdir / "checkpoints" / "best.pt", result(mdir)
+    return best.is_file() and takes(models.read_recipe(mdir), golden) and not (
+        had and had.get("truth_sha256") == golden["truth_sha256"] and had.get("weights_sha256") == versions.sha256_file(best))
+
+
 def score_model(data_dir: Path, folder: Path, model_id: str, predictor=None) -> dict | None:
-    """The evaluate job's last step, and `python -m app.evaluate.golden`; None when there is no golden set, or the
-    model is not a one-class YOLOX detector of the set's own class."""
+    """The evaluate job's last step and the golden job; None when there is no golden set or it is not for this model."""
     golden = settings(data_dir)
     mdir = models.root(folder) / model_id
     if golden is None:
         return None
     recipe = models.read_recipe(mdir)
-    if recipe["train"].get("trainer") != "yolox" or recipe["arch"].get("classes") != [golden["class"]]:
+    if not takes(recipe, golden):
         return None
     if predictor is None:
         from app.evaluate import yolox
@@ -167,6 +197,18 @@ def score_model(data_dir: Path, folder: Path, model_id: str, predictor=None) -> 
     return score(mdir, predictor, golden)
 
 
+def main() -> None:
+    """The `golden` job: a model whose evaluation could not score it on the golden set (Compare queues it)."""
+    job = jw.load_job()
+    got = score_model(job["data_dir"], Path(job["folder"]), job["model_id"])
+    if got is None:
+        raise GoldenError("The golden set is not for this model, or golden.json is gone.")
+    jw.emit("done", message=f"scored {got['stills']} golden stills: mAP50 {got['map50']:.2f}")
+
+
+def golden_kind() -> Kind:
+    return Kind("golden", module="app.evaluate.golden", pausable=False)
+
+
 if __name__ == "__main__":
-    import sys
-    print(score_model(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]))
+    jw.run(main)

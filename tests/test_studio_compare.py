@@ -1,6 +1,9 @@
 """D218: Compare at /p/<name>/studio/compare, from the models' golden.json files."""
 
 import json
+import re
+
+import pytest
 
 from app.studio import compare
 from app.train import models
@@ -46,3 +49,33 @@ def test_linked_from_models_and_open_on_the_phone(tmp_path):
 def test_one_score_draws(tmp_path):
     got = {"Nano": [{"v": "v1", "map50": .9, "found": .9, "correct": None}], "Tiny": [], "Small": []}
     assert "Nano v1" in compare.version_chart(got, "map50", 358, 220) and compare.version_chart(got, "correct", 358, 220) == ""
+
+
+def test_a_broken_file_is_skipped_never_an_error(tmp_path):
+    client, folder = make_project(tmp_path, 1)
+    good = scored(folder, "a", "yolox-tiny-conv", .9, "2026-12-10T10:00:00")
+    for body in ("{", "3", "[3]", '[{"type": "yolox-tiny-conv"}]', '[{"type": "yolox-tiny-conv", "date": null, "map50": 0.8}]'):
+        (folder / "golden_before.json").write_text(body)
+        assert "Tiny v1: 0.90" in client.get("/p/p/studio/compare").text
+    for body in ("{", "[]", "{}", '{"map50": null}'):
+        (good / "golden.json").write_text(body)
+        r = client.get("/p/p/studio/compare")
+        assert r.status_code == 200 and "No model scored yet." in r.text
+
+
+@pytest.mark.parametrize("w,h", [(358, 330), (1004, 380)])
+@pytest.mark.parametrize("acc", [{"Tiny": .9}, {"Small": .9}, {"Nano": .9}, {"Tiny": .91, "Small": .93}, {"Tiny": .93, "Small": .91},
+                                 {"Nano": .95, "Tiny": .91, "Small": .93}, {"Nano": .88, "Tiny": .92, "Small": .93},
+                                 {"Nano": .92, "Tiny": .92, "Small": .92}, {"Nano": .3, "Tiny": .92, "Small": .93}])
+def test_no_label_prints_over_another(acc, w, h):
+    svg = compare.speed_chart([{"name": n, "best": {"map50": acc[n]} if n in acc else None} for n in ("Nano", "Tiny", "Small")], w, h)
+    boxes = []
+    for x, y, how, text in re.findall(r'<text[^>]*? x="([\d.]+)" y="([\d.]+)"(?: text-anchor="(\w+)")?>(.*?)</text>', svg):
+        text = re.sub("<.*?>", "", text)
+        wide, x, y = 6.7 * len(text), float(x), float(y)
+        left = x - {"middle": wide / 2, "end": wide}.get(how, 0)
+        assert left >= 0 and left + wide <= w and 0 < y <= h, text
+        boxes.append((left, y - 10, left + wide, y + 1, text))
+    for i, a in enumerate(boxes):
+        for b in boxes[:i]:
+            assert a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1], (a[4], b[4])

@@ -1,12 +1,14 @@
 """D218: the golden set scorer, on a painted still with a stand-in detector. No torch."""
 
 import json
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from PIL import Image
 
 from app.evaluate import golden
+from app.studio import score as studio_score
 from app.train import models
 
 
@@ -71,3 +73,52 @@ def test_no_golden_set_no_score(tmp_path):
     data, folder, mdir = make(tmp_path, {"urchin": []})
     (data / "golden.json").unlink()
     assert golden.score_model(data, folder, mdir.name, Squares()) is None
+
+
+def test_a_set_that_is_not_there_says_so_and_the_score_can_come_later(tmp_path):
+    data, folder, mdir = make(tmp_path, {"urchin": [[300, 300, 360, 360]]})
+    gold = tmp_path / "gold"
+    gold.rename(tmp_path / "away")
+    with pytest.raises(golden.GoldenError, match="not found"):
+        golden.score_model(data, folder, mdir.name, Squares())
+    (tmp_path / "away").rename(gold)
+    assert golden.due(mdir, golden.settings(data))
+    golden.score_model(data, folder, mdir.name, Squares())
+    assert not golden.due(mdir, golden.settings(data))
+    (gold / "frames" / "a.png").unlink()
+    with pytest.raises(golden.GoldenError, match="lacks 1 of its 1"):
+        golden.settings(data)
+    (data / "golden.json").write_text("{")
+    with pytest.raises(golden.GoldenError, match="could not be read"):
+        golden.settings(data)
+
+
+class Jobs:
+    """The job module as Compare uses it: newest first."""
+
+    def __init__(self, *jobs):
+        self.jobs = list(jobs)
+
+    def list(self):
+        return self.jobs
+
+    def submit(self, kind, params, project):
+        self.jobs.insert(0, {"kind": kind, "params": params, "project": project, "state": "queued"})
+
+
+def test_compare_queues_the_missing_score_once_and_a_failed_one_only_when_asked(tmp_path):
+    data, folder, mdir = make(tmp_path, {"urchin": []})
+    cfg, jc = SimpleNamespace(data_dir=data), Jobs()
+    rows = [{"id": mdir.name, "name": "d-001", "status": "Trained"}]
+    ask = lambda **kw: studio_score.queue_golden(cfg, jc, folder, rows, **kw)  # noqa: E731
+    assert ask() == {"note": "Scoring d-001", "again": False} and [j["kind"] for j in jc.jobs] == ["golden"]
+    assert ask()["note"] == "Scoring d-001" and len(jc.jobs) == 1
+    jc.jobs[0].update(state="error", error="no room")
+    assert ask() == {"note": "d-001 was not scored: no room", "again": True} and len(jc.jobs) == 1
+    ask(again=True)
+    assert len(jc.jobs) == 2
+    jc.jobs[0]["state"] = "done"
+    golden.score_model(data, folder, mdir.name, Squares())
+    assert ask() == {"note": "", "again": False} and len(jc.jobs) == 2
+    (tmp_path / "gold" / "truth.json").unlink()
+    assert "not found" in ask()["note"]
