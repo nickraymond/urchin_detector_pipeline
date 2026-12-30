@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTex
 
 from app.annotate import cleanup, sources, usefor
 from app.count import animals, review
-from app.sam import classes
+from app.sam import classes, results
 
 WAITING = ("queued", "running", "pausing", "paused")
 GONE = JSONResponse({"error": "The masks changed. Reload the page."}, status_code=409)
@@ -34,14 +34,30 @@ def register(app, templates, with_project, jobctl, jobs_of, cleanup_page, cleanu
         got = seen.get(str(folder))
         if not got or got[0] != key:
             want, found = review.needs(folder, conn, cleanup_files(info, conn), class_list_of(info))
-            got = seen[str(folder)] = (key, {"want": want, "found": found, "clips": {}})
+            of = dict(conn.execute("SELECT file, video FROM frames WHERE timestamp_ms IS NOT NULL").fetchall()) if found else {}
+            mine: dict[str, list] = {}
+            for m in found:
+                mine.setdefault(of.get(m["file"]), []).append(m)
+            got = seen[str(folder)] = (key, {"want": want, "found": found, "of": mine, "listed": class_list_of(info),
+                                             "clips": got[1]["clips"] if got else {}})
         made = review.clips(folder) if got[1]["want"] else []
         return got[1], *review.current(got[1]["want"], made, review.answers(folder) if made else [])
 
     def load(info, conn, base: dict, clip: dict) -> dict:
-        if clip["id"] not in base["clips"]:
-            base["clips"][clip["id"]] = review.load(info["folder"], conn, clip, base["found"], class_list_of(info))
-        return base["clips"][clip["id"]]
+        """review.load, kept until a mask on the clip's video, one of its stills' files or the class list changes."""
+        def made(f):
+            try:
+                return results.raw_path(info["folder"], f).stat().st_mtime_ns
+            except OSError:
+                return None
+        if clip["id"] not in base.setdefault("fresh", set()):
+            mine = base["of"].get(clip["video"], [])
+            key = ([(m["file"], m["mask"], m["name"]) for m in mine], [made(f) for f in sorted({m["file"] for m in mine})],
+                   base["listed"], clip["times"], bool(base["found"]))
+            if base["clips"].get(clip["id"], (None,))[0] != key:
+                base["clips"][clip["id"]] = (key, review.load(info["folder"], conn, clip, base["found"], base["listed"]))
+            base["fresh"].add(clip["id"])
+        return base["clips"][clip["id"]][1]
 
     def left(info, conn, base, ready) -> list[dict]:
         """The clips with something still to answer."""
@@ -124,10 +140,10 @@ def register(app, templates, with_project, jobctl, jobs_of, cleanup_page, cleanu
                        as_: str = Form("", alias="as")):
         def work(cfg, info, conn):
             clip, got = clip_of(info, conn, c)
-            keys = [k for x in got["animals"] for k in x["keys"].values()] if clip else []
-            if key not in keys or what not in (*review.ANSWERS, "same") or what == "same" and (as_ not in keys or as_ == key):
+            try:
+                review.add(info["folder"], review.answer(got["animals"] if clip else [], c, key, what, as_))
+            except ValueError:
                 return GONE
-            review.add(info["folder"], {"clip": c, "key": key, "what": what, **({"as": as_} if what == "same" else {})})
             return JSONResponse({})
         return with_project(request, name, work)
 

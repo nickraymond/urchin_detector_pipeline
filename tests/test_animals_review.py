@@ -171,3 +171,121 @@ def test_no_row_without_a_video_that_validates_or_tests(sea):
     usefor.path(folder).unlink()
     assert "Animals in" not in text_of(client.get("/p/p/annotate/cleanup").text)
     assert client.get(AT, follow_redirects=False).headers["location"].endswith("/annotate/cleanup")
+
+
+# QC of PR 368: answers after the masks changed -------------------------------------------------------------------------
+
+def _delete(folder, *keys):
+    conn = db.connect(folder / "state.sqlite")
+    for k in keys:
+        state.delete(conn, folder, k.split(":", 1)[1], [int(k.split(":")[0])])
+    conn.close()
+
+
+def _put(path, text):
+    """As the app writes SAM's files: whole, by a rename."""
+    path.with_suffix(".tmp").write_text(text)
+    path.with_suffix(".tmp").replace(path)
+
+
+def _truth(folder, clip_id):
+    conn = db.connect(folder / "state.sqlite")
+    try:
+        files = [r[0] for r in conn.execute("SELECT file FROM frames ORDER BY file")]
+        clip = next(c for c in review.clips(folder) if c["id"] == clip_id)
+        got = review.load(folder, conn, clip, review.needs(folder, conn, files, CLASSES)[1], CLASSES)
+        return review.truth(clip, got, review.answers(folder))
+    finally:
+        conn.close()
+
+
+def test_same_as_another_holds_while_either_has_a_mask_left(sea):
+    client, folder, _ = sea
+    made_clips(client, folder)
+    d = data_of(client.get(AT).text)
+    f = _found(folder, d["clip"])
+    b = next(i for i, a in enumerate(f) if len(a["keys"]) > 1)
+    a = next(i for i, x in enumerate(f) if i != b and x["class"] == f[b]["class"])
+    ak, bk = (f[n]["keys"][f[n]["best"]] for n in (a, b))
+    say = lambda **k: client.post(f"{AT}/answer", data={"c": d["clip"], **k}).status_code                             # noqa: E731
+    assert say(key=ak, what="same", **{"as": bk}) == say(key=bk, what="yes") == 200
+    assert len(_truth(folder, d["clip"])[0]) == 1
+    _delete(folder, bk)                                                 # the mask the answer was given on
+    e = data_of(client.get(AT).text)
+    assert len(e["todo"]) == len(e["animals"]) - 2 and len(_truth(folder, d["clip"])[0]) == 1
+    _delete(folder, *set(f[b]["keys"].values()) - {bk})                 # all of it: the other one is asked again
+    e = data_of(client.get(AT).text)
+    assert len(e["todo"]) == len(e["animals"]) and not _truth(folder, d["clip"])[0]
+
+
+def test_one_answer_stays_one_animal_when_it_is_no_longer_followed_as_one():
+    whole = [{"class": 0, "keys": {0: "1:a", 20: "2:b", 40: "3:c"}}, {"class": 0, "keys": {0: "9:a"}}]
+    yes, same = review.answer(whole, "x", "2:b", "yes"), review.answer(whole, "x", "9:a", "same", "2:b")
+    split = [{"class": 0, "keys": {0: "1:a"}}, {"class": 0, "keys": {0: "9:a"}}, {"class": 0, "keys": {40: "3:c"}}]
+    lines = [{"id": "1", **yes}, {"id": "2", **same}]
+    assert review.settled(split, lines) == {0: "yes", 2: {"same": 0}, 1: {"same": 0}}
+    assert review.settled(split, [*lines, {"id": "3", **review.answer(split, "x", "3:c", "no")}]) == {0: "yes", 2: "no", 1: {"same": 0}}
+    one = [{"class": 0, "keys": {0: "9:a", 40: "3:c"}}]                 # both one by now: the other one's answer holds
+    assert review.settled(one, [{"id": "1", **review.answer(whole, "x", "2:b", "no")}, lines[1]]) == {0: "no"}
+    for bad in (("5:a", "yes", ""), ("1:a", "maybe", ""), ("1:a", "same", "3:c"), ("1:a", "same", "5:a")):
+        with pytest.raises(ValueError):
+            review.answer(whole, "x", *bad)
+
+
+def test_a_missed_animal_that_gets_a_mask_is_counted_once_and_a_class_without_masks_keeps_its_missed_ones(sea):
+    client, folder, _ = sea
+    made_clips(client, folder)
+    d = data_of(client.get(AT).text)
+    f = _found(folder, d["clip"])
+    n = next(i for i, a in enumerate(f) if a["name"] == "purple urchin" and 40 in a["marks"])
+    gone, box = f[n]["keys"].values(), f[n]["marks"][40]
+    hidden = {p: p.read_text() for p in (folder / "sam_raw").iterdir()}
+    for p, t in hidden.items():                                         # SAM did not see it at first
+        r = json.loads(t)
+        for u in r["units"].values():
+            u["masks"] = [m for m in u["masks"] if f"{m['mask_id']}:{p.name[:-5]}" not in gone]
+        _put(p, json.dumps(r))
+    d = data_of(client.get(AT).text)
+    for a in d["animals"]:
+        client.post(f"{AT}/answer", data={"c": d["clip"], "key": a["key"], "what": "yes"})
+    client.post(f"{AT}/missed", data={"c": d["clip"], "cls": "purple urchin", "frame": 40, "x": (box[0] + box[2]) / 2, "y": (box[1] + box[3]) / 2})
+    before = len(_truth(folder, d["clip"])[0])
+    assert before == len(d["animals"]) + 1
+    for p, t in hidden.items():
+        _put(p, t)
+    e = data_of(client.get(f"{AT}?c={d['clip']}").text)
+    assert not e["todo"] and not e["added"] and len(e["animals"]) == before == len(_truth(folder, d["clip"])[0])
+    client.post(f"{AT}/missed", data={"c": d["clip"], "cls": "red urchin", "frame": 40, "x": 5, "y": 5})
+    client.post(f"{AT}/done", data={"c": d["clip"], "cls": "red urchin"})
+    _delete(folder, *[k for a in _found(folder, d["clip"]) if a["name"] == "red urchin" for k in a["keys"].values()])
+    e = data_of(client.get(f"{AT}?c={d['clip']}").text)
+    assert {"red urchin": True}.items() <= {c["name"]: c["done"] for c in e["classes"]}.items() and [a["name"] for a in e["added"]] == ["red urchin"]
+
+
+def test_a_save_cut_short_loses_that_answer_alone(sea):
+    client, folder, _ = sea
+    made_clips(client, folder)
+    d = data_of(client.get(AT).text)
+    say = lambda n: client.post(f"{AT}/answer", data={"c": d["clip"], "key": d["animals"][n]["key"], "what": "yes"})  # noqa: E731
+    say(0)
+    log = folder / "animals" / review.LOG
+    for cut in ('{"id": "ab', "\x00\x00\x00", "7\n", '{"id": "x"}\n'):
+        with open(log, "a") as f:
+            f.write(cut)
+        assert client.get("/p/p/annotate/cleanup").status_code == 200
+        assert len(data_of(client.get(AT).text)["todo"]) == len(d["animals"]) - 1
+    say(1)
+    assert len(data_of(client.get(AT).text)["todo"]) == len(d["animals"]) - 2
+    motion = folder / "animals" / f"{d['clip']}.npy"
+    motion.write_bytes(motion.read_bytes()[:100])                       # a clip's own files: made again, the answers stay
+    assert "– Animals in 2 videos" in text_of(client.get("/p/p/annotate/cleanup").text)
+    made_clips(client, folder)
+    assert len(data_of(client.get(AT).text)["todo"]) == len(d["animals"]) - 2
+
+
+def test_a_still_finds_its_own_frame_in_a_video_with_uneven_frame_times():
+    times = [round(.1 * i if i < 40 else 4 + .15 * (i - 40), 4) for i in range(80)]
+    clip = {"times": times, "fps": 7.9, "start": 0.0, "frames": 80}
+    assert [review.frame_at(clip, t) for t in times] == list(range(80))
+    assert review.frame_at(clip, 4.07) == 40 and review.frame_at(clip, 4.08) == 41 and review.frame_at(clip, 99) == 79
+    assert review.end(clip) == pytest.approx(times[-1] + 1 / 7.9)

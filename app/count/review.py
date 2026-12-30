@@ -7,10 +7,10 @@ Clean up took other masks off. Nothing here changes a mask, a still or a dataset
 
 <project>/animals/
   <clip>.mp4, .npy, .json   the clip as the page plays it, the camera's motion into each frame, and {"id", "video", "part",
-                            "start", "fps", "frames", "size"}; made by review_worker, the .json last
+                            "start", "fps", "frames", "times", "size"}; made by review_worker, the .json last
   answers.jsonl             one line per answer, only ever added to; {"undo": id} takes a line back
 
-An answer line: {"id", "clip", "what", ...} with what = one of ANSWERS or "same" (+ "key", "as"), "missed" (+ "class",
+An answer line: {"id", "clip", "what", ...} with what = one of ANSWERS or "same" (+ "key", "keys", "as", "as_keys"), "missed" (+ "class",
 "frame", "box": an animal no mask shows) or "done" (+ "class": nothing of that class is missing any more)."""
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ import os
 import subprocess
 import threading
 import uuid
+from bisect import bisect_left
 from collections import Counter
 from pathlib import Path
 
@@ -97,7 +98,27 @@ def clips(folder: Path) -> list[dict]:
             out.append(json.loads(p.read_text()))
         except (OSError, ValueError):                        # half a disk copy: made again
             continue
-    return [c for c in out if (home(folder) / f"{c['id']}.mp4").is_file()]
+    return [c for c in out if "times" in c and _whole(home(folder) / c["id"], c["frames"])]
+
+
+def _whole(at: Path, frames: int) -> bool:
+    """The clip's other two files are there, the motion (6 numbers a frame) not cut short; else the clip is made again."""
+    try:
+        return at.with_suffix(".mp4").stat().st_size > 0 and at.with_suffix(".npy").stat().st_size >= 48 * frames
+    except OSError:
+        return False
+
+
+def end(clip: dict) -> float:
+    """Where a clip ends in its video, s."""
+    return clip["times"][-1] + 1 / clip["fps"]
+
+
+def frame_at(clip: dict, t: float) -> int:
+    """The clip's frame nearest to a moment of the video: a phone does not film at an even pace, so by the frames' own times."""
+    times = clip["times"]
+    i = min(len(times) - 1, bisect_left(times, t))
+    return i - 1 if i and t - times[i - 1] <= times[i] - t else i
 
 
 def current(want: list[dict], made: list[dict], lines: list[dict]) -> tuple[list[dict], list[dict]]:
@@ -106,7 +127,7 @@ def current(want: list[dict], made: list[dict], lines: list[dict]) -> tuple[list
     used, ready, missing = {x["clip"] for x in lines}, [], []
     for w in want:
         mine = [c for c in made if c["video"] == w["video"]
-                and any(a - .01 <= c["start"] and c["start"] + c["frames"] / c["fps"] <= b + .5 for a, b in w["spans"])]
+                and any(a - .01 <= c["start"] and end(c) <= b + .5 for a, b in w["spans"])]
         got = next((c for c in mine if c["id"] in used), None) or next((c for c in mine if abs(c["start"] - w["start"]) < .01), None)
         if got:
             ready.append({**got, "part": w["part"]})
@@ -122,9 +143,9 @@ def make(folder: Path, w: dict) -> dict:
     out.mkdir(exist_ok=True)
     cid = f"{w['code']}_{round(1000 * w['start']):08d}"
     fps = float(w["fps"] or 0) or 30.0
-    camera, motions, proc, size, tmp = animals.Camera(), [], None, None, out / f"{cid}.tmp.mp4"
+    camera, motions, times, proc, size, tmp = animals.Camera(), [], [], None, None, out / f"{cid}.tmp.mp4"
     try:
-        for _t, f in animals.frames(Path(w["video"]), w["start"], w["seconds"]):
+        for t, f in animals.frames(Path(w["video"]), w["start"], w["seconds"]):
             if proc is None:
                 size = [f.shape[1], f.shape[0]]
                 proc = subprocess.Popen(
@@ -133,6 +154,7 @@ def make(folder: Path, w: dict) -> dict:
                      "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-g", str(max(1, round(fps / 2))),
                      "-movflags", "+faststart", str(tmp)], stdin=subprocess.PIPE, stderr=subprocess.PIPE)
             motions.append(camera.step(f))
+            times.append(round(t, 4))
             try:
                 proc.stdin.write(f.tobytes())
             except BrokenPipeError:
@@ -141,14 +163,18 @@ def make(folder: Path, w: dict) -> dict:
         if proc.returncode:
             raise animals.ClipError(f"{Path(w['video']).name}: {err.decode(errors='replace').strip()[-300:]}")
         proc = None
-        np.save(out / f"{cid}.npy", np.array(motions))
+        with open(out / f"{cid}.npy", "wb") as f:
+            np.save(f, np.array(motions))
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(tmp, out / f"{cid}.mp4")
     finally:
         if proc is not None:
             proc.kill()
             proc.communicate()
         tmp.unlink(missing_ok=True)
-    clip = {"id": cid, "video": w["video"], "part": w["part"], "start": w["start"], "fps": fps, "frames": len(motions), "size": size}
+    clip = {"id": cid, "video": w["video"], "part": w["part"], "start": w["start"], "fps": fps, "frames": len(motions),
+            "times": times, "size": size}
     part = out / f"{cid}.tmp"
     part.write_text(json.dumps(clip))
     os.replace(part, out / f"{cid}.json")
@@ -176,18 +202,18 @@ def load(folder: Path, conn, clip: dict, found: list[dict], class_list: list[dic
     motions, (w, h) = list(np.load(home(folder) / f"{clip['id']}.npy")), clip["size"]
     at = {f: ms / 1000 for f, ms in conn.execute("SELECT file, timestamp_ms FROM frames WHERE video = ? AND timestamp_ms IS NOT NULL",
                                                  (clip["video"],))}
-    end = clip["start"] + clip["frames"] / clip["fps"]
     mine: dict[str, dict[int, dict]] = {}
     for m in found:
-        if m["file"] in at and clip["start"] - .5 / clip["fps"] <= at[m["file"]] < end:
+        if m["file"] in at and clip["start"] - .5 / clip["fps"] <= at[m["file"]] < end(clip):
             mine.setdefault(m["file"], {})[m["mask"]] = m
     names = sorted({m["name"] for ms in mine.values() for m in ms.values()})
+    names += sorted({x["class"] for x in answers(folder) if x["clip"] == clip["id"] and "class" in x} - set(names))   # its masks went
     if not names and found:                                  # no animal seen: still asked if one was missed, of the usual class
         names = [Counter(m["name"] for m in found).most_common(1)[0][0]]
     looks, source = {}, {}
     for f in sorted(mine, key=at.get):
         raw = results.read(folder, f)
-        i = min(len(motions) - 1, max(0, round((at[f] - clip["start"]) * clip["fps"])))
+        i = frame_at(clip, at[f])
         sx, sy = w / raw["width"], h / raw["height"]
         for m in (m for u in raw["units"].values() for m in u.get("masks", []) if m["mask_id"] in mine[f]):
             c = names.index(mine[f][m["mask_id"]]["name"])
@@ -208,21 +234,37 @@ def load(folder: Path, conn, clip: dict, found: list[dict], class_list: list[dic
 # --- The answers -----------------------------------------------------------------------------------------------------
 
 def answers(folder: Path) -> list[dict]:
-    """The lines that stand, oldest first."""
+    """The lines that stand, oldest first. A line cut short by a power cut is no answer: its animal is asked again."""
     try:
-        rows = [json.loads(x) for x in (home(folder) / LOG).read_text().splitlines() if x.strip()]
+        text = (home(folder) / LOG).read_text(errors="replace")
     except FileNotFoundError:
         return []
+    rows = []
+    for x in text.splitlines():
+        try:
+            row = json.loads(x)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and ("undo" in row or {"id", "clip", "what"} <= row.keys()):
+            rows.append(row)
     gone = {r["undo"] for r in rows if "undo" in r}
     return [r for r in rows if "undo" not in r and r["id"] not in gone]
 
 
-def add(folder: Path, line: dict) -> str:
-    line = {"id": uuid.uuid4().hex[:12], **line}
-    with _LOCK, open(home(folder) / LOG, "a") as f:
-        f.write(json.dumps(line) + "\n")
+def _write(folder: Path, line: dict) -> None:
+    with _LOCK, open(home(folder) / LOG, "ab+") as f:
+        if f.seek(0, os.SEEK_END):
+            f.seek(-1, os.SEEK_END)
+            if f.read(1) != b"\n":                            # the last line was cut short: this one starts afresh
+                f.write(b"\n")
+        f.write((json.dumps(line) + "\n").encode())
         f.flush()
         os.fsync(f.fileno())
+
+
+def add(folder: Path, line: dict) -> str:
+    line = {"id": uuid.uuid4().hex[:12], **line}
+    _write(folder, line)
     return line["id"]
 
 
@@ -231,47 +273,103 @@ def undo(folder: Path, line_id: str | None = None) -> dict | None:
     lines = answers(folder)
     last = next((x for x in reversed(lines) if line_id in (None, x["id"])), None)
     if last:
-        with _LOCK, open(home(folder) / LOG, "a") as f:
-            f.write(json.dumps({"undo": last["id"]}) + "\n")
+        _write(folder, {"undo": last["id"]})
     return last
+
+
+def answer(found: list[dict], clip_id: str, key: str, what: str, other: str = "") -> dict:
+    """The line for the animal that has the mask `key`; `other` = a mask of the one it is the same as. Every mask of both
+    is written down, so the answer holds as long as one of them is left. ValueError without such an animal."""
+    owner = {k: a for a in found for k in a["keys"].values()}
+    if key not in owner or what not in (*ANSWERS, "same") or what == "same" and owner.get(other) in (None, owner[key]):
+        raise ValueError("Reload the page.")
+    line = {"clip": clip_id, "key": key, "keys": list(owner[key]["keys"].values()), "what": what}
+    return {**line, "as": other, "as_keys": list(owner[other]["keys"].values())} if what == "same" else line
+
+
+def _held(owner: dict[str, int], key: str, keys: list[str]) -> list[int]:
+    """The animals that have a line's masks now, the one with its first mask first: more than one when masks in between
+    went and the animal is no longer followed as one."""
+    return list(dict.fromkeys(owner[k] for k in (key, *keys) if k in owner))
+
+
+def _standing(found: list[dict], lines: list[dict]) -> tuple[dict[int, dict], dict[int, int]]:
+    """({place of the animal: the newest line that holds for it}, {place: the animal it is the same as})."""
+    owner = {k: n for n, a in enumerate(found) for k in a["keys"].values()}
+    out: dict[int, dict] = {}
+    for x in lines:
+        if "key" not in x:
+            continue
+        others = _held(owner, x["as"], x.get("as_keys", [])) if x["what"] == "same" else []
+        for n in _held(owner, x["key"], x.get("keys", [])):
+            if x["what"] != "same" or any(k != n for k in others):
+                out[n] = x
+            elif not others:                                 # the other one has no mask left: asked again
+                out.pop(n, None)                             # (followed as one animal by now: the other one's answer is its answer)
+    same, first = {}, {}
+    for n in sorted(out):
+        x = out[n]
+        if x["what"] == "same":
+            same[n] = next(k for k in _held(owner, x["as"], x.get("as_keys", [])) if k != n)
+        elif first.setdefault(x["id"], n) != n:              # one answer, one animal, however it is followed now
+            same[n] = first[x["id"]]
+    return out, same
 
 
 def said(found: list[dict], lines: list[dict]) -> dict[int, dict]:
     """{place of the animal: its newest answer}; an answer on any of its masks is its answer."""
-    owner = {k: n for n, a in enumerate(found) for k in a["keys"].values()}
-    return {owner[x["key"]]: x for x in lines if x.get("key") in owner}
+    return _standing(found, lines)[0]
 
 
 def settled(found: list[dict], lines: list[dict]) -> dict[int, object]:
     """The answers as animals.settle takes them."""
-    owner, out = {k: n for n, a in enumerate(found) for k in a["keys"].values()}, {}
-    for n, x in said(found, lines).items():
-        if x["what"] != "same":
-            out[n] = ANSWERS[x["what"]]
-        elif owner.get(x["as"]) not in (None, n):            # the other one's masks may be gone, or both one animal now
-            out[n] = {"same": owner[x["as"]]}
+    have, same = _standing(found, lines)
+    return {n: {"same": same[n]} if n in same else ANSWERS[x["what"]] for n, x in have.items()}
+
+
+def missed(clip: dict, got: dict, lines: list[dict]) -> tuple[list[dict], dict[int, dict]]:
+    """(the animals a person added to a clip, as `animals` has them; {place of an animal: the line that added it before it had
+    a mask}). Such an animal is asked no more and is counted once."""
+    have, names = said(got["animals"], lines), got["names"]
+    size, at, out, masked = tuple(clip["size"]), None, [], {}
+    for x in lines:
+        if x["what"] != "missed" or x["clip"] != clip["id"] or x["class"] not in names:
+            continue
+        a = {"id": x["id"], "name": x["class"], "class": names.index(x["class"]), "score": None, "marks": {x["frame"]: x["box"]}}
+        new = [n for n, b in enumerate(got["animals"]) if b["class"] == a["class"] and n not in have and n not in masked]
+        if new and at is None:
+            at = animals.places(got["motions"])
+        cx, cy = (x["box"][0] + x["box"][2]) / 2, (x["box"][1] + x["box"][3]) / 2
+        near = []
+        for n in new:
+            b = animals._box(got["animals"][n]["marks"], x["frame"], at, size)
+            if b and b[0] <= cx <= b[2] and b[1] <= cy <= b[3]:
+                near.append((float(np.hypot((b[0] + b[2]) / 2 - cx, (b[1] + b[3]) / 2 - cy)), n))
+        if near:
+            masked[min(near)[1]] = x
         else:
-            out[n] = "yes"
-    return out
+            out.append(a)
+    return out, masked
 
 
-def missed(clip: dict, lines: list[dict], names: list[str]) -> list[dict]:
-    """The animals a person added to a clip, as `animals` has them."""
-    return [{"id": x["id"], "name": x["class"], "class": names.index(x["class"]), "score": None, "marks": {x["frame"]: x["box"]}}
-            for x in lines if x["what"] == "missed" and x["clip"] == clip["id"] and x["class"] in names]
+def truth(clip: dict, got: dict, lines: list[dict]) -> tuple[list[dict], list[dict]]:
+    """(the animals to count in a clip, the ones nobody could name), each {"class": place in got["names"], "marks"}."""
+    added, masked = missed(clip, got, lines)
+    keep, leave = animals.settle(got["animals"], {**dict.fromkeys(masked, "yes"), **settled(got["animals"], lines)})
+    return [*keep.values(), *added], list(leave.values())
 
 
 def open_steps(clip: dict, got: dict, lines: list[dict]) -> tuple[list[int], list[str]]:
     """(the animals without an answer, the classes nobody looked for missed ones of)."""
-    have = said(got["animals"], lines)
+    have = {*said(got["animals"], lines), *missed(clip, got, lines)[1]}
     done = {x["class"] for x in lines if x["what"] == "done" and x["clip"] == clip["id"]}
     return [n for n in range(len(got["animals"])) if n not in have], [c for c in got["names"] if c not in done]
 
 
 def page(clip: dict, got: dict, lines: list[dict]) -> dict:
     """What the page's script needs: every animal's box on every frame it is in view, its outlines, its answer."""
-    size, have = tuple(clip["size"]), said(got["animals"], lines)
-    added = missed(clip, lines, got["names"])
+    size, (added, masked) = tuple(clip["size"]), missed(clip, got, lines)
+    have = {**dict.fromkeys(masked, {"what": "yes"}), **said(got["animals"], lines)}
     every = {**dict(enumerate(got["animals"])), **{f"+{a['id']}": a for a in added}}
     boxes: dict = {n: {} for n in every}
     for i, here in animals.through(every, got["motions"], size).items():
