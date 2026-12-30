@@ -274,7 +274,7 @@ def register(app, templates, with_project, jobctl, job_view):
         picked = form_.getlist("types")
         ticked_sets = form_.getlist("sets")          # D203, the phone: one or more datasets of the data folder
         classes = form_.getlist("classes") if "classes_shown" in form_ else None
-        sizes = form_.getlist("sizes") if "sizes_shown" in form_ else None        # D211: Nano, Tiny, Small
+        sizes = form_.getlist("sizes") if "sizes_shown" in form_ else None        # D211, D219: Nano, Tiny, Small
         # Nick, 2026-12-08 6:02 PM: with the Advanced fold open, the ticked models are trained instead of the tiles'
         mtypes = form_.getlist("models") if form_.get("advanced") == "1" else None
 

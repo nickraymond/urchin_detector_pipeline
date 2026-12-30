@@ -23,6 +23,11 @@ what broke, what's next.*
 **Broke/surprised us:** with two videos, choosing Train for one by hand left Validate empty by the mockup's own rule; the other is Cut now. The script test ran only on macOS; it runs in node too.
 **Next:** the Optimize page on stills; the gap is a guess until somebody measures how fast scenes change.
 
+## 2026-12-29 — Urchins — Segmenter in three sizes as standard (D219)
+**Branch:** claude/project-thread-u2pd3l
+**Done:** Train's Size line counts for object detection and instance segmentation; the Small segmenter exists (Train, Fit, Models, Deploy). Deploy says Too big before a build. Small's 8-bit file and its N6, AE3 and Pi builds checked with untrained weights.
+**Next:** a short run of each segmenter size, from training to scores and builds, once the Tiny detector is done; then the time a full training takes.
+
 ## 2026-12-29 — Urchins — Build again for old N6 files; three small Compare points (D217, D218)
 **Branch:** claude/project-thread-u2pd3l
 **Done:** an N6 file compiled before the accuracy option says Build again and is refused by Install; Build repeats only the compile. A failed build, or one that never started (Docker off), shows its reason on Deploy and can be tried again. Checked with the real compiler on a copy: missing toolchain, retry, rebuild over an old file. Compare says when a model is not scored because of its class name, and version names under the chart no longer touch from ten versions on.

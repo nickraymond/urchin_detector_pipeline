@@ -1,4 +1,4 @@
-"""A small conv instance segmenter: YOLOX Nano / Tiny (plain first layer) plus prototype masks, the idea of
+"""A small conv instance segmenter: YOLOX Nano / Tiny / S (plain first layer) plus prototype masks, the idea of
 YOLACT (Bolya et al., 2019): the network outputs K prototype masks for the whole image and K coefficients
 per box; an instance's mask is the coefficient-weighted sum of the prototypes, cropped to its box, and
 that last step runs outside the model.
@@ -52,7 +52,7 @@ def train_arch(size: str, input_px: int, classes: list[str]) -> dict:
 
 def candidates() -> list[dict]:
     from app.modeldefs import BUILD2_CLASSES
-    return [arch(size, 256, BUILD2_CLASSES) for size in ("nano", "tiny")]   # D210: S is a detector only for now
+    return [arch(size, 256, BUILD2_CLASSES) for size in ("nano", "tiny", "s")]   # D219: S too
 
 
 def check(a: dict) -> list[str]:

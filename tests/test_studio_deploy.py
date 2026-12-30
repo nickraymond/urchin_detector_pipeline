@@ -278,3 +278,19 @@ def test_a_failed_compile_or_8_bit_step_can_be_tried_again(setup, monkeypatch, s
     convert_worker.main()
     assert len(made) == (stage != "compile") and not convert.int8_failed_path(fdir).is_file()
     assert deploy.building(jc, folder, mdir.name, ["n6"])[0]["step"] == "Built"
+
+
+@pytest.mark.parametrize("family", ["yolox", "yoloxproto"])
+@pytest.mark.parametrize("size,ae3", [("nano", False), ("tiny", True), ("s", True)])
+def test_deploy_says_too_big_before_a_build(setup, family, size, ae3):
+    """D219: the three sizes of both types: Tiny and Small never run in the AE3's 4.1 MB, all three fit the N6's room."""
+    client, folder, _, mdir = setup
+    r = models.read_recipe(mdir)
+    from app.modeldefs import yolox, yoloxproto
+    r["arch"] = (yolox if family == "yolox" else yoloxproto).arch(size, 256, ["urchin"])
+    r["train"].update(trainer=family, model_type=f"{family}-{size}-conv")
+    (mdir / "recipe.json").write_text(json.dumps(r))
+    kind = "detector" if family == "yolox" else "instance"
+    for device, big in (("ae3", ae3), ("n6", False)):
+        html = client.get(f"/p/p/studio/deploy?device={device}&types={kind}&step=3").text
+        assert ("Too big" in html) == big and f'id="dep-{mdir.name}"' in html, device

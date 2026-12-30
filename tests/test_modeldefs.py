@@ -62,7 +62,7 @@ def test_detector_candidates_are_complete_recipes():
     assert [k for k in keys if k.startswith("yolox-s-conv-")] == ["yolox-s-conv-256-c5"]      # D210
     keys = [modeldefs.arch_key(a) for a in modeldefs.candidates("instance")]
     assert keys == ["rfdetr-seg-nano-312-c5", "yoloxproto-nano-conv-256-c5", "yoloxproto-tiny-conv-256-c5",
-                    "rtmdetins-tiny-256-c5"]
+                    "yoloxproto-s-conv-256-c5", "rtmdetins-tiny-256-c5"]
     for a in modeldefs.candidates("instance"):
         assert modeldefs.check(a) == [] and a["licence"] in PERMISSIVE and a["licence_mark"] is None
 
@@ -330,7 +330,8 @@ def test_yolox_s_is_a_256_px_detector_from_coco():          # D210
     t = job.MODEL_TYPES["yolox-s-conv"]
     assert (t["size"], t["inputs"], t["kind"]) == ("s", [256], "detector")
     assert starting.PUBLISHED["yolox-s-coco"]["size"] == "s"
-    assert "yoloxproto-s-conv" not in job.MODEL_TYPES
+    p = job.MODEL_TYPES["yoloxproto-s-conv"]                    # D219: the segmenter in S too, from the same weights
+    assert (p["size"], p["inputs"], p["kind"], p["starts"]) == ("s", [256], "instance", ("scratch", "pretrained", "published"))
     try:
         job.build_recipe("yolox-s-conv", {"input": "320"}, {"number": 1}, [1], {"kind": "scratch", "licences": []})
     except ValueError as e:

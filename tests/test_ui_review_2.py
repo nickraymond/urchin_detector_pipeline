@@ -98,7 +98,7 @@ def test_queue_scores_the_newest_unscored_model_once(monkeypatch):
     assert calls == ["m2"]
 
 
-def test_sizes_estimate_from_a_built_model_of_the_same_architecture(tmp_path):
+def test_sizes_estimate_from_a_built_model_of_the_same_architecture(tmp_path, monkeypatch):
     _, folder = make_project(tmp_path, 1)
     from tests.test_studio_deploy import trained_model
     from app.fit import convert, trained
@@ -112,6 +112,11 @@ def test_sizes_estimate_from_a_built_model_of_the_same_architecture(tmp_path):
     got = deploy.sizes(folder, [a.name, b.name], "n6")
     assert got[a.name] == {"bytes": 900_000, "estimated": False}
     assert got[b.name] == {"bytes": 900_000, "estimated": True} and got["_limit"]["bytes"] == 25165824
+    # D219: no such model built for this device yet: the size measured for its family and size; none for an unknown one
+    r = json.loads((b / "recipe.json").read_text())["arch"]
+    known = deploy.BUILT_BYTES[(r["family"], r["size"])]["pi"]
+    assert deploy.sizes(folder, [b.name], "pi")[b.name] == {"bytes": known, "estimated": True}
+    monkeypatch.setattr(deploy, "BUILT_BYTES", {})
     assert deploy.sizes(folder, [b.name], "pi")[b.name] == {"bytes": None}
 
 

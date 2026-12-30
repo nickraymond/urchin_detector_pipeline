@@ -166,11 +166,12 @@ for _size, _note in (("s", "the smaller (S6: 2.3 ms on the AE3's NPU by Vela's e
 TRAINERS["yoloxproto"] = "app.train.instance:Trainer"
 for _size, _note in (("nano", "S6: placed whole on both NPUs (N6 126 + 3 of 129 steps in hardware; AE3 32.6 ms by "
                               "Vela's estimate)"),
-                     ("tiny", "S6: placed whole on both NPUs, slower (AE3 49.7 ms by Vela's estimate)")):
+                     ("tiny", "S6: placed whole on both NPUs, slower (AE3 49.7 ms by Vela's estimate)"),
+                     ("s", "D219: the largest; for the N6, too big for the AE3")):
     MODEL_TYPES[f"yoloxproto-{_size}-conv"] = {
         "name": f"YOLOX-{_size.capitalize()} + masks (instance segmenter)", "kind": "instance",
         "trainer": "yoloxproto", "modeldef": "app.modeldefs.yoloxproto", "family": "yoloxproto", "size": _size,
-        "variant": "conv", "inputs": [256, 320], "presets": ["standard + blur + haze", "standard", "none"],
+        "variant": "conv", "inputs": [256] if _size == "s" else [256, 320], "presets": ["standard + blur + haze", "standard", "none"],
         "defaults": {"epochs": 120, "input": 256, "augment": "standard + blur + haze", "seed": 0, "val_every": 5,
                      "mosaic": 0.0},
         # D124: it may start from a YOLOX detector pre-trained here of the same size and first layer (SiLU): the
