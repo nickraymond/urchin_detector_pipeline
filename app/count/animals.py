@@ -126,12 +126,12 @@ def settle(animals: list[dict], answers: dict[int, object]) -> tuple[dict[int, d
     "leave" (Can't tell, Several merged) or {"same": number}; an animal without an answer is left out like "leave", so a
     half-checked clip never calls a setting wrong."""
     def head(n: int) -> int:
-        been = set()
+        been = []
         while isinstance(answers.get(n), dict) and n not in been:
-            been.add(n)
+            been.append(n)
             n = answers[n]["same"]
-        if n in been:                                       # two animals that point at each other: the first one stands
-            return min(been)
+        if n in been:                                       # animals that point at each other: the first of the circle
+            return min(been[been.index(n):])                # stands, not one that only leads into it (QC of PR 359)
         return n
 
     keep, leave = {}, {}

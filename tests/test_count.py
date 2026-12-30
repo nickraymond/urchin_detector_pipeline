@@ -1,5 +1,6 @@
 """D223: counting animals in a clip: the tracker, following animals, the scores."""
 
+import itertools
 import json
 from pathlib import Path
 
@@ -121,6 +122,14 @@ def test_a_persons_answers_make_the_truth():
     assert keep[0]["marks"] == {0: box(10), 5: box(12)}
     assert set(animals.settle(all_[:2], {0: {"same": 1}, 1: {"same": 0}})[0]) == {0}      # a circle is one animal
     assert not animals.settle(all_[:2], {0: "no", 1: {"same": 0}})[0]
+    assert set(animals.settle(all_[:4], {0: "yes", 1: {"same": 2}, 2: {"same": 3}, 3: {"same": 2}})[0]) == {0, 2}
+    for said in itertools.product(*[["yes", *({"same": k} for k in range(4) if k != n)] for n in range(4)]):
+        group = {n: {n} for n in range(4)}                                               # every way to answer: linked
+        for n, x in enumerate(said):                                                     # animals are counted once
+            if isinstance(x, dict):
+                one = group[n] | group[x["same"]]
+                group.update(dict.fromkeys(one, one))
+        assert len(animals.settle(all_[:4], dict(enumerate(said)))[0]) == len({min(g) for g in group.values()})
     still = [track.STILL] * 6
     assert animals.nearest(all_, 0, still, made.SIZE) == [1, 2, 3]
     new = animals.tapped((320, 200), 2, 1, all_, made.SIZE)
