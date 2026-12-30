@@ -127,6 +127,39 @@ def test_the_instance_segmenter_is_offered():
                                [1, 3], {"kind": "scratch"})
 
 
+def _two_urchins(second):
+    """A canvas with two matched urchins, both drawn full by the model; `second`: the second one's target."""
+    protos = torch.ones(1, 1, 8, 8)
+    boxes = torch.tensor([[[0, 8.0, 8.0, 16.0, 16.0], [0, 24.0, 24.0, 16.0, 16.0]]])
+    target = torch.zeros(1, 2, 8, 8)
+    target[0, 0, :4, :4] = 1.0
+    target[0, 1] = torch.from_numpy(second)
+    coefs = torch.tensor([[[2.0, 2.0]]], requires_grad=True)
+    matched = {0: (torch.tensor([True, True]), torch.tensor([0, 1]))}
+    return coefs, instance.mask_loss(coefs, protos, matched, boxes, target)
+
+
+def test_a_urchin_without_an_outline_is_left_out_of_the_mask_loss():
+    """D227: imported boxes have no outline. An empty one as their target taught the model to draw nothing."""
+    none = instance.no_outline(32)
+    coefs, loss = _two_urchins(none)                                     # one with an outline, one without
+    loss.backward()
+    alone = torch.nn.functional.softplus(torch.tensor(-2.0))
+    assert float(loss.detach()) == pytest.approx(float(alone))           # the average is over the outlined one only
+    assert coefs.grad[0, 0, 0] != 0 and coefs.grad[0, 0, 1] == 0
+    _, empty = _two_urchins(np.zeros((8, 8), np.float32))                # what it was: a target of nothing
+    assert float(empty.detach()) > 5 * float(alone)
+
+
+def test_a_batch_where_no_urchin_has_an_outline_gives_a_zero_that_trains():
+    protos = torch.ones(1, 1, 8, 8, requires_grad=True)
+    boxes = torch.tensor([[[0, 16.0, 16.0, 16.0, 16.0]]])
+    target = torch.from_numpy(instance.no_outline(32))[None, None]
+    loss = instance.mask_loss(torch.tensor([[[2.0]]]), protos, {0: (torch.tensor([True]), torch.tensor([0]))}, boxes, target)
+    loss.backward()
+    assert float(loss.detach()) == 0.0 and torch.isfinite(protos.grad).all() and not protos.grad.any()
+
+
 # ---- the trainer (YOLOX needed) ----
 
 @pytest.fixture
@@ -303,3 +336,30 @@ def test_a_relu6_detector_cannot_start_it(run, tmp_path):
 def test_the_instance_segmenter_may_start_from_a_yolox_detector():
     t = train_job.MODEL_TYPES["yoloxproto-nano-conv"]
     assert "pretrained" in t["starts"] and t["start_families"] == ("yolox", "yoloxproto")
+
+
+@needs_yolox
+def test_stills_with_some_and_with_no_outlines_train(run):
+    make, data = run
+    for i, s in enumerate(data["train"]):                                # every second still: none; the others: some
+        s["polygons"] = [[]] * 3 if i % 2 else [[], *s["polygons"][1:]]
+    mdir, recipe = make("part")
+    t = trainer(mdir, recipe)
+    t.load()
+    seen = {True: 0, False: 0}
+    for i, s in enumerate(t.train):
+        img, boxes, _, masks = t._example(s, 0, i, True)
+        got = samples.make(s, t.canvas, recipe["train"]["seed"], 0, i, "standard")
+        for m, ((_, key), *_) in zip(masks, got["boxes"]):
+            has = bool(got.get("polys", {}).get(key))
+            assert (m >= 0).all() if has else (m == -1).all()
+            seen[has] += 1
+    assert seen[True] and seen[False]
+    rows = epochs(t, mdir, 2)
+    assert all(math.isfinite(r["mask_loss"]) and r["mask_loss"] > 0 for r in rows)
+    for s in data["train"]:
+        s["polygons"] = [[]] * 3                                         # none at all in the run: boxes only
+    mdir, recipe = make("none")
+    t = trainer(mdir, recipe)
+    t.load()
+    assert all(r["mask_loss"] == 0 and math.isfinite(r["iou_loss"]) for r in epochs(t, mdir, 1))
