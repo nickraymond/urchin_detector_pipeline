@@ -5,7 +5,7 @@
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
 <h1>Clean up</h1>
 {% if note or running %}<div class="sub">{{ running or note }}</div>{% endif %}
-<div class="cu-tot"><b>{{ "{:,}".format(s.masks) }}</b><span>Masks</span></div>
+<div class="cu-tot"><b>{{ "{:,}".format(s.masks) }}</b><span>Masks</span>{% if s.masks %}<a class="btn sm" style="margin-left: auto; align-self: center" href="{{ base }}/p/{{ info.name }}/annotate/missing">Add missing</a>{% endif %}</div>
 {% if s.masks %}<div class="cu-bar" aria-hidden="true">{% for k in ("approved", "suggested", "to_check") %}{% if s[k] %}<span class="{{ k }}" style="flex: {{ s[k] }}"></span>{% endif %}{% endfor %}</div>{% endif %}
 <div class="cu-r"><b>{{ "{:,}".format(s.approved) }}</b><i class="approved"></i><span>Approved</span></div>
 <div class="cu-r"><b>{{ "{:,}".format(s.suggested) }}</b><i class="suggested"></i><span>Suggested</span>{% if s.suggested %}<a class="btn sm" href="{{ base }}{{ p }}/spot">Spot check</a>{% endif %}</div>

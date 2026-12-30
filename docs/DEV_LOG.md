@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-30 — Urchins — Missing animals are drawn on the phone (D242)
+**Branch:** claude/project-thread-hug7aa
+**Done:** "Add missing" on the phone's Clean up: boxes for SAM, undo, next still, and "Leave out" for areas nobody can label. Tested with real touches in Chromium at phone size.
+**Broke/surprised us:** nothing.
+**Next:** Optimize's video counting leaves the same areas out; then the 10 South Wreck stills.
+
 ## 2026-12-30 — Urchins — The camera's new packer, and no live speed over 5 a second (D241)
 **Branch:** claude/project-thread-hug7aa
 **Done:** the packer copy is at 1e683d9 (five files); size limits and our 5 looks a second stay. A run that goes on after an update also makes its finished results again (QC on PR 375).

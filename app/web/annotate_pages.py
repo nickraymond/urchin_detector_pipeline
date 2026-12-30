@@ -16,11 +16,12 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 
 from app import images, project
 from app.web import mobile
-from app.annotate import (cleanup, crops, dataset, owl_stills, phone, phone_server, review_view, slice_worker, sources, split,
+from app.annotate import (cleanup, crops, dataset, missing, owl_stills, phone, phone_server, review_view, slice_worker, sources, split,
                           spotcheck, usefor)
 from app.cloud import settings as cloud_settings
 from app.cloud.client import Client as CloudClient, CloudError
 from app.datasets import benchmark
+from app.review import state as review_state
 from app.sam import class_sets, classes
 from app.stages import extract, heic, ingest, label, nereus_import_worker, review
 
@@ -820,6 +821,99 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         def work(cfg, info, conn):
             spotcheck.finish_blank(info["folder"], conn, cleanup_files(info, conn), class_list_of(info), shown, wrong)
             return RedirectResponse(url(name, "cleanup"), status_code=303)
+        return await run_in_threadpool(with_project, request, name, work)
+
+    # --- Add missing (D242): the phone's own screen of Clean up; the laptop has "+ Object" on its label page
+
+    @app.get("/p/{name}/annotate/missing", response_class=HTMLResponse)
+    def annotate_missing(request: Request, name: str, f: str = "", c: int = 0):
+        if not mobile.is_mobile(request):
+            return RedirectResponse(f"/p/{name}/labels", status_code=303)
+
+        def work(cfg, info, conn):
+            stills, class_list = cleanup_files(info, conn), class_list_of(info)
+            kinds = [k for k in class_list if k.get("kind", "object") == "object"]
+            if not stills or not kinds:
+                return RedirectResponse(url(name, "cleanup"), status_code=303)
+            file = f if f in stills else stills[0]
+            path = still_path(info, conn, file)
+            if path is None:
+                return PlainTextResponse(f"The file of still {file} is missing.", status_code=404)
+            w, h = images.upright_size(path)
+            most = {x["name"]: x["masks"] for x in cleanup_counts(info, conn, class_list)["classes"]}
+            cid = c if c in [k["id"] for k in kinds] else max(kinds, key=lambda k: most.get(k["name"], 0))["id"]
+            i = stills.index(file)
+            return cleanup_page(request, cfg, info, conn, "annotate_missing.html", next=None, look=True, file=file, i=i,
+                                stills=len(stills), w=w, h=h, kinds=kinds, cid=cid,
+                                before=stills[i - 1] if i else "", after=stills[i + 1] if i + 1 < len(stills) else "",
+                                got=missing.still(info["folder"], conn, jobctl(cfg), file, class_list))
+        return with_project(request, name, work)
+
+    @app.get("/p/{name}/annotate/missing/still")
+    def annotate_missing_still(request: Request, name: str, f: str):
+        def work(cfg, info, conn):
+            if f not in cleanup_files(info, conn):
+                return JSONResponse({"error": "That still is gone. Reload the page."}, 404)
+            return JSONResponse(missing.still(info["folder"], conn, jobctl(cfg), f, class_list_of(info)),
+                                headers={"Cache-Control": "no-store"})
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/annotate/missing/act")
+    async def annotate_missing_act(request: Request, name: str):
+        """JSON {file, what: "add" (box, class_id or null = leave out) | "remove" (id) | "send"}; answers the still anew."""
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+
+        def work(cfg, info, conn):
+            jc, folder, class_list = jobctl(cfg), info["folder"], class_list_of(info)
+            file = body.get("file") if isinstance(body, dict) else None
+            if not isinstance(file, str) or file not in cleanup_files(info, conn):
+                return JSONResponse({"error": "That still is gone. Reload the page."}, 400)
+            try:
+                if body.get("what") == "add":
+                    box, cid = body.get("box"), body.get("class_id")
+                    if not isinstance(box, list) or len(box) != 4 or not all(type(v) is int for v in box) or \
+                            cid is not None and cid not in [k["id"] for k in class_list if k.get("kind", "object") == "object"]:
+                        raise ValueError("Reload the page.")
+                    path = still_path(info, conn, file)
+                    if path is None:
+                        raise ValueError("The file of this still is missing.")
+                    missing.add(folder, file, box, cid, *images.upright_size(path))
+                elif body.get("what") == "remove":
+                    missing.remove(folder, conn, jc, file, str(body.get("id")))
+                elif body.get("what") == "send":
+                    missing.send(folder, conn, jc, file)
+                else:
+                    raise ValueError("Reload the page.")
+            except (ValueError, label.LabelError, review_state.ReviewError) as e:
+                return JSONResponse({"error": str(e)}, 400)
+            return JSONResponse(missing.still(folder, conn, jc, file, class_list))
+        return await run_in_threadpool(with_project, request, name, work)
+
+    @app.get("/p/{name}/annotate/missing/new", response_class=HTMLResponse)
+    def annotate_missing_new(request: Request, name: str):
+        """SAM's new outlines, all together: the wrong ones are tapped."""
+        def work(cfg, info, conn):
+            t = missing.tally(info["folder"], conn, jobctl(cfg))
+            if not t["check"] and not t["wait"]:
+                return RedirectResponse(url(name, "missing", f=t["again"][0]) if t["again"] else url(name, "cleanup"), status_code=303)
+            names = {}
+            for m in spotcheck.masks(info["folder"], conn, sorted({f for f, _ in t["check"]}), class_list_of(info))[0]:
+                names[(m["file"], m["mask"])] = m["name"]
+            return cleanup_page(request, cfg, info, conn, "annotate_missing_new.html", next=None, look=True, wait=t["wait"],
+                                shown=[(f, m, names.get((f, m), "")) for f, m in t["check"]])
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/annotate/missing/new")
+    async def annotate_missing_checked(request: Request, name: str):
+        form = await request.form()
+        shown, wrong = pairs_of(form.getlist("shown")), pairs_of(form.getlist("wrong"))
+
+        def work(cfg, info, conn):
+            missing.checked(info["folder"], conn, shown, wrong)
+            return RedirectResponse(url(name, "missing/new"), status_code=303)       # which goes on from there
         return await run_in_threadpool(with_project, request, name, work)
 
     @app.get("/p/{name}/annotate/cleanup/crop/{file}/{mask}.jpg")
