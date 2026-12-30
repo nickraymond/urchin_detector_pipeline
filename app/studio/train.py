@@ -113,7 +113,7 @@ def _fits(a: dict, b: dict, families) -> bool:
     return b.get("family") in families and all(a.get(k) == b.get(k) for k in ("size", "variant"))
 
 
-def _start(folder: Path, recipe: dict, model_type: str, scores: dict | None = None) -> str:
+def _start(folder: Path, recipe: dict, model_type: str, scores: dict | None = None, records: dict | None = None) -> str:
     """Nick, 2026-12-08: the start is automatic, the best valid weights of the type: this project's best scored
     model of the same type whose weights fit (`scores`: model id -> headline score, trained and not archived
     models only), else the newest finished model trained on outside data that fits (Urchinbot), else the size's
@@ -124,7 +124,7 @@ def _start(folder: Path, recipe: dict, model_type: str, scores: dict | None = No
     families = train_job.MODEL_TYPES[model_type].get("start_families") or (a.get("family"),)
     if "pretrained" not in train_job.MODEL_TYPES[model_type].get("starts", ()):
         return ""
-    records = train_pages.start_records(folder)
+    records = train_pages.start_records(folder) if records is None else records
     version = recipe["train"]["dataset"]["version"]
     own = [(sc, mid) for mid, sc in (scores or {}).items()
            if sc is not None and mid in records and (records[mid]["arch"] or {}).get("family") == a.get("family")
@@ -287,31 +287,42 @@ def again(folder: Path, rec: dict, cfg_outside=lambda: None, scores: dict | None
 
 def starts(folder: Path, sets_: list[dict], scores: dict | None = None) -> dict[str, dict[str, str]]:
     """For the grey line under Train: per set value, per choice and "<choice>:<size>", what the run starts from: a model's ID ("d-001"),
-    "Urchinbot", "COCO", or "scratch"."""
+    "Urchinbot", "COCO", or "scratch". D235: each dataset is checked once for all types
+    (whether it can train boxes or outlines does not depend on the size), as this is worked out at every page load."""
     from app.studio import ids as studio_ids
     records = train_pages.start_records(folder)
+    manifests = {m["number"]: m for m in versions.list_versions(folder)}
+    keys = [*((k, t) for k, (t, _) in CHOICES.items()), *((f"{c}:{k}", x) for k, _, t in SIZES for c, x in t.items())]
+
+    def label(mid: str) -> str:
+        if mid in starting.PUBLISHED:
+            return "COCO"
+        if mid and "/" not in mid:
+            return studio_ids.code(folder, mid)
+        if mid:
+            rec = records.get(mid) or {}
+            return ((rec.get("outside") or [{}])[0].get("key") or mid.split("/")[0]).replace("_", " ").capitalize()
+        return "scratch"
+
     out = {}
     for st in sets_:
-        out[st["value"]] = {}
-        for key, mtype in [*((k, t) for k, (t, _) in CHOICES.items()), *((f"{c}:{k}", x) for k, _, t in SIZES for c, x in t.items())]:
-            label = "scratch"
-            if not st["outside"] and mtype in train_job.MODEL_TYPES:
-                try:
-                    manifest = next(m for m in versions.list_versions(folder) if m["number"] == st["number"])
-                    form = _Form(data="project", epochs=str(EPOCHS),
-                                 classes=[str(i) for i in loaders.default_class_ids(manifest)])
-                    _, recipe = train_pages.plan(folder, st["number"], form, mtype, "scratch", "", lambda: None)
-                    mid = _start(folder, recipe, mtype, scores)
-                except Exception:        # noqa: BLE001 - the line then says scratch; Train gives the real error
-                    mid = ""
-                if mid in starting.PUBLISHED:
-                    label = "COCO"
-                elif mid and "/" not in mid:
-                    label = studio_ids.code(folder, mid)
-                elif mid:
-                    rec = records.get(mid) or {}
-                    label = ((rec.get("outside") or [{}])[0].get("key") or mid.split("/")[0]).replace("_", " ").capitalize()
-            out[st["value"]][key] = label
+        said: dict[str, str] = {}           # model type -> label
+        types = [t for t in dict.fromkeys(t for _, t in keys) if t in train_job.MODEL_TYPES] if not st["outside"] else []
+        try:
+            if types:                       # reads the labels, once: a set that can't train has no start
+                manifest = manifests[st["number"]]
+                ids = loaders.default_class_ids(manifest)
+                form = _Form(data="project", epochs=str(EPOCHS), classes=[str(i) for i in ids])
+                train_pages.plan(folder, st["number"], form, types[0], "scratch", "", lambda: None)
+        except Exception:                   # noqa: BLE001 - the line then says scratch; Train gives the real error
+            types = []
+        for mtype in types:
+            try:
+                _, recipe = train_job.build_recipe(mtype, dict(form), manifest, ids, {"kind": "scratch"})
+                said[mtype] = label(_start(folder, recipe, mtype, scores, records))
+            except Exception:               # noqa: BLE001 - as above
+                continue
+        out[st["value"]] = {key: said.get(t, "scratch") for key, t in keys}
     return out
 
 
