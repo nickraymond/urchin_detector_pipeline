@@ -156,6 +156,12 @@ def f1(found: float, wrong: float) -> float:
 
 
 def net(found: float, wrong: float) -> float:
-    """Animals found minus wrong detections, per animal there: one wrong takes back one found (D232). Below 0 when more is
-    wrong than right."""
-    return found * (1 - wrong / (1 - wrong)) if wrong < 1 else -1.0
+    """Animals found minus wrong detections, both per animal there: one wrong takes back one found (D232). Below 0 when more
+    is wrong than right."""
+    return found - wrong
+
+
+def net_of_share(found: float, wrong: float) -> float:
+    """The same with `wrong` as a share of the detections, for how far chance can move it (runs.noise): finding fewer
+    animals at the same share of wrong ones. Nothing right (a share of 1) has nothing left to lose."""
+    return net(found, found * wrong / (1 - wrong)) if wrong < 1 else 0.0
