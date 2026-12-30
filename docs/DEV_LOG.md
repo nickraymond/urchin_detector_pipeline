@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-30 — Urchins — Optimize counts on the video around the checked stills (D237)
+**Branch:** claude/project-thread-hug7aa
+**Done:** each size's best few settings are counted as the camera would, against the animals of the Validate stills; Found, Wrong and Twice on the results; Test the same way.
+**Broke/surprised us:** following every animal through whole clips asked a person about 2,822 animals; the checked stills already hold the answers. One shift for the whole picture lost most stills on dives that move forward; now each animal is followed by the motion right where it is. Looser rules for wrong looked better on the real dives and worse against the hand counts, so they stayed out.
+**Next:** a run on the real dives on the Mac: how many stills can be used, and how long it takes.
+
 ## 2026-12-30 — Urchins — Deploy says plainly that no N6 is set up (D239)
 **Branch:** claude/project-thread-u2pd3l
 **Done:** the N6s are off the laptop's install list; Deploy says "No N6 is set up for installing." and links to the camera's package, on laptop and phone.

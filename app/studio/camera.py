@@ -27,6 +27,7 @@ BOARD = "n6"
 KINDS = ("detector",)                   # the camera's program reads boxes, no outlines (N6 project, 2026-12-30)
 LIMIT_BYTES = 1_327_104                 # its packer's MODEL_SLOT (a test compares them); 12,582,912 is planned
 CODE = 6                                # characters of the code in a name: 4 would clash about once in 340 for 20 projects
+PARTS_MAX = 9                           # files of one model the dashboard takes, LIMIT_BYTES together
 NAME_MAX = 23                           # characters of a name the camera's messages and the dashboard show
 DASHBOARD = "https://staging.nereus-vision.com/staff/models"        # "Upload a model"; only staging has it so far
 _packing = threading.Lock()              # one package at a time: the number and the files of a name are never shared
@@ -105,6 +106,9 @@ def pack(model_file: Path, settings_file: Path, name: str, out: Path) -> Path:
         if done.returncode or not parts or not all(p.stat().st_size for p in parts):
             why = (done.stderr.strip().splitlines() or ["no file was written"])[-1]
             raise PackError(f"The package could not be made. {why}")
+        total = sum(p.stat().st_size for p in parts)
+        if len(parts) > PARTS_MAX or total > LIMIT_BYTES:            # with its settings and the parts' headers
+            raise PackError(f"Too big for the {NAME}: {len(parts)} files and {total:,} bytes, the dashboard takes {PARTS_MAX} and {LIMIT_BYTES:,}.")
         half = Path(tmp) / "package.zip"
         with zipfile.ZipFile(half, "w") as z:                        # not compressed: a model hardly gets smaller
             for p in parts:

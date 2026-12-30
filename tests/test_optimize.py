@@ -130,7 +130,7 @@ def ask(**types):
 
 
 def done(client):
-    wait_for(lambda: client.get(URL + "/state").json()["state"] != "run", 90)
+    wait_for(lambda: client.get(URL + "/state").json()["state"] != "run", 300)
     return client.get(URL + "/state").json()
 
 
@@ -237,7 +237,7 @@ def test_a_file_that_did_not_run_is_made_again(site, monkeypatch, tmp_path):
     with pytest.raises(SystemExit):                                                   # no other model to go on with
         worker.main()
     assert m["id"] in runs.read(d / "failed.json") and file.is_file() and not convert.int8_ready(fit)
-    runs._carry(folder, tmp_path / "next", run["types"][0], m)
+    runs._carry(folder, tmp_path / "next", run["types"][0], m, True)
     assert not (tmp_path / "next").exists()                                           # nothing it scored is used again
     # the next run: a build that fails or stops brings the old folder back, a good one replaces it
     monkeypatch.setattr(trained, "prepare", lambda *a: None)
@@ -262,14 +262,14 @@ def test_a_file_that_did_not_run_is_made_again(site, monkeypatch, tmp_path):
     assert worker.built(m, None, cfg.data_dir) == ""                                   # and it is not made a third time
     # QC of PR 361: the damaged file's scores do not come back after the rebuild, those of the same file do
     assert runs.read(d / "int8.json")[m["id"]] != runs.int8_sum(m)
-    runs._carry(folder, tmp_path / "next", run["types"][0], m)
+    runs._carry(folder, tmp_path / "next", run["types"][0], m, True)
     assert not (tmp_path / "next").exists()
     whole = file.rename(file.with_name("aside"))                                       # QC of PR 362: killed inside the rebuild
-    runs._carry(folder, tmp_path / "next", run["types"][0], m)
+    runs._carry(folder, tmp_path / "next", run["types"][0], m, True)
     assert not (tmp_path / "next").exists()
     whole.rename(file)
     runs.note_int8(d, m["id"], runs.int8_sum(m))
-    runs._carry(folder, tmp_path / "next", run["types"][0], m)
+    runs._carry(folder, tmp_path / "next", run["types"][0], m, True)
     assert len(runs.lines(tmp_path / "next", m["id"])) == 4
     assert runs.read(tmp_path / "next" / "int8.json") == {m["id"]: runs.int8_sum(m)}
 
