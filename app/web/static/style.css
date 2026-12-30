@@ -629,23 +629,6 @@ header .crumb { color: var(--mut); font-size: 14px; margin-left: 2px; }
 .an-look-c { display: flex; margin: 0 0 10px; }
 .an-look-c a.button { margin-left: -1px; }
 .an-look-c a.button.on { background: var(--ink); border-color: var(--ink); color: #fff; }
-/* Animals in video (D231) */
-.ani-g { display: grid; grid-template-columns: minmax(0, 1fr) 30%; gap: 24px; align-items: start; }
-.ani[data-mode=miss] .ani-g { display: block; } .ani[data-mode=miss] .ani-r { display: none; }
-.ani .an-look-h { padding-bottom: 8px; } .ani .err:empty { display: none; }
-.ani h2 i, .ani-q i { flex: none; display: inline-block; width: 12px; height: 12px; } .ani h2 i[hidden] { display: none; } .ani h2 i { margin-right: 8px; }
-.ani-n { display: flex; justify-content: space-between; font: 13px var(--mono); padding: 4px 0 7px; }
-.ani-n .mut { color: var(--mut); } .ani-tap { padding: 2px 0 6px; } .ani-p .t { font-family: var(--mono); }
-.ani-q { display: flex; align-items: center; gap: 8px; min-height: 30px; margin-bottom: 8px; }
-.an .ani-q h2 { margin: 0; padding: 0; border: 0; font: 600 22px var(--sans); letter-spacing: 0; text-transform: none; color: var(--ink); }
-.ani-q .est { margin-left: auto; }
-.ani-pic { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; background: #35514f; }
-.ani-b { grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; } .an .ani-b .big { padding: 11px 8px; }
-.ani kbd { font: 11px var(--mono); border: 1px solid currentColor; padding: 1px 4px; margin-left: 5px; border-radius: 0; background: none; color: inherit; box-shadow: none; opacity: .75; }
-.ani-u { justify-content: flex-end; margin-top: 10px; }
-.ani-near { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 12px; }
-.an .ani-near button { border: 0; padding: 0; } .ani-near img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; background: #35514f; }
-.ani-ft { justify-content: space-between; align-items: center; border-top: 1px solid var(--rule); padding: 12px 0; font-size: 16px; } .an .ani-ft button { min-width: 140px; }
 .an-cu-phone { flex: 0 0 auto; display: flex; gap: 18px; align-items: flex-start; }
 .an-cu-phone .qr svg { display: block; width: 168px; height: 168px; background: #fff; }
 .an-cu-phone .side { display: flex; flex-direction: column; gap: 10px; max-width: 240px; }

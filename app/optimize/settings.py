@@ -4,7 +4,8 @@ A setting: the recording's size ("res", its height), the width each picture is s
 windows share ("over", px at least), and a second, coarser look ("second", its width, 0 = off). The levels are those of
 the N6 test of 2026-12-29 (doe_numbers.json), so its results and these can be compared.
 
-Speeds are the N6 project's numbers of 2026-12-30 (doe_numbers-20261230T082914-8b2d.json). Three live paces are measured
+Speeds are the N6 project's numbers of 2026-12-30 (doe_numbers-20261230T082914-8b2d.json); Tiny's are those of the new Tiny (m8),
+timed the same day: 1.8 looks a second live, 877 ms a look for 18 windows and 420 for 8 after a recording. Three live paces are measured
 (MEASURED, all 768 px wide, 8 windows, moving); every other figure is worked out from measured parts and shown with "~"."""
 
 from __future__ import annotations
@@ -21,16 +22,16 @@ FACTORS = ("Resolution", "Shrink size", "Windows", "Second look")
 SIZES = ("Nano", "Tiny", "Small")
 FIRST = {"res": 720, "shrink": 768, "over": 64, "second": 0}  # what a factor stays at when it is not ticked
 
-LIVE = {"Nano": (1.27, 56.0, 25.8), "Tiny": (1.23, 58.7, 46.2),    # stretch, ms a look, ms a window while
+LIVE = {"Nano": (1.27, 56.0, 25.8), "Tiny": (1.23, 58.7, 49.1),    # stretch, ms a look, ms a window while
         "Small": (1.23, 58.7, 117.4)}                         # recording; Small not measured: the slow end, 27.7 / (4 n + 2)
 SHIFT_MS = 18.9                                               # following the camera, part of the ms a look
-MEASURED = {("Nano", 720): 3.01, ("Tiny", 720): 1.90, ("Nano", 1080): 1.73}   # looks a second
+MEASURED = {("Nano", 720): 3.01, ("Tiny", 720): 1.80, ("Nano", 1080): 1.73}   # looks a second
 MODEL_MS = {"Nano": 10.67, "Tiny": 31.1, "Small": 50.1}       # the detector alone on one window; Nano measured
 MASKS = 23.35 / 10.67                                         # the segmenter's time over the detector's (Nano, measured)
 AT_1080 = {"Nano": 1.73 / 3.01, "Tiny": 1.0, "Small": .15 / .25}   # Tiny, Small: app/studio/compare.py N6_SPEED
-AFTER_LOOK = {"Nano": 45.0, "Tiny": 45.5, "Small": 56.0}
-AFTER_WINDOW = {"Nano": 22.8, "Tiny": 44.2, "Small": 62.2}
-AFTER_SHIFT_MS, READ_MS, LOOKS_A_SECOND = 13.0, 140.0, 5      # reading the recording back is worked out, not timed
+AFTER_LOOK = {"Nano": 45.0, "Tiny": 54.4, "Small": 56.0}
+AFTER_WINDOW = {"Nano": 22.8, "Tiny": 45.7, "Small": 62.2}
+AFTER_SHIFT_MS, READ_MS, LOOKS_A_SECOND = 13.0, 100.0, 5      # a picture read back from the card, as the N6 project says
 
 IN_VIEW_S = (.57, 1.3, 1.97, 2.6, 3.3, 4.0, 4.6, 5.23, 6.0, 7.0)   # how long an animal was in view (131 on 7 clips)
 SPREAD, SEEN = 2.0, 3
@@ -152,3 +153,9 @@ def f1(found: float, wrong: float) -> float:
     """Found and right in one number; wrong = the share of the detections that is no such animal."""
     right = 1 - wrong
     return 2 * found * right / (found + right) if found + right > 0 else 0.0
+
+
+def net(found: float, wrong: float) -> float:
+    """Animals found minus wrong detections, per animal there: one wrong takes back one found (D232). Below 0 when more is
+    wrong than right."""
+    return found * (1 - wrong / (1 - wrong)) if wrong < 1 else -1.0

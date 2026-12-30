@@ -348,6 +348,10 @@ def _mean(per: dict, share) -> float:
     return sum(vals) / len(vals) if vals else 0.0
 
 
+def _finds(r: dict) -> bool:
+    return any(f for f, _ in r["per"].values())
+
+
 def noise(got: list[dict], per: dict, share) -> float:
     """How far a run's score can be off by chance: its fall when every class's found share is one standard error lower,
     by the number of animals on the Validate stills. (n + 2) and (+ 1): all or none found is not certainty either."""
@@ -368,7 +372,7 @@ def best_first(rows: list[dict], order: list[int], k: int) -> list[int]:
     tie. Afterwards a run that takes much longer than the best is no tie."""
     def close(of: list[int]) -> list[int]:
         best = rows[of[0]]
-        return [i for i in of if rows[i]["rank"][k] >= best["rank"][k] - best["noise"][k]
+        return [i for i in of if _finds(rows[i]) == _finds(best) and rows[i]["rank"][k] >= best["rank"][k] - best["noise"][k]
                 and (not k or rows[i]["wait"] <= best["wait"] * LONGER)]
 
     def wrong(r: dict) -> float:
@@ -424,7 +428,7 @@ def results(d: Path, run: dict, t: dict, failed: dict) -> dict:
         for s in t["settings"]:
             per = {c: shares(got, s["key"], str(c), limit) for c in m["classes"]}
             a_second, about = st.pace(t["type"], m["size"], s, run["moving"])
-            uses = (lambda f, w, a=a_second: st.f1(st.counted(f, a), w)), st.f1
+            uses = (lambda f, w, a=a_second: st.f1(st.counted(f, a), w)), st.net
             rows.append({"size": m["size"], "model": m["id"], "key": s["key"], "res": s["res"], "shrink": s["shrink"],
                          "windows": s["windows"], "second": s["second"],
                          "per": {str(c): [None if v is None else round(v, 4) for v in p] for c, p in per.items()},
@@ -432,7 +436,7 @@ def results(d: Path, run: dict, t: dict, failed: dict) -> dict:
                          "wait": round(st.wait(t["type"], m["size"], s, run["moving"]), 1),
                          "rank": [round(_mean(per, u), 4) for u in uses], "noise": [round(noise(got, per, u), 4) for u in uses]})
     live = sorted(range(len(rows)), key=lambda i: (-rows[i]["rank"][0], rows[i]["windows"]))
-    after = sorted(range(len(rows)), key=lambda i: (-rows[i]["rank"][1], rows[i]["wait"]))
+    after = sorted(range(len(rows)), key=lambda i: (not _finds(rows[i]), -rows[i]["rank"][1], rows[i]["wait"]))
     live, after = best_first(rows, live, 0), best_first(rows, after, 1)
     return {"type": t["type"], "rows": rows, "live": live, "after": after, "limits": limits, "classes": t["classes"],
             "videos": t["videos"], "test_videos": 0, "test": None,

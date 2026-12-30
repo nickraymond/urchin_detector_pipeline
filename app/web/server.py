@@ -37,7 +37,7 @@ from app.optimize import runs as optimize_runs
 from app.train import job as train_job
 from app.studio import score as studio_score
 from app.web import mobile
-from app.web import (animals_pages, annotate_pages, datasets_pages, flywheel_pages, job_columns, models_pages, optimize_pages,
+from app.web import (annotate_pages, datasets_pages, flywheel_pages, job_columns, models_pages, optimize_pages,
                      ssd_guard, studio_pages, train_pages)
 from app.jobctl import JobControl, JobError
 from app.jobctl import limits as job_limits
@@ -120,7 +120,7 @@ JOB_NAMES = {"sam": "SAM labeling", "extract": "Extraction", "playback": "Playba
              "freeze": "Freeze a dataset version", "train": "Training",
              "screen": "OWL screen", "rescreen": "Re-screen (Suggest clips)", "nereus_import": "Import from Nereus",
              "nereus_convert": "Convert an uploaded video", "nereus_publish": "Publish to Nereus", "slice": "Slicing", "owl_stills": "OWL on stills", "cleanup": "Clean up", "dataset": "Create dataset",
-             "golden": "Golden score", "optimize": "Optimize", "animals": "Animals in video"}
+             "golden": "Golden score", "optimize": "Optimize"}
 AWAKE_CMD: list[str] | None = None   # tests: a fake keep-awake command (D38); None = the real one
 # A duration as the pages show it: "7 min", or "2.5 h" from 90 min on.
 templates.env.globals["cos"] = lambda deg: round(math.cos(math.radians(deg)), 4)   # Train new's picture tiles
@@ -208,7 +208,6 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             jc.register(annotate_pages.slice_kind())   # AN (D182): slice videos into stills, one video at a time
             jc.register(annotate_pages.owl_stills_kind())   # AN (D183): OWL on any still (Label)
             jc.register(annotate_pages.cleanup_kind())      # AN (D184): Clean up (rules, opt-in Pre-check)
-            jc.register(animals_pages.review.kind())        # D231: the clips of Animals in video
             jc.register(annotate_pages.dataset_kind())      # AN (D189): Create dataset (accept, export, freeze)
             jc.register(nereus_import_worker.import_kind())   # Build 4 (SI bite 2b): Import from Nereus
             jc.register(nereus_convert_worker.convert_kind())  # Build 4 (SI bite 2e): one waiting upload

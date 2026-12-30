@@ -16,6 +16,8 @@ from app.train import models
 FILE = "camera_settings.json"
 FORMAT = 1
 USES = ("live", "after")
+CONTINUE = .15                       # a track goes on at this share of its start score, where nobody tested the pair (D234)
+A_SECOND = (1, 5)                    # detections a second the camera's app takes, whole numbers
 
 
 def path(folder: Path, model_id: str) -> Path:
@@ -95,43 +97,75 @@ def _pass(width: int, overlap: int) -> dict:
             "windows": [[x, y] for y in st.starts(tall, overlap) for x in st.starts(width, overlap)]}
 
 
+def tracker(folder: Path, model_id: str, limit: float) -> dict:
+    """{"start", "continue"}: the scores that start and continue a track. Scores of different models mean different things,
+    so a tested pair belongs to one model: models/<id>/tracker.json, written by hand. Without one it is an estimate: start
+    at the model's own score limit, go on at CONTINUE of it (the four tested pairs lie between .10 and .24)."""
+    said = runs.read(models.root(folder) / model_id / "tracker.json")
+    if isinstance(said, dict) and all(isinstance(said.get(k), (int, float)) for k in ("start", "continue")) \
+            and 0 < said["continue"] <= said["start"] < 1:
+        return {"start": said["start"], "continue": said["continue"], "estimate": False}
+    return {"start": limit, "continue": max(.01, round(limit * CONTINUE, 3)), "estimate": True}
+
+
+def _a_second(r: dict) -> int:
+    low, high = A_SECOND
+    return max(low, min(high, round(r["pace"]))) if r["use"] == "live" else st.LOOKS_A_SECOND
+
+
+def one(folder: Path, number: int, key: str) -> dict:
+    """The settings file for a camera that runs one model in one mode (Nick, 2026-12-30: "We either run a model live, or
+    after recording but not both"): the run `key`, whose mode is default_use, and the same model's best run for the other
+    mode, which only counts when the person switches the camera's mode."""
+    run, done, _ = _view(folder, number)
+    rows = _rows(run, done)
+    if key not in rows:
+        raise runs.RunError("That run is gone. Run Optimize again.")
+    mine = rows[key]
+    other = next((k for k, r in rows.items() if r["model"] == mine["model"] and r["use"] != mine["use"]
+                  and any(p[0] for p in r["per"].values())), None)
+    t = next(t for t in run["types"] if t["type"] == mine["type"])
+    m = next(m for m in t["models"] if m["id"] == mine["model"])
+    return _file(folder, number, run, done, rows, t, m, [key] + ([other] if other else []))
+
+
+def _file(folder: Path, number: int, run: dict, done: dict, rows: dict, t: dict, m: dict, keys: list[str]) -> dict:
+    """A model's settings file with the runs `keys`; the first one's mode is the one the camera starts in."""
+    try:
+        names = {c["id"]: c["name"] for c in loaders.load(folder, t["version"])[0]["classes"]}
+    except loaders.DatasetError:
+        names = {}
+    limit, over, setups = done[t["type"]]["limits"][m["size"]], {s["key"]: s["over"] for s in t["settings"]}, []
+    for k in keys:
+        r = rows[k]
+        setups.append({
+            "use": r["use"], "best": k == next(x for x, y in rows.items() if (y["type"], y["use"]) == (r["type"], r["use"])),
+            "recording": {"width": st.WIDE[r["res"]], "height": r["res"]},
+            "look": _pass(r["shrink"], over[r["key"]]), "second_look": _pass(r["second"], 64) if r["second"] else None,
+            "score_limit": limit, "detections_per_s": _a_second(r),
+            "speed": {"looks_per_s": r["pace"], "estimate": r["about"]} if r["use"] == "live" else
+                     {"looks_per_video_s": st.LOOKS_A_SECOND, "wait_s_for_5_s": r["wait"], "estimate": True},
+            "validate": {str(names.get(int(c), c)): {"found": p[0], "wrong": p[1]} for c, p in r["per"].items()}})
+    return {"format": FORMAT, "model": m["id"], "code": m["code"], "type": t["type"], "size": m["size"],
+            "input": [st.TILE, st.TILE], "classes": [str(names.get(c, c)) for c in m["classes"]], "class_ids": m["classes"],
+            "camera": run["device"], "compensation": run["moving"], "tracking": True, "tracker": tracker(folder, m["id"], limit),
+            "dataset": t["name"], "optimize_run": number, "written": datetime.now().isoformat(timespec="seconds"),
+            "merge": {"edge_px": golden.EDGE, "same_iou": golden.SAME, "inside_smaller": golden.INSIDE},
+            "default_use": setups[0]["use"], "setups": setups}
+
+
 def save(folder: Path, number: int) -> list[Path]:
     """Write every ticked model's file. A model of this run without a tick loses the file this run gave it; files of other
     runs and models stay."""
     run, done, on = _view(folder, number)
-    rows, names = _rows(run, done), {}
-    out = []
+    rows, out = _rows(run, done), []
     for t in run["types"]:
-        g = done.get(t["type"])
-        try:
-            names = {c["id"]: c["name"] for c in loaders.load(folder, t["version"])[0]["classes"]}
-        except loaders.DatasetError:
-            names = {}
-        over = {s["key"]: s["over"] for s in t["settings"]}
-        for m in t["models"] if g else ():
+        for m in t["models"] if t["type"] in done else ():
             if not (models.root(folder) / m["id"]).is_dir():
                 continue
-            setups = []
-            for k, r in rows.items():
-                if r["model"] != m["id"] or not on.get(k):
-                    continue
-                wide = st.WIDE[r["res"]]
-                setups.append({
-                    "use": r["use"], "best": k == next(x for x, y in rows.items() if (y["type"], y["use"]) == (r["type"], r["use"])),
-                    "recording": {"width": wide, "height": r["res"]},
-                    "look": _pass(r["shrink"], over[r["key"]]), "second_look": _pass(r["second"], 64) if r["second"] else None,
-                    "score_limit": g["limits"][r["size"]],
-                    "speed": {"looks_per_s": r["pace"], "estimate": r["about"]} if r["use"] == "live" else
-                             {"looks_per_video_s": st.LOOKS_A_SECOND, "wait_s_for_5_s": r["wait"], "estimate": True},
-                    "validate": {str(names.get(int(c), c)): {"found": p[0], "wrong": p[1]} for c, p in r["per"].items()}})
-            p = path(folder, m["id"])
-            if setups:
-                runs.write(p, {"format": FORMAT, "model": m["id"], "code": m["code"], "type": t["type"], "size": m["size"],
-                               "input": [st.TILE, st.TILE], "classes": [str(names.get(c, c)) for c in m["classes"]],
-                               "camera": run["device"], "compensation": run["moving"], "dataset": t["name"], "optimize_run": number,
-                               "written": datetime.now().isoformat(timespec="seconds"),
-                               "merge": {"edge_px": golden.EDGE, "same_iou": golden.SAME, "inside_smaller": golden.INSIDE},
-                               "setups": setups})
+            keys, p = [k for k, r in rows.items() if r["model"] == m["id"] and on.get(k)], path(folder, m["id"])
+            if keys:
+                runs.write(p, _file(folder, number, run, done, rows, t, m, keys))
                 out.append(p)
             elif (runs.read(p) or {}).get("optimize_run") == number:
                 p.unlink(missing_ok=True)

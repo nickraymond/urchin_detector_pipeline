@@ -3,7 +3,6 @@
 {% block step %}
 {% set p = "/p/" ~ info.name ~ "/annotate/cleanup" %}
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
-{% if animals and animals.error %}<p class="err">{{ animals.error }}</p>{% endif %}
 <h1>Clean up</h1>
 {% if note or running %}<div class="sub">{{ running or note }}</div>{% endif %}
 <div class="cu-tot"><b>{{ "{:,}".format(s.masks) }}</b><span>Masks</span></div>
@@ -13,10 +12,9 @@
 <div class="cu-r"><b>{{ "{:,}".format(s.to_check) }}</b><i class="to_check"></i><span>To check</span>{% if not phone.problem %}{% if fix - fix_mac %}<a class="btn sm" href="{{ phone.path }}/fix">Fix</a>{% endif %}{% if s.to_check %}<a class="btn sm pri" href="{{ phone.path }}">Review</a>{% endif %}{% endif %}</div>
 {% if phone.problem %}<p class="err">{{ phone.problem }}</p>{% endif %}
 <div class="cu-r gap"><b>{{ "{:,}".format(s.blank) }}</b><span>Blank scenes</span>{% if s.blank_left %}<a class="btn sm" href="{{ base }}{{ p }}/blank">Look through</a>{% endif %}</div>
-{% if animals %}<div class="cu-r"><b>{{ animals.n }}</b><span>Animals in {{ animals.videos }} video{{ "s" if animals.videos != 1 }}</span>{% if animals.running %}<span class="est">{{ animals.running }}</span>{% elif animals.open %}<a class="btn sm" href="{{ base }}{{ p }}/animals">Review</a>{% elif animals.make %}<form method="post" action="{{ base }}{{ p }}/animals/start" style="margin: 0"><button class="sm">Review</button></form>{% endif %}</div>{% endif %}
 {% if fix_mac %}<div class="cu-r"><b>{{ fix_mac }}</b><span>To draw on the Mac</span></div>{% endif %}
 {% if s.classes %}<table class="cu-c"><thead><tr><th scope="col">Class</th>{% for h in ("Masks", "Approved", "Suggested", "To check") %}<th scope="col">{{ h }}</th>{% endfor %}</tr></thead>
 <tbody>{% for c in s.classes %}<tr><td><i style="background: {{ c.colour }}"></i>{{ c.name }}</td>{% for k in ("masks", "approved", "suggested", "to_check") %}<td>{{ "{:,}".format(c[k]) }}</td>{% endfor %}</tr>{% endfor %}
 <tr class="total"><td>Total</td>{% for k in ("masks", "approved", "suggested", "to_check") %}<td>{{ "{:,}".format(s[k]) }}</td>{% endfor %}</tr></tbody></table>{% endif %}
-{% if running or animals and animals.busy %}<span data-reload-done hidden></span>{% endif %}
+{% if running %}<span data-reload-done hidden></span>{% endif %}
 {% endblock %}

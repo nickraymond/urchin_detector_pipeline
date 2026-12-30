@@ -5,11 +5,17 @@ what broke, what's next.*
 
 ---
 
-## 2026-12-30 — Urchins — Animals in video: the review (D231)
+## 2026-12-30 — Urchins — Camera settings for one model in one mode (D234)
 **Branch:** claude/project-thread-hug7aa
-**Done:** Clean up shows the animals of the Validate and Test videos; each is asked once, on the laptop and the phone, then what was missed.
-**Broke/surprised us:** nothing in the data; working out every animal's place on every frame one by one was too slow, so it is done at once.
-**Next:** only made-up videos were reviewed here; try a real dive. Then found, wrong and twice in Optimize's results.
+**Done:** the settings file has the class numbers, the tracker's scores, the mode and the detections a second; one file for one camera can be made from any run.
+**Broke/surprised us:** nothing.
+**Next:** the Deploy page that hands it over as a package; a tested start and continue pair for each new model.
+
+## 2026-12-30 — Urchins — After recording, fewer wrong counts more (D232)
+**Branch:** claude/project-thread-hug7aa
+**Done:** Optimize ranks runs for after recording by animals found minus wrong detections; live is unchanged.
+**Broke/surprised us:** the first real run's detector pick stays Small, as it did not have the new Tiny that Nick prefers.
+**Next:** run Optimize again with the new Tiny in it.
 
 ## 2026-12-30 — Urchins — The start check goes by video too; the phone's start line (D233)
 **Branch:** claude/project-thread-u2pd3l
