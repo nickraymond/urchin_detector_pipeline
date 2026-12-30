@@ -2,6 +2,7 @@
 known-good YOLOX-Nano run of 2026-11-27, the earlier NanoDet gate run, and the RF-DETR Nano first look),
 and the two compiler modules' commands and missing-tool messages. No compiler runs here."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -77,6 +78,25 @@ def test_n6_command_mounts_the_toolchain_read_only(tmp_path):
     assert f"{tmp_path / 'out'}:/out" in cmd and "--target stm32n6" in cmd[-1] and "/in/model_int8.tflite" in cmd[-1]
     assert not any(word in " ".join(cmd) for word in ("dfu", "ssh", "--privileged", "/dev"))   # never hardware
     assert cmd[cmd.index("--network") + 1] == "none"
+
+
+def test_every_n6_compile_gets_the_accuracy_option(tmp_path):
+    """D217: OpenMV's profile plus --backward-range-estimation, in a copy; its own file stays as it is."""
+    src = tmp_path / "omv" / n6.PROFILE
+    src.parent.mkdir(parents=True)
+    src.write_text('{"Globals": {}, "Profiles": {"default": {"memory_pool": "a.mpool", "options": "--Os --optimization 3"}}}')
+    before = src.read_text()
+    made = json.loads(n6.write_profile(tmp_path / "omv", tmp_path).read_text())["Profiles"]["default"]
+    assert made == {"memory_pool": "a.mpool", "options": "--Os --optimization 3 --backward-range-estimation"}
+    assert src.read_text() == before
+    cmd = n6.docker_command(tmp_path / "m.tflite", tmp_path, convert.fit_settings({}))
+    assert f"{tmp_path / 'neuralart.json'}:/omv/lib/stai/scripts/neuralart.json:ro" in cmd
+    src.write_text(json.dumps({"Profiles": {"default": made}}))
+    again = json.loads(n6.write_profile(tmp_path / "omv", tmp_path).read_text())["Profiles"]["default"]["options"]
+    assert again.count(n6.ACCURACY_OPTION) == 1
+    src.write_text("{}")
+    with pytest.raises(ToolsMissing, match="openmv_dir"):
+        n6.write_profile(tmp_path / "omv", tmp_path)
 
 
 def test_missing_tools_are_a_job_error_with_a_fix(tmp_path):

@@ -78,7 +78,7 @@ def compile(tflite: Path, out: Path, job: dict) -> dict:
     from app.fit.convert_worker import ToolsMissing
     fit = job["fit"]
     binary = Path(fit.get("stedgeai41") or DEFAULT_BINARY).expanduser()
-    config = Path(fit["openmv_dir"]) / "lib" / "stai" / "scripts" / "neuralart.json"
+    config = Path(fit["openmv_dir"]) / n6.PROFILE
     for path, what, fix in ((binary, "ST Edge AI Core 4.1.0", "it is installed by Nick with ST's own installer; set "
                              "[fit] stedgeai41 in config.local.toml if it is somewhere else"),
                             (config, "OpenMV's neuralart.json", "set [fit] openmv_dir in config.local.toml")):
@@ -88,8 +88,11 @@ def compile(tflite: Path, out: Path, job: dict) -> dict:
         raise ToolsMissing("macOS's sandbox-exec not found: ST Edge AI Core 4.1.0 is not run without it (it would "
                            "send usage statistics). Fix: none on this system; use the 4.0.0 step.")
     version, version_note = run(sandboxed([str(binary), "--version"]), out)
+    made = n6.write_profile(fit["openmv_dir"], out)             # D217: the same option as the 4.0.0 step
+    for pool in config.parent.glob("*.mpool"):                  # the profile names its memory pool file beside itself
+        shutil.copyfile(pool, out / pool.name)
     command = [str(binary), "generate", "--target", "stm32n6", "--model", str(tflite),
-               "--st-neural-art", f"default@{config}", "--workspace", str(out / "workspace"),
+               "--st-neural-art", f"default@{made}", "--workspace", str(out / "workspace"),
                "--output", str(out / "gen"), "--verbosity", "1", "--quiet"]
     done, note = run(sandboxed(command), out)
     log = version.stdout + done.stdout + done.stderr + "\n" + version_note + "\n" + note + "\n"
@@ -99,7 +102,7 @@ def compile(tflite: Path, out: Path, job: dict) -> dict:
                                f"did not hold. Nothing was recorded as a result; {out / 'compile.log'} has the "
                                "checksums. Fix: do not run this step again; tell the lead.")
     tool = next((l.strip() for l in log.splitlines() if l.startswith("ST Edge AI Core")), "ST Edge AI Core 4.1.0")
-    base = {"tool": tool, "tool_args": "--target stm32n6, OpenMV neuralart.json default profile, no --relocatable",
+    base = {"tool": tool, "tool_args": f"--target stm32n6, OpenMV neuralart.json default profile {n6.ACCURACY_OPTION}, no --relocatable",
             "limit_bytes": n6.MODEL_AREA_BYTES, "limit_source": n6.LIMIT_SOURCE, "estimate_ms": None,
             "note": NOTE, "stats_file": note}
     report = out / "gen" / "network_generate_report.txt"
