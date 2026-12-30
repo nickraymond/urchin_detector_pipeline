@@ -213,9 +213,12 @@ def register(app, templates, with_project, jobctl, job_view):
             pre = studio_train.preview(folder, own[0]["number"] if own else None)
             if mobile.is_mobile(request):     # D203: the phone lists every dataset of the data folder, to tick one or more
                 sets = all_sets(cfg, name)
+            by: dict[Path, list[dict]] = {}      # a run starts from the models of its dataset's own project
+            for st in sets:
+                by.setdefault(folder.parent / st.get("project", folder.name), []).append(st)
             return templates.TemplateResponse(request, "studio_new.html", {
                 "cfg": cfg, "info": info, "error": error, "sets": sets,
-                "starts": studio_train.starts(folder, sets, best_scores(cfg, folder)),
+                "starts": {k: v for f, some in by.items() for k, v in studio_train.starts(f, some, best_scores(cfg, f)).items()},
                 "choices": studio_train.CHOICES, "example": bool(ex), "pre": pre, "sizes": studio_train.size_list(folder),
                 "compare": studio_train.compare_list(folder)})
         return with_project(request, name, work)

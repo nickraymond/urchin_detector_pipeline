@@ -46,8 +46,9 @@
     types.forEach(function (i) { f.querySelectorAll('input[name="sizes"]:checked').forEach(function (z) {
       picked.push({key: i.value + ":" + z.value, secs: +z.closest("label").dataset[i.value]}); }); });
     document.getElementById("sizes").hidden = !types.length;
+    // several datasets: what they start from is only known once they are combined, so no line
     picked.forEach(function (i) { if (!i.secs) known = false; s += i.secs;
-      var w = (starts[pick.value] || {})[i.key]; if (w) from.push(w === "scratch" ? "from scratch" : "from " + w); });
+      var w = n < 2 && (starts[pick.value] || {})[i.key]; if (w) from.push(w === "scratch" ? "from scratch" : "from " + w); });
     document.getElementById("go").disabled = !picked.length || !n;
     document.getElementById("go").textContent = picked.length === 1 ? "Train 1 model" : "Train " + picked.length + " models";
     document.getElementById("est").textContent = !s || !known || pick.value.indexOf("outside:") === 0 ? "on this computer" :

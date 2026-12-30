@@ -1,11 +1,12 @@
 """D229: a run never starts by itself from a model that has seen what its dataset scores with. Synthetic datasets, no torch."""
 
 import json
+from pathlib import Path
 
 from app.datasets import versions
 from app.studio import train as studio_train
 from app.train import clean, models
-from tests.dataset_fixtures import dive, fake_export
+from tests.dataset_fixtures import dive, fake_export, frame
 from tests.test_studio_train import page  # noqa: F401 - the fixture
 
 
@@ -58,6 +59,26 @@ def test_other_stills_of_the_dive_count_and_a_dive_also_trained_on_goes_by_pictu
     # each video split by time: the dive is in every part, so only a picture the model learned from counts
     assert clean.clean(f, split({"train": dive("reef", 1, 3), "valid": late[:2], "test": late[2:]}), old)
     assert not clean.clean(f, split({"train": late, "valid": dive("wall", 3, 2), "test": dive("reef", 1, 1)}), old)
+
+
+def test_a_dive_split_by_whole_videos_is_compared_by_video(tmp_path):
+    """QC on PR 365: the new set trains on one video of a dive and tests on another the model had learned from, in other stills."""
+    f = project(tmp_path)
+    video = lambda name, at: [frame(f"/{at}/reef-25-10-01-0900-xx-{name}.MP4", i) for i in range(6)]
+    one, two = video("ONE", "videos"), video("TWO", "videos")
+
+    def split(**parts):
+        frames = [x for v in parts.values() for x in v]
+        fake_export(f, frames)
+        return versions.freeze(f, placed={"grouped_by": "x", "files": {
+            x["file"]: [p, f"{p} {Path(x['source']).stem}"] for p, v in parts.items() for x in v}})["number"]
+    rest = dict(valid=dive("wall", 3, 2))
+    saw_two, saw_one = (model(f, split(train=v[:3] + dive("cove", 2, 4), test=dive("cape", 4, 2), **rest)) for v in (two, one))
+    new = split(train=one, test=two[3:], **rest)
+    assert not clean.clean(f, new, saw_two)
+    assert clean.clean(f, new, saw_one)                                # that video still only trains
+    moved = split(train=one, test=video("TWO", "ssd/copy")[3:], **rest)
+    assert not clean.clean(f, moved, saw_two)                          # the same video, read from another folder
 
 
 def test_what_the_models_it_started_from_saw_counts_too(tmp_path):
