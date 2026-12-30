@@ -18,6 +18,7 @@ much those take is bite 4's "stored together" check. ST Edge AI Core gives no sp
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -72,6 +73,9 @@ def compile(tflite: Path, out: Path, job: dict) -> dict:
     if up.returncode != 0:
         raise ToolsMissing("Docker is not running. Fix: start Docker Desktop, then run this again.")
     write_profile(fit["openmv_dir"], out)
+    # an earlier build's output goes first: stedgeai stops with E103 when its workspace is already there (seen on the SSD)
+    shutil.rmtree(out / tflite.stem, ignore_errors=True)
+    (out / tflite.name).unlink(missing_ok=True)
     done = subprocess.run(docker_command(tflite, out, fit), capture_output=True, text=True)
     log = done.stdout + done.stderr
     (out / "compile.log").write_text(log)

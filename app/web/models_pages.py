@@ -229,7 +229,7 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                         fit = fit_convert.read_fit(p["folder"], camera)
                         if (p["folder"], camera) in waiting or (fit and not fit_convert.build_again(fit)):
                             continue
-                        jc.submit("convert", p)
+                        jc.submit("convert", {**p, **({"again": True} if fit else {})})
                         queued += 1
             except (JobError, models.ModelError) as e:
                 return RedirectResponse(page_url(name, error=str(e)), status_code=303)

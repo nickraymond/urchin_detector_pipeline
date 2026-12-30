@@ -129,7 +129,7 @@ def progress(p: dict) -> tuple[int, int]:
     folder = Path(p["folder"])
     if p.get("redo"):
         return 0, len(STEPS)
-    if fit_path(folder, p["camera"]).is_file() and not build_again(read_fit(folder, p["camera"])):
+    if fit_path(folder, p["camera"]).is_file() and not p.get("again"):
         return len(STEPS), len(STEPS)
     return int(int8_path(folder).is_file() or int8_failed_path(folder).is_file()), len(STEPS)
 

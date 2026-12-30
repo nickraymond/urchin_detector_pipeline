@@ -50,7 +50,7 @@ def speeds(folder: Path, model_id: str, bench_dirs) -> dict[str, float | None]:
 
 
 def submit(jc, cfg, folder: Path, model_id: str, devices: list[str]) -> list[str]:
-    """Queue one convert job per ticked device that has no result and none waiting; returns the devices queued.
+    """Queue one convert job per ticked device that is not built and has none waiting; returns the devices queued.
     Raises JobError / ModelError with a message for the page before anything is queued."""
     devices = [d for d in DEVICES if d in devices]
     if not devices:
@@ -62,8 +62,10 @@ def submit(jc, cfg, folder: Path, model_id: str, devices: list[str]) -> list[str
     queued = []
     for d, p in zip(devices, plans):
         fit = convert.read_fit(p["folder"], d)
-        if (p["folder"], d) in waiting or (fit and not convert.build_again(fit)):
+        if (p["folder"], d) in waiting or (fit and fit.get("converts") and not convert.build_again(fit)):
             continue
+        if fit or convert.int8_failed_path(p["folder"]).is_file():
+            p["again"] = True                            # a failed build is tried again when the user presses Build
         jc.submit("convert", p, project=str(folder))     # UI review 1: the Jobs table names its project
         queued.append(d)
     return queued
@@ -88,24 +90,26 @@ def building(jc, folder: Path, model_id: str, devices: list[str]) -> list[dict]:
     for d in [d for d in DEVICES if d in devices]:
         fit, job = convert.read_fit(fdir, d), jobs.get(d) or {}
         int8 = convert.int8_path(fdir).is_file()
-        if convert.build_again(fit) and job.get("state") not in BUSY:
-            step, done, css, why = "Build again", 1, "", ""
-        elif fit and fit.get("converts") and not convert.build_again(fit):
+        state = job.get("state")
+        live = state in BUSY and (not fit or (job.get("params") or {}).get("again"))   # a retry outranks the old result
+        if fit and fit.get("converts") and not convert.build_again(fit):
             step, done, css, why = "Built", 2, "done", ""
+        elif live and state in ("running", "pausing"):
+            step, done, css, why = (STEPS[1] if int8 else STEPS[0]), int(int8), "runn", ""
+        elif live:
+            step, done, css, why = "Queued", int(int8), "", ""
+        elif state in ("error", "failed"):            # the newest build never got to a result, such as Docker being off
+            step, done, css, why = "Failed", int(int8), "", str(job.get("message") or job.get("stop_reason") or state)[:300]
         elif fit and not fit.get("converts"):
             step, done, css, why = "Failed", 1, "", _why(fit)
-        elif job.get("state") == "failed" or convert.int8_failed_path(fdir).is_file():
-            step, done, css, why = "Failed", int(int8), "", job.get("error") or job.get("message") or "quantize failed"
-        elif job.get("state") == "cancelled":
-            step, done, css, why = "Stopped", int(int8), "", ""
-        elif job.get("state") in ("running", "pausing"):
-            step, done, css, why = (STEPS[1] if int8 else STEPS[0]), int(int8), "runn", ""
-        elif job:
-            step, done, css, why = "Queued", int(int8), "", ""
+        elif convert.build_again(fit):
+            step, done, css, why = "Build again", 1, "", ""
+        elif convert.int8_failed_path(fdir).is_file():
+            step, done, css, why = "Failed", 0, "", "quantize failed"
         else:
-            step, done, css, why = "Not started", int(int8), "", ""
+            step, done, css, why = ("Stopped" if state == "cancelled" else "Not started"), int(int8), "", ""
         out.append({"device": d, "name": DEVICES[d], "step": step, "done": done, "of": len(STEPS), "css": css,
-                    "why": why, "job": job.get("id"), "active": job.get("state") in BUSY and step not in ("Built", "Build again", "Failed")})
+                    "why": why, "job": job.get("id"), "active": state in BUSY and step not in ("Built", "Failed")})
     return out
 
 

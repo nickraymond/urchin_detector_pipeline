@@ -225,3 +225,56 @@ def test_an_n6_file_from_before_the_accuracy_option_says_build_again_and_only_co
     convert_worker.main()
     assert convert.int8_path(fdir).read_bytes() == b"int8" and convert.fit_path(fdir, "ae3").is_file()
     assert deploy.building(jc, folder, mdir.name, ["n6"])[0]["step"] == "Built"
+
+
+@pytest.mark.parametrize("older", [False, True])
+def test_a_build_that_never_started_shows_its_reason_and_can_be_pressed_again(setup, older):
+    """QC on PR 354: the app saves a crashed job as "error", with the reason in `message`."""
+    client, folder, cfg, mdir = setup
+    fdir = trained.fit_folder(mdir, deploy.arch(folder, mdir.name))
+    if older:
+        convert.fit_path(fdir, "n6").parent.mkdir(parents=True)
+        convert.fit_path(fdir, "n6").write_text(json.dumps({"converts": True, "tool_args": "--target stm32n6"}))
+    jc = FakeJobs()
+    assert deploy.submit(jc, cfg, folder, mdir.name, ["n6"]) == ["n6"]
+    jc.jobs[0].update(state="error", message="Docker is not running. Fix: start Docker Desktop, then run this again.")
+    row = deploy.building(jc, folder, mdir.name, ["n6"])[0]
+    assert row["step"] == "Failed" and row["why"].startswith("Docker is not running") and not row["active"]
+    assert deploy.submit(jc, cfg, folder, mdir.name, ["n6"]) == ["n6"]
+    assert deploy.building(jc, folder, mdir.name, ["n6"])[0]["step"] == "Queued"
+    assert deploy.submit(jc, cfg, folder, mdir.name, ["n6"]) == []                # one press, one job
+
+
+@pytest.mark.parametrize("stage", ["compile", "8-bit model"])
+def test_a_failed_compile_or_8_bit_step_can_be_tried_again(setup, monkeypatch, stage):
+    from app.fit import convert_worker, n6
+    from app.jobctl import worker
+    _, folder, cfg, mdir = setup
+    fdir = trained.fit_folder(mdir, deploy.arch(folder, mdir.name))
+    t = convert.fit_path(fdir, "n6")
+    t.parent.mkdir(parents=True)
+    t.write_text(json.dumps({"converts": False, "stage": stage, "error": "INTERNAL ERROR"}))
+    convert.int8_path(fdir).parent.mkdir(parents=True)
+    if stage == "compile":
+        convert.int8_path(fdir).write_bytes(b"int8")
+    else:
+        convert.int8_failed_path(fdir).write_text(json.dumps({"stage": stage, "error": "INTERNAL ERROR"}))
+    jc = FakeJobs()
+    assert "INTERNAL ERROR" in deploy.building(jc, folder, mdir.name, ["n6"])[0]["why"]
+    assert deploy.submit(jc, cfg, folder, mdir.name, ["n6"]) == ["n6"]
+    p, made = jc.jobs[0]["params"], []
+    assert convert.progress(p)[0] < 2
+
+    def int8(job, out, ctl):
+        made.append(1)
+        convert.int8_path(out).write_bytes(b"int8")
+        return "ok"
+    monkeypatch.setattr(convert_worker, "run_int8", int8)
+    monkeypatch.setattr(trained, "prepare", lambda job, out: None)
+    monkeypatch.setattr(worker, "load_job", lambda: {**p, "compiler": "app.fit.n6", "arch_key": "k"})
+    monkeypatch.setattr(worker, "listen", lambda: SimpleNamespace(pause_requested=lambda: False))
+    monkeypatch.setattr(worker, "emit", lambda *a, **k: None)
+    monkeypatch.setattr(n6, "compile", lambda *a: {"converts": True, "tool_args": f"--target stm32n6 {n6.ACCURACY_OPTION}"})
+    convert_worker.main()
+    assert len(made) == (stage != "compile") and not convert.int8_failed_path(fdir).is_file()
+    assert deploy.building(jc, folder, mdir.name, ["n6"])[0]["step"] == "Built"
