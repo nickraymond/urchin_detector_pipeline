@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-30 — Urchins — Optimize on stills (D221)
+**Branch:** claude/project-thread-hug7aa
+**Done:** the Optimize page, laptop and phone, and its job. Clicked through in Chromium on both sizes with made-up stills and a stand-in for the 8-bit model that finds painted animals; not yet run with a real model. The live ranking puts all 18 pairs of counted setups that differ by more than 5 urchins in the right order.
+**Broke/surprised us:** Stop answered before the job had ended, and the page then had nothing to show; it waits now. A style with double quotes inside a style attribute lost every style after it.
+**Next:** the ticked runs' settings saved for Deploy; a first run on real models on the Mac.
+
 ## 2026-12-30 — Urchins — Train, Validate and Test chosen at Add media (D220)
 **Branch:** claude/project-thread-hug7aa
 **Done:** the slider and Use for on Add media (laptop and phone), long videos cut into stretches with a gap, one part per dive, and Dataset starting from it. Clicked through in Chromium on both sizes with made-up videos, through to a frozen dataset (243 train, 68 validate, 41 test stills; the 14 in the gap with masks left out).

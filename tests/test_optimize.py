@@ -1,0 +1,201 @@
+"""Optimize (D221): the settings it tries, the N6 speeds and the ranking against counted clips, one run through the real
+job with a stand-in for the 8-bit model, stop / carry on, the picks, and the page's rules."""
+
+import json
+import re
+
+import pytest
+
+from app import config
+from app.optimize import look, runs
+from app.optimize import settings as st
+from tests import optimize_fixtures as made
+from tests.test_clips import wait_for
+from tests.test_preview import make_project
+
+URL = "/p/p/studio/optimize"
+HOOK = "tests.optimize_fixtures:Predictor"
+# model, width, windows, looks a second, urchins found (of 713) and wrong on the golden stills, counted live on the 7
+# clips (of 131), all moving with the correction on: doe_numbers-20261230T082914-8b2d.json
+COUNTED = [("nano", 768, 8, 3.01, 369, 21, 70), ("tiny", 768, 8, 1.90, 455, 24, 73), ("nano", 640, 6, 3.74, 288, 19, 70),
+           ("nano", 456, 2, 7.32, 126, 14, 64), ("nano", 456, 3, 5.90, 134, 14, 63), ("small", 640, 6, 1.63, 279, 14, 60),
+           ("small", 640, 6, 1.07, 279, 14, 54), ("nano", 768, 8, 2.64, 369, 21, 66)]
+
+
+def test_the_grid_and_its_factors():
+    full = st.grid(1920, st.FACTORS)
+    assert len(full) == len({s["key"] for s in full}) == 142
+    assert {s["res"] for s in full} == {1080, 720, 540, 360}
+    assert all(s["second"] <= .75 * s["shrink"] for s in full)
+    assert {s["res"] for s in st.grid(1280, st.FACTORS)} == {720, 540, 360}         # never larger than the stills
+    for f, field in zip(st.FACTORS, ("res", "shrink", "over", "second")):
+        got = st.grid(1920, [x for x in st.FACTORS if x != f])
+        assert len({s[field] for s in got}) == 1 and len(got) < len(full)
+    b = st.base(full)
+    assert (b["res"], b["shrink"], b["windows"], b["second"]) == (720, 768, 8, 0)
+
+
+def test_measured_speeds_have_no_tilde_and_the_rest_do():
+    s = {x["key"]: x for x in st.grid(1920, st.FACTORS)}
+    assert st.pace("detector", "Nano", s["720-768-64-0"], True) == (3.01, False)
+    assert st.pace("detector", "Tiny", s["720-768-64-0"], True) == (1.90, False)
+    assert st.pace("detector", "Nano", s["1080-768-64-0"], True) == (1.73, False)
+    for kind, size, key, moving in (("detector", "Small", "720-768-64-0", True), ("instance", "Nano", "720-768-64-0", True),
+                                    ("detector", "Nano", "720-640-64-0", True), ("detector", "Nano", "720-768-64-0", False)):
+        assert st.pace(kind, size, s[key], moving)[1]
+    assert st.pace("detector", "Nano", s["720-768-64-0"], False)[0] > 3.01            # fixed: nothing to follow
+    assert st.video_fps("detector", "Tiny", s["720-768-64-0"]) == 20.8 and st.video_fps("detector", "Small", s["720-768-64-0"]) is None
+
+
+def test_the_live_rank_puts_the_counted_setups_in_order():
+    """5 urchins is noise on these clips, so only pairs further apart than that count."""
+    rank = [(st.counted(f / 713, pace), n) for _, _, _, pace, f, _, n in COUNTED]
+    pairs = [(a, b) for a in rank for b in rank if a[1] - b[1] > 5]
+    assert len(pairs) == 18 and all(a[0] > b[0] for a, b in pairs)
+
+
+def _run(rows_per, kind="detector"):
+    settings = st.grid(1280, ["Shrink size"])
+    keys = [s["key"] for s in settings]
+    t = {"type": kind, "settings": settings, "classes": [1], "videos": 1, "factors": ["Shrink size"],
+         "models": [{"id": m, "size": size, "classes": [1]} for m, size in (("a", "Nano"), ("b", "Tiny"))]}
+
+    def text(hit):
+        return json.dumps({"file": "x", "n": {"1": 1000}, "s": {k: {"1": [[.9, 1]] * hit.get(k, 0)} for k in keys}}) + "\n"
+    return t, {m: text(h) for m, h in rows_per.items()}
+
+
+@pytest.mark.parametrize("tiny, winner", [(800, "Nano"), (990, "Tiny")])
+def test_near_ties_go_to_the_setup_that_keeps_more_video_frames(tmp_path, tiny, winner):
+    t, files = _run({"a": {"720-768-64-0": 560}, "b": {"720-768-64-0": tiny}})
+    for m, x in files.items():
+        (tmp_path / f"{m}.jsonl").write_text(x)
+    got = runs.results(tmp_path, {"moving": True}, t, {})
+    ranks = {r["size"]: r["rank"][0] for r in got["rows"] if r["key"] == "720-768-64-0"}
+    assert ranks["Tiny"] > ranks["Nano"]
+    assert got["rows"][got["live"][0]]["size"] == winner
+    assert (ranks["Tiny"] - ranks["Nano"] <= st.NEAR) == (winner == "Nano")
+    assert sorted(got["live"]) == list(range(len(got["rows"])))                        # nothing lost or doubled
+
+
+def test_a_finer_look_finds_the_smaller_animals(tmp_path):
+    folder = tmp_path / "p"
+    made.dataset(folder, 10, 1280)
+    from app.optimize.worker import picture
+    s = runs.stills(folder, 1, (1, 3), "valid")["samples"][0]
+    settings = st.grid(1280, ["Shrink size"])
+    got = look.still(made.Predictor({"size": "Nano", "classes": [1, 3]}), picture(s), s, [1, 3], settings)
+    found = [sum(ok for _, ok in got["s"][k]["1"]) for k in ("720-456-64-0", "720-768-64-0", "720-1280-64-0")]
+    assert found[0] < found[2] and found == sorted(found) and found[2] <= got["n"]["1"]
+
+
+@pytest.fixture
+def site(tmp_path, monkeypatch):
+    monkeypatch.setattr(runs, "PREDICTOR_HOOK", HOOK)
+    client, folder = make_project(tmp_path, 1)
+    made.dataset(folder, 10, 640)
+    for kind, size in (("detector", "nano"), ("detector", "tiny"), ("instance", "nano")):
+        made.model(folder, kind, size, 1)
+    return client, folder, config.load(folder.parents[2] / "config.local.toml")
+
+
+def ask(**types):
+    return {"moving": True, "types": {k: {"version": 1, "sizes": v, "factors": ["Shrink size", "Second look"]} for k, v in types.items()}}
+
+
+def done(client):
+    wait_for(lambda: client.get(URL + "/state").json()["state"] != "run", 90)
+    return client.get(URL + "/state").json()
+
+
+def test_a_run_from_the_page_to_the_picks(site):
+    client, folder, cfg = site
+    v = client.get(URL + "/state").json()
+    assert v["state"] == "setup"
+    d = v["groups"][0]["versions"][0]
+    assert set(d["sizes"]) == {"Nano", "Tiny"} and d["stills"] == 10 and not d["short"]
+    before = sorted((p, p.stat().st_mtime_ns) for p in (folder / "datasets").rglob("*") if p.is_file())
+    assert client.post(URL + "/run", json=ask(detector=["Nano", "Tiny"], instance=["Nano"])).json()["state"] == "run"
+    assert "running" in client.post(URL + "/run", json=ask(detector=["Nano"])).json()["error"]
+    v = done(client)
+    assert v["state"] == "done" and v["types"] == ["detector", "instance"] and not v["error"]
+    assert [b["pct"] for b in v["bars"]] == [100, 100, 100]
+    got = v["results"]["detector"]
+    assert len(got["rows"]) == 2 * len(st.grid(640, ["Shrink size", "Second look"]))
+    assert got["test_videos"] == 1 and set(got["test"]) == {"live", "after"}
+    assert [c["name"] for c in got["class_list"]] == ["Purple urchin", "Sea star"]
+    after = got["rows"][got["after"][0]]["rank"][1]
+    assert after >= max(r["rank"][1] for r in got["rows"]) - st.TIE
+    assert sorted((p, p.stat().st_mtime_ns) for p in (folder / "datasets").rglob("*") if p.is_file()) == before
+    # the best of each use is ticked; any other run can be, and stays
+    assert len([k for k, on in v["ticks"].items() if on]) == 4
+    r = got["rows"][got["live"][-1]]
+    key = f'detector/live/{r["size"]}/{r["key"]}'
+    assert client.post(URL + "/pick", json={"run": 1, "key": key, "on": True}).json() == {"ok": True}
+    assert client.get(URL + "/state").json()["ticks"][key] is True
+    for bad in ({"run": 1, "key": "detector/live/Nano/none", "on": True}, {"run": 9, "key": key, "on": True},
+                {"run": 1, "key": "../x/y/z", "on": True}, {"run": True, "key": key, "on": True}):
+        assert client.post(URL + "/pick", json=bad).status_code == 400
+    # with the camera fixed nothing has to be scored again, only the speeds change
+    fixed = {**ask(detector=["Nano", "Tiny"]), "moving": False}
+    client.post(URL + "/run", json=fixed)
+    v2 = done(client)
+    assert v2["run"] == 2 and v2["results"]["detector"]["rows"][0]["pace"] > got["rows"][0]["pace"]
+    assert v2["results"]["detector"]["rows"][0]["per"] == got["rows"][0]["per"]
+
+
+def test_a_stopped_run_carries_on_and_a_crash_cut_line_is_dropped(site):
+    client, folder, cfg = site
+    client.post(URL + "/run", json=ask(detector=["Nano"]))
+    done(client)
+    d = runs.rdir(folder, 1)
+    f = next(d.glob("*.jsonl"))
+    had = f.read_text().splitlines()
+    (d / "results_detector.json").unlink()
+    f.write_text("\n".join(had[:4]) + "\n" + had[4][:50])                             # stopped in the middle of a line
+    client.post(URL + "/run", json=ask(detector=["Nano"]))
+    v = done(client)
+    assert v["run"] == 2 and v["state"] == "done"
+    assert (runs.rdir(folder, 2) / f.name).read_text().splitlines()[:4] == had[:4]
+    assert len(runs.lines(runs.rdir(folder, 2), f.stem)) == 10
+
+
+def test_stop_ends_the_job(site):
+    client, folder, cfg = site
+    client.post(URL + "/run", json=ask(detector=["Nano", "Tiny"], instance=["Nano"]))
+    v = client.post(URL + "/stop", json={}).json()
+    assert v["state"] != "run" and v["groups"] and not v["error"]                     # ready for the next run at once
+    assert client.post(URL + "/run", json=ask(detector=["Nano"])).json()["state"] in ("run", "done")
+
+
+@pytest.mark.parametrize("body", [None, [], {}, {"moving": 1, "types": {}}, {"moving": True, "types": {}},
+                                  {"moving": True, "types": {"detector": 5}},
+                                  {"moving": True, "types": {"detector": {"version": 7, "sizes": ["Nano"], "factors": ["Windows"]}}},
+                                  {"moving": True, "types": {"detector": {"version": 1, "sizes": ["Small"], "factors": ["Windows"]}}},
+                                  {"moving": True, "types": {"detector": {"version": 1, "sizes": 5, "factors": 5}}}])
+def test_an_order_that_cannot_be_read_is_refused_and_starts_nothing(site, body):
+    client, folder, cfg = site
+    r = client.post(URL + "/run", json=body)
+    assert r.status_code == 400 and r.json()["error"]
+    assert not runs.numbers(folder)
+
+
+def test_too_few_stills_and_too_few_animals(tmp_path, monkeypatch):
+    monkeypatch.setattr(runs, "PREDICTOR_HOOK", HOOK)
+    client, folder = make_project(tmp_path, 1)
+    made.dataset(folder, 4, 640)
+    made.model(folder, "detector", "nano", 1)
+    made.dataset(folder, 10, 640, animals=3)
+    made.model(folder, "detector", "nano", 2)
+    v = client.get(URL + "/state").json()["groups"][0]["versions"]
+    assert [x["short"] for x in v] == ["Validate has 20 purple urchins. It needs 30.", "Validate has 4 stills. It needs 10."]
+    assert client.post(URL + "/run", json=ask(detector=["Nano"])).json()["error"] == "Validate has 4 stills. It needs 10."
+
+
+def test_the_steps_on_both_sizes(site):
+    client, folder, cfg = site
+    page = client.get(URL).text
+    rail = re.findall(r"<b>(\d\d)</b>\s*([A-Za-z ]+)", page)
+    assert [n for n in rail if n[1].strip() in ("Annotate", "Train", "Optimize", "Deploy")] == [
+        ("01", "Annotate"), ("02", "Train"), ("03", "Optimize"), ("04", "Deploy")]
+    assert "optimize.js" in page

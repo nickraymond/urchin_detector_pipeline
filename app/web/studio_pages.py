@@ -40,7 +40,8 @@ def _per_model_bytes() -> dict[str, int]:
 PER_MODEL_BYTES = _per_model_bytes()
 
 
-def register(app, templates, with_project, jobctl, job_view) -> None:
+def register(app, templates, with_project, jobctl, job_view):
+    """The Studio pages; returns model_rows, which Optimize reads too."""
     @app.get("/p/{name}/studio/models", response_class=HTMLResponse)
     def studio_models_page(request: Request, name: str, sort: str = "date", stopped: str = "", error: str = ""):
         def work(cfg, info, conn):
@@ -599,3 +600,5 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                         {"model": model, "device": device, "error": str(e)}), status_code=303)
             return RedirectResponse(back, status_code=303)
         return with_project(request, name, work)
+
+    return model_rows
