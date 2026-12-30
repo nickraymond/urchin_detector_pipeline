@@ -140,16 +140,18 @@ def test_only_what_the_still_shows_is_judged():
     class Moves:
         lost = ()
 
-        def carry(self, i, b):
-            return track.moved(b, at[i][:2]), i not in self.lost
+        def carry(self, i, n):
+            return track.moved(box, at[i][:2]), i not in self.lost
 
         def back(self, i, x, y):
             return np.linalg.inv(at[i]) @ [x, y, 1]
     moves = Moves()
-    assert around.judge({i: shown[i] for i in (3, 4)}, {"a": box}, {}, moves, size, reach) == [1, 1, 0, 0]
-    assert around.judge(shown, {"a": box}, {}, moves, size, reach) == [1, 1, 2, 0]                   # 2 was in the still's picture before it
-    assert around.judge(shown, {}, {"x": box}, moves, size, reach) == [0, 0, 2, 0]                   # nobody could name it
-    assert around.judge(shown, {"a": box}, {}, moves, size, (1, 4)) == [1, 1, 1, 0]                  # 3 was before the motion could be followed
+    assert around.judge({i: shown[i] for i in (3, 4)}, [0], [], moves, size, reach) == [1, 1, 0, 0]
+    assert around.judge(shown, [0], [], moves, size, reach) == [1, 1, 2, 0]                   # 2 was in the still's picture before it
+    assert around.judge(shown, [], [0], moves, size, reach) == [0, 0, 2, 0]                   # nobody could name it
+    assert around.judge(shown, [0], [], moves, size, (1, 4)) == [1, 1, 1, 0]                  # 3 was before the motion could be followed
+    moves.lost = (0, 1, 2, 3, 4)
+    assert around.judge({i: [[1, *track.moved(box, at[i][:2])]] for i in range(5)}, [0], [], moves, size, reach) == [1, 0, 0, 0]   # next to a lost one
 
 
 def test_a_disk_that_goes_away_leaves_the_stills_to_decide_until_it_is_back(make):
@@ -179,14 +181,26 @@ def test_an_animal_that_moves_past_faster_than_the_rest_is_followed():
         x = 640 - 6 * i
         g[150:350, x:x + 260] = stone
         grays.append(g)
-    f = around.Field(grays, 30, .5)                                                               # frames shown at half the video's size
     there, bottom = np.array([540.0, 200, 640, 300]), np.array([100.0, 400, 160, 460])             # on the stone, on the bottom
-    assert f.follow(1, 25, [there, bottom], {50}) == 55 and f.follow(-1, 25, [there, bottom], {10}) == 5
+    f = around.Field(grays, 30, .5, [there * 2, bottom * 2])                                      # frames shown at half the video's size
+    assert f.follow(1, 25, {50}) == 55 and f.follow(-1, 25, {10}) == 5
     for i in (10, 50):
-        for box, speed in ((there, 6), (bottom, 2)):
-            got, ok = f.carry(i, box * 2)
+        for n, (box, speed) in enumerate(((there, 6), (bottom, 2))):
+            got, ok = f.carry(i, n)
             assert ok and got == pytest.approx((box - [speed * (i - 30), 0] * 2) * 2, abs=6)
             assert f.back(i, *((got[:2] + got[2:]) / 2)) == pytest.approx((box[:2] + box[2:]), abs=6)
+
+
+def test_the_time_ends_when_the_animals_no_longer_look_like_themselves():
+    """The motion can still be followed, but what is in the box is something else: not to be trusted (real dives, 2026-12-30)."""
+    rng = np.random.default_rng(4)
+    a, b = (cv2.GaussianBlur(rng.integers(0, 255, (360, 640), np.uint8), (0, 0), 3) for _ in range(2))
+    grays = [cv2.addWeighted(a, 1 - k, b, k, 0) for k in np.clip((np.arange(61) - 30) / 30, 0, 1)]     # one picture turns into another
+    boxes = [np.array([x, 150.0, x + 60, 210]) for x in (100, 300, 500)]
+    f = around.Field(grays, 30, 1, boxes)
+    assert f.follow(-1, 30, set()) == 0 and 33 <= f.follow(1, 30, set()) < 57
+    empty = around.Field(grays, 30, 1, [], [boxes[0]])                                             # a still without animals: nine places
+    assert empty.follow(-1, 30, {0}) == 0 and empty.carry(0, 0)[1]
 
 
 def test_stepping_through_the_looks_alone_gives_the_same_ids():

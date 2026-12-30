@@ -53,7 +53,7 @@ mid = lambda b: ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
 side = lambda b: float(np.sqrt(max(1e-6, (b[2] - b[0]) * (b[3] - b[1]))))
 WHY = ("half on an animal", "same spot, counted", "edge of the still", "on the still itself", "only later or earlier")
 why, both, per, span, small, looks_of, stills = defaultdict(Counter), defaultdict(Counter), defaultdict(Counter), defaultdict(Counter), defaultdict(list), defaultdict(list), 0
-labels = defaultdict(list)
+labels, reached = defaultdict(list), []
 for s in around.filmed(folder, t["version"], runs.stills(folder, t["version"], t["classes"], part)["samples"]):
     try:
         film = around.read(s, worker.picture(s), {by[first[m["id"]]["key"]]["res"] for m in ms}, lambda: None)
@@ -63,6 +63,7 @@ for s in around.filmed(folder, t["version"], runs.stills(folder, t["version"], t
     if not film:
         continue
     stills += 1
+    reached.append(((film["still"] - film["reach"][0]) / film["fps"], (film["reach"][1] - film["still"]) / film["fps"]))
     begin, got = time.time(), {}
     for m in ms:
         calls, x = [], by[first[m["id"]]["key"]]
@@ -86,7 +87,7 @@ for s in around.filmed(folder, t["version"], runs.stills(folder, t["version"], t
             for i, rs in keep["ids"].items():
                 for tid, *b in rs:
                     per_id[tid][i] = b
-            labels[size] += [side(b) for b in call["there"].values()]
+            labels[size] += [side(f.carry(film["still"], n)[0]) for n in call["there"]]
             place = {}                                                                                 # each ID's place and size on the still
             for tid, at in per_id.items():
                 i = min(at, key=lambda i: abs(i - film["still"]))
@@ -115,7 +116,7 @@ for s in around.filmed(folder, t["version"], runs.stills(folder, t["version"], t
     print(Path(s["video"]).stem, s["file"], "found/wrong/twice:", "; ".join(line), f"{time.time() - begin:.0f} s", flush=True)
 for m in opened.values():
     m.close()
-print("\nstills counted:", stills)
+print("\nstills counted:", stills, "median seconds before and after:", np.median(reached, 0).round(1).tolist())
 for m in ms:
     z = m["size"]
     print(f"\n{m['code']} {z}")
