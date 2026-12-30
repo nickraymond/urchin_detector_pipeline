@@ -120,7 +120,7 @@ def plan(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dic
             place = _where(f, row_of.get(f["file"], {}))
             if not by_time:
                 new["split"] = group_split.get(f["group"], f["split"])
-                if laid.get(f["source"]) and f["file"] not in held:
+                if laid.get(f.get("source")) and f["file"] not in held:
                     beside = _beside(laid[f["source"]], place, f["split"])
                     if beside is None:
                         left_out += 1
@@ -135,7 +135,7 @@ def plan(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dic
             if f["file"] in held:
                 new["split"], new["group"] = "test", held[f["file"]]
             frames.append(new)
-            if f["source"] and not by_time:
+            if f.get("source") and not by_time:
                 mine.append((f["source"], (place, new["split"], new["group"])))
             files.append((versions.root(folder) / "images" / f["image"], f["image"]))
             if f["seg_mask"]:
