@@ -349,7 +349,7 @@ def held_by_another(port):
     """True when another process has the port open (the ones this user may see; a port taken with TIOCEXCL also fails
     to open, which `heard` answers)."""
     real, me = os.path.realpath(port), str(os.getpid())
-    for fd in glob.glob("/proc/[0-9]*/fd/*"):
+    for fd in glob.glob("/proc/[0-9]*/fd/[0-9]*"):
         try:
             if fd.split("/")[2] != me and os.readlink(fd) == real:
                 return True
