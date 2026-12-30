@@ -126,3 +126,18 @@ def test_train_new_and_restart_pass_over_the_model_and_the_page_says_so(page, mo
     assert said[str(more)]["outlines"] == "s-001" and said[str(new)]["outlines"] == "scratch"
     stopped = {"train": {**recipe["train"], "dataset": {"version": new, "hash": ""}}}
     assert studio_train.again(folder, stopped, scores={mid: .9})[0][1]["train"]["start"]["kind"] == "scratch"
+
+
+def test_the_start_lines_do_not_read_again_for_each_type_and_size(page, monkeypatch):  # noqa: F811
+    """D235: the Train page took 7 s, reading the same files again for each type and size."""
+    _, folder = page
+    parts = dict(valid=[("wall", 3, 2)], test=[("cape", 4, 2)])
+    numbers = [dataset(folder, train=[("reef", 1, n), ("cove", 2, 4)], **parts) for n in (5, 6)]
+    calls = []
+    for owner, name in ((studio_train.train_pages, "start_records"), (studio_train.train_pages, "plan"),
+                        (studio_train.versions, "list_versions")):
+        real = getattr(owner, name)
+        monkeypatch.setattr(owner, name, lambda *a, _real=real, _name=name: calls.append(_name) or _real(*a))
+    said = studio_train.starts(folder, [{"value": str(n), "number": n, "outside": False} for n in numbers])
+    assert said["1"]["boxes"] == said["2"]["outlines:nano"] == "scratch"
+    assert [calls.count(n) for n in ("start_records", "list_versions", "plan")] == [1 + 2, 1, 2]     # plan looks at the models too

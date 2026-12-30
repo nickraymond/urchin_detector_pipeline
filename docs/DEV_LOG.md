@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-30 — Urchins — The Train page opens faster (D235)
+**Branch:** claude/project-thread-u2pd3l
+**Done:** the "starts from" lines check each dataset once instead of once per type and size.
+**Broke/surprised us:** the same label file was read 24 times for one dataset.
+**Next:** the preview at the top (about half a second) is now as slow as the lines.
+
 ## 2026-12-30 — Urchins — The start check goes by video too; the phone's start line (D233)
 **Branch:** claude/project-thread-u2pd3l
 **Done:** a model that learned from a video the dataset tests on is no start, also when the dive's other videos train; the phone shows another project's dataset with that project's models, and no line for several datasets.
