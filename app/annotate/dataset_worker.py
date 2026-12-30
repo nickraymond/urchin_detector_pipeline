@@ -24,6 +24,7 @@ def main() -> None:
     if not data:
         jw.fail(f"{folder / classes.FILE_NAME} is missing or has problems; fix the classes on Label.")
         return
+    placed = job.get("placed")         # D216: the page's split and approved masks; without it (the flywheel) as D189
     total = len(files) * 3
     last = [time.perf_counter()]
 
@@ -36,14 +37,15 @@ def main() -> None:
     refused = 0
     try:
         for i, f in enumerate(files, 1):
-            if not state.frame_state(conn, f).get("accepted"):
+            if not placed and not state.frame_state(conn, f).get("accepted"):
                 try:
                     state.accept(conn, folder, f, data["classes"], action="dataset")    # nobody looked: D215
                 except state.ReviewError:
                     refused += 1
             item(i, f)
         n = len(files)
-        res = writers.run(folder, conn, lambda i, _n, name: item(n + min(i, n), name), use_filter=False)
+        res = writers.run(folder, conn, lambda i, _n, name: item(n + min(i, n), name), use_filter=False,
+                          only={f: job["approved"][f] for f in files} if placed else None)
     finally:
         conn.close()
     if not res["ok"]:
@@ -53,7 +55,7 @@ def main() -> None:
         return
     try:
         got = versions.freeze(folder, job.get("name") or "", lambda i, _n, name: item(2 * n + min(i, n), name),
-                              dataset_id=dataset.next_id(folder.parents[1], job.get("letter") or "s"))
+                              dataset_id=dataset.next_id(folder.parents[1], job.get("letter") or "s"), placed=placed)
     except versions.FreezeError as e:
         jw.fail(str(e))
         return

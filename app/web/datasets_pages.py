@@ -11,7 +11,7 @@ from urllib.parse import urlencode
 from fastapi import Form, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from app.datasets import loaders, outside, versions, view
+from app.datasets import benchmark, loaders, outside, versions, view
 from app.export.splits import SPLITS
 
 
@@ -79,6 +79,14 @@ def register(app, templates, with_project, jobctl, job_view, export_context) -> 
             return RedirectResponse(page_url(name) + "#outside", status_code=303)
         return with_project(request, name, work)
 
+    def benchmark_problem(cfg) -> str:
+        """Why benchmark.json can't be kept (it can't be read), before a job starts; "" when it can."""
+        try:
+            benchmark.read(cfg.data_dir)
+        except benchmark.BenchmarkError as e:
+            return str(e)
+        return ""
+
     @app.post("/p/{name}/datasets/create")
     def datasets_create(request: Request, name: str, version_name: str = Form(""),
                         outside_keys: list[str] = Form(default=[])):
@@ -96,6 +104,7 @@ def register(app, templates, with_project, jobctl, job_view, export_context) -> 
             elif [k for k in outside_keys if not any(
                     c["key"] == k and c["can_add"] for c in outside.catalogue(cfg.outside_data_dir))]:
                 problem = "That outside source cannot be added (the list says why)."
+            problem = problem or benchmark_problem(cfg)
             if problem:
                 return RedirectResponse(page_url(name, error=problem) + "#create", status_code=303)
             jc.submit("export", {"folder": folder, "freeze": {
@@ -125,6 +134,7 @@ def register(app, templates, with_project, jobctl, job_view, export_context) -> 
                     versions.export_ready(info["folder"])
                 except versions.FreezeError as e:
                     problem = str(e)
+            problem = problem or benchmark_problem(cfg)
             if problem:
                 return RedirectResponse(page_url(name, error=problem), status_code=303)
             jc.submit("freeze", {"folder": folder, "name": version_name,

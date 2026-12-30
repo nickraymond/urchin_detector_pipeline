@@ -73,7 +73,7 @@ def test_every_annotate_step_on_the_phone(cu):
     assert f'href="/m/{phone.token(folder)}">Review</a>' in html
     assert "4 Masks 0 Approved 0 Suggested 4 To check Review 0 Blank scenes Class" in text_of(html)
     words = text_of(m.get(f"{a}/dataset").text)
-    assert "Create dataset" in words and "Datasets" in words
+    assert "Create dataset" in words and "Left out: 4 masks not approved" in words
     words = text_of(m.get(f"/a/{tok}/jobs").text)
     assert "SAM labeling" in words
 

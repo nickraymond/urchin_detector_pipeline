@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-29 — Urchins — Dataset with a split slider; unanswered animals painted out in training (D214, D216)
+**Branch:** claude/project-thread-u2pd3l
+**Done:** the Dataset page Nick approved, laptop and phone. On a copy of RF-DETR-Reef-Check: 3,221 approved masks in 23 videos, 66 / 21 / 14 % at the 70 / 20 / 10 start, and Create dataset froze 579 stills in 155 s with 11,189 places marked as not approved (median 5 % of a still) and no answer or accept changed.
+**Broke/surprised us:** a mask can sit twice on one animal (33 of 3,221), so the dataset holds slightly fewer objects than the page's masks. The videos of the RF-DETR benchmark were known only to scripts outside the app; `<data folder>/benchmark.json` tells the page now.
+**Next:** Small and Tiny; the Compare page once Nick has answered on the picture.
+
 ## 2026-12-29 — Urchins — Clean up in three numbers, with Spot check and Blank scenes (D215)
 **Branch:** claude/project-thread-u2pd3l
 **Done:** the new Clean up page on the laptop and the phone, Spot check, Blank scenes, sorting inside Label's own run, Pre-check on Advanced. Tried on a copy of RF-DETR-Reef-Check: 18,015 masks = 3,173 + 10,055 + 4,787 and 396 blank scenes, as on the approved picture; sorting all 1,663 stills again, also without its own records, changed none of the 3,585 masks a person answered; the dataset step picks the same 589 stills as before.

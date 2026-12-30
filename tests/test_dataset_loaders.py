@@ -155,3 +155,29 @@ def test_partial_labels_are_targets_and_never_background(tmp_path):
     got = view.training_view(folder, 1, [1])
     assert pick["file"] not in [u["file"] for u in got["unchecked"]]
     assert got["frames"]["train"]["boxes_only"] == 1
+
+
+def test_ignore_boxes_are_kept_out_and_the_rest_of_the_frame_teaches(tmp_path):
+    """D214: a checked frame with ignore_boxes trains in full, with those places as ignore regions."""
+    folder = tmp_path
+    frozen(folder)
+    p = versions.root(folder) / "v1" / "manifest.json"
+    m = json.loads(p.read_text())
+    pick = next(s for s in loaders.detector_samples(folder, 1, "train", [1])["samples"] if s["boxes"])
+    for f in m["frames"]:
+        if f["file"] == pick["file"]:
+            f["ignore_boxes"] = [[3, 4, 10, 12]]
+    p.write_text(json.dumps(m))
+    full, boxes_only = loaders.run_frames(loaders.detector_samples(folder, 1, "train", [1])["samples"], [1])
+    got = next(s for s in full if s["file"] == pick["file"])
+    assert not boxes_only and got["ignore"] == [[3, 4, 10, 12]] and got["boxes"] == pick["boxes"]
+
+
+def test_a_target_is_never_painted_out_by_an_ignored_place_over_it():
+    """D214, the same picture for training, validation and scoring (samples.painted)."""
+    import numpy as np
+    from app.train import samples
+    img = np.arange(40 * 40 * 3, dtype=np.uint8).reshape(40, 40, 3)
+    out = samples.painted({"image": img, "ignore": [[20, 20, 30, 30]], "boxes": [[1, 20, 20, 8, 8]]})
+    assert (out[16:25, 16:25] == img[16:25, 16:25]).all() and (out[6:16, 6:35] == samples.GREY).all()
+    assert (out[:5] == img[:5]).all() and not (img[6:16, 6:35] == samples.GREY).all()

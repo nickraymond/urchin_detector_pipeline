@@ -41,9 +41,7 @@ def cut(sample: dict, factor, canvas: int, overlap: int) -> tuple[dict, tuple[in
     each tile canvas x canvas x 3 uint8 RGB, grey past the frame's edge. The bench's images stage (D116) sends these
     same tiles to a board."""
     got = samples.frame_at(sample, factor, canvas)
-    img = got["image"].copy()
-    for cx, cy, w, h in got["ignore"]:
-        img[max(0, int(cy - h / 2)):int(cy + h / 2) + 1, max(0, int(cx - w / 2)):int(cx + w / 2) + 1] = GREY
+    img = samples.painted(got)
     th, tw = img.shape[:2]
     cuts = []
     for ox, oy in tiles.plan(tw, th, canvas, overlap):

@@ -67,7 +67,11 @@ def frame(sample: dict, run_ids: list[int], canvas: int, flip=False, gain=1.0) -
     img = np.full((canvas, canvas, 3), PAD, np.uint8)
     lab = np.full((canvas, canvas), IGNORE, np.uint8)
     img[:size[1], :size[0]] = np.asarray(im.resize(size, Image.BILINEAR))
-    lab[:size[1], :size[0]] = label_lut(run_ids, sample["checked"])[np.asarray(mask.resize(size, Image.NEAREST))]
+    part = label_lut(run_ids, sample["checked"])[np.asarray(mask.resize(size, Image.NEAREST))]
+    for x, y, w, h in sample.get("ignore", []):     # D214: an animal nobody approved is not "other"
+        at = part[int(y * k):math.ceil((y + h) * k), int(x * k):math.ceil((x + w) * k)]
+        at[at == 0] = IGNORE
+    lab[:size[1], :size[0]] = part
     if flip:
         img, lab = img[:, ::-1], lab[:, ::-1]
     if gain != 1.0:

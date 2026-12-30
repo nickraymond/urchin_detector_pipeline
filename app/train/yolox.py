@@ -447,11 +447,7 @@ class Trainer:
         got = samples.make(sample, self.canvas, self.seed, epoch, index,
                            self.preset if train else "crop only",
                            mosaic=self.mosaic if on else 0.0, pool=self._mosaic_pool(sample) if on else None)
-        img = got["image"].copy()
-        for cx, cy, w, h in got["ignore"]:            # not fully checked here: no lesson from it
-            img[max(0, int(cy - h / 2)):int(cy + h / 2) + 1,
-                max(0, int(cx - w / 2)):int(cx + w / 2) + 1] = GREY
-        return got, img
+        return got, samples.painted(got)
 
     def _example(self, sample: dict, epoch: int, index: int, train: bool):
         got, img = self._made(sample, epoch, index, train)
@@ -558,9 +554,7 @@ class Trainer:
     def _val_frame(self, i: int) -> dict:
         """Validation frame i at the eval factor (D90), its not-fully-checked regions grey, cut into tiles."""
         got = samples.frame_at(self.valid[i], self.eval_scale["factor"], self.canvas)
-        img = got["image"].copy()
-        for cx, cy, w, h in got["ignore"]:            # not fully checked here: not scored
-            img[max(0, int(cy - h / 2)):int(cy + h / 2) + 1, max(0, int(cx - w / 2)):int(cx + w / 2) + 1] = GREY
+        img = samples.painted(got)
         th, tw = img.shape[:2]
         cuts = []
         for ox, oy in tiles.plan(tw, th, self.canvas, self.eval_overlap):

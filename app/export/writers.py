@@ -61,6 +61,19 @@ def accepted_frames(conn) -> list[dict]:
     return [{"file": r[0], "source": r[1] or "", "timestamp_ms": r[2]} for r in rows]
 
 
+def other_masks(fin: dict, approved: list[int]) -> list[int]:
+    """Every mask of a still but the approved ones and the areas, also the second mask on one animal that fin hides."""
+    keep = {*approved, *(a["mask_id"] for a in fin["areas"])}
+    return [m["mask_id"] for u in fin["raw"]["units"].values() for m in u["masks"] if m["mask_id"] not in keep]
+
+
+def kept_frames(conn, files) -> list[dict]:
+    """accepted_frames' rows for these stills, accepted or not (one taken out of the kept stills is left out)."""
+    want = set(files)
+    return [{"file": f, "source": v or "", "timestamp_ms": ms} for f, v, ms in conn.execute(
+        "SELECT file, video, timestamp_ms FROM frames WHERE status IN ('kept', 'kept_hand') ORDER BY file") if f in want]
+
+
 # ---- images ----
 
 def export_image(src: Path, dst: Path) -> tuple[int, int]:
@@ -134,16 +147,20 @@ def polygons(crop: np.ndarray, x0: int, y0: int, tol: float = SIMPLIFY_PX) -> li
 # ---- the export ----
 
 def build(folder: Path, conn, class_list: list[dict], out: Path,
-          progress: Callable[[int, int, str], None] | None = None, use_filter: bool = True) -> dict:
+          progress: Callable[[int, int, str], None] | None = None, use_filter: bool = True,
+          only: dict[str, list[int]] | None = None) -> dict:
     """Write every output into `out` (an empty folder). Returns a summary for the page. use_filter=False (Annotate's
     Dataset, QC PR 330): every accepted kept still, as Annotate's own pages count them; the v1 Media Ingest / OWL
-    in-use rule (label.in_use) does not apply to stills Annotate sliced."""
+    in-use rule (label.in_use) does not apply to stills Annotate sliced.
+    `only` (Annotate's Dataset, D216): {still: its approved mask ids}, those stills instead of the accepted ones, with
+    those objects. The boxes of its other objects are written as the image's "ignore_boxes" (D214); every object class
+    counts as checked on the rest of it, except one unticked in review."""
     by_id = {c["id"]: c for c in class_list}
     from app.stages.label import in_use
     ok = in_use(folder, conn) if use_filter else None
     # an accepted frame of an unchecked video stays out, and of an OWL-screened video only its OWL frames (the frames
     # Label shows); a still (no video) is always in
-    frames = [f for f in accepted_frames(conn) if ok is None or f["timestamp_ms"] is None or ok(f["file"], f["source"])]
+    frames = [f for f in (accepted_frames(conn) if only is None else kept_frames(conn, only)) if ok is None or f["timestamp_ms"] is None or ok(f["file"], f["source"])]
     if not frames:
         raise ExportError("No accepted frame from the videos checked on Media Ingest: check a video there, or "
                           "accept its frames on Label.")
@@ -160,6 +177,11 @@ def build(folder: Path, conn, class_list: list[dict], out: Path,
         if progress:
             progress(n, len(frames), f["file"])
         fin = state.final(folder, conn, f["file"], class_list)
+        ignore = []
+        if only is not None:
+            left = [o for o in fin["objects"] if o["mask_id"] not in set(only[f["file"]])]
+            ignore = [[o["box"][0], o["box"][1], o["box"][2] - o["box"][0], o["box"][3] - o["box"][1]] for o in left]
+            fin = state.final(folder, conn, f["file"], class_list, drop=other_masks(fin, only[f["file"]]))
         if fin["untagged"]:       # accepted before a re-run brought new untagged urchins
             raise ExportError(f"{f['file']} is accepted but has {len(fin['untagged'])} untagged "
                               "urchin(s) (a re-run after accepting?): tag them on the Review page "
@@ -173,6 +195,8 @@ def build(folder: Path, conn, class_list: list[dict], out: Path,
                 else f["file"]) + ".png"
         Image.fromarray(cmap, mode="L").save(out / "seg_masks" / name)
         fr = state.frame_state(conn, f["file"])
+        if only is not None:
+            fr["checked"] = sorted(set(fr["checked"]) | set(state.auto_checked(conn, f["file"], class_list)))
         objs = [o for o in fin["objects"] if o["class_id"] in by_id]
         if fr["split_ok"] is False:
             left_out += 1
@@ -180,7 +204,7 @@ def build(folder: Path, conn, class_list: list[dict], out: Path,
             img_id = len(coco["images"]) + 1
             coco["images"].append({"id": img_id, "file_name": f["file"], "width": w, "height": h,
                                    "seg_mask": name, "split": sp["by_frame"][f["file"]],
-                                   "checked_classes": fr["checked"]})
+                                   "checked_classes": fr["checked"], **({"ignore_boxes": ignore} if ignore else {})})
             raw = fin["raw"]
             rles = {m["mask_id"]: m for u in raw["units"].values() for m in u["masks"]}
             for o in objs:
@@ -251,7 +275,7 @@ def _write_json(p: Path, data: dict) -> None:
     p.write_text(json.dumps(data, separators=(",", ":")))
 
 
-def run(folder: Path, conn, progress=None, use_filter: bool = True) -> dict:
+def run(folder: Path, conn, progress=None, use_filter: bool = True, only: dict[str, list[int]] | None = None) -> dict:
     """Rebuild export/ (see the module doc). Returns {"ok", "summary", "checks", "folder"}.
     When a check fails the new export is not swapped in: it stays in export.failed/ to look at
     and the previous export/ is unchanged. A build error raises ExportError (old export kept)."""
@@ -268,7 +292,7 @@ def run(folder: Path, conn, progress=None, use_filter: bool = True) -> dict:
         if p.exists():
             shutil.rmtree(p)
     try:
-        summary = build(folder, conn, class_list, new, progress, use_filter)
+        summary = build(folder, conn, class_list, new, progress, use_filter, only)
         found = checks.run_all(new)
     except Exception:
         shutil.rmtree(new, ignore_errors=True)

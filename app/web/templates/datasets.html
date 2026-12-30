@@ -85,7 +85,7 @@
 {% else %}<p class="problem">{{ v.view_error }}</p>{% endif %}
 <details><summary>{{ v.groups | length }} group(s)</summary>
 <table class="data"><thead><tr><th>Group</th><th>Split</th><th>Frames</th><th>Split from</th></tr></thead><tbody>
-  {% for g in v.groups %}<tr><td>{{ g.group }}</td><td>{{ g.split }}</td><td>{{ g.frames }}</td><td>{{ {"export": "the export", "new": "new group, dealt"}.get(g.carried, "version " ~ g.carried[1:]) }}</td></tr>{% endfor %}
+  {% for g in v.groups %}<tr><td>{{ g.group }}</td><td>{{ g.split }}</td><td>{{ g.frames }}</td><td>{{ {"export": "the export", "new": "new group, dealt", "page": "the Dataset page", "benchmark": "benchmark.json"}.get(g.carried, "version " ~ g.carried[1:]) }}</td></tr>{% endfor %}
 </tbody></table></details>
 </details></td></tr>
   </tbody>{% endfor %}

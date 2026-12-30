@@ -92,7 +92,9 @@ def detector_samples(folder: Path, number: int, split: str, class_ids=None, outl
             left_out.append({"file": f["file"], "why": "none of the run's classes is fully "
                                                        "checked on it"})
             continue
-        boxes, ignore, polygons = [], [], []
+        # D214: "ignore_boxes" of a frame ([[x, y, w, h]]): places that may hold an unlabeled animal; the rest of the
+        # frame is checked and teaches "nothing here"
+        boxes, ignore, polygons = [], [list(b) for b in f.get("ignore_boxes") or []], []
         for a in by_image.get(img["id"], []):
             if a["category_id"] in checked:
                 boxes.append([a["category_id"], *a["bbox"]])
@@ -186,7 +188,7 @@ def check_seg_classes(manifest: dict, class_ids) -> list[int]:
 def segmenter_samples(folder: Path, number: int, split: str, class_ids) -> dict:
     """{"samples", "left_out", "class_ids"} for one split. A sample: {"file", "image", "mask" (the version's
     seg_masks/ PNG), "width", "height", "checked": [the run's classes fully checked here], "full": every run class
-    is}. Frames with split check "no" are kept: they count for cover (D41). A frame with none of the run's classes
+    is, "ignore" (D214: [[x, y, w, h]], places with an animal nobody approved)}. Frames with split check "no" are kept: they count for cover (D41). A frame with none of the run's classes
     fully checked teaches nothing: left out."""
     manifest = json.loads((versions.root(folder) / f"v{int(number)}" / "manifest.json").read_text())
     ids = check_seg_classes(manifest, class_ids)
@@ -201,6 +203,7 @@ def segmenter_samples(folder: Path, number: int, split: str, class_ids) -> dict:
             continue
         samples.append({"file": f["file"], "image": str(versions.root(folder) / "images" / f["image"]),
                         "mask": str(vdir / "seg_masks" / f["seg_mask"]), "width": f["width"],
-                        "height": f["height"], "checked": checked, "full": len(checked) == len(ids)})
+                        "height": f["height"], "checked": checked, "full": len(checked) == len(ids),
+                        **({"ignore": f["ignore_boxes"]} if f.get("ignore_boxes") else {})})
     return {"samples": samples, "left_out": left_out, "class_ids": ids}
 

@@ -392,3 +392,17 @@ def frame_at(sample: dict, factor: float | None, canvas: int) -> dict:
     boxes = [[c, (x + w / 2) * sx, (y + h / 2) * sy, w * sx, h * sy] for c, x, y, w, h in sample["boxes"]]
     ignore = [[(x + w / 2) * sx, (y + h / 2) * sy, w * sx, h * sy] for x, y, w, h in sample.get("ignore", [])]
     return {"image": img, "boxes": boxes, "ignore": ignore, "scale": s}
+
+
+def painted(got: dict) -> np.ndarray:
+    """The image of `make` or `frame_at` with its ignore regions grey: no lesson and no score from what is not fully
+    checked. The boxes to find are put back over them (D214), so a target is never painted out."""
+    img = got["image"].copy()
+
+    def part(cx, cy, w, h):
+        return (slice(max(0, int(cy - h / 2)), int(cy + h / 2) + 1), slice(max(0, int(cx - w / 2)), int(cx + w / 2) + 1))
+    for b in got["ignore"]:
+        img[part(*b)] = GREY
+    for _, *b in got["boxes"] if got["ignore"] else []:
+        img[part(*b)] = got["image"][part(*b)]
+    return img
