@@ -1,5 +1,5 @@
 """Add missing on the phone (D242; Nick, 2026-12-30: "I can review then but it needs to be in mobile app"): boxes drawn
-around animals that have no mask yet, and boxes around areas too far or too dark to label ("Leave out").
+around animals that have no mask yet, and boxes around areas too far or too dark to label ("Ignore area").
 
 A drawn box is kept at once, so closing the page loses nothing. Going to the next still sends that still's boxes as one
 of the laptop's own "Add a missed object" jobs (sam_add); several stills wait in line while the person draws on. SAM's
@@ -48,6 +48,11 @@ def _write(p: Path, d: dict) -> None:
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(d))
     os.replace(tmp, p)
+
+
+def left_out(folder: Path, file: str) -> list[list[int]]:
+    """The areas of a still marked with "Ignore area"."""
+    return [e["box"] for e in _read(_out_path(folder)).get(file, [])]
 
 
 def unlabeled(folder: Path, conn) -> dict[str, list[list[int]]]:

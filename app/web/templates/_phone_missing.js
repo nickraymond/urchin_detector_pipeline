@@ -79,6 +79,7 @@
     var b = from && now ? [Math.min(from[0], now[0]), Math.min(from[1], now[1]), Math.max(from[0], now[0]), Math.max(from[1], now[1])] : [0, 0, 0, 0], r = rect(b);
     Object.keys(r).forEach(function (k) { $("new").setAttribute(k, r[k]); });
     $("new").setAttribute("stroke", away ? "#fff" : "#c026d3");
+    $("new").setAttribute("fill", away ? "url(#hatch)" : "none");
     return b;
   }
   svg.addEventListener("pointerdown", function (e) {

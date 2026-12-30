@@ -1,5 +1,6 @@
 """Add missing on the phone (D242): boxes round animals without a mask go to SAM, areas nobody can label are left out."""
 
+import io
 import json
 import shutil
 import socket
@@ -8,7 +9,9 @@ import threading
 import time
 from pathlib import Path
 
+import numpy as np
 import pytest
+from PIL import Image
 
 from app import db
 from app.annotate import missing, phone_server, spotcheck
@@ -94,6 +97,20 @@ def test_a_box_sam_never_got_to_goes_along_with_the_next(cu, monkeypatch):   # n
             with pytest.raises(ValueError, match="still drawing"):
                 missing.remove(folder, conn, jc, f, missing.still(folder, conn, jc, f, data)["boxes"][0]["id"])
     conn.close()
+
+
+def test_the_laptop_shows_the_areas(ph):
+    m, at, folder, conn, f = ph
+    from app.stages import review_labels
+    data = classes.read(folder)["data"]["classes"]
+    before = {k: review_labels.picture(folder, conn, f, data, k) for k in ("all", "none")}
+    acts(m, at, f)(what="add", box=[100, 0, 200, 50], class_id=None)
+    assert review_labels.picture(folder, conn, f, data, "none") == before["none"]
+    a, b = (np.asarray(Image.open(io.BytesIO(x)).convert("L")).astype(int)
+            for x in (before["all"], review_labels.picture(folder, conn, f, data, "all")))
+    k, there = a.shape[1] / 320, np.abs(a - b) > 25
+    assert there[:round(50 * k), round(100 * k):round(200 * k)].mean() > .2
+    assert not there[round(60 * k):].any() and not there[:, :round(90 * k)].any()
 
 
 def test_what_is_left_out_teaches_nothing(ph):
