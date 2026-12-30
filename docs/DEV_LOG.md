@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-30 — Urchins — The start check goes by video too; the phone's start line (D233)
+**Branch:** claude/project-thread-u2pd3l
+**Done:** a model that learned from a video the dataset tests on is no start, also when the dive's other videos train; the phone shows another project's dataset with that project's models, and no line for several datasets.
+**Broke/surprised us:** nothing new.
+**Next:** working out the lines takes about 7 s for the urchin project's four datasets.
+
 ## 2026-12-30 — Urchins — Train new starts only from a model that hasn't seen the Test dives (D229)
 **Branch:** claude/project-thread-u2pd3l
 **Done:** the automatic start passes over models that learned from a dive or picture the dataset holds in Test or Validate, also through the models they started from.

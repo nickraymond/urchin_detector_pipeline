@@ -95,6 +95,20 @@ def test_train_on_the_phone_lists_every_dataset_and_combines(tmp_path, monkeypat
     assert "Tick+a+dataset" in r.headers["location"]
 
 
+def test_the_phones_start_line_is_of_the_datasets_own_project(tmp_path, monkeypatch):
+    """QC on PR 365: another project's dataset was read with the open project's models."""
+    from app.annotate import phone_server
+    from app.web import studio_pages
+    from fastapi.testclient import TestClient
+    client, a, _ = two_projects(tmp_path)
+    monkeypatch.setattr(studio_pages.studio_train, "starts",
+                        lambda folder, sets, scores: {s["value"]: {"boxes:nano": f"from-{folder.name}"} for s in sets})
+    m = TestClient(phone_server.make_app(a.parents[1], lambda: None, lambda: client.app))
+    html = m.get(f"/a/{mobile.app_token(a.parents[1])}/p/p/studio/new").text
+    assert '"p:1": {"boxes:nano": "from-p"}' in html and '"q:1": {"boxes:nano": "from-q"}' in html
+    assert '"1": {"boxes:nano": "from-p"}' in client.get("/p/p/studio/new").text
+
+
 def test_the_phone_ticks_the_laptops_dataset_also_without_an_id(tmp_path, monkeypatch):
     """D225: Train in an urchin project ticked the newest dataset of a ship project (Nick's data, 2026-12-30)."""
     import re
