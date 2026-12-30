@@ -1,6 +1,6 @@
 <!doctype html>
 {# The phone app's frame (D201), as the approved phone mockups draw it (https://claude.ai/artifact/UrprivTV429gwCHCxa9aCB):
-   a grey top bar with the project and the running job, the page, a bottom bar Annotate · Train · Deploy · Jobs.
+   a grey top bar with the project and the running job, the page, a bottom bar Annotate · Train · Optimize · Deploy · Jobs.
    Same look as the phone review: white, square, one pink button per section, grey "Next →" bottom right.
    `base` ("/a/<token>") starts every link; the laptop's own routes do the work. #}
 <html lang="en">
@@ -63,7 +63,7 @@ details>summary{list-style:none;cursor:pointer}details>summary::-webkit-details-
 .pic{position:relative;background:#35514f;aspect-ratio:16/9;overflow:hidden;display:block}
 .pic img{display:block;width:100%;height:100%;object-fit:cover}
 nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:6;background:#f3f3f5;border-top:1px solid #dcdce1;padding-bottom:env(safe-area-inset-bottom)}
-nav.tabs>div{max-width:480px;margin:0 auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+nav.tabs>div{max-width:480px;margin:0 auto;display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
 nav.tabs a{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:56px;text-decoration:none;border-top:3px solid transparent;margin-top:-1px;font-size:13px;font-weight:500}
 nav.tabs a .m{font-size:10px;color:#6b6b70}
 nav.tabs a.on{border-top-color:#c026d3;background:#fae5fc;font-weight:600}
@@ -82,7 +82,7 @@ nav.tabs a.off{opacity:.4;pointer-events:none}
 </main>
 {% set _tab = self.tab() | trim %}
 <nav class="tabs" aria-label="Steps"><div>
-{% for key, label, href, n in [("annotate", "Annotate", "/p/" ~ _proj ~ "/annotate/media", "01"), ("train", "Train", "/p/" ~ _proj ~ "/studio/new", "02"), ("deploy", "Deploy", "/p/" ~ _proj ~ "/studio/deploy", "03"), ("jobs", "Jobs", "/jobs" ~ ("?p=" ~ (_proj | urlencode) if _proj else ""), "··")] %}
+{% for key, label, href, n in [("annotate", "Annotate", "/p/" ~ _proj ~ "/annotate/media", "01"), ("train", "Train", "/p/" ~ _proj ~ "/studio/new", "02"), ("optimize", "Optimize", "/p/" ~ _proj ~ "/studio/optimize", "03"), ("deploy", "Deploy", "/p/" ~ _proj ~ "/studio/deploy", "04"), ("jobs", "Jobs", "/jobs" ~ ("?p=" ~ (_proj | urlencode) if _proj else ""), "··")] %}
 <a href="{{ base }}{{ href if _proj or key == 'jobs' else '/' }}" class="{{ 'on' if _tab == key }}{{ ' off' if not _proj and key != 'jobs' }}"{% if _tab == key %} aria-current="page"{% endif %}><span class="m">{{ n }}</span>{{ label }}</a>{% endfor %}
 </div></nav>
 <script>

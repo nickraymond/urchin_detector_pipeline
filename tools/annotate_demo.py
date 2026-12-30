@@ -127,6 +127,8 @@ def main() -> None:
     owl_stills.MODEL_HOOK = "tools.annotate_demo:DemoOwl"
     cleanup.JUDGE_HOOK = "tools.annotate_demo:demo_judge"
     label.PREDICTOR = "tools.annotate_demo:DemoSam"
+    from app.optimize import runs
+    runs.PREDICTOR_HOOK = "tests.optimize_fixtures:Predictor"
     app = server.create_app(cfg)
     base = f"http://127.0.0.1:{a.port}"
     srv = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=a.port, log_level="warning"))
@@ -149,6 +151,15 @@ def main() -> None:
         first = next(e["id"] for e in entries if e.get("name") == "GX010442.MP4")
         c.post(p + "/slice", data={"entry": first})
         c.post("/p/reefcheck_r2/annotate/label/run", data={"mode": "image", "i": "2", "sam": "1"})
+    if not (data / "projects" / "optimize").is_dir():      # D221: Optimize, with trained models and none of size Small
+        from tests import optimize_fixtures as made
+        c.post("/projects", data={"name": "optimize"})
+        at = data / "projects" / "optimize"
+        first = made.dataset(at, 11, 1920)
+        made.model(at, "detector", "nano", first)
+        second = made.dataset(at, 12, 1920)
+        for kind, size in (("detector", "nano"), ("detector", "tiny"), ("instance", "nano"), ("instance", "tiny")):
+            made.model(at, kind, size, second)
     server.start_phone(app, cfg)       # D201: the phone app on the phone server (:8941)
     from app.web import mobile
     print(f"Phone app: http://127.0.0.1:8941/a/{mobile.app_token(data)}/  (or this machine's network address)",

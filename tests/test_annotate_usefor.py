@@ -157,6 +157,8 @@ var out = {six: six.map(function (v) { return g[v.k]; }), two: two.map(function 
   later: dsPlace(V([["bay", 40], ["reef", 90], ["reef", 60], ["bay", 30]]), 70, 90, {v0: 1, v1: 0, v2: 0}),
   added: dsPlace(V([["caspar", 40], ["caspar", 50], ["reef", 90], ["kelp", 80], ["caspar", 70]]), 70, 90, {v0: 2, v1: 2}),
   bench: dsPlace(V([["reef", 40, 0, 2], ["reef", 50], ["reef", 45, 0, 3], ["kelp", 90], ["cove", 80]]), 70, 90, {}),
+  learned: dsPlace(V([["reef", 60, 0, 3], ["kelp", 200, 0, 3], ["cove", 80], ["bay", 70]]), 70, 90, {}),
+  pair: dsPlace(V([["reef", 60, 0, 3], ["kelp", 200]]), 70, 90, {}), only: dsPlace(V([["reef", 60, 0, 3], ["kelp", 200, 0, 3], ["cove", 90, 0, 3]]), 70, 90, {}),
   off: dsPlace(V([["reef", 40, 0, 2], ["reef", 50], ["kelp", 90], ["cove", 80]]), 70, 90, {v0: 3})};
 for (var t = 0; t < 600; t++) {
   var rows = [], pick = {}; for (var i = 0, n = 1 + r(12); i < n; i++) rows.push(["d" + r(6), 1 + r(200), 0, r(9) === 0 ? 2 : r(5) === 0 ? 3 : 0]);
@@ -170,6 +172,9 @@ for (var t = 0; t < 600; t++) {
     if (v.b === 3 && pick[v.k] === undefined && k === 2) fails.push("trained on, now Test");
     if (v.b === 0 && pick[v.k] === undefined && W.some(function (x) { return x.d === v.d && x.b === 2 && pick[x.k] !== 3; }) && k !== 2) fails.push("left its benchmark dive");
     if (v.b !== 2 && pick[v.k] === undefined && !W.some(function (x) { return x.d === v.d && (x.b > 1 || pick[x.k] !== undefined); })) { if (dive[v.d] !== undefined && dive[v.d] !== k) fails.push("a dive split up"); dive[v.d] = k; } });
+  var own = W.filter(function (v) { return pick[v.k] === undefined && !W.some(function (x) { return x.d === v.d && (x.b === 2 || pick[x.k] !== undefined); }); });
+  function learnt(v) { return W.some(function (x) { return x.d === v.d && x.b === 3; }); }
+  if (own.some(function (v) { return learnt(v) && o[v.k] === 1; }) && W.some(function (v) { return !learnt(v) && (o[v.k] === 1 || o[v.k] === 4); })) fails.push("trained on, now Validate");
   var l = 1 + r(900), c = dsStretch(l, r(2) === 0, a, b, r(2) === 0);
   c.forEach(function (x, i) { if (!(x[0] < x[1]) || (i && x[0] < c[i - 1][1]) || x[1] > l + 0.05) fails.push("stretch " + JSON.stringify([l, a, b, c])); });
 }
@@ -190,6 +195,9 @@ def test_the_pages_rule_is_the_mockups(tmp_path):
     assert out["folder"] == [[0, 6, 0], [6, 7, 1], [7, 8, 2]] and out["tiny"] == [[0, 1, 0], [1, 2, 1]]
     assert out["later"]["v3"] == 1 and out["added"]["v4"] == 2                 # a file added later stays with its dive
     assert [out["bench"][f"v{i}"] for i in range(3)][:2] == [2, 2] and out["bench"]["v2"] != 2      # one that was Train is no Test
+    # a dive that was Train stays there, unless nothing else is left for Validate
+    assert [out["learned"][f"v{i}"] for i in range(2)] == [0, 0] and sorted([out["learned"]["v2"], out["learned"]["v3"]]) == [1, 2]
+    assert out["pair"] == {"v0": 0, "v1": 4} and 1 in out["only"].values() and 2 not in out["only"].values()
     assert out["off"] != {} and out["off"]["v1"] == 3
     assert out["hand"] == {"v0": 0, "v1": 4}                                   # Validate is never left empty by the rule
 

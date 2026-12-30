@@ -1,0 +1,9 @@
+{% extends "m/_base.html" %}
+{# Phone app, Optimize (D221): the laptop's page. #}
+{% block page %}Optimize{% endblock %}
+{% block tab %}optimize{% endblock %}
+{% block body %}
+<h1 style="padding-bottom: 10px">Optimize</h1><div id="op" class="op" style="padding: 0 16px; font-size: 15px"></div>
+<script>window.OPTIMIZE = {{ {"view": view, "at": base ~ "/p/" ~ info.name, "phone": true} | tojson }};</script>
+<script src="{{ base }}{{ static('optimize.js') }}"></script>
+{% endblock %}

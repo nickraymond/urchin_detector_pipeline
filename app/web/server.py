@@ -33,11 +33,12 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import config, db, project, sidecars
 from app.annotate import owl_stills, phone, review_view
+from app.optimize import runs as optimize_runs
 from app.train import job as train_job
 from app.studio import score as studio_score
 from app.web import mobile
-from app.web import (annotate_pages, datasets_pages, flywheel_pages, job_columns, models_pages, ssd_guard, studio_pages,
-                     train_pages)
+from app.web import (annotate_pages, datasets_pages, flywheel_pages, job_columns, models_pages, optimize_pages,
+                     ssd_guard, studio_pages, train_pages)
 from app.jobctl import JobControl, JobError
 from app.jobctl import limits as job_limits
 from app.jobctl import awake, schedule
@@ -119,7 +120,7 @@ JOB_NAMES = {"sam": "SAM labeling", "extract": "Extraction", "playback": "Playba
              "freeze": "Freeze a dataset version", "train": "Training",
              "screen": "OWL screen", "rescreen": "Re-screen (Suggest clips)", "nereus_import": "Import from Nereus",
              "nereus_convert": "Convert an uploaded video", "nereus_publish": "Publish to Nereus", "slice": "Slicing", "owl_stills": "OWL on stills", "cleanup": "Clean up", "dataset": "Create dataset",
-             "golden": "Golden score"}
+             "golden": "Golden score", "optimize": "Optimize"}
 AWAKE_CMD: list[str] | None = None   # tests: a fake keep-awake command (D38); None = the real one
 # A duration as the pages show it: "7 min", or "2.5 h" from 90 min on.
 templates.env.globals["cos"] = lambda deg: round(math.cos(math.radians(deg)), 4)   # Train new's picture tiles
@@ -218,6 +219,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             jc.register(bench_run.score_kind())       # D116 part 2: the laptop scores an images run
             jc.register(evaluate_run.evaluate_kind())  # Build 2 (S9): one model x one test set
             jc.register(golden.golden_kind())         # D218: one model on the golden set, when its evaluation could not
+            jc.register(optimize_runs.kind())         # D221: camera settings tried on the Validate stills
             jc.register(fit_setup.setup_kind())       # Build 2 (S6): the tool environments
             # QE on PR 290: a finished training run is scored at once, so it counts as a start right away
             jc.runner.on_done.append(lambda job, cfg=cfg, jc=jc: studio_score.after_train(cfg, jc, job))
@@ -373,6 +375,9 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         now = (running or queued or [None])[0]
         if now:     # Label's OWL + SAM: the whole pair's time left, as Label's line shows it (Nick, 2026-12-16)
             left = owl_stills.chain_left(jobs, now)
+            now = {**now, "left_text": owl_stills.time_text(max(1.0, left)) if left is not None else ""}
+        if now and now["kind"] == "optimize" and now["state"] == "running":      # the page's own number (D221)
+            left = optimize_runs.seconds_left(cfg, now["params"])
             now = {**now, "left_text": owl_stills.time_text(max(1.0, left)) if left is not None else ""}
         if now and now["kind"] == "convert" and not now.get("eta_s") and now["state"] == "running":
             # Nick, 2026-12-08: the header bar is the one place for a build's progress and time left
@@ -2421,7 +2426,8 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             request, "advanced.html", {"cfg": cfg, "info": info}))
     train_pages.register(app, templates, with_project, jobctl, job_view, read_schedule)
     models_pages.register(app, templates, with_project, jobctl, job_view)
-    studio_pages.register(app, templates, with_project, jobctl, job_view)
+    model_rows = studio_pages.register(app, templates, with_project, jobctl, job_view)
+    optimize_pages.register(app, templates, with_project, jobctl, model_rows)
     flywheel_pages.register(app, templates, with_project)   # D194: only projects with a flywheel ledger link it
     return app
 

@@ -69,7 +69,7 @@ def test_the_page_shows_what_the_mockup_shows_and_nothing_more(setup):
     page = client.get("/p/p/annotate/media").text
     # the rail and the header of the mockup
     assert re.findall(r"<b>(\d\d|·)</b>(\w+)", page.split('aria-label="Project steps"')[1].split("</nav>")[0]) == [
-        ("01", "Annotate"), ("02", "Train"), ("03", "Deploy"), ("·", "Projects"), ("·", "Jobs"), ("·", "Advanced")]
+        ("01", "Annotate"), ("02", "Train"), ("03", "Optimize"), ("04", "Deploy"), ("·", "Projects"), ("·", "Jobs"), ("·", "Advanced")]
     assert "Urchin Detector" in page and "p / Annotate" in page
     words = text_of(page)
     assert words == ("Annotate 0 stills 01 Add media 0 stills 02 Review 0 kept 03 Label 10 classes 04 Clean up – "

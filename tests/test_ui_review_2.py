@@ -247,7 +247,7 @@ def test_the_rail_after_the_sidebar_fixes(tmp_path):
                 .split("<a ")[1:] if 'class="on"' in a]
     # v2 (AN rail, D182): Annotate, Train, Deploy; Deploy is the walkthrough (D149)
     train, deploy = client.get("/p/p/train").text, client.get("/p/p/studio/deploy").text
-    assert on(train) == ["Train"] and on(deploy) == ["Deploy"] and "<b>03</b>Deploy" in deploy
+    assert on(train) == ["Train"] and on(deploy) == ["Deploy"] and "<b>04</b>Deploy" in deploy
     jobs = client.get("/jobs?p=p").text
     assert 'aria-label="Project steps"' in jobs and on(jobs) == ["Jobs"] and 'href="/jobs?p=p"' in jobs
     assert 'aria-label="Workspace"' in client.get("/jobs").text and 'aria-label="Workspace"' in client.get("/jobs?p=nope").text

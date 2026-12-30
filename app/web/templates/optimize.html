@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{# Step 03, Optimize (D221; the page Nick approved 2026-12-29 11:51 PM PT). static/optimize.js draws it. #}
+{% block title %}Optimize · {{ info.name }}{% endblock %}
+{% block crumb %}<span class="crumb">{{ info.name }} / Optimize</span>{% endblock %}
+{% block footer %}{% endblock %}
+{% block content %}
+{% from "_studio.html" import type_icon %}
+<div class="an walk-v2 op"><h1>Optimize</h1><div class="walk" id="op"></div></div>
+<template id="op-detector">{{ type_icon("detector") }}</template><template id="op-instance">{{ type_icon("instance") }}</template>
+<script>window.OPTIMIZE = {{ {"view": view, "at": "/p/" ~ info.name, "phone": false} | tojson }};</script>
+<script src="{{ static('optimize.js') }}"></script>
+{% endblock %}

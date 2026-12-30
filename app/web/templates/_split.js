@@ -110,13 +110,19 @@ function dsPlace(V, a, b, pick) {
   if (Object.keys(dives).length < 3) {
     var last = free[free.length - 1], other = free.length > 1 || used.indexOf(1) >= 0 || used.indexOf(4) >= 0;
     if (last && other && used.indexOf(2) < 0 && last.b !== 3 && last.m < tot * 0.3) { give(last.k, 2); free.pop(); }
-    free.forEach(function (u) { give(u.k, 4); });
+    var split = used.indexOf(1) >= 0 || used.indexOf(4) >= 0 || free.some(function (u) { return u.b !== 3; });
+    free.forEach(function (u) { give(u.k, u.b === 3 && split ? 0 : 4); });      /* what was Train stays Train, see below */
     return g;
   }
   /* what is placed already counts as one row a part, so dsSplit fills up the rest */
   var set = {}, rows = free.slice();
   sum.forEach(function (m, k) { if (m) { rows.push({k: "\u0000" + k, m: m, b: 0, s: []}); set["\u0000" + k] = k; } });
-  var got = dsSplit(rows, a, b, set).g;
+  /* a dive that was Train stays Train: a model that starts from one that learned from it would score too well on it.
+     Only when nothing else is left for Validate may it go there. */
+  var learned = Object.assign({}, set), got;
+  free.forEach(function (u) { if (u.b === 3) learned[u.k] = 0; });
+  got = dsSplit(rows, a, b, learned).g;
+  if (used.indexOf(4) < 0 && !rows.some(function (u) { return got[u.k] === 1; })) got = dsSplit(rows, a, b, set).g;
   free.forEach(function (u) { give(u.k, got[u.k]); });
   return g;
 }
