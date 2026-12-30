@@ -10,6 +10,7 @@ what broke, what's next.*
 **Done:** Clean up shows the animals of the Validate and Test videos; each is asked once, on the laptop and the phone, then what was missed.
 **Broke/surprised us:** nothing in the data; working out every animal's place on every frame one by one was too slow, so it is done at once.
 **Next:** only made-up videos were reviewed here; try a real dive. Then found, wrong and twice in Optimize's results.
+
 ## 2026-12-30 — Urchins — The start check goes by video too; the phone's start line (D233)
 **Branch:** claude/project-thread-u2pd3l
 **Done:** a model that learned from a video the dataset tests on is no start, also when the dive's other videos train; the phone shows another project's dataset with that project's models, and no line for several datasets.
