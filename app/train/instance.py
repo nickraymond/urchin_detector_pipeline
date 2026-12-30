@@ -13,6 +13,8 @@ augmentation and mosaic, SimOTA and YOLOX's box / objectness / class losses, EMA
 - the mask loss: for every anchor SimOTA matched to a box, binary cross-entropy of its mask (its coefficients times
   the prototypes) against that box's outline, over the box only, averaged over the box's cells, then over the
   matched anchors (YOLACT's cropped mask loss). Weight MASK_WEIGHT against YOLOX's total (a first guess, not measured);
+- an object with a box but no outline (imported box labels) teaches its box and class only: its anchors are left out of
+  the mask loss (D227; before, an empty outline was its target, so the model learned to draw nothing);
 - frames with only some of the run's classes fully checked, per object (D114's rule for the segmenter, applied to
   objects as D66 does for the detector): an object of a checked class teaches its box, class and mask; an object of
   an unchecked class teaches nothing (its box is painted grey, as the detector's); the frame never teaches "nothing
@@ -36,6 +38,11 @@ from app.train import yolox
 MASK_WEIGHT = 1.0        # the mask loss against YOLOX's total: a first guess, not measured
 MASK_STRIDE = 4          # the prototypes are at 1/4 of the input (D58)
 VAL_FLOOR = 0.01         # validation keeps predictions down to this score, for mask AP50 (the evaluate job's floor)
+
+
+def no_outline(canvas: int, stride: int = MASK_STRIDE) -> np.ndarray:
+    """The target of an object without an outline: -1, which `mask_loss` leaves out (a share is 0-1)."""
+    return np.full((canvas // stride, canvas // stride), -1, np.float32)
 
 
 def outline_mask(polys: list[np.ndarray], canvas: int, stride: int = MASK_STRIDE) -> np.ndarray:
@@ -71,7 +78,8 @@ def mask_loss(coefs: torch.Tensor, protos: torch.Tensor, matched: dict, targets:
               masks: torch.Tensor) -> torch.Tensor:
     """The cropped mask loss of one batch. coefs (B, K, anchors), the coefficient maps flattened as YOLOX orders its
     anchors (indexed in that layout: picking anchors from a permuted copy gave wrong gradients on the Apple GPU); protos (B, K, h, w); matched {image: (fg_mask,
-    matched_gt_inds)} from SimOTA; targets (B, boxes, 5) [class, cx, cy, w, h]; masks (B, boxes, h, w) 0-1."""
+    matched_gt_inds)} from SimOTA; targets (B, boxes, 5) [class, cx, cy, w, h]; masks (B, boxes, h, w) 0-1,
+    or -1 for a box without an outline (`no_outline`): its anchors count neither in the sum nor in the average."""
     total, n = protos.sum() * 0.0, 0                     # a batch with no match: a zero that keeps the graph
     for b, (fg, gt) in matched.items():
         if not int(fg.sum()):
@@ -79,9 +87,11 @@ def mask_loss(coefs: torch.Tensor, protos: torch.Tensor, matched: dict, targets:
         gt = gt.to(protos.device)
         logits = mask_logits(coefs[b][:, fg.to(protos.device)].t(), protos[b])
         crop = box_crop(targets[b, gt, 1:5], *protos.shape[-2:])
-        bce = torch.nn.functional.binary_cross_entropy_with_logits(logits, masks[b, gt], reduction="none")
-        total = total + ((bce * crop).flatten(1).sum(1) / crop.flatten(1).sum(1).clamp(min=1)).sum()
-        n += len(gt)
+        want = masks[b, gt]
+        drawn = (want[:, 0, 0] >= 0).to(logits.dtype)           # 0 for a box without an outline
+        bce = torch.nn.functional.binary_cross_entropy_with_logits(logits, want.clamp(min=0), reduction="none")
+        total = total + ((bce * crop).flatten(1).sum(1) / crop.flatten(1).sum(1).clamp(min=1) * drawn).sum()
+        n += int(drawn.sum())
     return total / max(1, n)
 
 
@@ -189,7 +199,8 @@ class Trainer(yolox.Trainer):
         boxes, masks = [], []
         for (c, key), cx, cy, w, h in got["boxes"][:yolox.MAX_BOXES]:
             boxes.append([self.ids.index(c), cx, cy, w, h])
-            masks.append(outline_mask(got.get("polys", {}).get(key, []), self.canvas))
+            polys = got.get("polys", {}).get(key) or []
+            masks.append(outline_mask(polys, self.canvas) if any(len(p) >= 3 for p in polys) else no_outline(self.canvas))
         return img, boxes, not sample.get("boxes_only", False), masks
 
     @torch.no_grad()

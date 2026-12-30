@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-30 — Urchins — Urchins without an outline no longer teach an empty one (D227)
+**Branch:** claude/project-thread-u2pd3l
+**Done:** the segmenter's outline loss leaves out objects that have a box but no outline; they still teach box and class.
+**Broke/surprised us:** 1,858 of d-003's 4,273 Train urchins had an empty outline as target; the full Nano's outlines scored 0.409 on golden, its boxes 0.875.
+**Next:** train the full Nano again with this and score it; the app does not score segmenters on the golden set yet.
+
 ## 2026-12-30 — Urchins — The phone's Train ticks the project's own dataset (D225)
 **Branch:** claude/project-thread-u2pd3l
 **Done:** the phone lists the open project's datasets first and ticks the laptop's; other projects' are below, unticked.
