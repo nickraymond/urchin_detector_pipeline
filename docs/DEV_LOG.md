@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-30 — Urchins — Optimize counts on the video around the checked stills (D237)
+**Branch:** claude/project-thread-hug7aa
+**Done:** each size's best few settings are counted as the camera would, against the animals of the Validate stills; Found, Wrong and Twice on the results; Test the same way.
+**Broke/surprised us:** following every animal through whole clips asked a person about 2,822 animals; the checked stills already hold the answers. One shift for the whole picture lost most stills on dives that move forward; now each animal has the corners around it.
+**Next:** a run on the real dives on the Mac: how many stills can be used, and how long it takes.
+
 ## 2026-12-30 — Urchins — A package for the BM camera on Deploy (D238)
 **Branch:** claude/project-thread-hug7aa
 **Done:** the camera is a fourth tile: pick one run, download one zip, upload its parts on the dashboard. The camera project's packer is carried as it is and gives its sample packages. Clicked through in Chromium, laptop at 1000 and 1440 px and phone, with a made-up N6 file.

@@ -203,6 +203,14 @@ def test_the_packer_is_the_cameras_own_and_gives_its_sample_packages(tmp_path):
         model.write_bytes(bytes(range(256)) * times)
         z = zipfile.ZipFile(camera.pack(model, root / "sample_settings.json", name, tmp_path))
         assert [sha(z.read(n)) for n in z.namelist()] == want
+    for spare, fits in ((20000, True), (9000, False)):                                # the parts' headers count too
+        model.write_bytes(b"m" * (camera.LIMIT_BYTES - spare))
+        if fits:
+            z = zipfile.ZipFile(camera.pack(model, root / "sample_settings.json", "y", tmp_path))
+            assert z.namelist() == [f"y_{n}.bin" for n in range(1, 10)] and sum(i.file_size for i in z.infolist()) <= camera.LIMIT_BYTES
+        else:
+            with pytest.raises(camera.PackError, match="dashboard takes 9"):
+                camera.pack(model, root / "sample_settings.json", "y", tmp_path)
     with pytest.raises(camera.PackError, match="slot has"):
         model.write_bytes(b"m" * camera.LIMIT_BYTES)
         camera.pack(model, root / "sample_settings.json", "x", tmp_path)
