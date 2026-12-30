@@ -15,7 +15,7 @@ svg.c{display:block;width:100%;height:auto;margin-top:12px}svg.c text{font:500 1
 </style>
 <div class="cm-h"><h1>Compare</h1><nav class="cm-seg" aria-label="Model type"><a href="?"{% if kind != "segmentation" %} class="on" aria-current="page"{% endif %}>Detection</a><a href="?kind=segmentation"{% if kind == "segmentation" %} class="on" aria-current="page"{% endif %}>Segmentation</a></nav></div>
 {% if note %}<div class="cm-note">{{ note }}</div>{% endif %}
-{% for u in unscored or [] %}<form class="cm-note" method="post" action="/p/{{ info.name }}/studio/compare/score"><input type="hidden" name="model" value="{{ u.id }}"><span>{{ u.name }}{% if u.why %} · {{ u.why }}{% endif %}</span> {% if u.scoring %}<span>Scoring</span>{% else %}<button>Score</button>{% endif %}</form>{% endfor %}
+{% for u in unscored or [] %}<form class="cm-note" method="post" action="/p/{{ info.name }}/studio/compare/score"><input type="hidden" name="model" value="{{ u.id }}"><span>{{ u.name }}{% if u.why %} · {{ u.why }}{% endif %}</span> {% if u.scoring %}<span>Scoring</span>{% elif u.can %}<button>Score</button>{% endif %}</form>{% endfor %}
 {% if not any %}<p class="cm-s">No model scored yet.</p>{% else %}
 <div class="cm-cards">{% for c in cards %}<div>
 <div class="cm-r"><b class="t">{{ c.name }}</b><span class="k">{{ c.best.v | upper if c.best }}</span></div>

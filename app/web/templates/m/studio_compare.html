@@ -11,7 +11,7 @@ svg.c{display:block;margin:0 16px;width:calc(100% - 32px);height:auto}svg.c text
 <h1>Compare</h1>
 <div class="seg"><a class="btn sm{{ ' on' if kind != 'segmentation' }}" href="?">Detection</a><a class="btn sm{{ ' on' if kind == 'segmentation' }}" href="?kind=segmentation">Segmentation</a></div>
 {% if note %}<div class="sub">{{ note }}</div>{% endif %}
-{% for u in unscored or [] %}<form class="sub" method="post" action="{{ base }}/p/{{ info.name }}/studio/compare/score"><input type="hidden" name="model" value="{{ u.id }}"><span>{{ u.name }}{% if u.why %} · {{ u.why }}{% endif %}</span> {% if u.scoring %}<span>Scoring</span>{% else %}<button class="btn sm">Score</button>{% endif %}</form>{% endfor %}
+{% for u in unscored or [] %}<form class="sub" method="post" action="{{ base }}/p/{{ info.name }}/studio/compare/score"><input type="hidden" name="model" value="{{ u.id }}"><span>{{ u.name }}{% if u.why %} · {{ u.why }}{% endif %}</span> {% if u.scoring %}<span>Scoring</span>{% elif u.can %}<button class="btn sm">Score</button>{% endif %}</form>{% endfor %}
 {% if not any %}<p class="sub cs" style="padding-top: 14px">No model scored yet.</p>{% else %}
 {% for c in cards %}<div class="cd"><div class="t"><i style="background: {{ c.color }}"></i><b>{{ c.name }}</b><span class="k">{{ c.best.v | upper if c.best }}</span></div>
 <div class="n"><b>{{ "%.2f" | format(c.best.map50) if c.best else "–" }}</b>{% if c.gain %}<em{% if c.gain < 0 %} class="dn"{% endif %}>{{ "%+.2f" | format(c.gain) }}</em>{% endif %}<b class="s">{{ "%.2f" | format(c.picture_s) }} s</b></div>

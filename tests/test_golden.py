@@ -110,7 +110,7 @@ def test_compare_names_an_unscored_model_and_score_queues_one_job(tmp_path, jobs
     cfg, rows = SimpleNamespace(data_dir=data), [{"id": mdir.name, "name": "d-001", "status": "Trained"}]
     look = lambda: studio_score.unscored(cfg, jobs, folder, rows)["unscored"]  # noqa: E731
     press = lambda: studio_score.score_golden(cfg, jobs, folder, rows, mdir.name)  # noqa: E731
-    assert look() == [{"id": mdir.name, "name": "d-001", "scoring": False, "why": ""}] and jobs.list() == []
+    assert look() == [{"id": mdir.name, "name": "d-001", "scoring": False, "can": True, "why": ""}] and jobs.list() == []
     with ThreadPoolExecutor(8) as ex:
         assert sum(ex.map(lambda _: press(), range(8))) == 1
     assert look()[0]["scoring"] and len(jobs.list()) == 1
@@ -124,3 +124,12 @@ def test_compare_names_an_unscored_model_and_score_queues_one_job(tmp_path, jobs
     assert look() == [] and not press()
     (tmp_path / "gold" / "truth.json").unlink()
     assert "not found" in studio_score.unscored(cfg, jobs, folder, rows)["note"]
+
+
+@pytest.mark.parametrize("name,said", [("purple urchin", True), ("Urchin", True), ("ship", False)])
+def test_a_model_left_out_for_its_class_name_says_so(tmp_path, jobs, name, said):
+    data, folder, mdir = make(tmp_path, {"urchin": []}, classes=(name,))
+    cfg, rows = SimpleNamespace(data_dir=data), [{"id": mdir.name, "name": "d-001", "status": "Trained"}]
+    got = studio_score.unscored(cfg, jobs, folder, rows)["unscored"]
+    assert [u["why"] for u in got] == ([f'not scored: its class is "{name}", the golden set\'s is "urchin"'] if said else [])
+    assert not studio_score.score_golden(cfg, jobs, folder, rows, mdir.name)

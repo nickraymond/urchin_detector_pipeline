@@ -226,7 +226,8 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
                     for camera in fit_convert.CAMERA_ORDER:
                         p = fit_trained.params(folder, model_id, px, camera, cfg.tools_dir, cfg.outside_data_dir,
                                                fit=cfg.fit)
-                        if (p["folder"], camera) in waiting or fit_convert.read_fit(p["folder"], camera):
+                        fit = fit_convert.read_fit(p["folder"], camera)
+                        if (p["folder"], camera) in waiting or (fit and not fit_convert.build_again(fit)):
                             continue
                         jc.submit("convert", p)
                         queued += 1

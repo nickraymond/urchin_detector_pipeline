@@ -61,7 +61,8 @@ def submit(jc, cfg, folder: Path, model_id: str, devices: list[str]) -> list[str
                if j["kind"] == "convert" and j["state"] in BUSY}
     queued = []
     for d, p in zip(devices, plans):
-        if (p["folder"], d) in waiting or convert.read_fit(p["folder"], d):
+        fit = convert.read_fit(p["folder"], d)
+        if (p["folder"], d) in waiting or (fit and not convert.build_again(fit)):
             continue
         jc.submit("convert", p, project=str(folder))     # UI review 1: the Jobs table names its project
         queued.append(d)
@@ -75,7 +76,8 @@ def _why(fit: dict) -> str:
 
 
 def building(jc, folder: Path, model_id: str, devices: list[str]) -> list[dict]:
-    """One row per device: step (Queued / Quantize / Compile / Built / Failed), steps done of 2, and why it failed."""
+    """One row per device: step (Queued / Quantize / Compile / Built / Build again / Failed), steps done of 2, and why it
+    failed."""
     a = arch(folder, model_id)
     fdir = trained.fit_folder(models.root(folder) / model_id, a)
     jobs = {}
@@ -86,9 +88,11 @@ def building(jc, folder: Path, model_id: str, devices: list[str]) -> list[dict]:
     for d in [d for d in DEVICES if d in devices]:
         fit, job = convert.read_fit(fdir, d), jobs.get(d) or {}
         int8 = convert.int8_path(fdir).is_file()
-        if fit and fit.get("converts"):
+        if convert.build_again(fit) and job.get("state") not in BUSY:
+            step, done, css, why = "Build again", 1, "", ""
+        elif fit and fit.get("converts") and not convert.build_again(fit):
             step, done, css, why = "Built", 2, "done", ""
-        elif fit:
+        elif fit and not fit.get("converts"):
             step, done, css, why = "Failed", 1, "", _why(fit)
         elif job.get("state") == "failed" or convert.int8_failed_path(fdir).is_file():
             step, done, css, why = "Failed", int(int8), "", job.get("error") or job.get("message") or "quantize failed"
@@ -101,7 +105,7 @@ def building(jc, folder: Path, model_id: str, devices: list[str]) -> list[dict]:
         else:
             step, done, css, why = "Not started", int(int8), "", ""
         out.append({"device": d, "name": DEVICES[d], "step": step, "done": done, "of": len(STEPS), "css": css,
-                    "why": why, "job": job.get("id"), "active": job.get("state") in BUSY and step not in ("Built", "Failed")})
+                    "why": why, "job": job.get("id"), "active": job.get("state") in BUSY and step not in ("Built", "Build again", "Failed")})
     return out
 
 

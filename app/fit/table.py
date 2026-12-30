@@ -118,7 +118,7 @@ def table(data_dir: Path, active: set[tuple[str, str]] = frozenset()) -> list[di
                 code, why = headline(fit, camera)
                 cands.append({"key": key, "arch": arch, "fit": fit, "code": code, "headline": label(code, fit),
                               "why": why, "mark": arch.get("licence_mark"), "active": (key, camera) in active,
-                              "older": convert.older_recipe(fit, arch),
+                              "older": convert.older_recipe(fit, arch) or convert.build_again(fit),
                               "second": second(data_dir, arch, camera, active)})
             best = min((c for c in cands if c["mark"] is None), key=lambda c: RANK[c["code"]], default=None)
             marked = min((c for c in cands if c["mark"] and c["fit"]), key=lambda c: RANK[c["code"]], default=None)
@@ -140,7 +140,7 @@ def second(data_dir: Path, arch: dict, camera: str, active: set[tuple[str, str]]
     fit = convert.read_fit(convert.model_dir(data_dir, arch), step)
     code, why = headline(fit, camera)
     return {"step": step, "words": words, "fit": fit, "code": code, "headline": label(code, fit), "why": why,
-            "active": (key, step) in active, "older": convert.older_recipe(fit, arch)}
+            "active": (key, step) in active, "older": convert.older_recipe(fit, arch) or convert.build_again(fit)}
 
 
 def missing(data_dir: Path) -> list[tuple[dict, str]]:

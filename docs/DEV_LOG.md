@@ -5,6 +5,11 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-29 — Urchins — Build again for old N6 files; three small Compare points (D217, D218)
+**Branch:** claude/project-thread-u2pd3l
+**Done:** an N6 file compiled before the accuracy option says Build again and is refused by Install; Build repeats only the compile. Compare says when a model is not scored because of its class name, and version names under the chart no longer touch from ten versions on.
+**Next:** the new Tiny.
+
 ## 2026-12-29 — Urchins — Compare: accuracy, N6 speed and versions per size (D218)
 **Branch:** claude/project-thread-u2pd3l
 **Done:** the page Nick approved, laptop and phone, and the golden score at the end of each evaluation. On eight real models it gives the numbers of the benchmark's own scorer (December 11: Nano 0.8763, Tiny 0.9183, Small 0.9275; the new Nano 0.8639).

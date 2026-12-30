@@ -103,7 +103,7 @@ def rows(folder, data_dir=None) -> list[dict]:
         label, css = status(r)
         built = []
         for f in r.get("fits") or []:
-            if f["converts"] and SHORT.get(f["camera"]) and SHORT[f["camera"]] not in built:
+            if f["converts"] and not f.get("again") and SHORT.get(f["camera"]) and SHORT[f["camera"]] not in built:
                 built.append(SHORT[f["camera"]])
         out.append({
             "id": r["id"], "code": (reg.get(r["id"]) or {}).get("id", r["id"]),

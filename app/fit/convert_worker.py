@@ -115,7 +115,7 @@ def main() -> None:
     if not job.get("trained"):                    # a trained model's recipe is written with its calibration (S11)
         write_json(folder / "recipe.json", {"arch": job["arch"]})
     worker.emit("loaded", seconds=0.0)
-    if fit_file.is_file():
+    if fit_file.is_file() and not convert.build_again(convert.read_fit(folder, camera)):
         for i, name in enumerate(convert.STEPS, 1):
             worker.emit("item", i=i, n=n, name=name, skipped=True)
         worker.emit("done")

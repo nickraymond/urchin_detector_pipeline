@@ -90,3 +90,11 @@ def test_found_or_correct_that_is_no_share_is_left_out(tmp_path, bad):
     for score in ("map50", "found", "correct"):
         r = client.get(f"/p/p/studio/compare?score={score}")
         assert r.status_code == 200 and ("Tiny v1: 0.80" in r.text) == (score == "map50")
+
+
+@pytest.mark.parametrize("n", [1, 2, 9, 10, 14, 40])
+def test_version_names_never_touch_on_the_phone(n):
+    rows = [{"map50": .9, "found": .9, "correct": .9}] * n
+    svg = compare.version_chart({"Nano": rows, "Tiny": [], "Small": []}, "map50", 358, 220)
+    xs = [float(x) for x in re.findall(r'x="([\d.]+)" y="[\d.]+" text-anchor="middle">v\d+<', svg)]
+    assert f">v{n}<" in svg and all(b - a >= 33 for a, b in zip(xs, xs[1:]))

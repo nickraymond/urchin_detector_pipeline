@@ -2,6 +2,7 @@
 by hand (no compiler, no torch)."""
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -188,3 +189,39 @@ def test_back_button_names_the_step_before(setup):
     assert "step=3" in laptop[4].split('id="an-back" href="')[1].split('"')[0] and "← Models on the board</a>" in laptop[4]
     back = phone[4].split('id="back" href="')[1].split('"')[0]
     assert "step=3" in back and mdir.name in back and "← Models</a>" in phone[4]
+
+
+def test_an_n6_file_from_before_the_accuracy_option_says_build_again_and_only_compiles(setup, monkeypatch):
+    """D217, QC on PR 352: it is not Built, cannot be installed, and Build makes only the N6 file again."""
+    from app.fit import convert_worker, n6
+    from app.jobctl import worker
+    from app.studio import models as studio_models, station
+    client, folder, cfg, mdir = setup
+    fdir = trained.fit_folder(mdir, deploy.arch(folder, mdir.name))
+    old = {"converts": True, "file": "m.tflite", "tool_args": "--target stm32n6 --relocatable, OpenMV modelc.py default profile"}
+    for cam, body in (("n6", old), ("ae3", {"converts": True, "tool_args": "--accelerator-config ethos-u55-256"})):
+        t = convert.fit_path(fdir, cam)
+        t.parent.mkdir(parents=True, exist_ok=True)
+        t.write_text(json.dumps(body))
+    convert.int8_path(fdir).parent.mkdir(parents=True, exist_ok=True)
+    convert.int8_path(fdir).write_bytes(b"int8")
+    rows = {r["device"]: r["step"] for r in deploy.building(FakeJobs(), folder, mdir.name, ["n6", "ae3"])}
+    assert rows == {"n6": "Build again", "ae3": "Built"}
+    assert studio_models.rows(folder)[0]["built"] == ["AE3"]
+    with pytest.raises(station.StationError, match="build it again"):
+        station.board_file(folder, mdir.name, "n6")
+    html = client.get(f"/p/p/studio/deploy?device=n6&types=detector&step=4&pick={mdir.name}").text
+    assert "Build again" in html and 'id="deploy-go">Build 1<' in html and "Not built" not in html
+    jc = FakeJobs()
+    assert deploy.submit(jc, cfg, folder, mdir.name, ["n6", "ae3"]) == ["n6"]
+    p = jc.jobs[0]["params"]
+    assert convert.progress(p) == (1, 2)
+    jc.jobs[0]["state"] = "running"
+    assert deploy.building(jc, folder, mdir.name, ["n6"])[0]["step"] == "Compile"
+    monkeypatch.setattr(worker, "load_job", lambda: {**p, "compiler": "app.fit.n6", "arch_key": "k"})
+    monkeypatch.setattr(worker, "listen", lambda: SimpleNamespace(pause_requested=lambda: False))
+    monkeypatch.setattr(worker, "emit", lambda *a, **k: None)
+    monkeypatch.setattr(n6, "compile", lambda *a: {**old, "tool_args": f"{old['tool_args']} {n6.ACCURACY_OPTION}"})
+    convert_worker.main()
+    assert convert.int8_path(fdir).read_bytes() == b"int8" and convert.fit_path(fdir, "ae3").is_file()
+    assert deploy.building(jc, folder, mdir.name, ["n6"])[0]["step"] == "Built"
