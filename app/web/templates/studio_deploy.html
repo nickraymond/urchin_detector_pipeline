@@ -142,7 +142,7 @@
   {% endif %}
   {% if station %}{# Nick, 2026-12-08: set up the station here, not in config.local.toml (app/studio/setup.py); never a tailnet sweep #}
   <details class="station" id="station"{% if not unit or found is not none %} open{% endif %}><summary>Station</summary>
-    <form method="get" action="{{ base }}#station" class="find-station"><span class="est">{% if unit %}Station {{ unit }}{% else %}No station has the {{ dev_name }}{% endif %}</span>
+    <form method="get" action="{{ base }}#station" class="find-station"><span class="est">{% if unit %}Station {{ unit }}{% elif device == "n6" %}{% if not checks %}{{ no_n6 }} {% endif %}<a href="{{ base }}?device={{ cam.KEY }}">Camera package →</a>{% else %}No station has the {{ dev_name }}{% endif %}</span>
       <input type="hidden" name="device" value="{{ device }}"><input type="hidden" name="types" value="{{ types | join(',') }}">
       <input type="hidden" name="step" value="4"><input type="hidden" name="pick" value="{{ ids | join(',') }}"><input type="hidden" name="find" value="1">
       <input name="host" value="{{ typed }}" placeholder="pi@name.local" aria-label="Station address"> <button class="small">Find station</button></form>

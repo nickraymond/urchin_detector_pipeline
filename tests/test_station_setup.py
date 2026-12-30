@@ -114,7 +114,10 @@ def test_the_deploy_page_finds_and_uses_a_station(tmp_path, monkeypatch):
     client, folder = make_project(tmp_path, 1)
     mdir = trained_model(folder)
     html = client.get(f"/p/p/studio/deploy?device=n6&step=4&pick={mdir.name}").text      # D149: the station is set up in step 4
-    assert "No station has the OpenMV N6" in html and 'id="install-go"' not in html
+    assert "No N6 is set up for installing." in html and 'id="install-go"' not in html      # D239: and the way to a package
+    assert 'href="/p/p/studio/deploy?device=bm">Camera package →</a>' in html
+    ae3 = client.get(f"/p/p/studio/deploy?device=ae3&step=4&pick={mdir.name}").text
+    assert "No station has the OpenMV AE3" in ae3 and "Camera package" not in ae3
     html = client.get(f"/p/p/studio/deploy?device=n6&step=4&pick={mdir.name}&find=1&host=pi@station-demo.local").text
     assert "pi@station-demo" in html and ">Use</button>" in html
     r = client.post("/p/p/studio/station/use", data={"device": "n6", "host": "pi@station-demo", "cameras": ["n6", "ae3"]},

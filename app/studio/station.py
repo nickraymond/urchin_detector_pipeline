@@ -30,6 +30,7 @@ from app.train import models
 
 FRAMES, WINDOWS, N = 10, 3, 100        # D132: 10 test frames; D83: 3 windows; 100 inferences a window
 WRITER, REVIEWER = "deploy station", "deploy station fixed card (D132a, reviewed in its PR)"
+NO_N6 = "No N6 is set up for installing."
 CAMERAS = ("n6", "ae3")                # the Pi Zero comes over USB gadget mode (bite 8)
 
 
@@ -48,6 +49,8 @@ def unit(cfg, device: str) -> units.Unit:
             continue
         if not u.fake and device in u.cameras:
             return u
+    if device == "n6":                        # D239: the BM camera's models go as a package, so it is never one of these
+        raise StationError(NO_N6)
     raise StationError(f"No station has the {DEVICES[device]}. Find station, below Install, adds one.")
 
 

@@ -72,7 +72,7 @@
 <form method="post" id="inst" action="{{ base }}/p/{{ info.name }}/studio/station/install"><input type="hidden" name="device" value="{{ device }}"><input type="hidden" name="back" value="{{ here }}">{% for m in picked %}<input type="hidden" name="models" value="{{ m.id }}">{% endfor %}</form>
 <div class="act"><button class="pri" form="inst"{% if blocked %} disabled{% endif %}>{{ "Install anyway" if checks | selectattr("ok", "equalto", "warn") | list else "Install" }}</button><span class="est">~{{ 15 * picked | length }} min · stays on</span>
 <div style="display: flex; justify-content: flex-end; margin-top: 6px"><button form="inst" name="test" value="1"{% if blocked %} disabled{% endif %}>Test</button></div></div>
-{% elif station and not unit %}<p class="sub" style="padding-top: 8px">No station has the {{ dev_name }}.</p>{% endif %}
+{% elif station and not unit %}<p class="sub" style="padding-top: 8px">{% if device == "n6" %}<a href="{{ base }}{{ dp }}?device={{ cam.KEY }}">Camera package →</a>{% else %}No station has the {{ dev_name }}.{% endif %}</p>{% endif %}
 {% endif %}
 {% if last %}
 <div class="lbl" style="padding: 14px 16px 4px">{{ "Install" if line.kept else "Test" }} · {{ line.at[:16] | replace("T", " ") }}</div>
