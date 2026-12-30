@@ -12,7 +12,7 @@ import pytest
 
 from app import db
 from app.annotate import cleanup, dataset, split
-from app.datasets import versions
+from app.datasets import benchmark, versions
 from app.review import state
 from app.sam import classes
 from tests.test_annotate_cleanup import cu  # noqa: F401  (the fixture: a project with 2 stills labeled)
@@ -148,7 +148,7 @@ def test_place_checks_what_the_page_posted():
 def test_a_benchmark_is_known_by_name_or_from_an_earlier_dataset(cu, monkeypatch):
     client, folder = cu
     conn, data = typed(client, folder, monkeypatch)
-    bench = folder.parents[1] / split.FILE
+    bench = folder.parents[1] / benchmark.FILE
 
     def videos():
         return split.view(folder, conn, files(folder), data)["videos"]
@@ -172,7 +172,7 @@ def test_a_benchmark_file_that_cannot_be_used_stops_create_and_a_gap_in_it_is_sa
     """QC PR 351: a mistake in the file made its videos ordinary without a word."""
     client, folder = cu
     conn, data = typed(client, folder, monkeypatch)
-    bench, page = folder.parents[1] / split.FILE, "/p/p/annotate/dataset"
+    bench, page = folder.parents[1] / benchmark.FILE, "/p/p/annotate/dataset"
     assert "No benchmark.json: no benchmark video is held back." in text_of(client.get(page).text)
     name = split.view(folder, conn, files(folder), data)["videos"][0]["name"]
     for bad in ("", "{", "[]", '["a"]', "{}", '{"tests": ["a"]}', '{"test": "a"}', '{"test": [1]}'):
@@ -209,7 +209,7 @@ def test_a_dataset_made_without_the_page_keeps_the_benchmark_in_test(cu, monkeyp
     name = split.view(folder, conn, files(folder), data)["videos"][0]["name"]
     mine = [s["file"] for s in split.view(folder, conn, files(folder), data)["videos"][0]["stills"]]
     conn.close()
-    (folder.parents[1] / split.FILE).write_text(json.dumps({"test": [name]}))
+    (folder.parents[1] / benchmark.FILE).write_text(json.dumps({"test": [name]}))
     client.post("/p/p/annotate/dataset/run", data={"ds_name": "flywheel r1"})
     assert wait_for(lambda: dataset.made(folder.parents[1]), 60)
     m = versions.list_versions(folder)[-1]

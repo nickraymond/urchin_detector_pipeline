@@ -29,7 +29,7 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
-from app.datasets import versions
+from app.datasets import benchmark, versions
 from app.datasets.versions import FreezeError, _copy_once, _counts, _sha, content_hash, sha256_file
 from app.export.splits import BY_TIME, SPLITS
 
@@ -73,7 +73,11 @@ def plan(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dic
         if m.get("grouped_by") != BY_TIME:
             for f in m["frames"]:
                 group_split.setdefault(f["group"], f["split"])
-    for folder, vdir, m, coco, head, rows in reversed(loaded):            # newest first: its stills win
+    try:                                 # benchmark.json: Test here too, also from a dataset older than it
+        kept_back = [benchmark.held(Path(dest).parents[1], rows) for *_, rows in loaded]
+    except benchmark.BenchmarkError as e:
+        raise FreezeError(str(e)) from None
+    for (folder, vdir, m, coco, head, rows), held in zip(reversed(loaded), reversed(kept_back)):     # newest first: its stills win
         tag = m.get("dataset_id") or f"v{m['number']}"
         by_time = m.get("grouped_by") == BY_TIME
         by_name = {i["file_name"]: i for i in coco["images"]}
@@ -96,6 +100,8 @@ def plan(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dic
             names[new["file"]] = f["image"]
             if not by_time:
                 new["split"] = group_split.get(f["group"], f["split"])
+            if f["file"] in held:
+                new["split"], new["group"] = "test", held[f["file"]]
             frames.append(new)
             files.append((versions.root(folder) / "images" / f["image"], f["image"]))
             if f["seg_mask"]:

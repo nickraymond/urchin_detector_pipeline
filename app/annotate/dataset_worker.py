@@ -55,7 +55,7 @@ def main() -> None:
         return
     try:
         got = versions.freeze(folder, job.get("name") or "", lambda i, _n, name: item(2 * n + min(i, n), name),
-                              dataset_id=dataset.next_id(folder.parents[1], job.get("letter") or "s"), placed=placed, held=job.get("held"))
+                              dataset_id=dataset.next_id(folder.parents[1], job.get("letter") or "s"), placed=placed)
     except versions.FreezeError as e:
         jw.fail(str(e))
         return

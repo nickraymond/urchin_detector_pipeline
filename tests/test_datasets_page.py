@@ -54,6 +54,12 @@ def test_create_dataset_exports_and_freezes_in_one_step(tmp_path):
     r = client.post("/p/p/datasets/create", data={}, follow_redirects=False)
     assert "No+accepted+frames" in r.headers["location"]
     accept_all(client)
+    bench = folder.parents[1] / "benchmark.json"          # QC PR 351: a file that can't be read stops both buttons
+    bench.write_text("{")
+    for button in ("create", "freeze"):
+        r = client.post(f"/p/p/datasets/{button}", data={}, follow_redirects=False)
+        assert "benchmark.json" in r.headers["location"] or "No+export+yet" in r.headers["location"]
+    bench.unlink()
     r = client.post("/p/p/datasets/create", data={"version_name": "one step"}, follow_redirects=False)
     assert r.headers["location"] == "/p/p/datasets#create"
     assert wait_for(lambda: "<strong>Dataset 001</strong></td><td>one step</td>" in client.get("/p/p/datasets").text, 60)

@@ -20,6 +20,7 @@ from app.annotate import (cleanup, crops, dataset, owl_stills, phone, phone_serv
                           spotcheck)
 from app.cloud import settings as cloud_settings
 from app.cloud.client import Client as CloudClient, CloudError
+from app.datasets import benchmark
 from app.sam import class_sets, classes
 from app.stages import extract, heic, ingest, label, nereus_import_worker, review
 
@@ -836,8 +837,8 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             bad, bench = "", ""
             try:
                 v = split.view(info["folder"], conn, cleanup_files(info, conn), class_list_of(info))
-                bench = split.benchmark_note(cfg.data_dir)
-            except split.SplitError as e:           # benchmark.json can't be used: nothing to split until it is fixed
+                bench = benchmark.note(cfg.data_dir)
+            except benchmark.BenchmarkError as e:   # benchmark.json can't be used: nothing to split until it is fixed
                 v, bad = {"videos": [], "masks": 0, "left": 0, "blank": 0, "seen": ""}, str(e)
             job = dataset_job(cfg, info)
             page = strip(info, conn, "dataset")
@@ -868,8 +869,8 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                     p = dataset.job_params(folder, list(placed["files"]), ds_name,
                                            {f: v["approved"][f] for f in placed["files"]}, placed)
                 else:
-                    p = dataset.job_params(folder, dataset.included(folder, conn, files, class_list), ds_name,
-                                           held=split.held(cfg.data_dir, conn))
+                    benchmark.read(cfg.data_dir)
+                    p = dataset.job_params(folder, dataset.included(folder, conn, files, class_list), ds_name)
             except ValueError as e:
                 return RedirectResponse(url(name, "dataset", error=str(e)), status_code=303)
             jobctl(cfg).submit("dataset", p, project=str(info["folder"]))

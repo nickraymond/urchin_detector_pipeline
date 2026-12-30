@@ -9,8 +9,7 @@ time. The page (web/templates/_split.js) suggests the parts from the two handles
 checks it and gives every still its part.
 
 A video that was Test before stays Test or Off, so a score never comes from stills a model trained on: one named in
-<data folder>/benchmark.json {"test": [video names], "validate": [video names]} (Benchmark; with or without its ending,
-space and _ are the same), or one whose stills were all Test in this project's frozen datasets. The other way round, a
+<data folder>/benchmark.json (Benchmark; app/datasets/benchmark.py), or one whose stills were all Test in this project's frozen datasets. The other way round, a
 video that was Train in one is never suggested for Test: Train starts from a model that may have learned from it.
 
 A benchmark.json that can't be read stops Create dataset; a missing one, or a name no project's video has, is a line on
@@ -20,17 +19,12 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
-import sqlite3
 from pathlib import Path
 
-from app import project
 from app.annotate import phone, spotcheck
-from app.datasets import versions
+from app.datasets import benchmark, versions
 from app.export.splits import _when
-from app.stages import nereus_media
 
-FILE = "benchmark.json"
 PARTS = ("train", "valid", "test", "off")
 FEW = 3             # fewer videos than this: each one is cut by time
 BY_VIDEO, BY_TIME = "video", "time in each video"
@@ -38,66 +32,6 @@ BY_VIDEO, BY_TIME = "video", "time in each video"
 
 class SplitError(ValueError):
     pass
-
-
-def _norm(name: str) -> str:
-    """A video's name as benchmark.json compares it: no ending (.mov, .MP4 ...), space = _, any case."""
-    return re.sub(r"[\s_]+", "_", re.sub(r"\.(mp4|mov|m4v|avi|mkv|mts)$", "", str(name).strip(), flags=re.I)).lower()
-
-
-def benchmark(data_dir: Path) -> dict[str, dict[str, str]] | None:
-    """{"test": {compared name: name as written}, "validate": ...}; None without the file; SplitError when it can't be
-    used, so a mistake in it never turns a benchmark video into an ordinary one."""
-    try:
-        d = json.loads((Path(data_dir) / FILE).read_text())
-    except FileNotFoundError:
-        return None
-    except (OSError, ValueError):
-        raise SplitError(f"{FILE} can't be read. Fix it first.") from None
-    if not isinstance(d, dict) or not d or set(d) - {"test", "validate"} or not all(
-            isinstance(v, list) and all(isinstance(n, str) and n.strip() for n in v) for v in d.values()):
-        raise SplitError(f'{FILE} must be {{"test": [video names], "validate": [video names]}}. Fix it first.')
-    return {k: {_norm(n): n for n in d.get(k) or []} for k in ("test", "validate")}
-
-
-def benchmark_note(data_dir: Path) -> str:
-    """What the page says about benchmark.json; "" when it is there and every name is a video of some project."""
-    known = benchmark(data_dir)
-    if known is None:
-        return f"No {FILE}: no benchmark video is held back."
-    have: set[str] = set()
-    for name in project.list_projects(data_dir):
-        try:
-            c = sqlite3.connect(f"file:{project.project_path(data_dir, name) / 'state.sqlite'}?mode=ro", uri=True)
-            try:
-                have |= {_norm(Path(v).name) for (v,) in c.execute("SELECT path FROM videos")}
-                have |= {_norm(_source(v or "", ms)[1]) for v, ms in c.execute(
-                    "SELECT video, max(timestamp_ms) FROM frames GROUP BY video")}
-            finally:
-                c.close()
-        except sqlite3.Error:
-            continue
-    lost = [n for k in known for x, n in known[k].items() if x not in have]
-    return f"{FILE} names no video here: {', '.join(lost)}" if lost else ""
-
-
-def held(data_dir: Path, conn) -> dict[str, str]:
-    """{still: its video's name} of the benchmark's Test videos, for a dataset made without the page (the flywheel)."""
-    test = (benchmark(data_dir) or {}).get("test", {})
-    named = {f: _source(v or "", ms)[1] for f, v, ms in conn.execute("SELECT file, video, timestamp_ms FROM frames")}
-    return {f: n for f, n in named.items() if _norm(n) in test} if test else {}
-
-
-def _source(source: str, ms: int | None) -> tuple[str, str]:
-    """(key, name) of the video a still came from; still images go by camera and day, else by folder."""
-    p = Path(source)
-    if ms is not None or not source:
-        return source or "stills", p.stem or "stills"
-    f = nereus_media.facts(source)
-    if f and f["camera"]:
-        name = f"{f['camera']} {f['date']}".strip()
-        return name, name
-    return str(p.parent), p.parent.name or "stills"
 
 
 def view(folder: Path, conn, files: list[str], class_list: list[dict]) -> dict:
@@ -122,17 +56,17 @@ def view(folder: Path, conn, files: list[str], class_list: list[dict]) -> dict:
     rows = {f: (src or "", ms) for f, src, ms in conn.execute("SELECT file, video, timestamp_ms FROM frames")}
     videos: dict[str, dict] = {}
     for f in sorted(approved, key=lambda f: _when({"file": f, "timestamp_ms": rows[f][1]})):
-        key, name = _source(*rows[f])
+        key, name = benchmark.source(*rows[f])
         videos.setdefault(key, {"key": key, "name": name, "stills": []})["stills"].append(
             {"file": f, "masks": len(approved[f]), "was": 1 if "test" in before.get(f, ()) else 2 if "train" in before.get(f, ()) else 0})
     named = [v["name"] for v in videos.values()]
-    known = benchmark(folder.parents[1]) or {"test": {}, "validate": {}}
+    known = benchmark.read(folder.parents[1]) or {"test": {}, "validate": {}}
     for v in videos.values():
         old = [before[s["file"]] for s in v["stills"] if s["file"] in before]
         v["masks"] = sum(s["masks"] for s in v["stills"])
-        mark, tested = _norm(v["name"]) in known["test"], bool(old) and all("test" in o for o in old)
+        mark, tested = benchmark.norm(v["name"]) in known["test"], bool(old) and all("test" in o for o in old)
         v["bench"] = (2 if mark or tested else 3 if any("train" in o for o in old)
-                      else 1 if _norm(v["name"]) in known["validate"] or old and all("valid" in o for o in old) else 0)
+                      else 1 if benchmark.norm(v["name"]) in known["validate"] or old and all("valid" in o for o in old) else 0)
         v["why"] = "Benchmark" if mark else f"Was Test in {old[0]['test']}" if tested else ""
     for v in videos.values():
         if named.count(v["name"]) > 1:

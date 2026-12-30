@@ -6,7 +6,7 @@ import json
 import pytest
 
 from app.datasets import splits as ds_splits
-from app.datasets import versions
+from app.datasets import benchmark, versions
 from tests.dataset_fixtures import dive, fake_export, frame
 
 
@@ -252,3 +252,25 @@ def test_grouping_back_from_dive_to_video_keeps_the_dive_held_out():
     assert by3 == {"a1": "train", "a2": "test", "a3": "test", "b1": "test"}
     a = next(g for g in groups3 if g["group"] == "/v/A.MP4")
     assert (a["split"], a["straddles"], a["carried"]) == ("test", ["test", "train"], "v2")
+
+
+@pytest.mark.parametrize("dives", [four_dives(), dive("reef", 1, 8) + dive("cove", 2, 8)])     # by dive, and by time
+def test_a_benchmark_video_is_test_whoever_freezes(tmp_path, dives):
+    """QC PR 351: the older Datasets page put benchmark.json's videos in Train."""
+    folder = tmp_path / "projects" / "p"
+    fake_export(folder, dives)
+    plain = versions.plan(folder)["manifest"]["frames"]
+    video = next(f["source"] for f in plain if f["split"] == "train")
+    mine = [f["file"] for f in plain if f["source"] == video]
+    (tmp_path / benchmark.FILE).write_text(json.dumps({"test": [video.split("/")[-1]]}))
+    m = versions.freeze(folder)["manifest"]
+    assert mine and all(f["split"] == "test" for f in m["frames"] if f["file"] in mine)
+    assert {i["file_name"]: i["split"] for i in json.loads((folder / "datasets/v1/detector_coco.json").read_text())[
+        "images"]}[mine[0]] == "test"
+    assert mine[0] not in (folder / "datasets/v1/splits/train.txt").read_text()
+    placed = {"grouped_by": "video", "files": {f["file"]: ["train", "x"] for f in m["frames"]}}
+    with pytest.raises(versions.FreezeError, match="Test or Off only"):
+        versions.plan(folder, placed=placed)
+    (tmp_path / benchmark.FILE).write_text('{"tset": []}')
+    with pytest.raises(versions.FreezeError, match="Fix it first"):
+        versions.freeze(folder)

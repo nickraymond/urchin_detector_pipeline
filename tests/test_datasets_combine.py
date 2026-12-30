@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from app.datasets import combine, loaders, versions
+from app.datasets import benchmark, combine, loaders, versions
 from app.web import mobile
 from tests.dataset_fixtures import dive, fake_export
 from tests.test_preview import make_project
@@ -135,3 +135,18 @@ def test_a_dataset_split_by_time_brings_its_warning(tmp_path):
     m = combine.plan(b, [(a, 1), (b, 1)])["manifest"]
     assert m["grouped_by"] == "time in each video"
     assert m["split_warning"].startswith("s-001: Only 2 site and dive date group(s)") and "s-002: " in m["split_warning"]
+
+
+def test_a_benchmark_video_is_test_in_a_combined_dataset_too(tmp_path):
+    """QC PR 351: also when the datasets are older than benchmark.json and had it in Train."""
+    _, a, b = two_projects(tmp_path)
+    before = combine.plan(b, [(a, 1), (b, 1)])["manifest"]
+    name = next(f["source"] for f in before["frames"] if f["split"] == "train").split("/")[-1]
+    (a.parents[1] / benchmark.FILE).write_text(json.dumps({"test": [name]}))
+    p = combine.plan(b, [(a, 1), (b, 1)])
+    mine = {f["file"] for f in p["manifest"]["frames"] if f["source"].endswith(name)}
+    assert mine and all(f["split"] == "test" for f in p["manifest"]["frames"] if f["file"] in mine)
+    assert all(i["split"] == "test" for i in json.loads(p["coco"])["images"] if i["file_name"] in mine)
+    (a.parents[1] / benchmark.FILE).write_text("{")
+    with pytest.raises(versions.FreezeError, match="Fix it first"):
+        combine.plan(b, [(a, 1), (b, 1)])
