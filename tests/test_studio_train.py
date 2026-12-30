@@ -135,7 +135,8 @@ def test_start_is_the_newest_fitting_outside_data_model(page, monkeypatch):
             "m12-c": {"outside": [{"key": "k"}], "arch": {"family": "fake", "size": "tiny", "variant": ""}},
             "m13-d": {"outside": [{"key": "k"}], "arch": {"family": "other", "size": "tiny", "variant": ""}}}
     monkeypatch.setattr(studio_train.train_pages, "start_records", lambda f: recs)
-    recipe = {"arch": {"family": "fakeproto", "size": "tiny", "variant": ""}}
+    recipe = {"arch": {"family": "fakeproto", "size": "tiny", "variant": ""}, "train": {"dataset": {"version": 1}}}
+    monkeypatch.setattr(studio_train.clean, "clean", lambda *a: True)        # these records have no recipe on disk
     assert studio_train._start(folder, recipe, "yoloxproto-nano-conv") == "m12-c"
     assert studio_train._start(folder, {"arch": {"family": "fake", "size": "tiny", "variant": ""}},
                                "yolox-nano-relu6-conv") == ""            # BOXES has no pretrained start here
@@ -181,9 +182,18 @@ def test_the_start_is_the_best_own_model_of_the_type_then_urchinbot_then_scratch
             "urchinbot_pretrain/m4-u": {"arch": arch, "outside": [{"key": "urchinbot"}]}}
     monkeypatch.setattr(studio_train.train_pages, "start_records", lambda folder: recs)
     monkeypatch.setitem(train_job.MODEL_TYPES, "t", {"starts": ("scratch", "pretrained")})
-    r = {"arch": arch}
+    r = {"arch": arch, "train": {"dataset": {"version": 1}}}
+    seen = set()
+    monkeypatch.setattr(studio_train.clean, "clean", lambda folder, version, mid: version == 1 and mid not in seen)
     assert studio_train._start("f", r, "t", {"m1-a": 0.8, "m2-b": 0.6, "m3-seg": 0.9}) == "m1-a"
     assert studio_train._start("f", r, "t", {"m1-a": None}) == "urchinbot_pretrain/m4-u"
+    # D229: a model that has seen what the set scores with is passed over, for the next best and then for Urchinbot
+    seen.add("m1-a")
+    assert studio_train._start("f", r, "t", {"m1-a": 0.8, "m2-b": 0.6}) == "m2-b"
+    seen.add("m2-b")
+    assert studio_train._start("f", r, "t", {"m1-a": 0.8, "m2-b": 0.6}) == "urchinbot_pretrain/m4-u"
+    seen.add("urchinbot_pretrain/m4-u")
+    assert studio_train._start("f", r, "t", {"m1-a": 0.8, "m2-b": 0.6}) == ""
     recs.pop("urchinbot_pretrain/m4-u")
     assert studio_train._start("f", r, "t", {}) == ""
 
@@ -192,7 +202,7 @@ def test_a_size_without_an_urchinbot_model_starts_from_its_coco_file(tmp_path, m
     """D211 (Nick, 2026-12-29: "start them off on pretrained weights if we can"): COCO only when its file is there."""
     folder = tmp_path / "projects" / "p"
     folder.mkdir(parents=True)
-    r = {"arch": {"family": "yolox", "size": "s", "variant": "conv"}}
+    r = {"arch": {"family": "yolox", "size": "s", "variant": "conv"}, "train": {"dataset": {"version": 1}}}
     monkeypatch.setattr(studio_train.train_pages, "start_records", lambda f: {})
     assert studio_train._start(folder, r, "yolox-s-conv") == ""
     files = tmp_path / "weights" / "published"
