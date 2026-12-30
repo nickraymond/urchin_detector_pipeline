@@ -144,9 +144,9 @@ def progress(row: dict, job: dict | None, minutes) -> dict:
 
 
 def headline(r: dict) -> float | None:
-    """The one score a type is ranked by: mask mAP50 for instance segmentation, else mAP50 (boxes)."""
-    s = r.get("scores") or {}
-    return s.get("mask_map50", s.get("map50")) if r.get("kind") == "instance" else s.get("map50")
+    """The one score a type is ranked by: mask mAP50 for instance segmentation, else mAP50 (boxes). None for a segmenter
+    whose test set has no outlines (D228): its box score is never ranked among mask scores."""
+    return (r.get("scores") or {}).get("mask_map50" if r.get("kind") == "instance" else "map50")
 
 
 def sections(rows: list[dict], sort: str = "date", stopped: bool = False) -> list[dict]:

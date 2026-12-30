@@ -62,6 +62,43 @@ def test_mask_ap50_and_iou_per_object_on_a_hand_made_case():
     assert ev.figures(frames, lines, [1], 0.3, n_draws=0)["classes"]["1"]["mask_ap50"]["interval"] is None
 
 
+def outline_less(n, without, preds):
+    """n true urchins of 10 x 10 in one frame, those in `without` with a box only, and the predictions' (score, truth,
+    IoU of the masks) as an evaluation's line."""
+    square = lambda x: [[x, 0, x + 10, 0, x + 10, 10, x, 10]]                                  # noqa: E731
+    f = {"file": "a", "width": 200, "height": 50, "boxes": [[1, 20 * k, 0, 10, 10] for k in range(n)],
+         "polygons": [[] if k in without else square(20 * k) for k in range(n)]}
+    return f, {"a": {"boxes": [[1, 20 * t, 0, 10, 10, s] for s, t, _ in preds],
+                     "mask_iou": [[i, t, v] for i, (_, t, v) in enumerate(preds) if v]}}
+
+
+def test_an_urchin_without_an_outline_is_left_out_of_the_mask_figures():
+    """QC of PR 363: it had an empty outline, so a model that drew every urchin perfectly scored 0.36 instead of 1."""
+    perfect = [(0.9 - k / 100, k, 0.0 if k % 2 else 1.0) for k in range(6)]
+    f, lines = outline_less(6, {1, 3, 5}, perfect)
+    got = ev.figures([f], lines, [1], 0.3)["classes"]["1"]
+    assert (got["mask_ap50"]["value"], got["mask_iou_mean"]["value"], got["mask_iou_50"]["value"]) == (1.0, 1.0, 1.0)
+    assert got["mask_ap50"]["objects"] == 3 and got["mask_ap50"]["interval"] == [1.0, 1.0]
+    box = metrics.figures([f], {"a": lines["a"]["boxes"]}, [1], 1.0, 0.3)["classes"]["1"]
+    assert box["ap50"]["value"] == 1.0 and box["recall"]["objects"] == 6                       # normal for boxes
+    # wrong ones still count: a second box on the same urchin, one on nothing, and a missed urchin that has an outline
+    f, lines = outline_less(4, {1, 3}, [(0.95, 1, 0), (0.9, 1, 0), (0.8, 7, 0), (0.7, 0, 0.9)])
+    got = ev.figures([f], lines, [1], 0.3, n_draws=0)["classes"]["1"]
+    assert got["mask_ap50"]["value"] == pytest.approx(metrics.ap50([(0.9, 0), (0.8, 0), (0.7, 1)], 2))
+    assert got["mask_iou_mean"]["value"] == pytest.approx(0.45)
+    # an outline is matched first, whatever lies under it
+    f, lines = outline_less(2, {1}, [(0.9, 0, 0.8)])
+    f["boxes"][1] = list(f["boxes"][0])
+    assert ev.figures([f], lines, [1], 0.3, n_draws=0)["classes"]["1"]["mask_ap50"]["value"] == 1.0
+
+
+def test_no_outline_at_all_gives_no_mask_score():
+    f, lines = outline_less(3, {0, 1, 2}, [(0.9, 0, 0), (0.8, 9, 0)])
+    got = ev.figures([f], lines, [1], 0.3)["classes"]["1"]
+    assert [got[k]["value"] for k in ("mask_ap50", "mask_iou_mean", "mask_iou_50")] == [None] * 3
+    assert got["mask_ap50"]["interval"] is None and got["frames_with_class"] == 0
+
+
 class Exact:
     """A predictor that finds every true object of the frame (given in canvas pixels of one tile) with its mask."""
     batch = 4
