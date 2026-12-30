@@ -1,4 +1,5 @@
 {% extends "annotate_base.html" %}
+{% import "_media_split.html" as ms %}
 {% block step %}
 {% set p = "/p/" ~ info.name ~ "/annotate/media" %}
 <div class="an-tiles">
@@ -18,14 +19,17 @@
 <form method="post" action="{{ p }}/nereus/import" class="act"><div><button class="primary" data-job-lock="queued running pausing"{% if not can_import %} disabled{% endif %}>Import</button><span class="est">{{ import_est }}</span></div></form>
 {% else %}
 <div class="an-form row"><button type="button" data-path="files">Add files</button><button type="button" data-path="folder">Add folder</button><span class="est">images or video</span>
-<form method="post" action="{{ p }}/local/add" class="pathbox" hidden><input name="path" size="60" aria-label="Path"> <button>Add</button></form>{% if error %}<span class="err">{{ error }}</span>{% endif %}</div>
+<form method="post" action="{{ p }}/local/add" class="pathbox" hidden><input name="path" size="60" aria-label="Path"> <button>Add</button></form>{% if error %}<span class="err">{{ error }}</span>{% endif %}<span class="err" id="us-err" hidden></span>{% if uses %}<button type="button" id="us-reset" style="margin-left: auto" hidden>Reset</button>{% endif %}</div>
+{% if uses %}{{ ms.head("in") }}{% endif %}
 <table class="t" style="margin-top: 18px">
-<thead><tr><th scope="col" style="width: 26%">Name</th><th scope="col" style="width: 10%">Kind</th><th scope="col" class="r" style="width: 9%">Size</th><th scope="col" class="r" style="width: 11%">Length</th><th scope="col" class="r" style="width: 11%">Stills</th><th scope="col" class="r" style="width: 14%">Status</th><th scope="col" class="r" style="width: 13%"></th><th scope="col" style="width: 6%"></th></tr></thead>
+<thead><tr><th scope="col">Name</th><th scope="col" style="width: 42px">Kind</th><th scope="col" class="r" style="width: 60px">Size</th><th scope="col" class="r" style="width: 58px">Length</th><th scope="col" class="r" style="width: 54px">Stills</th><th scope="col" class="r" style="width: 72px">Status</th><th scope="col" style="width: 74px"></th><th scope="col" style="width: 108px">Use for</th><th scope="col" style="width: 24px"></th></tr></thead>
 <tbody>{% for f in local %}
-<tr><td style="font-weight: 500">{{ f.name }}</td><td class="mono" style="font-size: 12px; text-transform: uppercase">{{ f.kind_text }}</td><td class="mono r">{{ f.size }}</td><td class="mono r">{{ f.length }}</td><td class="mono r">{{ f.stills }}</td><td class="r"><span class="{{ f.cls }}">{{ f.status }}</span></td><td class="r">{% if f.can_slice %}<form method="post" action="{{ p }}/slice"><input type="hidden" name="entry" value="{{ f.id }}"><button style="padding: 3px 12px">Slice</button></form>{% endif %}</td><td class="r"><form method="post" action="{{ p }}/remove"><input type="hidden" name="entry" value="{{ f.id }}"><input type="hidden" name="src" value="local"><button class="x" aria-label="Remove file">×</button></form></td></tr>{% endfor %}
+<tr data-row="{{ f.id }}"><td style="font-weight: 500; overflow-wrap: anywhere">{{ f.name }}</td><td class="mono" style="font-size: 12px; text-transform: uppercase">{{ f.kind_text }}</td><td class="mono r">{{ f.size }}</td><td class="mono r">{{ f.length }}</td><td class="mono r">{{ f.stills }}</td><td class="r"><span class="{{ f.cls }}">{{ f.status }}</span></td><td class="r" style="padding: 0">{% if f.can_slice %}<form method="post" action="{{ p }}/slice"><input type="hidden" name="entry" value="{{ f.id }}"><button style="padding: 3px 12px">Slice</button></form>{% endif %}</td><td style="padding: 0 8px">{% if f.id in uses %}{{ ms.choice(f.name) }}{% endif %}</td><td class="r"><form method="post" action="{{ p }}/remove"><input type="hidden" name="entry" value="{{ f.id }}"><input type="hidden" name="src" value="local"><button class="x" aria-label="Remove file">×</button></form></td></tr>{% endfor %}
 </tbody></table>
 <form method="post" action="{{ p }}/slice" class="act"><input type="hidden" name="entry" value="all"><div><button class="primary"{% if not can_slice_all %} disabled{% endif %}>Slice all</button><span class="est">{{ slice_est }}</span></div></form>
 {% endif %}
+{% if src == "local" and uses %}<template id="us-part"><tr><td colspan="4" class="mono" style="padding-left: 28px; font-size: 13px" data-span></td><td class="mono r" data-n></td><td colspan="2"></td><td style="padding: 9px 8px 9px 17px"><span class="us-p ds"><i data-part></i> </span></td><td></td></tr></template>
+{{ ms.script(rows, saved, p ~ "/use") }}{% endif %}
 {% if running %}<span data-running hidden></span>{% endif %}
 <script src="{{ static('load.js') }}"></script><script src="{{ static('annotate.js') }}"></script>
 {% endblock %}

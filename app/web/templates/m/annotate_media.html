@@ -1,6 +1,7 @@
 {% extends "m/_annotate.html" %}
 {# Phone app (D201), Annotate 1: Add media. Nereus Vision: the entries, the Add row, Import. This phone: photos or
    videos sent from the phone to the laptop's project (nothing leaves the home network), the local list, Slice. #}
+{% import "_media_split.html" as ms %}
 {% block step %}
 {% set p = "/p/" ~ info.name ~ "/annotate/media" %}
 <div class="tiles">
@@ -18,17 +19,21 @@
 </details>
 <form method="post" action="{{ base }}{{ p }}/nereus/import" class="act"><button class="pri"{% if not can_import %} disabled{% endif %}>Import</button><span class="est">{{ import_est }}</span></form>
 {% else %}
-<form method="post" action="{{ base }}{{ p }}/upload" enctype="multipart/form-data" id="up" style="padding: 12px 16px 4px; display: flex; flex-direction: column; gap: 6px">
-<label class="btn" style="width: 100%">Add photos or videos<input type="file" name="files" accept="image/*,video/*" multiple hidden id="up-files"></label>
-<span class="est" id="up-est" hidden></span>
+<form method="post" action="{{ base }}{{ p }}/upload" enctype="multipart/form-data" id="up" style="padding: 12px 16px 4px; display: flex; flex-wrap: wrap; gap: 6px 8px">
+<label class="btn" style="flex: 1">Add photos or videos<input type="file" name="files" accept="image/*,video/*" multiple hidden id="up-files"></label>{% if uses %}<button type="button" id="us-reset" hidden>Reset</button>{% endif %}
+<span class="est" id="up-est" style="flex-basis: 100%" hidden></span>
 </form>
-<div class="row h"><span class="lbl g">Name</span><span class="lbl r" style="width: 46px">Stills</span><span class="lbl r" style="width: 64px">Status</span><span style="width: 40px"></span></div>
-{% for f in local %}<div class="row"><span class="g">{{ f.name }}<br><span class="m mut" style="font-size: 11px">{{ f.kind_text }} · {{ f.size }}{% if f.length %} · {{ f.length }}{% endif %}</span></span><span class="m r" style="width: 46px">{{ f.stills }}</span>
-<span class="r" style="width: 64px">{% if f.can_slice %}<form method="post" action="{{ base }}{{ p }}/slice"><input type="hidden" name="entry" value="{{ f.id }}"><button class="sm">Slice</button></form>{% else %}<span class="{{ f.cls }}">{{ f.status }}</span>{% endif %}</span>
-<form method="post" action="{{ base }}{{ p }}/remove" style="width: 40px"><input type="hidden" name="entry" value="{{ f.id }}"><input type="hidden" name="src" value="local"><button class="x" aria-label="Remove {{ f.name }}">×</button></form></div>
+<p class="err" id="us-err" hidden></p>
+{% if uses %}<div style="padding: 0 16px 8px">{{ ms.head() }}<style>.us{width:112px}.us select{min-height:44px;font-size:16px}</style></div>{% endif %}
+<div class="row h"><span class="lbl g">Name</span><span class="lbl" style="width: 112px">{% if uses %}Use for{% endif %}</span><span style="width: 28px"></span></div>
+{% for f in local %}<div class="row" data-row="{{ f.id }}"><span class="g" style="white-space: normal; overflow-wrap: anywhere; font-size: 14px; font-weight: 500; line-height: 1.3">{{ f.name }}<br><span class="m mut" style="font-size: 11px; font-weight: 400">{% if f.length %}{{ f.length }} · {% endif %}{{ f.stills }} stills{% if f.status != "waiting" %} · {{ f.status }}{% endif %}</span></span>
+<span style="width: 112px">{% if f.id in uses %}{{ ms.choice(f.name) }}{% endif %}</span>
+<form method="post" action="{{ base }}{{ p }}/remove" style="width: 28px"><input type="hidden" name="entry" value="{{ f.id }}"><input type="hidden" name="src" value="local"><button class="x" style="min-width: 28px" aria-label="Remove {{ f.name }}">×</button></form></div>
 {% endfor %}
-<form method="post" action="{{ base }}{{ p }}/slice" class="act"><input type="hidden" name="entry" value="all"><button class="pri"{% if not can_slice_all %} disabled{% endif %}>Slice all</button><span class="est">{{ slice_est }}</span></form>
+<form method="post" action="{{ base }}{{ p }}/slice" class="act" style="flex-direction: row; justify-content: flex-end; align-items: center; gap: 16px"><input type="hidden" name="entry" value="all"><span class="est">{{ slice_est }}</span><button class="pri" style="width: 132px"{% if not can_slice_all %} disabled{% endif %}>Slice all</button></form>
 {% endif %}
+{% if src == "local" and uses %}<template id="us-part"><div class="row" style="min-height: 36px; padding-top: 4px; padding-bottom: 4px"><span class="g m" style="font-size: 12px; padding-left: 18px" data-span></span><span class="m mut" style="font-size: 12px" data-n></span><span class="us-p ds" style="width: 112px; padding-left: 9px"><i data-part></i> </span><span style="width: 28px"></span></div></template>
+{{ ms.script(rows, saved, base ~ p ~ "/use") }}{% endif %}
 {% if running %}<span data-reload-done hidden></span>{% endif %}
 {% endblock %}
 {% block js %}<script>

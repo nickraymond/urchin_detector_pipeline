@@ -4,5 +4,5 @@
 {% block step %}
 {% set p = base ~ "/p/" ~ info.name ~ "/annotate" %}
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
-<div style="padding: 0 16px">{{ split(p ~ "/dataset/run", p ~ "/cleanup", videos, next_id, running, can_run, left, blank, seen, note, "pri", ".top") }}</div>
+<div style="padding: 0 16px">{{ split(p ~ "/dataset/run", p ~ "/cleanup", videos, start, next_id, running, can_run, left, blank, seen, note, "pri", ".top") }}</div>
 {% endblock %}

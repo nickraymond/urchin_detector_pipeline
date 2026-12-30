@@ -1290,6 +1290,7 @@ needs beyond it is asked, not added. A separate UI reviewer compares every page 
       Open: #0f9f8c (now slot six, anemone in Reef Check simplified) is close to done teal #0b949e; replace it once the
       style guide names a colour
 - [x] bite 5: Dataset: ID, Name, Create dataset, the class table with its Total row, the Datasets table (D189)
+- [~] Train / Validate / Test at Add media: the slider, Use for per file, one part per dive, long videos cut (D220)
 **Demo (Nick):** add a Nereus entry and a local video, slice, leave stills out, label all, clean up on the phone,
 create the dataset, and see it in Train.
 

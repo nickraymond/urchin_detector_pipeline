@@ -13,4 +13,6 @@ document.addEventListener("change", async ev => {
   if (r.ok && holder) holder.innerHTML = await r.text();
 });
 // While an import or slice of this page runs, its rows and estimates follow it.
-if (document.querySelector("[data-running]")) setTimeout(() => location.reload(), 4000);
+if (document.querySelector("[data-running]")) setInterval(() => {   // not while a person moves the split's handles or has a choice open (D220)
+  if (!document.body.hasAttribute("data-busy")) location.reload();
+}, 4000);

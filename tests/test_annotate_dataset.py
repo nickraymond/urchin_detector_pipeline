@@ -60,7 +60,7 @@ def post(client, html: str, name: str = "", **split_):
 
 
 def page_videos(html: str) -> list[dict]:
-    return json.loads(re.search(r"var V = (\[.*?\]), few", html)[1])
+    return json.loads(re.search(r"var V = (\[.*?\]), from =", html)[1])
 
 
 def test_the_page_and_create_dataset(cu, monkeypatch):
@@ -217,6 +217,20 @@ def test_a_dataset_made_without_the_page_keeps_the_benchmark_in_test(cu, monkeyp
     assert {"group": name, "split": "test", "frames": len(mine), "carried": "benchmark", "straddles": []} in m["groups"]
 
 
+JS = shutil.which("node") or shutil.which("osascript")
+
+
+def run_js(path) -> dict:
+    """The result of a script whose last line is JSON.stringify(...), in node or macOS's own JavaScript."""
+    if JS.endswith("node"):
+        cmd = [JS, "-e", 'console.log(require("vm").runInThisContext(require("fs").readFileSync(process.argv[1], "utf8")))', str(path)]
+    else:
+        cmd = [JS, "-l", "JavaScript", str(path)]
+    out = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    assert out.stdout.strip(), out.stderr
+    return json.loads(out.stdout)
+
+
 JS_CHECK = """
 var fails = [], rnd = 7; function r(n) { rnd = (rnd * 1103515245 + 12345) % 2147483648; return rnd % n; }
 for (var t = 0; t < 400; t++) {
@@ -236,13 +250,12 @@ JSON.stringify({fails: fails, cuts: cuts});
 """
 
 
-@pytest.mark.skipif(not shutil.which("osascript"), reason="runs the page's script with macOS's own JavaScript")
+@pytest.mark.skipif(not JS, reason="needs node or macOS's own JavaScript")
 def test_the_pages_script_keeps_the_rules(tmp_path):
     p = tmp_path / "check.js"
     p.write_text((Path(split.__file__).parents[1] / "web/templates/_split.js").read_text() + JS_CHECK)
-    out = subprocess.run(["osascript", "-l", "JavaScript", str(p)], capture_output=True, text=True, timeout=60)
-    got = json.loads(out.stdout or "null")
-    assert got and got["fails"] == [], out.stderr
+    got = run_js(p)
+    assert got["fails"] == []
     assert all(split.cut(n, a, b) == (t, v) for n, a, b, t, v in got["cuts"])       # the same cut as the server's
 
 

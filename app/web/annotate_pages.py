@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from app import images, project
 from app.web import mobile
 from app.annotate import (cleanup, crops, dataset, owl_stills, phone, phone_server, review_view, slice_worker, sources, split,
-                          spotcheck)
+                          spotcheck, usefor)
 from app.cloud import settings as cloud_settings
 from app.cloud.client import Client as CloudClient, CloudError
 from app.datasets import benchmark
@@ -90,10 +90,15 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         if cu["stills"]:
             line["cleanup"] = f"{cu['to_check']:,} to check"
             done["cleanup"] = cu["to_check"] == 0
+        waiting = 0 if c["stills"] else sum(e["kind"] == "video" for e in sources.read(info["folder"]))
+        if waiting:         # videos added, none sliced yet (D220)
+            line = {k: "–" for k in line} | {"media": f"{waiting} video{'s' if waiting != 1 else ''}"}
         steps = [{"key": k, "n": f"{i + 1:02d}", "title": t, "line": line[k], "done": done[k] and k != current,
                   "on": k == current, "href": url(info["name"], k)} for i, (k, t) in enumerate(STEPS)]
         sub = {"media": f"{c['stills']} stills", "review": f"{c['stills']} stills · {c['kept']} kept",
                "label": f"{c['kept']} stills · {n_classes} classes"}.get(current, f"{c['kept']} stills")
+        if waiting:
+            sub = line["media"]
         return {"steps": steps, "sub": sub, "counts": c, "crop_line": crop_line(info, conn)}   # crop: the phone's (D203)
 
     def jobs_of(cfg, info) -> list[dict]:
@@ -123,13 +128,44 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                           sources.minutes_text(sources.import_seconds(new, every_s(info))) if new else "nothing new")
             slice_est = (progress_text(run_slice[0]) if run_slice else
                          sources.minutes_text(sum(e["est_s"] for e in waiting)) if waiting else "nothing waiting")
+            rows, bad = [], ""
+            if pick == "local" and local:
+                try:
+                    rows = use_rows(info, conn, local, jobs)
+                except benchmark.BenchmarkError as e:      # which videos are held back is unknown: no split until it is fixed
+                    bad = str(e)
             return templates.TemplateResponse(request, "annotate_media.html", {
-                "cfg": cfg, "info": info, **strip(info, conn, "media"), "src": pick, "error": error,
+                "rows": rows, "uses": [r["i"] for r in rows], "saved": usefor.read(info["folder"]),
+                "cfg": cfg, "info": info, **strip(info, conn, "media"), "src": pick, "error": error or bad,
                 "nereus": nereus, "local": local, "n_waiting": len(waiting),
                 "import_est": import_est, "slice_est": slice_est, "can_import": bool(new) and not run_import,
                 "can_slice_all": bool(waiting), "running": bool(run_import or run_slice),
                 "next": {"title": "Review", "href": url(name, "review")}})
         return with_project(request, name, work)
+
+    def use_rows(info, conn, local: list[dict], jobs: list[dict]) -> list[dict]:
+        folder = info["folder"]
+        stills = {f: (src or "", ms) for f, src, ms in conn.execute("SELECT file, video, timestamp_ms FROM frames")}
+        labeled = {f for f, _ in label.labeled_frames(folder, list(stills))}
+        return usefor.rows(folder, conn, local, every_s(info), labeled, split.standing(folder, stills),
+                           usefor.unfinished(jobs))
+
+    @app.post("/p/{name}/annotate/media/use")
+    async def annotate_use(request: Request, name: str):
+        """Which videos train, validate and test, as the page shows it (D220): JSON {"a", "b", "videos"}."""
+        try:
+            body = await request.json()
+        except ValueError:
+            return JSONResponse({"error": "The split could not be read. Reload the page."}, 400)
+
+        def work(cfg, info, conn):
+            local = [e for e in sources.views(info["folder"], conn, [], every_s(info)) if e["kind"] != "nereus"]
+            try:
+                usefor.save(info["folder"], body, use_rows(info, conn, local, jobs_of(cfg, info)))
+            except (usefor.UseError, benchmark.BenchmarkError) as e:
+                return JSONResponse({"error": str(e)}, 400)
+            return JSONResponse({"ok": True})
+        return await run_in_threadpool(with_project, request, name, work)
 
     @app.get("/p/{name}/annotate/media/nereus", response_class=HTMLResponse)
     def annotate_nereus_form(request: Request, name: str, org: str = ""):
@@ -839,12 +875,12 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                 v = split.view(info["folder"], conn, cleanup_files(info, conn), class_list_of(info))
                 bench = benchmark.note(cfg.data_dir)
             except benchmark.BenchmarkError as e:   # benchmark.json can't be used: nothing to split until it is fixed
-                v, bad = {"videos": [], "masks": 0, "left": 0, "blank": 0, "seen": ""}, str(e)
+                v, bad = {"videos": [], "from": {"a": 70, "b": 90}, "masks": 0, "left": 0, "blank": 0, "seen": ""}, str(e)
             job = dataset_job(cfg, info)
             page = strip(info, conn, "dataset")
             page["sub"] = f"{v['masks']:,} masks approved" if not bad else ""
             return templates.TemplateResponse(request, "annotate_dataset.html", {
-                "cfg": cfg, "info": info, **page, "error": bad or error, "videos": split.page_data(v), "left": v["left"],
+                "cfg": cfg, "info": info, **page, "error": bad or error, "videos": split.page_data(v), "start": v["from"], "left": v["left"],
                 "seen": v["seen"], "note": bench, "blank": v["blank"], "next_id": dataset.next_id(cfg.data_dir), "running": progress_text(job) if job else "",
                 "can_run": bool(v["masks"]) and not job and not label_job(cfg, info) and not cleanup_job(cfg, info),
                 "next": {"title": "Train", "href": f"/p/{name}/train"}})
