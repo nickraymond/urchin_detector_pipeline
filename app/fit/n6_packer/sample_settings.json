@@ -1,0 +1,13 @@
+{"format": 1, "camera": "n6", "model": "m12-yolox-nano-relu6-conv-256-c1",
+ "class_ids": [1], "tracking": true, "compensation": true, "default_use": "after",
+ "merge": {"same_iou": 0.45, "inside_smaller": 0.7, "edge_px": 3},
+ "tracker": {"start": 0.335, "continue": 0.08},
+ "setups": [
+  {"use": "live", "recording": {"width": 1280, "height": 720},
+   "look": {"width": 768, "height": 432,
+            "windows": [[0,0],[171,0],[341,0],[512,0],[0,176],[171,176],[341,176],[512,176]]},
+   "second_look": null, "score_limit": 0.33, "detections_per_s": 3},
+  {"use": "after", "recording": {"width": 1280, "height": 720},
+   "look": {"width": 768, "height": 432,
+            "windows": [[0,0],[171,0],[341,0],[512,0],[0,176],[171,176],[341,176],[512,176]]},
+   "second_look": null, "score_limit": 0.33, "detections_per_s": 5}]}

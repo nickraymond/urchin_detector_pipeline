@@ -38,6 +38,7 @@ ALLOWED = [re.compile(p) for p in (
     rf"{_P}/studio/(models|compare|compare/score|new|deploy|install|station|station/use|station/install|building|name|restart|delete|"
     rf"firmware/mark|example/(boxes|outlines)\.jpg)",
     rf"{_P}/studio/optimize(/(state|run|stop|resume|pick|deploy))?",
+    rf"{_P}/studio/deploy/package(/file)?",                       # D238: the camera's package
     rf"{_P}/train/metrics/[^/]+", rf"{_P}/train/live/models?",
 )]
 

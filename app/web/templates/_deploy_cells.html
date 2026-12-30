@@ -1,0 +1,4 @@
+{# A run of Optimize in Deploy's tables (D222, D238) #}
+{% macro use(r) %}{{ "Live" if r.use == "live" else "After recording" }}{% endmacro %}
+{% macro speed(r) %}{% if r.use == "live" %}{{ "~" if r.about }}{{ "%.1f" | format(r.pace) }}/s{% else %}~{{ r.wait | round | int }} s / 5 s{% endif %}{% endmacro %}
+{% macro found(r) %}{% if r.found is none %}–{% else %}{{ (100 * r.found) | round | int }}%{% endif %}{% endmacro %}

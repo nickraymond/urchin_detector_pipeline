@@ -1,0 +1,177 @@
+"""D238: Deploy for the BM camera: one run ticked on Optimize, handed over as one package (pictures approved 2026-12-30)."""
+
+import hashlib
+import io
+import json
+import re
+import zipfile
+
+import pytest
+
+from app.optimize import handoff
+from app.studio import camera, deploy, station
+from tests.test_mobile_app import phone_client
+from tests.test_optimize import URL
+from tests.test_optimize_handoff import DEPLOY, ran, site  # noqa: F401
+
+PACK = DEPLOY + "/package"
+
+
+@pytest.fixture
+def sized(ran, monkeypatch):  # noqa: F811
+    """Sizes as measured: a Nano fits the camera, a Tiny does not."""
+    client, folder, v = ran
+    big = {r["model"]: r["size"] != "Nano" for r in v["results"]["detector"]["rows"]}
+    monkeypatch.setattr(deploy, "sizes", lambda f, ids, d: {m: {"bytes": 5_275_192 if big.get(m) else 1_203_736, "estimated": True} for m in ids})
+    return client, folder, v
+
+
+def tick(client, v, want):
+    for k in v["ticks"]:
+        client.post(URL + "/pick", json={"run": 1, "key": k, "on": k in want})
+    for k in want:
+        client.post(URL + "/pick", json={"run": 1, "key": k, "on": True})
+
+
+def keys(v, size, use):
+    got = v["results"]["detector"]
+    return [f'detector/{use}/{size}/{got["rows"][i]["key"]}' for i in got[use] if got["rows"][i]["size"] == size]
+
+
+def rounds(page):
+    return {m[1]: ("checked" in m[0], "disabled" in m[0]) for m in re.finditer(r'<input type="radio"[^>]*value="([^"]+)"[^>]*>', page)}
+
+
+def both(client, folder):
+    m, tok = phone_client(client, folder.parents[2])
+    return (lambda u: client.get(u)), (lambda u: m.get(f"/a/{tok}{u}"))
+
+
+def test_the_camera_is_a_fourth_tile_and_the_boards_are_unchanged(sized):
+    client, folder, _ = sized
+    for get in both(client, folder):
+        page = get(DEPLOY + "?step=1").text
+        assert "BM camera N6" in page and "device=bm" in page and "1.3 MB" in page and "Dashboard" in page
+        assert all(f"device={d}" in page for d in ("pi", "n6", "ae3"))
+
+
+def test_live_is_chosen_first_and_a_model_too_big_cannot_be(sized):
+    client, folder, v = sized
+    live, after, big = keys(v, "Nano", "live")[0], keys(v, "Nano", "after")[0], keys(v, "Tiny", "live")[0]
+    seg = next(k for k in v["ticks"] if k.startswith("instance/"))
+    tick(client, v, [after, live, big, seg])
+    for get in both(client, folder):
+        page = get(DEPLOY + "?device=bm").text
+        assert rounds(page) == {live: (True, False), after: (False, False), big: (False, True)}      # no segmenter
+        assert "BM camera N6, moving" in page and "Too big" in page and "Package →" in page
+        assert "<h2>Models on the board" not in page and "<h2>Install" not in page and "<h2>Package" in page
+        assert rounds(get(DEPLOY + f"?device=bm&run=1&key={after}").text)[after] == (True, False)      # Change comes back to it
+        four = get(DEPLOY + f"?device=bm&run=1&key={after}&step=4").text
+        assert "Nano, after recording" in four and "Download" in four and camera.DASHBOARD in four and "← Model<" in four
+        assert re.search(r"<span>Name</span><span>d-\d+-s1</span>", four)
+        assert not rounds(four)
+        assert rounds(get(DEPLOY + f"?device=bm&run=1&key={big}&step=4").text)[live] == (True, False)  # not by address either
+
+
+def test_nothing_ticked_leads_back_to_optimize(sized):
+    client, folder, v = sized
+    tick(client, v, [])
+    for get in both(client, folder):
+        page = get(DEPLOY + "?device=bm").text
+        assert "No object detection run ticked on Optimize yet." in page and "Optimize →" in page and "dc-next" not in page
+    assert client.get(DEPLOY + "?device=bm&run=99").status_code == 200
+
+
+def test_the_number_goes_up_only_with_other_settings(sized):
+    client, folder, v = sized
+    live, after = keys(v, "Nano", "live")[0], keys(v, "Nano", "after")[0]
+    one, two = (handoff.one(folder, 1, k) for k in (live, after))
+    mid = one["model"]
+    assert camera.name_of(folder, mid, one) == (f'{one["code"]}-s1', 1)
+    made = camera._home(folder, mid) / "made.json"
+    made.parent.mkdir(parents=True)
+    made.write_text(json.dumps({camera._sha(one): 1}))
+    assert camera.name_of(folder, mid, {**one, "written": "later", "optimize_run": 7})[1] == 1
+    assert camera.name_of(folder, mid, two)[1] == 2
+    with pytest.raises(camera.PackError, match="too long"):
+        camera.name_of(folder, mid, {**two, "code": "d" * 23})
+
+
+def test_download_builds_first_then_gives_the_file(sized, monkeypatch, tmp_path):
+    client, folder, v = sized
+    live = keys(v, "Nano", "live")[0]
+    seg = next(k for k in v["ticks"] if k.startswith("instance/"))
+    mid = handoff.one(folder, 1, live)["model"]
+    m, tok = phone_client(client, folder.parents[2])
+    ask = {"run": 1, "key": live}
+    asked = []
+    monkeypatch.setattr(deploy, "submit", lambda jc, cfg, f, model, devices: asked.append((model, devices)))
+    assert client.post(PACK, json=ask).json()["file"] == "" and asked == [(mid, ["n6"])]
+    assert client.get(PACK + f"?model={mid}").json()["ready"] is False
+    assert client.get(PACK + "?model=nope").status_code == 404
+
+    model = tmp_path / "model_int8.tflite"
+    model.write_bytes(b"m" * 1000)
+    monkeypatch.setattr(station, "board_file", lambda f, i, d: model)
+    model.write_bytes(b"\x1c\0\0\0TFL3" + b"m" * 1000)                  # the trained 8-bit file, not the N6's
+    r = client.post(PACK, json=ask)
+    assert r.status_code == 400 and "not built for the N6" in r.json()["error"]
+    assert not (camera._home(folder, mid) / "made.json").exists()
+    model.write_bytes(b"m" * 400_000)
+    for post, get in ((client.post, client.get), (lambda u, **k: m.post(f"/a/{tok}{u}", **k), lambda u: m.get(f"/a/{tok}{u}"))):
+        file = post(PACK, json=ask).json()["file"]
+        assert file.endswith("-s1.zip")
+        r = get(PACK + f"/file?model={mid}&file={file}")
+        z = zipfile.ZipFile(io.BytesIO(r.content))
+        assert z.namelist() == [f"{file.split('/')[0]}_{n}.bin" for n in (1, 2, 3, 4)]
+        assert b'"default_use": "live"' in z.read(z.namelist()[0]) and file.split("/")[1] in r.headers["content-disposition"]
+    assert client.get(PACK + f"/file?model={mid}&file=../made.json").status_code == 404
+    assert client.get(PACK + f"/file?model={mid}&file={file.split('/')[0]}/camera_settings.json").status_code == 404
+
+    model.write_bytes(b"m" * (camera.LIMIT_BYTES + 1))
+    assert "Too big" in client.post(PACK, json=ask).json()["error"]
+    for bad in ({"run": 1, "key": seg}, {"run": 1, "key": "x"}, {"run": True, "key": live}, [], {}):
+        assert client.post(PACK, json=bad).status_code == 400
+
+
+def test_the_packer_is_the_cameras_own_and_gives_its_sample_packages(tmp_path):
+    """Hashes from the N6 project, commit 19ee94d (app/fit/n6_packer/README.md)."""
+    def sha(b):
+        return hashlib.sha256(b).hexdigest()
+    root = camera.PACKER.parents[3]
+    for f, want in (("firmware/bm_n6c/fwup/pack.py", "673d6b299fc5db97f357f349e070e43561bfe7fb9873fd33fd15d7242335ea26"),
+                    ("firmware/bm_n6c/fwup/mcuimg.py", "8621c81381e63e05c6cb9bd78665d69ff17d0bbce742a8c1edf3a08c4fcaf4f0"),
+                    ("bmcam/modelsettings.py", "5ab981877f0688e288c45ed59f53f0b35dcfd64b18f35368715881736cd170d5")):
+        assert sha((root / f).read_bytes()) == want
+    assert f"MODEL_SLOT = 0x{camera.LIMIT_BYTES:X} " in camera.PACKER.read_text()
+    for name, times, want in (("packer-test-small", 4, ["b7ad5aa7278926956e9731932cee3e2652502442d3e2dfc0dd572774ab63d54d"]),
+                              ("packer-test-parts", 4096, [
+                                  "5d4d19a3133d114a430ebb5172d48ae880fcd7ce4e09a345a1ae12dda25aa216",
+                                  "b171c06dfbbf811cf7a43f7d30e150f693f2c55cd5a64ef1842c56c0ac5792b2",
+                                  "e6092ea1f6dc2668a86bbdff396680c2df52a488c3d44671af0ff35e75ea421a",
+                                  "cf193f5d40430689d47f321e8fd36f9019be86dfb0344515ac6503e3ed58a510",
+                                  "86629da9a5054fed1570babddaa2a91dcc2b5b831b78ccb241413dfa60be5f2b",
+                                  "065fd16add674a78620649038bb82979a86aae716d1f3f7b22383c81a267034c",
+                                  "8aff02c8339085d448beaa97ce50da2375f8bbd59d1184b4b27ab181d9e1fc6e",
+                                  "43740546908f837f6bd328f073343c2d30f72e1235194fdbd235e32b1bf9faad"])):
+        model = tmp_path / f"{name}.tflite"
+        model.write_bytes(bytes(range(256)) * times)
+        z = zipfile.ZipFile(camera.pack(model, root / "sample_settings.json", name, tmp_path))
+        assert [sha(z.read(n)) for n in z.namelist()] == want
+    with pytest.raises(camera.PackError, match="slot has"):
+        model.write_bytes(b"m" * camera.LIMIT_BYTES)
+        camera.pack(model, root / "sample_settings.json", "x", tmp_path)
+
+
+def test_every_run_of_optimize_makes_a_package(sized, tmp_path):
+    """The camera's own check of the settings takes what we write, for every setting that Optimize tries."""
+    client, folder, v = sized
+    model = tmp_path / "m.tflite"
+    model.write_bytes(b"m" * 100)
+    got = v["results"]["detector"]
+    for use in ("live", "after"):
+        for i in got[use]:
+            r = got["rows"][i]
+            s = tmp_path / "s.json"
+            s.write_text(json.dumps(handoff.one(folder, 1, f'detector/{use}/{r["size"]}/{r["key"]}')))
+            assert camera.pack(model, s, "x", tmp_path).is_file()
