@@ -42,6 +42,10 @@
   function mb(b) { return (b / 1048576).toFixed(1) + " MB"; }
   function key(c, t) { return ph ? '<span style="display: inline-flex; align-items: center; gap: 7px"><span style="width: 10px; height: 10px; background: ' + c + '"></span>' + t + "</span>" : '<span><i style="background: ' + c + '"></i>' + t + "</span>"; }
   function draw() {
+    /* here and not on a tick: the browser's Back brings the boxes back, not the link (QC of PR 358) */
+    var u = new URL(next.href), gone = boxes.filter(function (x) { return x.dataset.other && !x.checked; }).map(function (x) { return x.dataset.model; }).join(",");
+    if (gone) u.searchParams.set("off", gone); else u.searchParams.delete("off");
+    next.href = u.href;
     var seen = {}, keep = 0, add = 0, drop = 0, held = {}, rough = "";
     boxes.forEach(function (b) { if (b.checked) held[b.dataset.model] = 1; });
     boxes.forEach(function (b) {
@@ -65,12 +69,7 @@
     if (off) { next.setAttribute("aria-disabled", "true"); next.tabIndex = -1; } else { next.removeAttribute("aria-disabled"); next.removeAttribute("tabindex"); }
   }
   boxes.forEach(function (b) { b.addEventListener("change", function () {
-    if (b.dataset.other) {                             /* no run of Optimize: only this install needs to know */
-      var u = new URL(next.href), off = boxes.filter(function (x) { return x.dataset.other && !x.checked; }).map(function (x) { return x.dataset.model; }).join(",");
-      if (off) u.searchParams.set("off", off); else u.searchParams.delete("off");
-      next.href = u.href;
-      return draw();
-    }
+    if (b.dataset.other) return draw();               /* no run of Optimize: only this install needs to know */
     var on = b.checked; wait += 1; err.hidden = true; draw();
     function back(t) { b.checked = !on; err.textContent = t; err.hidden = false; }
     fetch({{ (base_url ~ "/p/" ~ info.name ~ "/studio/optimize/pick") | tojson }}, {method: "POST", headers: {"Content-Type": "application/json"}, keepalive: true, body: JSON.stringify({run: run, key: b.dataset.id, on: on})})
