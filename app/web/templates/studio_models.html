@@ -11,7 +11,7 @@
 <h1>Models</h1>
 {% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
 <div class="band"><div class="hint"><div class="sortby">Sort <a href="?sort=date{{ '&stopped=1' if stopped }}"{% if sort != "score" %} class="on"{% endif %}>Date</a> · <a href="?sort=score{{ '&stopped=1' if stopped }}"{% if sort == "score" %} class="on"{% endif %}>mAP50</a></div></div>
-  <div class="run"><a class="button primary" href="/p/{{ info.name }}/studio/new">Train new</a></div></div>
+  <div class="run"><a class="button" href="/p/{{ info.name }}/studio/compare">Compare</a> <a class="button primary" href="/p/{{ info.name }}/studio/new">Train new</a></div></div>
 {% if not total %}<p>No model yet. <a href="/p/{{ info.name }}/studio/new">Train new</a></p>{% endif %}
 {% for s in sections if s.count %}
 <section class="type-block" id="type-{{ s.kind }}">

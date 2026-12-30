@@ -1,0 +1,73 @@
+"""D218: the golden set scorer, on a painted still with a stand-in detector. No torch."""
+
+import json
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from app.evaluate import golden
+from app.train import models
+
+
+class Squares:
+    """Finds the white square in each tile (its box, score 0.9)."""
+    batch, calls = 4, 0
+
+    def predict(self, tiles):
+        Squares.calls += 1
+        out = []
+        for t in tiles:
+            ys, xs = np.nonzero(t[:, :, 0] > 200)
+            out.append(np.array([[(xs.min() + xs.max() + 1) / 2, (ys.min() + ys.max() + 1) / 2, np.ptp(xs) + 1,
+                                  np.ptp(ys) + 1, .9, 0]]) if len(xs) else np.zeros((0, 6)))
+        return out
+
+
+def make(tmp_path, truth, classes=("urchin",), trainer="yolox"):
+    g = tmp_path / "gold"
+    (g / "frames").mkdir(parents=True)
+    im = np.zeros((1080, 1920, 3), np.uint8)
+    im[300:360, 300:360] = 255
+    Image.fromarray(im).save(g / "frames" / "a.png")
+    (g / "truth.json").write_text(json.dumps({"a.png": truth}))
+    data = tmp_path / "data"
+    folder = data / "projects" / "p"
+    mdir = models.create(folder, "yolox-nano-256-c1", {
+        "arch": {"kind": "detector", "family": "yolox", "classes": list(classes)},
+        "train": {"trainer": trainer, "model_type": "yolox-nano-relu6-conv", "class_ids": [1], "tile": 256}})
+    (mdir / "checkpoints").mkdir(exist_ok=True)
+    (mdir / "checkpoints" / "best.pt").write_bytes(b"one")
+    (data / "golden.json").write_text(json.dumps({"name": "G", "folder": str(g), "class": "urchin"}))
+    return data, folder, mdir
+
+
+def test_a_found_urchin_scores_and_the_same_weights_are_not_scored_twice(tmp_path):
+    data, folder, mdir = make(tmp_path, {"urchin": [[300, 300, 360, 360], [900, 900, 960, 960]]})
+    got = golden.score_model(data, folder, mdir.name, Squares())
+    assert (got["found"], got["correct"], got["urchins"], got["stills"]) == (.5, 1.0, 2, 1)
+    assert got["map50"] == pytest.approx(.5, abs=.01) and golden.result(mdir) == got
+    n = Squares.calls
+    golden.score_model(data, folder, mdir.name, Squares())
+    assert Squares.calls == n
+    (mdir / "checkpoints" / "best.pt").write_bytes(b"two")
+    golden.score_model(data, folder, mdir.name, Squares())
+    assert Squares.calls > n
+
+
+def test_a_box_on_a_left_out_area_counts_neither_way(tmp_path):
+    data, folder, mdir = make(tmp_path, {"urchin": [[900, 900, 960, 960]], "ignore": [[280, 280, 380, 380]]})
+    got = golden.score_model(data, folder, mdir.name, Squares())
+    assert got["found"] == 0 and got["correct"] is None
+
+
+@pytest.mark.parametrize("kw", [{"classes": ("ship",)}, {"classes": ("urchin", "star")}, {"trainer": "yoloxproto"}])
+def test_other_models_are_not_scored(tmp_path, kw):
+    data, folder, mdir = make(tmp_path, {"urchin": []}, **kw)
+    assert golden.score_model(data, folder, mdir.name, Squares()) is None and golden.result(mdir) is None
+
+
+def test_no_golden_set_no_score(tmp_path):
+    data, folder, mdir = make(tmp_path, {"urchin": []})
+    (data / "golden.json").unlink()
+    assert golden.score_model(data, folder, mdir.name, Squares()) is None

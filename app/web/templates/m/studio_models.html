@@ -30,7 +30,7 @@
 {% else %}<p class="sub" style="padding-top: 8px">–</p>{% endfor %}
 </details>
 {% endfor %}
-<div class="next" style="gap: 8px"><a class="btn" href="{{ base }}/p/{{ info.name }}/studio/new">Train new</a><a class="btn" href="{{ base }}/p/{{ info.name }}/studio/deploy">Deploy →</a></div>
+<div class="next" style="gap: 8px"><a class="btn" href="{{ base }}/p/{{ info.name }}/studio/compare">Compare</a><a class="btn" href="{{ base }}/p/{{ info.name }}/studio/new">Train new</a><a class="btn" href="{{ base }}/p/{{ info.name }}/studio/deploy">Deploy →</a></div>
 {% if active %}<script>setTimeout(function again() {
   if (document.activeElement && document.activeElement.name === "name") return setTimeout(again, 5000);
   if (document.querySelector("details.fold details.fold[open]")) return setTimeout(again, 5000);
