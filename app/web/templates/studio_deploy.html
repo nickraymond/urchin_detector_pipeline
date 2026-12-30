@@ -28,7 +28,7 @@
 {# 1 Hardware #}
 <section class="wstep{% if step > 1 %} done{% endif %}" id="step-hardware">
   <div class="wsh"><span class="n">{{ "✓" if step > 1 else "01" }}</span><h2>Hardware</h2>
-    {% if step > 1 %}<span class="ans">{{ dev_name }}{% if chosen %}, {{ "moving" if chosen.moving else "fixed" }}{% endif %} <a href="{{ base }}">Change</a></span>{% endif %}</div>
+    {% if step > 1 %}<span class="ans">{{ dev_name }}{% if chosen %}, {{ "moving" if chosen.moving else "fixed" }}{% endif %} <a href="{{ base }}?step=1">Change</a></span>{% endif %}</div>
   {% if step == 1 %}<div class="wbody tiles">{% for key, label in devices.items() %}
     <a class="tile" href="{{ base }}?device={{ key }}" id="hw-{{ key }}"><span class="t">{{ label }}</span>
       <dl><dt>Runs on</dt><dd>{{ RUNS[key] }}</dd><dt>Link</dt><dd>{{ LINK[key] }}</dd><dt>Space</dt><dd>{{ SPACE[key] }}</dd>
@@ -150,7 +150,7 @@
   </div>{% endif %}
 </section>
 {# D205 (Nick, 2026-12-21: a labelled back button bottom left; QC PR 343): the step before, as its Change link; only a link #}
-{% if step > 1 %}<div class="an-next"><a class="button an-back" id="an-back" href="{% if step == 2 %}{{ base }}{% elif step == 3 %}{{ base }}?device={{ device }}&amp;step=2&amp;types={{ types | join(',') }}{% else %}{{ here | replace('step=4', 'step=3') }}{% endif %}">← {{ {2: "Hardware", 3: "Model types", 4: "Models on the board"}[step] }}</a></div>{% endif %}
+{% if step > 1 %}<div class="an-next"><a class="button an-back" id="an-back" href="{% if step == 2 %}{{ base }}?step=1{% elif step == 3 %}{{ base }}?device={{ device }}&amp;step=2&amp;types={{ types | join(',') }}{% else %}{{ here | replace('step=4', 'step=3') }}{% endif %}">← {{ {2: "Hardware", 3: "Model types", 4: "Models on the board"}[step] }}</a></div>{% endif %}
 </div>
 <script>
 (function () {

@@ -64,7 +64,7 @@
   boxes.forEach(function (b) { b.addEventListener("change", function () {
     var on = b.checked; wait += 1; err.hidden = true; draw();
     function back(t) { b.checked = !on; err.textContent = t; err.hidden = false; }
-    fetch({{ (base_url ~ "/p/" ~ info.name ~ "/studio/optimize/pick") | tojson }}, {method: "POST", headers: {"Content-Type": "application/json"}, keepalive: true, body: JSON.stringify({run: run, key: b.dataset.id, on: on, deploy: true})})
+    fetch({{ (base_url ~ "/p/" ~ info.name ~ "/studio/optimize/pick") | tojson }}, {method: "POST", headers: {"Content-Type": "application/json"}, keepalive: true, body: JSON.stringify({run: run, key: b.dataset.id, on: on})})
       .then(function (r) { return r.json(); }).then(function (r) { if (r.error) back(r.error); }).catch(function () { back("Not saved. Reload the page."); }).then(function () { wait -= 1; draw(); });
   }); });
   window.addEventListener("pageshow", draw);

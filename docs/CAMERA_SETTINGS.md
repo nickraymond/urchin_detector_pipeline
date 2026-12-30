@@ -1,8 +1,8 @@
 # camera_settings.json: how a camera should use a model
 
 The Optimize page (D221, D222) writes one file per ticked model:
-`<project>/models/<model id>/camera_settings.json`, next to the model's `recipe.json`. It is written when "Deploy →" is
-pressed and again when a tick changes on Deploy. **Install does not copy it to the board yet**, and no camera program
+`<project>/models/<model id>/camera_settings.json`, next to the model's `recipe.json`. It is written when Deploy opens on the ticked runs
+and again when a tick changes. **Install does not copy it to the board yet**, and no camera program
 reads it yet. Written by `app/optimize/handoff.py`; `tests/test_optimize_handoff.py` checks it against this page.
 
 ## Example

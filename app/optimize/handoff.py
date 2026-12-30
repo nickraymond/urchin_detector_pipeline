@@ -49,6 +49,34 @@ def ticked(folder: Path, number: int) -> list[str]:
     return [k for k in _rows(run, done) if on.get(k)]
 
 
+def opened(folder: Path) -> dict | None:
+    """Deploy opened without a choice (the rail, the phone's tab): the newest finished run's ticks as Deploy's address
+    has them, their files written; None when nothing is ticked."""
+    for number in runs.numbers(folder):
+        run, done, on = _view(folder, number)
+        if done:
+            keys = [k for k in _rows(run, done) if on.get(k)]
+            if not keys:
+                return None
+            save(folder, number)
+            return address(number, keys)
+    return None
+
+
+def address(number: int, keys: list[str]) -> dict:
+    return {"device": "n6", "types": ",".join(dict.fromkeys(k.split("/")[0] for k in keys)), "run": number,
+            "sets": ",".join(keys)}
+
+
+def models_of(folder: Path) -> list[str]:
+    """The models of the newest finished run's ticks: the usual lists start with them ticked."""
+    for number in runs.numbers(folder):
+        run, done, on = _view(folder, number)
+        if done:
+            return list(dict.fromkeys(r["model"] for k, r in _rows(run, done).items() if on.get(k)))
+    return []
+
+
 def listed(folder: Path, number: int, keys: list[str]) -> dict:
     """{"moving", "rows"}: the rows Deploy shows, in the order of Optimize's table; `keys` = what was ticked when Deploy
     was opened, so a row stays to be ticked again. "found" is All runs' share, over the classes when there are more."""

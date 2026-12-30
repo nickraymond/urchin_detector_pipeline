@@ -93,8 +93,7 @@ def register(app, templates, with_project, jobctl, model_rows) -> None:
     async def optimize_pick(request: Request, name: str):
         def do(cfg, info, body):
             runs.pick(info["folder"], body.get("run"), body.get("key"), body.get("on") is True)
-            if body.get("deploy") is True:                  # ticked on Deploy: the models' settings files follow (D222)
-                handoff.save(info["folder"], body["run"])
+            handoff.save(info["folder"], body["run"])       # the models' settings files follow the ticks (D222)
             return {"ok": True}
         return await said(request, name, do)
 
@@ -109,7 +108,5 @@ def register(app, templates, with_project, jobctl, model_rows) -> None:
             if not keys:
                 raise runs.RunError("Tick a run.")
             handoff.save(info["folder"], number)
-            kinds = ",".join(dict.fromkeys(k.split("/")[0] for k in keys))
-            return {"to": "/studio/deploy?" + urlencode({"device": "n6", "types": kinds, "step": 3, "run": number,
-                                                          "sets": ",".join(keys)})}
+            return {"to": "/studio/deploy?" + urlencode({**handoff.address(number, keys), "step": 3})}
         return await said(request, name, do)

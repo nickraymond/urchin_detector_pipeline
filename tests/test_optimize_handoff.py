@@ -39,7 +39,7 @@ def test_any_ticked_run_goes_to_deploy_with_its_settings(ran):
     # unticked on Deploy: the row stays, Optimize knows, and the file follows
     was = json.loads(handoff.path(folder, far["model"]).read_text())
     assert any(not s["best"] for s in was["setups"])
-    assert client.post(URL + "/pick", json={"run": 1, "key": key, "on": False, "deploy": True}).json() == {"ok": True}
+    assert client.post(URL + "/pick", json={"run": 1, "key": key, "on": False}).json() == {"ok": True}
     assert client.get("/p/p" + to).text.count("checked>") == 4
     assert client.get(URL + "/state").json()["ticks"][key] is False
     p = handoff.path(folder, far["model"])
@@ -91,14 +91,38 @@ def test_a_model_that_lost_its_last_tick_loses_the_file_of_this_run_only(ran):
     p = handoff.path(folder, mid)
     assert p.is_file()
     keys = [k for k in v["ticks"] if k.startswith("instance/")]
-    p.write_text(json.dumps({**json.loads(p.read_text()), "optimize_run": 99}))
     for k in keys:
+        p.write_text(json.dumps({**json.loads(p.read_text()), "optimize_run": 99}))
         client.post(URL + "/pick", json={"run": 1, "key": k, "on": False})
-    go(client)
     assert p.is_file()                                                   # another run's file stays
     p.write_text(json.dumps({**json.loads(p.read_text()), "optimize_run": 1}))
     go(client)
     assert not p.exists()
+
+
+def test_the_ticks_are_there_when_deploy_is_opened_from_the_rail(ran):
+    client, folder, v = ran
+    page = client.get(DEPLOY).text
+    ids = re.findall(r'data-id="([^"]+)"', page)
+    assert set(ids) == {k for k, on in v["ticks"].items() if on} and page.count("checked>") == len(ids)
+    held = {r["model"] for t in v["results"].values() for r in t["rows"]
+            if any(k.split("/")[2:] == [r["size"], r["key"]] and k.startswith(t["type"]) for k in ids)}
+    assert {p.parent.name for p in models.root(folder).glob(f"*/{handoff.FILE}")} == held
+    # the usual lists stay reachable by the Change links, with the same models ticked
+    assert "studio/deploy?step=1" in page and "step=2" in page
+    assert 'id="hw-n6"' in client.get(DEPLOY + "?step=1").text
+    back = re.search(r'id="an-back" href="([^"]+)"', page)[1].replace("&amp;", "&")
+    assert 'id="types-next"' in client.get(back).text                    # "← Model types" opens them, not step 3 again
+    usual = client.get(DEPLOY + "?device=n6&types=detector,instance").text
+    assert 'id="pick-form"' in usual
+    assert set(re.search(r'id="pick-field" value="([^"]*)"', usual)[1].split(",")) == held
+    assert re.search(r'id="pick-field" value="([^"]*)"', client.get(DEPLOY + "?device=ae3&step=3").text)[1] == ""
+    # unticked on Deploy: gone the next time; with none left Deploy is as it always was
+    client.post(URL + "/pick", json={"run": 1, "key": ids[0], "on": False})
+    assert re.findall(r'data-id="([^"]+)"', client.get(DEPLOY).text) == ids[1:]
+    for k in ids[1:]:
+        client.post(URL + "/pick", json={"run": 1, "key": k, "on": False})
+    assert 'id="hw-n6"' in client.get(DEPLOY).text
 
 
 def test_what_cannot_go_is_refused(ran):

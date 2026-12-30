@@ -182,8 +182,8 @@ def test_back_button_names_the_step_before(setup):
     laptop = {k: client.get(u).text for k, u in pages.items()}
     phone = {k: m.get(f"/a/{tok}{u}").text for k, u in pages.items()}
     assert 'id="an-back"' not in laptop[1] and 'id="back"' not in phone[1]
-    assert f'id="an-back" href="{d}">← Hardware</a>' in laptop[2]
-    assert f'id="back" href="/a/{tok}{d}">← Hardware</a>' in phone[2]
+    assert f'id="an-back" href="{d}?step=1">← Hardware</a>' in laptop[2]
+    assert f'id="back" href="/a/{tok}{d}?step=1">← Hardware</a>' in phone[2]
     assert f'href="{d}?device=n6&amp;step=2&amp;types=detector">← Model types</a>' in laptop[3]
     assert f'href="/a/{tok}{d}?device=n6&amp;step=2&amp;types=detector">← Model types</a>' in phone[3]
     assert "step=3" in laptop[4].split('id="an-back" href="')[1].split('"')[0] and "← Models on the board</a>" in laptop[4]
