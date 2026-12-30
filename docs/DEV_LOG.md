@@ -8,6 +8,7 @@ what broke, what's next.*
 ## 2026-12-30 — Urchins — Ticked runs go to Deploy with their settings (D222)
 **Branch:** claude/project-thread-hug7aa
 **Done:** Deploy lists the runs ticked on Optimize, laptop and phone; `camera_settings.json` next to each model, its format in docs/CAMERA_SETTINGS.md with a test that the windows in it are the ones that were scored.
+**Broke/surprised us:** a model already on the board without a ticked run was taken off by Install and nothing said so (QC on PR 358). It is now its own row, ticked; unticking it says Remove, on the phone too.
 **Next:** the file on the board and a camera program that reads it (N6 project); not installed on a real board yet.
 
 ## 2026-12-30 — Urchins — Optimize on stills (D221)

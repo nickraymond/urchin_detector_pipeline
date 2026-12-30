@@ -391,7 +391,7 @@ def register(app, templates, with_project, jobctl, job_view):
     @app.get("/p/{name}/studio/deploy", response_class=HTMLResponse)
     def studio_deploy_page(request: Request, name: str, device: str = "", model: str = "", sort: str = "date",
                            error: str = "", find: int = 0, host: str = "", types: str = "", step: int = 0,
-                           pick: str = "", run: int = 0, sets: str = ""):
+                           pick: str = "", run: int = 0, sets: str = "", off: str = ""):
         """Nick, 2026-12-09 (D149): Deploy walks through an install on one page: 1 hardware, 2 model types (one or
         both), 3 the models the board should hold (ticked = on the board after Install; untick one on it to remove
         it), with the space bar, 4 pre-checks, then Build / Install with progress and the final check."""
@@ -452,9 +452,12 @@ def register(app, templates, with_project, jobctl, job_view):
             if chosen:
                 chosen["rows"] = [{**x, "m": by_id[x["model"]]} for x in chosen["rows"] if x["model"] in by_id]
                 chosen = chosen if chosen["rows"] else None
+            if chosen:                                       # QC on 358: what is on the board is never removed unseen
+                off_, listed_ = set(off.split(",")), {x["model"] for x in chosen["rows"]}
+                chosen["others"] = [r for r in all_rows if r["on_board"] and r["id"] not in listed_]
             want = [k for k in types.split(",") if k in kinds]
             if chosen:
-                want = [k for k in kinds if any(x["type"] == k for x in chosen["rows"])]
+                want = [k for k in kinds if any(x["type"] == k for x in chosen["rows"]) or any(r["kind"] == k for r in chosen["others"])]
             if not want and (step >= 3 or (busy and not step) or model or pick):
                 want = kinds                                 # a link straight to the models (or a running job) shows both
             vendor = fit_table.VENDOR_BYTES.get(device_, 0)
@@ -468,6 +471,7 @@ def register(app, templates, with_project, jobctl, job_view):
             ids = {r["id"] for r in all_rows if not r["too_big"]}
             if chosen:
                 ticked = list(dict.fromkeys(x["model"] for x in chosen["rows"] if x["on"] and x["model"] in ids))
+                ticked += [r["id"] for r in chosen["others"] if r["id"] not in off_]
             elif pick:
                 ticked = [m for m in pick.split(",") if m in ids]
             elif busy and line:
@@ -487,7 +491,7 @@ def register(app, templates, with_project, jobctl, job_view):
             checks_ = prechecks(cfg, device_, picked, unit_, used, size["_limit"]["bytes"]) \
                 if step_ == 4 and not busy and not todo else []
             q = {"device": device_, "types": ",".join(want), "step": "4", "pick": ",".join(r["id"] for r in picked),
-                 "sort": sort if sort != "date" else "", **({"run": run, "sets": sets} if chosen else {})}
+                 "sort": sort if sort != "date" else "", **({"run": run, "sets": sets, "off": off} if chosen else {})}
             here = f"/p/{name}/studio/deploy?" + urlencode({k: v for k, v in q.items() if v})
             last = [{"row": r, "state": install_state(cfg, jc, folder, r["id"], device_)
                      or {"step": "Failed", "rows": [], "error": "not in the newest install"}} for r in all_rows

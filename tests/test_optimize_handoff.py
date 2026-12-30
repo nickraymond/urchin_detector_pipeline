@@ -49,6 +49,36 @@ def test_any_ticked_run_goes_to_deploy_with_its_settings(ran):
     assert "Not built" in four and "run=1" in four and "sets=detector" in four
 
 
+def test_a_model_on_the_board_without_a_ticked_run_is_never_removed_unseen(ran, monkeypatch):
+    """QC on PR 358: it is its own row, ticked; only its own tick takes it off the board."""
+    from app.studio import station
+    from tests.test_mobile_app import phone_client
+    client, folder, v = ran
+    for k in v["ticks"]:                                                 # the segmenter's runs only
+        client.post(URL + "/pick", json={"run": 1, "key": k, "on": k.startswith("instance/")})
+    mid = v["results"]["detector"]["rows"][0]["model"]
+    seg = v["results"]["instance"]["rows"][0]["model"]
+    line = {"models": [mid], "device": "n6", "kept": True, "at": "2026-12-30T01:00:00", "unit": "u", "jobs": []}
+    monkeypatch.setattr(station, "newest", lambda f, d: line if d == "n6" else None)
+    monkeypatch.setattr(station, "checks", lambda *a: {"step": "Done", "rows": [], "error": "", "kept": True})
+    m, tok = phone_client(client, folder.parents[2])
+    for get in (lambda u: client.get(u), lambda u: m.get(f"/a/{tok}{u}")):
+        r = get(DEPLOY)
+        box = re.search(rf'<input[^>]*data-other="1"[^>]*data-model="{mid}"[^>]*>', r.text)
+        assert box and " checked" in box[0] and 'data-on="1"' in box[0]
+        assert "Object detection" in r.text and "Instance segmentation" in r.text
+        to = re.search(r'id="dr-next"[^>]*href="([^"]+)"', r.text)[1].replace("&amp;", "&")
+        to = to[to.index("/p/p"):]
+        held = lambda t: set(re.findall(r'name="models" value="([^"]+)"', t))      # noqa: E731
+        assert held(get(to).text) == {mid, seg}
+        assert held(get(to + f"&off={mid}").text) == {seg}
+        again = get(to.replace("step=4", "step=3") + f"&off={mid}").text  # back from step 4: the row is there, unticked
+        assert " checked" not in re.search(r'<input[^>]*data-other="1"[^>]*>', again)[0]
+    # on the board and among the ticked runs: one row, no second one
+    monkeypatch.setattr(station, "newest", lambda f, d: {**line, "models": [seg]} if d == "n6" else None)
+    assert 'data-other="1"' not in client.get(DEPLOY).text
+
+
 def test_the_file_says_what_was_scored(ran):
     client, folder, v = ran
     go(client)
