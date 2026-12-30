@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-30 — Urchins — Optimize counts again when the counting has changed (D240)
+**Branch:** claude/project-thread-hug7aa
+**Done:** a run writes down its counting method; video counts made another way are not taken over.
+**Broke/surprised us:** the Mac's first run of the new counting showed the old counts.
+**Next:** raise `around.METHOD` with every change to the counting.
+
 ## 2026-12-30 — Urchins — Optimize counts on the video around the checked stills (D237)
 **Branch:** claude/project-thread-hug7aa
 **Done:** each size's best few settings are counted as the camera would, against the animals of the Validate stills; Found, Wrong and Twice on the results; Test the same way.

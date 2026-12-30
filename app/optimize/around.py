@@ -24,6 +24,7 @@ from app.datasets import versions
 from app.optimize import look
 from app.optimize import settings as st
 
+METHOD = 1                               # goes up with every change to how a still is counted, here or in app/count: runs count again (D240)
 BEFORE, BESIDE, LEAST = 3.0, 2.0, 1.0    # s: the tracker's run-up, how far a still's animals are followed, and at least, both sides together
 LOOKS = round((BEFORE + BESIDE) * st.LOOKS_A_SECOND) + 1       # at most, a still
 FULL = 4096                              # px: a video's frames are read at their own size

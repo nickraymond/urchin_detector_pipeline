@@ -76,7 +76,7 @@ def test_the_best_few_are_counted_around_the_stills(make):
     assert row["found"] == pytest.approx(np.mean([v[1] / v[0] for v in best["count"]["after"].values()]), abs=1e-3)
 
 
-def test_a_pause_and_a_second_run_count_no_still_again(make):
+def test_a_pause_and_a_second_run_count_no_still_again(make, tmp_path, monkeypatch):
     client, folder = make()
     run(client, "Nano")
     d = runs.rdir(folder, 1)
@@ -89,8 +89,24 @@ def test_a_pause_and_a_second_run_count_no_still_again(make):
     f.write_text(had)
     run(client, "Nano")
     assert (runs.rdir(folder, 2) / f.name).read_text() == had                            # carried along
+    run_, t = runs.read(runs.rdir(folder, 2) / "run.json"), runs.read(runs.rdir(folder, 2) / "run.json")["types"][0]
+    assert run_["method"] == around.METHOD
+    with monkeypatch.context() as later:                                                  # counted another way since (D240)
+        later.setattr(around, "METHOD", around.METHOD + 1)
+        runs._carry(folder, tmp_path / "next", t, t["models"][0], run_["moving"])
+    assert (tmp_path / "next" / f.name.replace("_film", "")).is_file() and not (tmp_path / "next" / f.name).exists()
     assert run(client, "Nano", moving=False)["counted"]
     assert (runs.rdir(folder, 3) / f.name).read_text() != had                            # another camera: counted again
+
+
+def test_a_run_that_goes_on_after_an_update_counts_again(tmp_path):
+    run_ = {"types": [{"models": [{"id": "m1"}]}]}
+    for method, there in ((around.METHOD, True), (around.METHOD - 1, False), (None, False)):
+        for f in ("m1.jsonl", "m1_film.jsonl"):
+            runs.add(tmp_path, f[:-6], {"file": "a.png"})
+        runs.count_afresh(tmp_path, {**run_, "method": method})
+        assert (tmp_path / "m1_film.jsonl").exists() is there and (tmp_path / "m1.jsonl").exists()
+    assert runs.read(tmp_path / "run.json")["method"] == around.METHOD
 
 
 def test_where_the_motion_cannot_be_followed_the_stills_decide(make):

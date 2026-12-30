@@ -243,6 +243,7 @@ def start(cfg, jc, folder: Path, groups: list[dict], asked: dict) -> int:
     number = (numbers(folder) or [0])[0] + 1
     d = rdir(folder, number)
     run = {"number": number, "created": datetime.now().isoformat(timespec="seconds"), "device": "n6", "moving": moving,
+           "method": around.METHOD,
            "types": parts, "offered": {g["type"]: {"version": v["number"], "sizes": sorted(v["sizes"])}
                                        for g in groups for v in g["versions"][:1]}}
     for t in parts:
@@ -261,7 +262,7 @@ def start(cfg, jc, folder: Path, groups: list[dict], asked: dict) -> int:
 
 def _carry(folder: Path, d: Path, t: dict, m: dict, now_moving: bool) -> None:
     """What an earlier run already scored for this model with these settings is not run again (a stopped run, or one with
-    the camera changed from Moving to Fixed)."""
+    the camera changed from Moving to Fixed). Counts on video are taken over only when they were counted the same way."""
     if m["build"] and convert.int8_damaged_path(m["build"]["folder"]).is_file():      # scored again with its new file
         return
     want, now = {s["key"] for s in t["settings"]}, int8_sum(m)
@@ -278,12 +279,21 @@ def _carry(folder: Path, d: Path, t: dict, m: dict, now_moving: bool) -> None:
                 if have:
                     d.mkdir(parents=True, exist_ok=True)
                     (d / f'{m["id"]}.jsonl').write_text("".join(json.dumps(x) + "\n" for x in have))
-                    if t.get("films") == o.get("films") and (old["moving"], want) == (now_moving, {s["key"] for s in o["settings"]}):
+                    if t.get("films") == o.get("films") and old.get("method") == around.METHOD and (old["moving"], want) == (now_moving, {s["key"] for s in o["settings"]}):
                         for x in lines(rdir(folder, number), f'{m["id"]}_film'):
                             add(d, f'{m["id"]}_film', x)
                     if with_:
                         note_int8(d, m["id"], with_)
                     return
+
+
+def count_afresh(d: Path, run: dict) -> None:
+    """A run that was stopped before an update of the app and goes on after it: video counts made another way go."""
+    if run.get("method") != around.METHOD:
+        for m in (m for t in run["types"] for m in t["models"]):
+            (d / f'{m["id"]}_film.jsonl').unlink(missing_ok=True)
+        run["method"] = around.METHOD
+        write(d / "run.json", run)
 
 
 def int8_sum(m: dict) -> str:
