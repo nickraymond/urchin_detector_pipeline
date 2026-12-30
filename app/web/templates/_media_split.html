@@ -41,14 +41,14 @@
         if (!c.n) return;
         sum[c.k] += c.n; n[c.k] += 1; est[c.k] = est[c.k] || v.e;
         var e = part.content.firstElementChild.cloneNode(true), q = function (x) { return e.querySelector("[data-" + x + "]"); };
-        e.setAttribute("data-stretch", ""); q("span").textContent = c.from === undefined ? "" : v.v ? clock(c.from) + " to " + clock(c.to) : (c.from + 1) + " to " + c.to;
+        e.setAttribute("data-stretch", ""); q("span").textContent = c.from === undefined ? "" : v.v ? clock(c.from) + " to " + clock(c.to) : (c.to > c.from + 1 ? c.from + 1 + " to " : "") + c.to;
         q("n").textContent = (v.e ? "~" : "") + c.n; q("part").className = "c" + c.k; q("part").nextSibling.textContent = N[c.k];
         at.after(e); at = e;
       });
       v.ks.forEach(function (key, i) { out[key[0]] = {use: P[k], hand: hand[v.i] !== undefined}; if (st) out[key[0]].cut = st[i].map(function (c) { return [c[0], c[1], P[c[2]]]; }); });
     });
     var word = V.every(function (v) { return v.v; }) ? "video" : "file";
-    bar(a, b, sum, sum.map(function (m, k) { return [(est[k] ? "~" : "") + m.toLocaleString() + " stills", n[k] + " " + word + (n[k] === 1 ? "" : "s")]; }));
+    bar(a, b, sum, sum.map(function (m, k) { return [(est[k] ? "~" : "") + m.toLocaleString() + (m === 1 ? " still" : " stills"), n[k] + " " + word + (n[k] === 1 ? "" : "s")]; }));
     reset.hidden = a === 70 && b === 90 && !Object.keys(hand).length;
     now = g;
     return {a: a, b: b, videos: out};

@@ -153,7 +153,11 @@ var six = V([["a", 101], ["a", 91], ["b", 50], ["b", 44], ["c", 128], ["d", 38]]
 var two = V([["c", 304, 760], ["d", 38, 96]]), h = dsPlace(two, 70, 90, {});
 var out = {six: six.map(function (v) { return g[v.k]; }), two: two.map(function (v) { return h[v.k]; }), cut: dsStretch(760, true, 70, 90, true),
   one: dsPlace(V([["a", 100]]), 70, 90, {}), all: dsStretch(100, true, 70, 90, false), folder: dsStretch(8, false, 70, 90, false), tiny: dsStretch(2, false, 70, 90, false),
-  hand: dsPlace(two, 70, 90, {v0: 0})};
+  hand: dsPlace(two, 70, 90, {v0: 0}),
+  later: dsPlace(V([["bay", 40], ["reef", 90], ["reef", 60], ["bay", 30]]), 70, 90, {v0: 1, v1: 0, v2: 0}),
+  added: dsPlace(V([["caspar", 40], ["caspar", 50], ["reef", 90], ["kelp", 80], ["caspar", 70]]), 70, 90, {v0: 2, v1: 2}),
+  bench: dsPlace(V([["reef", 40, 0, 2], ["reef", 50], ["reef", 45, 0, 3], ["kelp", 90], ["cove", 80]]), 70, 90, {}),
+  off: dsPlace(V([["reef", 40, 0, 2], ["reef", 50], ["kelp", 90], ["cove", 80]]), 70, 90, {v0: 3})};
 for (var t = 0; t < 600; t++) {
   var rows = [], pick = {}; for (var i = 0, n = 1 + r(12); i < n; i++) rows.push(["d" + r(6), 1 + r(200), 0, r(9) === 0 ? 2 : r(5) === 0 ? 3 : 0]);
   var W = V(rows), a = 5 + r(80), b = a + 5 + r(91 - a); W.forEach(function (v) { if (r(8) === 0) pick[v.k] = r(5); });
@@ -161,8 +165,11 @@ for (var t = 0; t < 600; t++) {
   W.forEach(function (v) { var k = o[v.k];
     if (k === undefined) fails.push("no place"); if (v.b === 2 && k !== 2 && k !== 3) fails.push("benchmark moved");
     if (v.b !== 2 && pick[v.k] !== undefined && pick[v.k] !== k) fails.push("hand pick moved");
+    if (v.b === 0 && pick[v.k] === undefined) { var mates = W.filter(function (x) { return x.d === v.d && (x.b === 2 || pick[x.k] !== undefined); });
+      if (mates.length && !mates.some(function (x) { return o[x.k] === k; })) fails.push("left its dive"); }
     if (v.b === 3 && pick[v.k] === undefined && k === 2) fails.push("trained on, now Test");
-    if (v.b !== 2 && pick[v.k] === undefined) { if (dive[v.d] !== undefined && dive[v.d] !== k) fails.push("a dive split up"); dive[v.d] = k; } });
+    if (v.b === 0 && pick[v.k] === undefined && W.some(function (x) { return x.d === v.d && x.b === 2 && pick[x.k] !== 3; }) && k !== 2) fails.push("left its benchmark dive");
+    if (v.b !== 2 && pick[v.k] === undefined && !W.some(function (x) { return x.d === v.d && (x.b > 1 || pick[x.k] !== undefined); })) { if (dive[v.d] !== undefined && dive[v.d] !== k) fails.push("a dive split up"); dive[v.d] = k; } });
   var l = 1 + r(900), c = dsStretch(l, r(2) === 0, a, b, r(2) === 0);
   c.forEach(function (x, i) { if (!(x[0] < x[1]) || (i && x[0] < c[i - 1][1]) || x[1] > l + 0.05) fails.push("stretch " + JSON.stringify([l, a, b, c])); });
 }
@@ -181,9 +188,44 @@ def test_the_pages_rule_is_the_mockups(tmp_path):
     assert out["cut"] == [[0, 567.8, 0], [597.8, 760, 1]]                      # 0:00 to 9:28, 9:58 to 12:40
     assert out["one"] == {"v0": 4} and [x[2] for x in out["all"]] == [0, 1, 2]
     assert out["folder"] == [[0, 6, 0], [6, 7, 1], [7, 8, 2]] and out["tiny"] == [[0, 1, 0], [1, 2, 1]]
+    assert out["later"]["v3"] == 1 and out["added"]["v4"] == 2                 # a file added later stays with its dive
+    assert [out["bench"][f"v{i}"] for i in range(3)][:2] == [2, 2] and out["bench"]["v2"] != 2      # one that was Train is no Test
+    assert out["off"] != {} and out["off"]["v1"] == 3
     assert out["hand"] == {"v0": 0, "v1": 4}                                   # Validate is never left empty by the rule
 
 
 def test_a_stretch_starts_at_its_first_second_and_the_last_has_no_end():
     cut = [[0, 10, "train"], [13, 20, "valid"]]
     assert [usefor.part_at(cut, t) for t in (0, 9.9, 10, 12, 13, 20, 99)] == ["train", "train", "off", "off", "valid", "valid", "valid"]
+
+
+def test_while_slicing_a_video_counts_by_its_length(setup, monkeypatch):  # noqa: F811
+    """QC PR 356: half-sliced stills made a long video look short, and the split saved from them."""
+    client, _org, _ids, data, tmp = setup
+    before = add(client, tmp, "Reef-25-10-16-c1.MP4", seconds=20)[0]
+    folder = data / "projects" / "p"
+    key = before["ks"][0][0]
+    conn = db.connect(folder / "state.sqlite")
+    from app.annotate import sources
+    entry = [e for e in sources.views(folder, conn, [], 2.0) if e["kind"] == "video"]
+    for i in range(3):
+        conn.execute("INSERT INTO frames (file, video, timestamp_ms, status) VALUES (?, ?, ?, 'kept')", (f"f{i}.jpg", key, i * 2000))
+    still = {"stills": {}, "videos": {}, "test": set(), "validate": set()}
+    job = {"kind": "slice", "state": "running", "params": {"videos": [key]}}
+    busy = usefor.rows(folder, conn, entry, 2.0, {"f0.jpg"}, still, usefor.unfinished([job]))[0]
+    assert (busy["m"], busy["e"], busy["s"]) == (before["m"], True, []) and busy["h"]
+    done = usefor.rows(folder, conn, entry, 2.0, set(), still, usefor.unfinished([{**job, "state": "done"}]))[0]
+    conn.close()
+    assert done["m"] == 3 and not done["e"]
+
+
+def test_a_split_with_numbers_no_page_sends_is_refused(setup):  # noqa: F811
+    client, _org, _ids, _data, tmp = setup
+    add(client, tmp, "Reef-25-10-16-c1.MP4")
+    r = client.post(PAGE + "/use", content=b'{"a": 1e999, "b": 90, "videos": {}}', headers={"content-type": "application/json"})
+    assert r.status_code == 400
+
+
+def test_dataset_moves_a_whole_dive_and_leaves_the_count_room():
+    page = (Path(split.__file__).parents[1] / "web/templates/_split.html").read_text()
+    assert "paired && x.d === v.d" in page and ".ds-v .k{flex:none}" in page

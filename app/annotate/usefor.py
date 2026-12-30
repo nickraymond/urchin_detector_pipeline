@@ -115,10 +115,18 @@ def dive(src: str) -> str:
     return str(Path(src).parent / rec) if rec != Path(src).stem else ""
 
 
-def rows(folder: Path, conn, local: list[dict], every_s: float, labeled: set[str], standing: dict) -> list[dict]:
+def unfinished(jobs: list[dict]) -> set[str]:
+    """The videos a slice job has not finished with: until then their stills say nothing about their length."""
+    return {p for j in jobs if j["kind"] == "slice" and j["state"] in ("scheduled", "queued", "running", "pausing", "paused", "interrupted")
+            for p in (j.get("params") or {}).get("videos") or []}
+
+
+def rows(folder: Path, conn, local: list[dict], every_s: float, labeled: set[str], standing: dict,
+         slicing: set[str] = frozenset()) -> list[dict]:
     """The page's rows as _split.js reads them, one per file or folder of Add media: i entry id, d dive, m stills, v = it is
     a video, e = the count is an estimate, l length (seconds, or stills), ks its keys, s [[1, 1 = was Test | 2 = was Train]]
-    and t [[key, place]] per still, b and w as in split.page_data, h = it has labels: its part stays put."""
+    and t [[key, place]] per still, b and w as in split.page_data, h = it has labels: its part stays put.
+    `slicing`: videos still being sliced; they count by their length, as before slicing."""
     at = places(conn)
     src_of = {f: (src or "", ms) for f, src, ms, st in conn.execute("SELECT file, video, timestamp_ms, status FROM frames")
               if st in sources.IMPORTED}
@@ -138,7 +146,9 @@ def rows(folder: Path, conn, local: list[dict], every_s: float, labeled: set[str
         keys = [e["path"]] if video else list(dict.fromkeys(key.values()))
         if not keys:
             continue
-        seconds = float(e.get("duration_s") or 0) if video else 0.0
+        seconds, has_labels = float(e.get("duration_s") or 0) if video else 0.0, any(f in labeled for f in files)
+        if e.get("path") in slicing:
+            files = []
         length = seconds if video else count[keys[0]]
         was = standing["stills"]
         marks = [standing["videos"].get(k) or benchmark_only(standing, k) for k in keys]
@@ -147,7 +157,7 @@ def rows(folder: Path, conn, local: list[dict], every_s: float, labeled: set[str
         out.append({"i": e["id"], "d": dive(first) or keys[0], "v": video, "l": length, "ks": [[k, count.get(k, 0)] for k in keys],
                     "m": len(files) if files else max(1, round(seconds / every_s)), "e": not files, "every": every_s,
                     "s": [[1, was.get(f, 0)] for f in files], "t": [[keys.index(key[f]), at[f]] for f in files],
-                    "b": b[0], "w": b[1], "h": any(f in labeled for f in files)})
+                    "b": b[0], "w": b[1], "h": has_labels})
     return out
 
 
@@ -164,7 +174,7 @@ def save(folder: Path, body: dict, known: list[dict]) -> dict:
     try:
         a, b = int(body["a"]), int(body["b"])
         videos = {str(k): _mark(v) for k, v in dict(body["videos"]).items()}
-    except (KeyError, TypeError, ValueError, AttributeError) as e:
+    except (KeyError, TypeError, ValueError, AttributeError, OverflowError) as e:
         raise UseError(str(e) if isinstance(e, UseError) else "The split could not be read. Reload the page.") from None
     if not 0 < a < b < 100:
         raise UseError("Each part needs a share.")

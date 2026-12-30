@@ -131,7 +131,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             rows, bad = [], ""
             if pick == "local" and local:
                 try:
-                    rows = use_rows(info, conn, local)
+                    rows = use_rows(info, conn, local, jobs)
                 except benchmark.BenchmarkError as e:      # which videos are held back is unknown: no split until it is fixed
                     bad = str(e)
             return templates.TemplateResponse(request, "annotate_media.html", {
@@ -143,11 +143,12 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                 "next": {"title": "Review", "href": url(name, "review")}})
         return with_project(request, name, work)
 
-    def use_rows(info, conn, local: list[dict]) -> list[dict]:
+    def use_rows(info, conn, local: list[dict], jobs: list[dict]) -> list[dict]:
         folder = info["folder"]
         stills = {f: (src or "", ms) for f, src, ms in conn.execute("SELECT file, video, timestamp_ms FROM frames")}
         labeled = {f for f, _ in label.labeled_frames(folder, list(stills))}
-        return usefor.rows(folder, conn, local, every_s(info), labeled, split.standing(folder, stills))
+        return usefor.rows(folder, conn, local, every_s(info), labeled, split.standing(folder, stills),
+                           usefor.unfinished(jobs))
 
     @app.post("/p/{name}/annotate/media/use")
     async def annotate_use(request: Request, name: str):
@@ -160,7 +161,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         def work(cfg, info, conn):
             local = [e for e in sources.views(info["folder"], conn, [], every_s(info)) if e["kind"] != "nereus"]
             try:
-                usefor.save(info["folder"], body, use_rows(info, conn, local))
+                usefor.save(info["folder"], body, use_rows(info, conn, local, jobs_of(cfg, info)))
             except (usefor.UseError, benchmark.BenchmarkError) as e:
                 return JSONResponse({"error": str(e)}, 400)
             return JSONResponse({"ok": True})

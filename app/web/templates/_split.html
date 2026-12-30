@@ -9,7 +9,7 @@
 .ds-v{display:flex;align-items:center;gap:10px;border-top:1px solid var(--ln);min-height:50px;padding:3px 0 3px 8px}.ds-v.mv{background:#fae5fc}
 .ds-v .n{flex:1 1 180px;font-size:14px;line-height:1.3;overflow-wrap:anywhere}.ds-v .n strong{white-space:nowrap}.ds-v .k{color:var(--mu);font-variant-numeric:tabular-nums}
 .ds-v select{-webkit-appearance:none;appearance:none;flex:none;width:104px;min-height:44px;font-size:16px;text-align:center;text-align-last:center;border:1px solid #bdbdc3;background:#fff;color:#141414;padding:0 6px}.ds-v select.me{border:2px solid #141414;font-weight:600}
-.ds-mb{display:flex;height:10px;width:92px;flex:none}.ds-ft{color:var(--mu);font-size:14px;margin:18px 0}
+.ds-v .k{flex:none}.ds-mb{display:flex;height:10px;width:92px;flex:0 1 92px;min-width:28px}.ds-ft{color:var(--mu);font-size:14px;margin:18px 0}
 </style>
 <form method="post" action="{{ action }}" class="ds" id="ds"><input type="hidden" name="split" value="-">{# "-": the page's script failed; the server refuses it #}
 <div class="ds-nm"><label><span class="lbl">Name</span><input type="text" name="ds_name" value="{{ name }}" maxlength="80"{% if running %} disabled{% endif %}></label>
@@ -25,6 +25,7 @@
   var V = {{ videos | tojson }}, from = {{ start | tojson }}, marked = V.some(function (v) { return v.u; }), few = V.length < 3 && !marked;
   var N = ["Train", "Validate", "Test", "Off", "Cut"], P = ["train", "valid", "test", "off", "cut"], ORDER = [0, 1, 2, 4, 3], dives = {};
   V.forEach(function (v) { dives[v.d] = 1; });
+  var paired = marked || Object.keys(dives).length > 2;
   var f = document.getElementById("ds"), top = document.querySelector("{{ bar }}");
   function under() { f.style.setProperty("--ds-y", top && getComputedStyle(top).position === "sticky" ? top.offsetHeight - 1 + "px" : "0px"); }
   under(); window.addEventListener("resize", under);
@@ -43,7 +44,7 @@
       V.forEach(function (v) { var r = el("div", "ds-v"); r.appendChild(el("span", "n", v.n)); r.appendChild(el("span", "k", v.m.toLocaleString()));
         r.appendChild(strip(v, w.map(function (x, k) { return [k, x]; }))); ls.appendChild(r); });
     } else {
-      g = marked || Object.keys(dives).length > 2 ? dsPlace(V, a, b, p) : dsSplit(V, a, b, p).g;
+      g = paired ? dsPlace(V, a, b, p) : dsSplit(V, a, b, p).g;
       if (!last) last = g;
       now = g; cuts = {};
       var tested = V.some(function (v) { return g[v.k] === 2; }), count = {};
@@ -64,7 +65,9 @@
           if (v.b === 2) { t.appendChild(document.createTextNode(" ")); t.appendChild(el("strong", "", v.w)); }
           o.setAttribute("aria-label", "Use " + v.n + " for");
           ORDER.forEach(function (i) { if (v.b === 2 && i !== 2 && i !== 3) return; var c = el("option", "", N[i]); c.value = i; c.selected = i === k; o.appendChild(c); });
-          o.addEventListener("change", function () { last = now; pick[v.k] = +o.value; draw(); });
+          o.addEventListener("change", function () { last = now;
+            V.forEach(function (x) { if (x.k === v.k || (paired && x.d === v.d && !(x.b === 2 && +o.value !== 2 && +o.value !== 3))) pick[x.k] = +o.value; });     /* one dive, one part, as on Add media */
+            draw(); });
           r.appendChild(t);
           var kept = k === 4 ? count[v.k].reduce(function (x, c) { return x + c.m; }, 0) : v.m;
           if (k === 4) r.appendChild(strip(v, count[v.k].map(function (c) { return [c.k, kept ? 100 * c.m / kept : 0]; })));
@@ -72,7 +75,7 @@
         });
       });
     }
-    bar(a, b, sum, sum.map(function (m, k) { return [m.toLocaleString() + " masks", few ? "" : n[k] + (n[k] === 1 ? " video" : " videos")]; }));
+    bar(a, b, sum, sum.map(function (m, k) { return [m.toLocaleString() + (m === 1 ? " mask" : " masks"), few ? "" : n[k] + (n[k] === 1 ? " video" : " videos")]; }));
     go.disabled = !can || !sum[0] || !sum[1];
     try { sessionStorage.setItem(mem, JSON.stringify([a, b, pick, start, sig])); } catch (_) {}
   }

@@ -79,6 +79,19 @@ function dsCount(v, cuts) {
 }
 function dsPlace(V, a, b, pick) {
   function dive(v) { return v.d || v.k; }
+  /* a file without a part of its own goes where its dive is: a file added later never splits one. A file that was Train
+     does not follow its dive to Test. */
+  var asked = pick, first = {};
+  pick = {};
+  V.slice().sort(function (x, y) { return y.m - x.m; }).forEach(function (v) {
+    var p = v.b === 2 ? (asked[v.k] === 3 ? 3 : 2) : asked[v.k], d = dive(v);
+    if (p !== undefined && (first[d] === undefined || p === 2)) first[d] = p;
+  });
+  V.forEach(function (v) {
+    var p = asked[v.k];
+    if (p === undefined && v.b !== 2 && first[dive(v)] !== undefined && !(v.b === 3 && first[dive(v)] === 2)) p = first[dive(v)];
+    if (p !== undefined) pick[v.k] = p;
+  });
   var g = {}, U = {}, dives = {}, tot = 0, sum = [0, 0, 0];
   V.forEach(function (v) {
     var p = v.b === 2 && pick[v.k] !== 3 ? 2 : pick[v.k];

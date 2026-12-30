@@ -10,6 +10,9 @@ dataset version (app/datasets/versions.py), so training reads it like any other:
 - a group of stills (one site and dive date) keeps one split: the newest dataset's that holds the group (QC PR 340: a
   dive in valid in one dataset and in train in another would otherwise put the same dive in both); a dataset split by
   time keeps each still's own split;
+- a video the newer dataset cuts into stretches (Add media's Cut, D220) keeps that cut: an older dataset's still takes the
+  part of the stretch it lies in, and one in a gap, or one that would leave Test or go from Train to Test, is left out,
+  so no near-identical stills end up on both sides;
 - two different pictures with the same file name are kept apart by the dataset ID in front of the later one's name;
 - every dataset must have the same classes (same IDs and names), else nothing is written;
 - outside data (Urchinbot) is not combined.
@@ -21,6 +24,7 @@ or removes the datasets it reads.
 
 from __future__ import annotations
 
+import bisect
 import csv
 import io
 import json
@@ -31,17 +35,36 @@ from pathlib import Path
 
 from app.datasets import benchmark, versions
 from app.datasets.versions import FreezeError, _copy_once, _counts, _sha, content_hash, sha256_file
-from app.export.splits import BY_TIME, SPLITS
+from app.export.splits import BY_TIME, SPLITS, _when
 
 
 def _classes(m: dict) -> list[tuple]:
     return sorted((c["id"], c["name"], c.get("kind")) for c in m["classes"])
 
 
+def _where(f: dict, row: dict) -> tuple:
+    """A still's place in its video, for ordering."""
+    ms = str(row.get("timestamp_ms") or "")
+    return _when({"file": f["file"], "timestamp_ms": int(float(ms)) if ms else None})[:2]
+
+
+def _beside(laid: list[tuple], at: tuple, was: str) -> tuple[str, str] | None:
+    """The (split, group) an older dataset's still takes in a video a newer one holds: `laid` = that one's stills in
+    order, [(place, split, group)]. None: it lies in a gap, or would leave Test, or go from Train to Test."""
+    i = bisect.bisect_left(laid, (at,))
+    near = [x[1:] for x in laid[max(0, i - 1):i + 1]]
+    if len({x[1] for x in laid}) == 1:             # not cut there
+        return near[0]
+    now = near[0][0]
+    if any(split != now for split, _ in near) or (was == "test" and now != "test") or (was == "train" and now == "test"):
+        return None
+    return near[0]
+
+
 def plan(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dict:
     """Work out the combined version of `picks` [(project folder, version number)], oldest dataset first, without
     writing anything. Returns {"manifest", "coco" (bytes), "metrics" (bytes), "files": [(src image, image name)],
-    "masks": [(src mask, name)], "classes_json": src path, "same_as": N | None, "repeats": n}."""
+    "masks": [(src mask, name)], "classes_json": src path, "same_as": N | None, "repeats": n, "left_out": n (in a newer dataset's gap)}."""
     if len(picks) < 2:
         raise FreezeError("Tick two or more datasets to combine.")
     loaded = []
@@ -67,7 +90,8 @@ def plan(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dic
     seen_image: set[str] = set()
     names: dict[str, str] = {}          # file name -> image it stands for
     frames, files, masks, images, annotations, rows_out, head_all = [], [], [], [], [], [], []
-    repeats = 0
+    repeats = left_out = 0
+    laid: dict[str, list[tuple]] = {}     # a video's stills as the newer datasets place them
     group_split: dict[str, str] = {}      # a group's split: the newest dataset's that holds it (QC PR 340)
     for _, _, m, *_ in reversed(loaded):
         if m.get("grouped_by") != BY_TIME:
@@ -86,23 +110,33 @@ def plan(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dic
             anns.setdefault(a["image_id"], []).append(a)
         row_of = {r["frame"]: r for r in rows}
         head_all += [h for h in head if h not in head_all]
+        mine: list[tuple] = []
         for f in m["frames"]:
             if f["image"] in seen_image:
                 repeats += 1
                 continue
             seen_image.add(f["image"])
             new = dict(f)
+            place = _where(f, row_of.get(f["file"], {}))
+            if not by_time:
+                new["split"] = group_split.get(f["group"], f["split"])
+                if laid.get(f["source"]) and f["file"] not in held:
+                    beside = _beside(laid[f["source"]], place, f["split"])
+                    if beside is None:
+                        left_out += 1
+                        continue
+                    new["split"], new["group"] = beside
             if f["file"] in names:                   # another picture with this name: keep both
                 new["file"] = f"{tag}-{f['file']}"
             if new["seg_mask"]:
                 new["seg_mask"] = f"{tag}-{f['seg_mask']}" if any(x["seg_mask"] == f["seg_mask"] for x in frames) \
                     else f["seg_mask"]
             names[new["file"]] = f["image"]
-            if not by_time:
-                new["split"] = group_split.get(f["group"], f["split"])
             if f["file"] in held:
                 new["split"], new["group"] = "test", held[f["file"]]
             frames.append(new)
+            if f["source"] and not by_time:
+                mine.append((f["source"], (place, new["split"], new["group"])))
             files.append((versions.root(folder) / "images" / f["image"], f["image"]))
             if f["seg_mask"]:
                 masks.append((vdir / "seg_masks" / f["seg_mask"], new["seg_mask"]))
@@ -115,6 +149,10 @@ def plan(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dic
             r = row_of.get(f["file"])
             if r is not None:
                 rows_out.append({**r, "frame": new["file"], "seg_mask": new["seg_mask"], "split": new["split"]})
+        for source, x in mine:
+            laid.setdefault(source, []).append(x)
+        for x in laid.values():
+            x.sort()
     newest = loaded[-1]
     coco = {k: v for k, v in newest[3].items() if k not in ("images", "annotations")}
     coco["images"], coco["annotations"] = images, annotations
@@ -156,7 +194,7 @@ def plan(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dic
     manifest["hash"] = content_hash(manifest)
     same = next((v["number"] for v in reversed(have) if v.get("hash") == manifest["hash"]), None)
     return {"manifest": manifest, "coco": coco_bytes, "metrics": metrics_bytes, "files": files, "masks": masks,
-            "classes_json": classes_json, "same_as": same, "repeats": repeats}
+            "classes_json": classes_json, "same_as": same, "repeats": repeats, "left_out": left_out}
 
 
 def combine(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dict:

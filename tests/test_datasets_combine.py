@@ -150,3 +150,34 @@ def test_a_benchmark_video_is_test_in_a_combined_dataset_too(tmp_path):
     (a.parents[1] / benchmark.FILE).write_text("{")
     with pytest.raises(versions.FreezeError, match="Fix it first"):
         combine.plan(b, [(a, 1), (b, 1)])
+
+
+def test_the_newer_cut_of_a_video_holds_in_a_combined_dataset(tmp_path):
+    """QC PR 356: one video cut at 70 / 90 in s-001 and at 50 / 90 in s-002 had Train and Validate stills side by side.
+    The newer cut holds; a still in its gap, or one that would leave Test, is left out."""
+    from tests.dataset_fixtures import frame
+    client, a = make_project(tmp_path, 1)
+    client.post("/projects", data={"name": "q"})
+    b = a.parent / "q"
+    src = "/videos/reef-25-10-01-0900-xx-GOPR.MP4"
+
+    def cut(folder, numbers, parts, name):
+        frames = [frame(src, i) for i in numbers]
+        fake_export(folder, frames)
+        files = {f["file"]: [p, f"reef [{p}]"] for f, i in zip(frames, numbers) if (p := parts(i))}
+        fake_export(folder, [f for f in frames if f["file"] in files])
+        table = folder / "export" / "frame_metrics.csv"           # the fixture counts stills; here the time is the name's
+        rows = [x.split(",") for x in table.read_text().splitlines()]
+        table.write_text("\n".join(",".join(r if i == 0 else [*r[:2], r[0].split("_")[-1][:-4], *r[3:]]) for i, r in enumerate(rows)) + "\n")
+        versions.freeze(folder, name, dataset_id=name, placed={"grouped_by": "video", "files": files})
+    cut(a, range(0, 40, 2), lambda i: "train" if i < 26 else "valid" if 28 <= i < 34 else "test" if i >= 36 else None, "s-001")
+    cut(b, range(1, 40, 2), lambda i: "train" if i < 18 else "valid" if 22 <= i < 36 else "test" if i >= 38 else None, "s-002")
+    p = combine.plan(b, [(a, 1), (b, 1)])
+    at = {int(r["timestamp_ms"]): r["split"] for r in __import__("csv").DictReader(p["metrics"].decode().splitlines())}
+    order = [at[t] for t in sorted(at)]
+    assert order == sorted(order, key=["train", "valid", "test"].index)                  # one stretch each, never mixed
+    step = min(y - x for x, y in zip(sorted(at), sorted(at)[1:]))
+    last = {s: max(t for t, x in at.items() if x == s) for s in ("train", "valid")}
+    first = {s: min(t for t, x in at.items() if x == s) for s in ("valid", "test")}
+    assert first["valid"] - last["train"] >= 4 * step and p["left_out"] >= 3               # the gap is still there
+    assert {i["file_name"]: i["split"] for i in json.loads(p["coco"])["images"]} == {f["file"]: f["split"] for f in p["manifest"]["frames"]}
