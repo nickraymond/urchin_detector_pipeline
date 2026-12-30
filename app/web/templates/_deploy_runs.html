@@ -4,9 +4,7 @@
 {% macro secs() %}{% for k in kinds %}{% set rs = chosen.rows | selectattr("type", "equalto", k) | list %}{% set os = chosen.others | selectattr("kind", "equalto", k) | list %}{% if rs or os %}{{ caller(k, rs, os) }}{% endif %}{% endfor %}{% endmacro %}
 {% macro tickbox(r) %}<input type="checkbox" class="dr-t" data-id="{{ r.id }}" data-model="{{ r.model }}" data-bytes="{{ r.m.size.bytes or 0 }}" data-est="{{ 1 if r.m.size.estimated or not r.m.size.bytes }}" data-on="{{ 1 if r.m.on_board else 0 }}" aria-label="{{ r.size }} {{ use(r) }}, shrink {{ r.shrink }}"{% if r.on %} checked{% endif %}>{% endmacro %}
 {% macro keepbox(m) %}<input type="checkbox" class="dr-t" data-other="1" data-model="{{ m.id }}" data-bytes="{{ m.size.bytes or 0 }}" data-est="{{ 1 if m.size.estimated or not m.size.bytes }}" data-on="1" aria-label="{{ m.code }}, on the board"{% if m.ticked %} checked{% endif %}>{% endmacro %}
-{% macro use(r) %}{{ "Live" if r.use == "live" else "After recording" }}{% endmacro %}
-{% macro speed(r) %}{% if r.use == "live" %}{{ "~" if r.about }}{{ "%.1f" | format(r.pace) }}/s{% else %}~{{ r.wait | round | int }} s / 5 s{% endif %}{% endmacro %}
-{% macro found(r) %}{% if r.found is none %}–{% else %}{{ (100 * r.found) | round | int }}%{% endif %}{% endmacro %}
+{% from "_deploy_cells.html" import use, speed, found %}
 {% if ph %}
 <style>.dr-t{width:16px!important;height:16px!important;min-height:0!important;margin:0!important}.dr-board .st.warn{background:#fdf0dc;color:#b45309}</style>
 <div class="lbl" style="padding-bottom: 6px">Space</div>

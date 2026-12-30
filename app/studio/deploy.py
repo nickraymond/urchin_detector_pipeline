@@ -49,6 +49,12 @@ def speeds(folder: Path, model_id: str, bench_dirs) -> dict[str, float | None]:
     return {d: own.get(d) or (got.get(d) or {}).get("ms") for d in DEVICES}
 
 
+def _built(folder, device: str, fit: dict | None) -> bool:
+    """A build that can be used: its result says so and its file is there (QC on PR 372)."""
+    return bool(fit and fit.get("converts") and not convert.build_again(fit)
+                and (not fit.get("file") or (convert.fit_path(folder, device).parent / fit["file"]).is_file()))
+
+
 def submit(jc, cfg, folder: Path, model_id: str, devices: list[str]) -> list[str]:
     """Queue one convert job per ticked device that is not built and has none waiting; returns the devices queued.
     Raises JobError / ModelError with a message for the page before anything is queued."""
@@ -62,7 +68,7 @@ def submit(jc, cfg, folder: Path, model_id: str, devices: list[str]) -> list[str
     queued = []
     for d, p in zip(devices, plans):
         fit = convert.read_fit(p["folder"], d)
-        if (p["folder"], d) in waiting or (fit and fit.get("converts") and not convert.build_again(fit)):
+        if (p["folder"], d) in waiting or _built(p["folder"], d, fit):
             continue
         if fit or convert.int8_failed_path(p["folder"]).is_file():
             p["again"] = True                            # a failed build is tried again when the user presses Build
@@ -92,7 +98,7 @@ def building(jc, folder: Path, model_id: str, devices: list[str]) -> list[dict]:
         int8 = convert.int8_path(fdir).is_file()
         state = job.get("state")
         live = state in BUSY and (not fit or (job.get("params") or {}).get("again"))   # a retry outranks the old result
-        if fit and fit.get("converts") and not convert.build_again(fit):
+        if _built(fdir, d, fit):
             step, done, css, why = "Built", 2, "done", ""
         elif live and state in ("running", "pausing"):
             step, done, css, why = (STEPS[1] if int8 else STEPS[0]), int(int8), "runn", ""
@@ -102,7 +108,7 @@ def building(jc, folder: Path, model_id: str, devices: list[str]) -> list[dict]:
             step, done, css, why = "Failed", int(int8), "", str(job.get("message") or job.get("stop_reason") or state)[:300]
         elif fit and not fit.get("converts"):
             step, done, css, why = "Failed", 1, "", _why(fit)
-        elif convert.build_again(fit):
+        elif fit:                                    # built before the accuracy fix, or its file is gone
             step, done, css, why = "Build again", 1, "", ""
         elif convert.int8_failed_path(fdir).is_file():
             step, done, css, why = "Failed", 0, "", "quantize failed"

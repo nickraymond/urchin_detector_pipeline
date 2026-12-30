@@ -16,6 +16,7 @@ from app.evaluate import listing as studio_listing
 from app.fit import table as fit_table
 from app.jobctl import JobError
 from app.optimize import handoff, runs
+from app.studio import camera
 from app.studio import compare as studio_compare
 from app.studio import deploy as studio_deploy
 from app.studio import example as studio_example
@@ -28,7 +29,7 @@ from app.studio import station as studio_station
 from app.studio import train as studio_train
 from app.train import job as train_job
 from app.train import models, starting
-from app.web import mobile
+from app.web import camera_pages, mobile
 
 BUSY = ("scheduled", "queued", "running", "pausing", "paused", "interrupted")
 
@@ -43,6 +44,8 @@ PER_MODEL_BYTES = _per_model_bytes()
 
 def register(app, templates, with_project, jobctl, job_view):
     """The Studio pages; returns model_rows, which Optimize reads too."""
+    camera_pages.register(app, with_project, jobctl)
+
     @app.get("/p/{name}/studio/models", response_class=HTMLResponse)
     def studio_models_page(request: Request, name: str, sort: str = "date", stopped: str = "", error: str = ""):
         def work(cfg, info, conn):
@@ -400,7 +403,7 @@ def register(app, templates, with_project, jobctl, job_view):
     @app.get("/p/{name}/studio/deploy", response_class=HTMLResponse)
     def studio_deploy_page(request: Request, name: str, device: str = "", model: str = "", sort: str = "date",
                            error: str = "", find: int = 0, host: str = "", types: str = "", step: int = 0,
-                           pick: str = "", run: int = 0, sets: str = "", off: str = ""):
+                           pick: str = "", run: int = 0, sets: str = "", off: str = "", key: str = ""):
         """Nick, 2026-12-09 (D149): Deploy walks through an install on one page: 1 hardware, 2 model types (one or
         both), 3 the models the board should hold (ticked = on the board after Install; untick one on it to remove
         it), with the space bar, 4 pre-checks, then Build / Install with progress and the final check."""
@@ -419,6 +422,9 @@ def register(app, templates, with_project, jobctl, job_view):
             ctx = {"cfg": cfg, "info": info, "error": error, "device": device_, "devices": studio_models.DEVICES,
                    "kinds": kinds, "titles": studio_models.SECTION, "rows": all_rows, "active": False,
                    "on_now": {d: sum(1 for r in all_rows if studio_models.SHORT[d] in r["on"]) for d in studio_models.DEVICES}}
+            ctx["cam"] = camera
+            if device == camera.KEY and all_rows:            # D238: one run, handed over as a package
+                return camera_pages.page(templates, request, jc, folder, ctx, step, run, key)
             if not device_:
                 return templates.TemplateResponse(request, "studio_deploy.html", {**ctx, "step": 1},
                                                   headers={"Cache-Control": "no-store"})
