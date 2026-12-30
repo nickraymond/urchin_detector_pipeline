@@ -180,12 +180,14 @@ def blank_left(folder: Path, conn, files: list[str], class_list: list[dict]) -> 
 
 def finish_blank(folder: Path, conn, files: list[str], class_list: list[dict], shown: list[str],
                  not_blank: list[str]) -> None:
-    """Rest are blank: only stills shown that are still blank and not answered count. A still with an animal that only
-    Create dataset accepted is reopened, so it waits under Fix and stays out of the next dataset."""
+    """Rest are blank: only stills shown that are still blank and not answered count. An accepted still
+    with an animal is reopened, whoever accepted it (this is the newer answer), so it waits under Fix and stays out of the
+    next dataset."""
     from app.review import state
     left = set(blank_left(folder, conn, files, class_list)) & set(shown)
-    for f in sorted(left & set(not_blank) & _log(conn)[1]):
-        state.reopen(conn, f)
+    for f in sorted(left & set(not_blank)):
+        if state.frame_state(conn, f)["accepted"]:
+            state.reopen(conn, f)
     b = read_blank(folder)
     b["not_blank"] |= left & set(not_blank)
     b["blank"] |= left - set(not_blank)

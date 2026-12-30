@@ -283,14 +283,16 @@ def test_an_answer_given_while_a_spot_check_is_working_is_never_lost(tmp_path, m
     other.close()
 
 
-def test_an_animal_on_a_blank_still_a_dataset_took_goes_to_fix(tmp_path):
-    """QC PR 350: it was not under Fix and stayed in the dataset as blank."""
+@pytest.mark.parametrize("action", ["dataset", "accept"])
+def test_an_animal_on_an_accepted_blank_still_goes_to_fix(tmp_path, action):
+    """QC PR 350: it was not under Fix and stayed in the dataset as blank. "accept" is also what Create dataset logged
+    before D215."""
     folder = tmp_path / "p"
     fs = put(folder, 1)
     conn = database(folder)
     conn.executemany("INSERT INTO frames (file, video, status) VALUES (?, '', 'kept')", [(f,) for f in fs])
     conn.commit()
-    state.accept(conn, folder, fs[1], CL, action="dataset")
+    state.accept(conn, folder, fs[1], CL, action=action)
     assert fs[1] in dataset.included(folder, conn, fs, CL)
     spotcheck.finish_blank(folder, conn, fs, CL, [fs[1]], [fs[1]])
     assert spotcheck.to_fix(folder, conn, fs) == [fs[1]] and fs[1] not in dataset.included(folder, conn, fs, CL)
