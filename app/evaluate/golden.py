@@ -10,7 +10,7 @@ found when a box overlaps it by IoU 0.5. The rules are those of the benchmark th
 (tracking_benchmark_v1/code: detect.py, stills.py, score_golden.py), kept to the letter so the numbers can be compared.
 
 The result is `<model folder>/golden.json`, written once per best.pt at the end of the model's evaluation, or by the
-`golden` job, which Compare queues for a trained model that has none. It is a report: nothing picks weights, cut-offs or
+`golden` job, which Compare's Score button starts for a trained model that has none. It is a report: nothing picks weights, cut-offs or
 a starting model with it.
 """
 
@@ -161,12 +161,19 @@ def score(mdir: Path, predictor, golden: dict) -> dict:
     return got
 
 
+def clean(d) -> dict | None:
+    """A score record the page can draw: mAP50 a share from 0 to 1; Found and Correct too, else None. None without one."""
+    share = lambda v: v if type(v) in (int, float) and 0 <= v <= 1 else None  # noqa: E731  (NaN fails both comparisons)
+    if not isinstance(d, dict) or share(d.get("map50")) is None:
+        return None
+    return {**d, "found": share(d.get("found")), "correct": share(d.get("correct"))}
+
+
 def result(mdir: Path) -> dict | None:
-    """A model's golden.json; None when it has none or it holds no mAP50."""
+    """A model's golden.json; None when it has none or it holds no usable mAP50."""
     try:
-        d = json.loads((mdir / RESULT).read_text())
-        return d if isinstance(d["map50"], (int, float)) else None
-    except (OSError, ValueError, KeyError, TypeError):
+        return clean(json.loads((mdir / RESULT).read_text()))
+    except (OSError, ValueError):
         return None
 
 
@@ -198,7 +205,7 @@ def score_model(data_dir: Path, folder: Path, model_id: str, predictor=None) -> 
 
 
 def main() -> None:
-    """The `golden` job: a model whose evaluation could not score it on the golden set (Compare queues it)."""
+    """The `golden` job: a model whose evaluation could not score it on the golden set (Compare's Score)."""
     job = jw.load_job()
     got = score_model(job["data_dir"], Path(job["folder"]), job["model_id"])
     if got is None:

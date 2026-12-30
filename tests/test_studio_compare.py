@@ -54,7 +54,8 @@ def test_one_score_draws(tmp_path):
 def test_a_broken_file_is_skipped_never_an_error(tmp_path):
     client, folder = make_project(tmp_path, 1)
     good = scored(folder, "a", "yolox-tiny-conv", .9, "2026-12-10T10:00:00")
-    for body in ("{", "3", "[3]", '[{"type": "yolox-tiny-conv"}]', '[{"type": "yolox-tiny-conv", "date": null, "map50": 0.8}]'):
+    for body in ("{", "3", "[3]", '[{"type": "yolox-tiny-conv"}]', '[{"type": "yolox-tiny-conv", "date": null, "map50": 0.8}]',
+                 '[{"type": "yolox-tiny-conv", "date": "2026-12-01", "map50": NaN}]', '[{"type": ["a"], "date": "1", "map50": 0.8}]'):
         (folder / "golden_before.json").write_text(body)
         assert "Tiny v1: 0.90" in client.get("/p/p/studio/compare").text
     for body in ("{", "[]", "{}", '{"map50": null}'):
@@ -79,3 +80,13 @@ def test_no_label_prints_over_another(acc, w, h):
     for i, a in enumerate(boxes):
         for b in boxes[:i]:
             assert a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1], (a[4], b[4])
+
+
+@pytest.mark.parametrize("bad", ['"high"', "NaN", "true", "[1]", "7"])
+def test_found_or_correct_that_is_no_share_is_left_out(tmp_path, bad):
+    client, folder = make_project(tmp_path, 1)
+    (folder / "golden_before.json").write_text(
+        '[{"type": "yolox-tiny-conv", "id": "x", "date": "2026-12-01", "map50": 0.8, "found": %s, "correct": %s}]' % (bad, bad))
+    for score in ("map50", "found", "correct"):
+        r = client.get(f"/p/p/studio/compare?score={score}")
+        assert r.status_code == 200 and ("Tiny v1: 0.80" in r.text) == (score == "map50")

@@ -76,12 +76,13 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
 
     @app.get("/p/{name}/studio/compare", response_class=HTMLResponse)
     def studio_compare_page(request: Request, name: str, kind: str = "", score: str = "map50"):
-        """Accuracy, N6 speed and versions per model size (D218), and a golden score queued for a model without one."""
+        """Accuracy, N6 speed and versions per model size (D218), with the trained models that have no
+        golden score yet; reads only."""
         def work(cfg, info, conn):
             if kind == "segmentation":
                 page = {"any": False}
             else:
-                page = {**studio_compare.page(info["folder"], score), **studio_score.queue_golden(
+                page = {**studio_compare.page(info["folder"], score), **studio_score.unscored(
                     cfg, jobctl(cfg), info["folder"], model_rows(cfg, info["folder"]))}
             if page["any"]:
                 small = mobile.is_mobile(request)
@@ -93,10 +94,10 @@ def register(app, templates, with_project, jobctl, job_view) -> None:
         return with_project(request, name, work)
 
     @app.post("/p/{name}/studio/compare/score")
-    def studio_compare_score(request: Request, name: str):
-        """Score again: a golden job that failed is queued once more."""
+    def studio_compare_score(request: Request, name: str, model: str = Form("")):
+        """Score one trained model on the golden set."""
         def work(cfg, info, conn):
-            studio_score.queue_golden(cfg, jobctl(cfg), info["folder"], model_rows(cfg, info["folder"]), again=True)
+            studio_score.score_golden(cfg, jobctl(cfg), info["folder"], model_rows(cfg, info["folder"]), model)
             return RedirectResponse(f"/p/{name}/studio/compare", status_code=303)
         return with_project(request, name, work)
 

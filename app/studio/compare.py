@@ -6,7 +6,7 @@ trained model of that size, oldest first, archived ones too. `<project>/golden_b
 outside this project: [{"type", "id", "date", "map50", "found", "correct"}].
 
 Speed: measured by the N6 project on the board, 2026-12-29, 34 windows of 256 px per picture (N6_SPEED, N6_PICTURE_S):
-bench/results/2026-12-29_n6_live55_two_modes.md and 2026-12-27_n6_clip_looks.md in the bristlemouth-camera-n6 repo. The N6 always detects on 1280 px copies of the
+bench/results/2026-12-29_n6_yolox_small_tiny.md in the bristlemouth-camera-n6 repo. The N6 always detects on 1280 px copies of the
 picture, so one accuracy holds for every camera setting and only the speed changes.
 """
 
@@ -35,8 +35,8 @@ def _before(folder: Path) -> list[dict]:
         rows = json.loads((Path(folder) / "golden_before.json").read_text())
     except (OSError, ValueError):
         return []
-    return [r for r in rows if isinstance(r, dict) and isinstance(r.get("map50"), (int, float))
-            and isinstance(r.get("date"), str) and r.get("type")] if isinstance(rows, list) else []
+    rows = [golden.clean(r) for r in rows] if isinstance(rows, list) else []
+    return [r for r in rows if r and isinstance(r.get("date"), str) and isinstance(r.get("type"), str)]
 
 
 def versions(folder: Path) -> dict[str, list[dict]]:

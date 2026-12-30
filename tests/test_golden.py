@@ -1,6 +1,7 @@
 """D218: the golden set scorer, on a painted still with a stand-in detector. No torch."""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import numpy as np
@@ -8,6 +9,7 @@ import pytest
 from PIL import Image
 
 from app.evaluate import golden
+from app.jobctl import JobControl
 from app.studio import score as studio_score
 from app.train import models
 
@@ -93,32 +95,32 @@ def test_a_set_that_is_not_there_says_so_and_the_score_can_come_later(tmp_path):
         golden.settings(data)
 
 
-class Jobs:
-    """The job module as Compare uses it: newest first."""
-
-    def __init__(self, *jobs):
-        self.jobs = list(jobs)
-
-    def list(self):
-        return self.jobs
-
-    def submit(self, kind, params, project):
-        self.jobs.insert(0, {"kind": kind, "params": params, "project": project, "state": "queued"})
+@pytest.fixture
+def jobs(tmp_path):
+    """The real job module, its queue never started."""
+    (tmp_path / "data").mkdir(exist_ok=True)
+    jc = JobControl(tmp_path / "data" / "jobs", start=False, awake_cmd=["true"])
+    jc.register(golden.golden_kind())
+    yield jc
+    jc.close()
 
 
-def test_compare_queues_the_missing_score_once_and_a_failed_one_only_when_asked(tmp_path):
+def test_compare_names_an_unscored_model_and_score_queues_one_job(tmp_path, jobs):
     data, folder, mdir = make(tmp_path, {"urchin": []})
-    cfg, jc = SimpleNamespace(data_dir=data), Jobs()
-    rows = [{"id": mdir.name, "name": "d-001", "status": "Trained"}]
-    ask = lambda **kw: studio_score.queue_golden(cfg, jc, folder, rows, **kw)  # noqa: E731
-    assert ask() == {"note": "Scoring d-001", "again": False} and [j["kind"] for j in jc.jobs] == ["golden"]
-    assert ask()["note"] == "Scoring d-001" and len(jc.jobs) == 1
-    jc.jobs[0].update(state="error", error="no room")
-    assert ask() == {"note": "d-001 was not scored: no room", "again": True} and len(jc.jobs) == 1
-    ask(again=True)
-    assert len(jc.jobs) == 2
-    jc.jobs[0]["state"] = "done"
+    cfg, rows = SimpleNamespace(data_dir=data), [{"id": mdir.name, "name": "d-001", "status": "Trained"}]
+    look = lambda: studio_score.unscored(cfg, jobs, folder, rows)["unscored"]  # noqa: E731
+    press = lambda: studio_score.score_golden(cfg, jobs, folder, rows, mdir.name)  # noqa: E731
+    assert look() == [{"id": mdir.name, "name": "d-001", "scoring": False, "why": ""}] and jobs.list() == []
+    with ThreadPoolExecutor(8) as ex:
+        assert sum(ex.map(lambda _: press(), range(8))) == 1
+    assert look()[0]["scoring"] and len(jobs.list()) == 1
+    for state in ("interrupted", "paused", "cancelled"):       # after a restart, a pause or a cancel: the button is back
+        jobs.store.update(jobs.list()[0]["id"], state=state)
+        assert not look()[0]["scoring"]
+    jobs.store.update(jobs.list()[0]["id"], state="error", message="No room on the disk", stop_reason="error")
+    assert look()[0]["why"] == "No room on the disk"
+    assert press() and look()[0]["scoring"] and not studio_score.score_golden(cfg, jobs, folder, rows, "m9-none")
     golden.score_model(data, folder, mdir.name, Squares())
-    assert ask() == {"note": "", "again": False} and len(jc.jobs) == 2
+    assert look() == [] and not press()
     (tmp_path / "gold" / "truth.json").unlink()
-    assert "not found" in ask()["note"]
+    assert "not found" in studio_score.unscored(cfg, jobs, folder, rows)["note"]
