@@ -80,6 +80,14 @@ def test_a_near_tie_goes_to_a_timed_speed_then_the_larger_recording_then_fewer_w
     assert _picked(tmp_path, {"540-960-64-0": (.85, .29), "720-960-64-0": (.838, .29)}, 30000)[2] == "540-960-64-0"
 
 
+def test_afterwards_a_much_slower_run_wins_no_near_tie(tmp_path):
+    near = {"540-960-64-0": (.85, .29), "1080-1280-112-0": (.848, .288)}                  # 45 windows against 15
+    r, _, after = _picked(tmp_path, near, 300)
+    slow, best = (next(x for x in r["rows"] if x["key"] == k) for k in ("1080-1280-112-0", "540-960-64-0"))
+    assert slow["rank"][1] > best["rank"][1] - best["noise"][1] and slow["wait"] > runs.LONGER * best["wait"]
+    assert after == "540-960-64-0"
+
+
 def test_noise_shrinks_with_the_animals_counted(tmp_path):
     wide = [_picked(tmp_path, {"720-768-64-0": (.5, .2)}, n)[0]["rows"][0]["noise"] for n in (30, 300, 3000)]
     assert wide[0] > wide[1] > wide[2] > [0, 0]
@@ -186,6 +194,62 @@ def test_one_bad_model_does_not_end_the_run(site, monkeypatch, how):
     monkeypatch.delenv(how)
     client.post(URL + "/run", json=ask(detector=["Nano"], instance=["Nano"]))         # the next Run tries it again
     assert not any(b["failed"] for b in done(client)["bars"])
+
+
+def test_a_file_that_did_not_run_is_made_again(site, monkeypatch, tmp_path):
+    """D224: the next Run rebuilds it and scores its stills afresh; the old file stays until the new one is there."""
+    from pathlib import Path
+
+    from app.fit import convert, convert_worker, trained
+    from app.optimize import predict, worker
+    client, folder, cfg = site
+    client.post(URL + "/run", json=ask(detector=["Nano"]))
+    done(client)
+    d, fit = runs.rdir(folder, 1), tmp_path / "fit"
+    run = json.loads((d / "run.json").read_text())
+    m = run["types"][0]["models"][0]
+    m["build"] = {"folder": str(fit), "tools_dir": str(tmp_path)}
+    (d / "run.json").write_text(json.dumps(run))
+    (d / "results_detector.json").unlink()
+    f = d / f'{m["id"]}.jsonl'
+    f.write_text("".join(f.read_text().splitlines(True)[:4]))
+    file = convert.int8_path(fit)
+    file.parent.mkdir(parents=True)
+    file.write_bytes(b"cut sh")
+    (fit / "targets" / "n6").mkdir(parents=True)
+    with pytest.raises(predict.Damaged):
+        predict.Int8(file, {}, Path("/bin/true"))
+    monkeypatch.setattr(convert, "build_job", lambda b: b)
+    # the job: the model fails, and its file is remembered as the reason
+    monkeypatch.setattr(worker.jw, "load_job", lambda: {"folder": str(folder), "data_dir": str(cfg.data_dir), "run": 1})
+    monkeypatch.setattr(worker.jw, "listen", lambda: type("Ctl", (), {"pause_requested": lambda self: False})())
+    monkeypatch.setattr(worker, "opened", lambda *a: (_ for _ in ()).throw(predict.Damaged("The 8-bit model did not open.")))
+    with pytest.raises(SystemExit):                                                   # no other model to go on with
+        worker.main()
+    assert m["id"] in runs.read(d / "failed.json") and file.is_file() and not convert.int8_ready(fit)
+    runs._carry(folder, tmp_path / "next", run["types"][0], m)
+    assert not (tmp_path / "next").exists()                                           # nothing it scored is used again
+    # the next run: a build that fails or stops brings the old folder back, a good one replaces it
+    monkeypatch.setattr(trained, "prepare", lambda *a: None)
+
+    def build(state, data=None):
+        def go(job, where, ctl):
+            assert not file.exists()
+            (where / "int8").mkdir()
+            if data:
+                file.write_bytes(data)
+            if state == "failed":
+                runs.write(convert.int8_failed_path(where), {"error": "no memory"})
+            return state
+        monkeypatch.setattr(convert_worker, "run_int8", go)
+        return worker.built(m, None, cfg.data_dir)
+    assert build("failed") == "no memory" and file.read_bytes() == b"cut sh" and not convert.int8_failed_path(fit).exists()
+    with pytest.raises(worker.Paused):
+        build("paused")
+    assert not convert.int8_ready(fit) and (fit / "targets").is_dir()
+    assert build("ok", b"whole") == "" and convert.int8_ready(fit) and file.read_bytes() == b"whole"
+    assert not (fit / "targets").exists() and not (fit / "int8.old").exists()          # compiled from the damaged file
+    assert worker.built(m, None, cfg.data_dir) == ""                                   # and it is not made a third time
 
 
 def test_a_model_that_finds_nothing_is_not_ticked(tmp_path):
