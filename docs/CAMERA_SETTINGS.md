@@ -11,17 +11,19 @@ reads it yet. Written by `app/optimize/handoff.py`; `tests/test_optimize_handoff
 {
   "format": 1,
   "model": "m12-yolox-nano-relu6-conv-256-c1", "code": "d-012", "type": "detector", "size": "Nano",
-  "input": [256, 256], "classes": ["purple urchin"],
-  "camera": "n6", "compensation": true,
+  "input": [256, 256], "classes": ["purple urchin"], "class_ids": [1],
+  "camera": "n6", "compensation": true, "tracking": true,
+  "tracker": {"start": 0.33, "continue": 0.05, "estimate": true},
   "dataset": "s-003", "optimize_run": 4, "written": "2026-12-30T01:20:00",
   "merge": {"edge_px": 3, "same_iou": 0.45, "inside_smaller": 0.7},
+  "default_use": "live",
   "setups": [
     {"use": "live", "best": true,
      "recording": {"width": 1280, "height": 720},
      "look": {"width": 768, "height": 432, "overlap": 64,
               "windows": [[0, 0], [171, 0], [341, 0], [512, 0], [0, 176], [171, 176], [341, 176], [512, 176]]},
      "second_look": null,
-     "score_limit": 0.33,
+     "score_limit": 0.33, "detections_per_s": 3,
      "speed": {"looks_per_s": 3.01, "estimate": false},
      "validate": {"purple urchin": {"found": 0.52, "wrong": 0.05}}}
   ]
@@ -36,15 +38,20 @@ reads it yet. Written by `app/optimize/handoff.py`; `tests/test_optimize_handoff
 | `type` | `detector` (boxes) or `instance` (boxes and masks). |
 | `input` | The model's window, width and height in pixels. |
 | `classes` | The names, in the order of the model's class outputs. |
+| `class_ids` | The same classes' permanent numbers, in the same order. A class keeps its number in every dataset and model of a project. |
+| `tracking` | `true`: count animals over the looks, so one seen five times counts once. |
+| `tracker` | A track starts at a detection with the score `start` or more and goes on with `continue` or more. `estimate: false`: the pair was tested for this model. `true`: `start` is the model's `score_limit` and `continue` 0.15 of it, not tested. |
 | `compensation` | `true`: the camera moves, so the tracker should correct for the camera's own motion. `false`: it is mounted. |
 | `merge` | How the boxes of all windows of one look are put together, see below. |
-| `setups` | One or more. The same model can be used live and after a recording, or with two live settings to compare. |
+| `default_use` | The mode that was picked, `live` or `after`. **A camera runs one model in one mode, never both; the mode is chosen before recording starts.** |
+| `setups` | One or more. The first one belongs to `default_use`. A file made for one camera also holds the same model's best setup for the other mode, for when a person switches the mode. In the file next to `recipe.json` there may be more, one per ticked run. |
 | `use` | `live`: while recording. `after`: on the finished recording. |
 | `best` | Optimize's own suggestion for this type and use. `false`: a person ticked it. |
 | `recording` | The video's size. |
 | `look` | Shrink the whole picture to `width` x `height`, then run the model on a window at each `[x, y]` (top left corner, in the shrunk picture). `overlap` is the least the windows share; it is already worked into `windows`. |
 | `second_look` | The same once more at a coarser size, for large animals; `null` for none. |
-| `score_limit` | Keep detections with this score or more. Set per model, not per setup. It is the limit for a single still. Optimize has not tested separate scores for starting and continuing a track. |
+| `score_limit` | Keep detections with this score or more. Set per model, not per setup. It is the limit for a single still. |
+| `detections_per_s` | How many looks a second to ask for, a whole number from 1 to 5. Live: `looks_per_s` rounded. After: looks for each second of video. |
 | `speed` | Live: looks a second while recording. After: `looks_per_video_s` looks for each second of video, and the wait in seconds for 5 s of video. `estimate: false` only where it was measured on an N6. |
 | `validate` | Per class, the share of the animals found and the share of the detections that were wrong, on the Validate stills. `null`: the stills had none. |
 
@@ -52,7 +59,7 @@ reads it yet. Written by `app/optimize/handoff.py`; `tests/test_optimize_handoff
 
 As the scores in this file were made (`app/optimize/look.py`, `app/evaluate/golden.py`), per class:
 
-1. In each window, drop a box that comes within `edge_px` of a window edge that is not also the picture's edge: the
+1. In each window, drop a box that comes nearer than `edge_px` (strictly less, in pixels of the shrunk picture) to a window edge that is not also the picture's edge: the
    neighbouring window sees that animal whole.
 2. Move the boxes to the full picture, those of the second look too.
 3. From the highest score down, keep a box and drop every other box whose overlap with it is `same_iou` or more (shared

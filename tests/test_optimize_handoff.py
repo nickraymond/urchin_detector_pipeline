@@ -177,3 +177,47 @@ def test_the_page_and_the_format_agree(ran):
         assert d["merge"] == said["merge"]
     assert said["setups"][0]["look"] == handoff._pass(768, 64)
     assert st.count({"shrink": 768, "over": 64, "second": 0}) == len(said["setups"][0]["look"]["windows"])
+
+
+def test_a_camera_gets_one_run_and_the_same_models_best_for_the_other_mode(ran):
+    client, folder, v = ran
+    got = v["results"]["detector"]
+    far = got["rows"][got["live"][-1]]
+    key = f'detector/live/{far["size"]}/{far["key"]}'
+    d = handoff.one(folder, 1, key)
+    assert (d["default_use"], [s["use"] for s in d["setups"]]) == ("live", ["live", "after"])
+    assert d["setups"][0]["look"]["width"] == far["shrink"] and d["model"] == far["model"] and not d["setups"][0]["best"]
+    after = next(got["rows"][i] for i in got["after"] if got["rows"][i]["model"] == far["model"])
+    assert d["setups"][1]["look"]["width"] == after["shrink"]
+    assert d["class_ids"] == [1, 3] or len(d["class_ids"]) == len(d["classes"])
+    assert d["tracking"] is True and all(isinstance(s["detections_per_s"], int) and 1 <= s["detections_per_s"] <= 5 for s in d["setups"])
+    back = handoff.one(folder, 1, f'detector/after/{after["size"]}/{after["key"]}')
+    assert (back["default_use"], [s["use"] for s in back["setups"]]) == ("after", ["after", "live"])
+    with pytest.raises(runs.RunError):
+        handoff.one(folder, 1, "detector/live/Nano/none")
+    go(client)                                                          # the file next to the model says the same things
+    one = json.loads(handoff.path(folder, got["rows"][got["live"][0]]["model"]).read_text())
+    assert set(one) == set(d) and one["default_use"] == one["setups"][0]["use"]
+
+
+def test_the_scores_of_a_track_are_the_tested_ones_or_said_to_be_an_estimate(ran):
+    client, folder, v = ran
+    mid = v["results"]["detector"]["rows"][0]["model"]
+    assert handoff.tracker(folder, mid, .4) == {"start": .4, "continue": .06, "estimate": True}
+    assert handoff.tracker(folder, mid, .05)["continue"] == .01
+    p = models.root(folder) / mid / "tracker.json"
+    p.write_text('{"start": 0.37, "continue": 0.05}')
+    assert handoff.tracker(folder, mid, .4) == {"start": .37, "continue": .05, "estimate": False}
+    for bad in ('{"start": 0.05, "continue": 0.37}', '{"start": 0.3}', "[]", "{"):
+        p.write_text(bad)
+        assert handoff.tracker(folder, mid, .4)["estimate"]
+
+
+def test_the_page_about_the_file_names_every_field(ran):
+    client, folder, v = ran
+    got = v["results"]["detector"]
+    r = got["rows"][got["live"][0]]
+    d = handoff.one(folder, 1, f'detector/live/{r["size"]}/{r["key"]}')
+    text = (Path(__file__).parents[1] / "docs" / "CAMERA_SETTINGS.md").read_text()
+    for k in (*d, *d["setups"][0]):
+        assert f'"{k}"' in text, k

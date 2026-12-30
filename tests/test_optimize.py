@@ -39,12 +39,16 @@ def test_the_grid_and_its_factors():
 def test_measured_speeds_have_no_tilde_and_the_rest_do():
     s = {x["key"]: x for x in st.grid(1920, st.FACTORS)}
     assert st.pace("detector", "Nano", s["720-768-64-0"], True) == (3.01, False)
-    assert st.pace("detector", "Tiny", s["720-768-64-0"], True) == (1.90, False)
+    assert st.pace("detector", "Tiny", s["720-768-64-0"], True) == (1.80, False)
     assert st.pace("detector", "Nano", s["1080-768-64-0"], True) == (1.73, False)
     for kind, size, key, moving in (("detector", "Small", "720-768-64-0", True), ("instance", "Nano", "720-768-64-0", True),
                                     ("detector", "Nano", "720-640-64-0", True), ("detector", "Nano", "720-768-64-0", False)):
         assert st.pace(kind, size, s[key], moving)[1]
     assert st.pace("detector", "Nano", s["720-768-64-0"], False)[0] > 3.01            # fixed: nothing to follow
+
+    # the new Tiny after a recording, as the N6 project timed it: 877 ms a look for 18 windows, 420 for 8, and 100 to read a picture
+    for n, ms in ((18, 877), (8, 420)):
+        assert st.wait("detector", "Tiny", {"windows": n}, True) == pytest.approx(25 * (ms + 100) / 1000, abs=.05)
 
 
 def test_the_live_rank_puts_the_counted_setups_in_order():
@@ -325,3 +329,40 @@ def test_the_steps_on_both_sizes(site):
     assert [n for n in rail if n[1].strip() in ("Annotate", "Train", "Optimize", "Deploy")] == [
         ("01", "Annotate"), ("02", "Train"), ("03", "Optimize"), ("04", "Deploy")]
     assert "optimize.js" in page
+
+
+def test_after_recording_one_wrong_takes_back_one_found(tmp_path):
+    """Nick, 2026-12-30: of 131 urchins, 101 found with 10 wrong is better than 108 with 24. Live keeps its own rule."""
+    assert st.net(101 / 131, 10 / 131) == pytest.approx(91 / 131) and st.net(108 / 131, 24 / 131) == pytest.approx(84 / 131)
+    few, many = (101 / 131, 10 / 111), (108 / 131, 24 / 132)
+    for animals in (131, 1310, 13100):                              # by the score itself, not only as a near tie
+        r, _, after = _picked(tmp_path, {"720-768-64-0": few, "720-1152-64-0": many}, animals)
+        assert after == "720-768-64-0"
+    rank = {x["key"]: x["rank"] for x in r["rows"]}
+    assert rank["720-768-64-0"][1] == pytest.approx(91 / 131, abs=2e-3)
+    assert rank["720-768-64-0"][0] == round(st.f1(st.counted(round(few[0], 4), 3.01), few[1]), 4)
+
+
+def test_after_recording_a_run_that_finds_nothing_is_never_the_pick(tmp_path):
+    bad = {"720-768-64-0": (.3, .7), "720-1152-64-0": (0, 0)}       # more wrong than found: below 0
+    r, _, after = _picked(tmp_path, bad, 300)
+    assert after == "720-768-64-0" and min(x["rank"][1] for x in r["rows"]) < 0
+    slow = {"720-768-64-0": (0, 0), "1080-1920-64-0": (.3, .53)}     # the only one that finds anything costs video frames
+    assert _picked(tmp_path, slow, 300)[2] == "1080-1920-64-0"
+
+
+def test_after_recording_a_class_with_none_found_counts_its_own_wrong_ones(tmp_path):
+    """80 of 100 urchins with 5 wrong and one wrong star beat 20 urchins, though neither finds a star; 500 wrong stars do not."""
+    keys = ["720-768-64-0", "720-1152-64-0"]
+    grid = {x["key"]: x for x in st.grid(3840, st.FACTORS)}
+    for stars, best in ((1, keys[0]), (500, keys[1])):
+        d = tmp_path / str(stars)
+        d.mkdir()
+        s = {keys[0]: {"1": [[.9, 1]] * 80 + [[.9, 0]] * 5, "2": [[.9, 0]] * stars}, keys[1]: {"1": [[.9, 1]] * 20, "2": []}}
+        (d / "m.jsonl").write_text(json.dumps({"file": "a", "n": {"1": 100, "2": 5}, "s": s}) + "\n")
+        t = {"type": "detector", "settings": [grid[k] for k in keys], "models": [{"id": "m", "size": "Nano", "classes": [1, 2]}],
+             "classes": [1, 2], "videos": 1, "factors": list(st.FACTORS), "name": "x", "stills": 1}
+        r = runs.results(d, {"moving": True}, t, {})
+        assert r["rows"][r["after"][0]]["key"] == best
+        rank = {x["key"]: x["rank"][1] for x in r["rows"]}
+        assert rank == {keys[0]: pytest.approx((.75 - stars / 5) / 2), keys[1]: pytest.approx(.1)}

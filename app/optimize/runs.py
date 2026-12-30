@@ -331,21 +331,38 @@ def progress_items(params: dict) -> tuple[int, int]:
 
 # ---- results
 
-def shares(got: list[dict], key: str, c: str, limit: float) -> tuple[float | None, float | None]:
-    """(found of the animals, wrong of the detections) of one setting and class over the stills; None without any."""
+def tally(got: list[dict], key: str, c: str, limit: float) -> tuple[int, int, int]:
+    """(animals, how many were found, wrong detections) of one setting and class over the stills."""
     n = hit = bad = 0
     for x in got:
         n += x["n"].get(c, 0)
         for score, ok in (x["s"].get(key) or {}).get(c, []):
             if score >= limit:
                 hit, bad = hit + ok, bad + (not ok)
+    return n, hit, bad
+
+
+def shares(got: list[dict], key: str, c: str, limit: float) -> tuple[float | None, float | None]:
+    """(found of the animals, wrong of the detections); None without any."""
+    n, hit, bad = tally(got, key, c, limit)
     return (hit / n if n else None), (bad / (hit + bad) if hit + bad else None)
+
+
+def an_animal(got: list[dict], key: str, c: str, limit: float) -> tuple[float | None, float | None]:
+    """(found, wrong detections), both per animal there, as st.net takes them: the share of the detections no longer says
+    how many were wrong when none was right."""
+    n, hit, bad = tally(got, key, c, limit)
+    return (hit / n, bad / n) if n else (None, None)
 
 
 def _mean(per: dict, share) -> float:
     """The mean over the classes that Validate has animals of."""
     vals = [share(f, w or 0.0) for f, w in per.values() if f is not None]
     return sum(vals) / len(vals) if vals else 0.0
+
+
+def _finds(r: dict) -> bool:
+    return any(f for f, _ in r["per"].values())
 
 
 def noise(got: list[dict], per: dict, share) -> float:
@@ -368,7 +385,7 @@ def best_first(rows: list[dict], order: list[int], k: int) -> list[int]:
     tie. Afterwards a run that takes much longer than the best is no tie."""
     def close(of: list[int]) -> list[int]:
         best = rows[of[0]]
-        return [i for i in of if rows[i]["rank"][k] >= best["rank"][k] - best["noise"][k]
+        return [i for i in of if _finds(rows[i]) == _finds(best) and rows[i]["rank"][k] >= best["rank"][k] - best["noise"][k]
                 and (not k or rows[i]["wait"] <= best["wait"] * LONGER)]
 
     def wrong(r: dict) -> float:
@@ -378,7 +395,8 @@ def best_first(rows: list[dict], order: list[int], k: int) -> list[int]:
         return order
     quick = [i for i in order if not st.slow(rows[i]["res"])]
     top = rows[order[0]]
-    near = close(quick if quick and rows[quick[0]]["rank"][k] >= top["rank"][k] - top["noise"][k] else order)
+    near = close(quick if quick and _finds(rows[quick[0]]) == _finds(top)
+                 and rows[quick[0]]["rank"][k] >= top["rank"][k] - top["noise"][k] else order)
     pick = max(near, key=lambda i: (not k and not rows[i]["about"], rows[i]["res"], -round(wrong(rows[i]), 4)))
     return [pick] + [i for i in order if i != pick]
 
@@ -424,15 +442,17 @@ def results(d: Path, run: dict, t: dict, failed: dict) -> dict:
         for s in t["settings"]:
             per = {c: shares(got, s["key"], str(c), limit) for c in m["classes"]}
             a_second, about = st.pace(t["type"], m["size"], s, run["moving"])
-            uses = (lambda f, w, a=a_second: st.f1(st.counted(f, a), w)), st.f1
+            each = {c: an_animal(got, s["key"], str(c), limit) for c in m["classes"]}
+            live = lambda f, w, a=a_second: st.f1(st.counted(f, a), w)                      # noqa: E731
+            rank, off = (_mean(per, live), _mean(each, st.net)), (noise(got, per, live), noise(got, per, st.net_of_share))
             rows.append({"size": m["size"], "model": m["id"], "key": s["key"], "res": s["res"], "shrink": s["shrink"],
                          "windows": s["windows"], "second": s["second"],
                          "per": {str(c): [None if v is None else round(v, 4) for v in p] for c, p in per.items()},
                          "pace": round(a_second, 2), "about": about,
                          "wait": round(st.wait(t["type"], m["size"], s, run["moving"]), 1),
-                         "rank": [round(_mean(per, u), 4) for u in uses], "noise": [round(noise(got, per, u), 4) for u in uses]})
+                         "rank": [round(v, 4) for v in rank], "noise": [round(v, 4) for v in off]})
     live = sorted(range(len(rows)), key=lambda i: (-rows[i]["rank"][0], rows[i]["windows"]))
-    after = sorted(range(len(rows)), key=lambda i: (-rows[i]["rank"][1], rows[i]["wait"]))
+    after = sorted(range(len(rows)), key=lambda i: (not _finds(rows[i]), -rows[i]["rank"][1], rows[i]["wait"]))
     live, after = best_first(rows, live, 0), best_first(rows, after, 1)
     return {"type": t["type"], "rows": rows, "live": live, "after": after, "limits": limits, "classes": t["classes"],
             "videos": t["videos"], "test_videos": 0, "test": None,
