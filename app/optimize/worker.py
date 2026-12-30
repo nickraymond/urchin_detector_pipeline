@@ -131,6 +131,8 @@ def main() -> None:
                 try:
                     why = built(m, ctl, data_dir)
                     if not why:
+                        if m["build"]:
+                            runs.note_int8(d, m["id"], runs.int8_sum(m))
                         at = scored(job, folder, d, t, m, todo, (at, total), rest)
                 except Paused:
                     raise

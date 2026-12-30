@@ -255,6 +255,14 @@ def test_a_file_that_did_not_run_is_made_again(site, monkeypatch, tmp_path):
     assert build("ok", b"whole") == "" and convert.int8_ready(fit) and file.read_bytes() == b"whole"
     assert not (fit / "targets").exists() and not (fit / "int8.old").exists()          # compiled from the damaged file
     assert worker.built(m, None, cfg.data_dir) == ""                                   # and it is not made a third time
+    # QC of PR 361: the damaged file's scores do not come back after the rebuild, those of the same file do
+    assert runs.read(d / "int8.json")[m["id"]] != runs.int8_sum(m)
+    runs._carry(folder, tmp_path / "next", run["types"][0], m)
+    assert not (tmp_path / "next").exists()
+    runs.note_int8(d, m["id"], runs.int8_sum(m))
+    runs._carry(folder, tmp_path / "next", run["types"][0], m)
+    assert len(runs.lines(tmp_path / "next", m["id"])) == 4
+    assert runs.read(tmp_path / "next" / "int8.json") == {m["id"]: runs.int8_sum(m)}
 
 
 def test_a_model_that_finds_nothing_is_not_ticked(tmp_path):
