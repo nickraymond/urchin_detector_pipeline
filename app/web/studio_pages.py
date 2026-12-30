@@ -381,7 +381,7 @@ def register(app, templates, with_project, jobctl, job_view):
     def prechecks(cfg, device: str, picked: list[dict], unit_: str, used: int, limit: int | None) -> list[dict]:
         """Step 4's pre-checks (D149): station, board, firmware, space. Each {"check", "ok" (True / False / "warn"),
         "result"}. Only the board and firmware ask the station (read only, station.look); nothing is written."""
-        out = [{"check": "Station", "ok": bool(unit_), "result": unit_ or "none for this board: Find station below"}]
+        out = [{"check": "Station", "ok": bool(unit_), "result": unit_ or (studio_station.NO_N6 if device == "n6" else "none for this board: Find station below")}]
         if device not in studio_station.CAMERAS:
             out[0] = {"check": "Station", "ok": False,
                       "result": f"{studio_models.DEVICES[device]} installs through the station in a later step"}
@@ -422,7 +422,7 @@ def register(app, templates, with_project, jobctl, job_view):
             ctx = {"cfg": cfg, "info": info, "error": error, "device": device_, "devices": studio_models.DEVICES,
                    "kinds": kinds, "titles": studio_models.SECTION, "rows": all_rows, "active": False,
                    "on_now": {d: sum(1 for r in all_rows if studio_models.SHORT[d] in r["on"]) for d in studio_models.DEVICES}}
-            ctx["cam"] = camera
+            ctx["cam"], ctx["no_n6"] = camera, studio_station.NO_N6
             if device == camera.KEY and all_rows:            # D238: one run, handed over as a package
                 return camera_pages.page(templates, request, jc, folder, ctx, step, run, key)
             if not device_:
