@@ -833,13 +833,18 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         """D216 (Nick approved the page 2026-12-29): the name, Create dataset, and which videos train, validate and test."""
         def work(cfg, info, conn):
             sources.adopt(info["folder"], conn)
-            v = split.view(info["folder"], conn, cleanup_files(info, conn), class_list_of(info))
+            bad, bench = "", ""
+            try:
+                v = split.view(info["folder"], conn, cleanup_files(info, conn), class_list_of(info))
+                bench = split.benchmark_note(cfg.data_dir)
+            except split.SplitError as e:           # benchmark.json can't be used: nothing to split until it is fixed
+                v, bad = {"videos": [], "masks": 0, "left": 0, "blank": 0, "seen": ""}, str(e)
             job = dataset_job(cfg, info)
             page = strip(info, conn, "dataset")
-            page["sub"] = f"{v['masks']:,} masks approved"
+            page["sub"] = f"{v['masks']:,} masks approved" if not bad else ""
             return templates.TemplateResponse(request, "annotate_dataset.html", {
-                "cfg": cfg, "info": info, **page, "error": error, "videos": split.page_data(v), "left": v["left"],
-                "blank": v["blank"], "next_id": dataset.next_id(cfg.data_dir), "running": progress_text(job) if job else "",
+                "cfg": cfg, "info": info, **page, "error": bad or error, "videos": split.page_data(v), "left": v["left"],
+                "seen": v["seen"], "note": bench, "blank": v["blank"], "next_id": dataset.next_id(cfg.data_dir), "running": progress_text(job) if job else "",
                 "can_run": bool(v["masks"]) and not job and not label_job(cfg, info) and not cleanup_job(cfg, info),
                 "next": {"title": "Train", "href": f"/p/{name}/train"}})
         return with_project(request, name, work)
@@ -847,7 +852,8 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
     @app.post("/p/{name}/annotate/dataset/run")
     def annotate_dataset_run(request: Request, name: str, ds_name: str = Form(""), posted: str = Form("", alias="split")):
         """Create dataset, one job: export the approved masks and freeze them with the page's split and the next ID. A
-        call without a split (the flywheel, app/flywheel/round.py) makes it from every settled still, split by dive (D189)."""
+        call without a split (the flywheel, app/flywheel/round.py; the page always sends one) makes it from every settled
+        still, split by dive (D189), with the benchmark's videos in Test."""
         def work(cfg, info, conn):
             if dataset_job(cfg, info):
                 return RedirectResponse(url(name, "dataset"), status_code=303)
@@ -862,7 +868,8 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                     p = dataset.job_params(folder, list(placed["files"]), ds_name,
                                            {f: v["approved"][f] for f in placed["files"]}, placed)
                 else:
-                    p = dataset.job_params(folder, dataset.included(folder, conn, files, class_list), ds_name)
+                    p = dataset.job_params(folder, dataset.included(folder, conn, files, class_list), ds_name,
+                                           held=split.held(cfg.data_dir, conn))
             except ValueError as e:
                 return RedirectResponse(url(name, "dataset", error=str(e)), status_code=303)
             jobctl(cfg).submit("dataset", p, project=str(info["folder"]))

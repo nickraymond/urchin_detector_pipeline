@@ -1,6 +1,6 @@
 {# D216: Dataset's name, Create dataset, the bar with two handles and the videos under it, the same on the laptop and
    the phone (the page Nick approved 2026-12-29 3:52 PM). #}
-{% macro split(action, clean, videos, name, running, can_run, left, blank, pri, bar) %}
+{% macro split(action, clean, videos, name, running, can_run, left, blank, seen, note, pri, bar) %}
 <style>
 .ds{--c0:#141414;--c1:#0b949e;--c2:#c026d3;--ln:#dcdce1;--mu:#6b6b70}.ds *{box-sizing:border-box;min-width:0}
 .ds-nm{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;border-top:1px solid var(--ln);padding:14px 0}.ds-nm label{flex:0 1 340px}.ds-nm input{width:100%;min-height:44px;font-size:16px}.ds-nm button{min-height:44px}.ds-nm label+button{margin-left:auto}.ds-nm .est{flex-basis:100%;text-align:right}
@@ -9,6 +9,7 @@
 .ds-tk>i{position:absolute;top:19px;height:10px}.ds .c0{background:var(--c0)}.ds .c1{background:var(--c1)}.ds .c2{background:var(--c2)}
 .ds-h{position:absolute;top:4px;width:30px;height:40px;margin-left:-15px;border:2px solid #141414;background:#fff;touch-action:none;cursor:ew-resize}
 .ds-h:focus-visible,.ds select:focus-visible{outline:3px solid var(--c2);outline-offset:2px}
+.ds-pc{position:relative;height:20px;margin:0 16px;font-size:14px;color:var(--mu)}.ds-pc span{position:absolute;-webkit-transform:translateX(-50%);transform:translateX(-50%)}
 .ds-sm{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:6px}.ds-sm div{border-top:4px solid var(--c0);padding-top:6px;font-size:14px}.ds-sm div+div{border-color:var(--c1)}.ds-sm div+div+div{border-color:var(--c2)}
 .ds-sm b{display:block;font-size:24px;line-height:1.15}.ds-sm small{display:block;font-size:13px;color:var(--mu)}
 .ds h3{display:flex;align-items:center;gap:9px;font-size:17px;font-weight:600;margin:20px 0 4px;letter-spacing:0;text-transform:none}.ds h3 i{width:12px;height:12px}
@@ -17,12 +18,14 @@
 .ds-v select{-webkit-appearance:none;appearance:none;flex:none;width:104px;min-height:44px;font-size:16px;text-align:center;text-align-last:center;border:1px solid #bdbdc3;background:#fff;color:#141414;padding:0 6px}.ds-v select.me{border:2px solid #141414;font-weight:600}
 .ds-mb{display:flex;height:10px;width:92px;flex:none}.ds-ft{color:var(--mu);font-size:14px;margin:18px 0}
 </style>
-<form method="post" action="{{ action }}" class="ds" id="ds"><input type="hidden" name="split">
+<form method="post" action="{{ action }}" class="ds" id="ds"><input type="hidden" name="split" value="-">{# "-": the page's script failed; the server refuses it #}
 <div class="ds-nm"><label><span class="lbl">Name</span><input type="text" name="ds_name" value="{{ name }}" maxlength="80"{% if running %} disabled{% endif %}></label>
 {% if videos %}<button type="button" id="ds-rs">Reset</button>{% endif %}<button class="{{ pri }}" id="an-ds-go"{% if not can_run %} disabled{% endif %}>Create dataset</button>{% if running %}<span class="est" id="an-ds-run">{{ running }}</span>{% endif %}</div>
 {% if videos %}<div class="ds-top"><div class="ds-tk"><i class="c0"></i><i class="c1"></i><i class="c2"></i>{% for t in ("Train and Validate", "Validate and Test") %}<div class="ds-h" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="100" aria-label="{{ t }}"></div>{% endfor %}</div>
+<div class="ds-pc" aria-hidden="true"><span></span><span></span><span></span></div>
 <div class="ds-sm">{% for t in ("Train", "Validate", "Test") %}<div>{{ t }}<b></b><small></small><small></small></div>{% endfor %}</div></div>
 <div id="ds-ls"></div>{% endif %}
+{% if note %}<p class="ds-ft" id="ds-note">{{ note }}</p>{% endif %}
 <p class="ds-ft">Left out: {{ "{:,}".format(left) }} masks not approved, {{ "{:,}".format(blank) }} blank scenes · <a href="{{ clean }}">Clean up</a></p>
 </form>
 {% if videos %}<script>
@@ -32,12 +35,12 @@
   var f = document.getElementById("ds"), bar = document.querySelector("{{ bar }}");
   function under() { f.style.setProperty("--ds-y", bar && getComputedStyle(bar).position === "sticky" ? bar.offsetHeight - 1 + "px" : "0px"); }
   under(); window.addEventListener("resize", under);
-  var q = function (s) { return f.querySelector(s); }, tk = q(".ds-tk"), hs = tk.querySelectorAll(".ds-h"), seg = tk.querySelectorAll("i"), sm = f.querySelectorAll(".ds-sm>div"), ls = q("#ds-ls"), go = q("#an-ds-go"), can = !go.disabled;
+  var q = function (s) { return f.querySelector(s); }, tk = q(".ds-tk"), hs = tk.querySelectorAll(".ds-h"), seg = tk.querySelectorAll("i"), sm = f.querySelectorAll(".ds-sm>div"), pc = f.querySelectorAll(".ds-pc span"), ls = q("#ds-ls"), go = q("#an-ds-go"), can = !go.disabled;
   var a, b, pick, now, last, act = -1, mem = "ds:" + f.getAttribute("action");
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
   function draw() {
     var w = [a, b - a, 100 - b], x = [0, a, b], s = few ? dsCut(V, a, b) : dsSplit(V, a, b, pick), n = [0, 0, 0, 0];
-    w.forEach(function (p, k) { seg[k].style.left = x[k] + "%"; seg[k].style.width = p + "%"; });
+    w.forEach(function (p, k) { seg[k].style.left = x[k] + "%"; seg[k].style.width = p + "%"; pc[k].textContent = p + "%"; pc[k].style.left = Math.max(5, Math.min(95, x[k] + p / 2)) + "%"; });
     [a, b].forEach(function (p, k) { hs[k].style.left = p + "%"; hs[k].setAttribute("aria-valuenow", p); });
     ls.textContent = "";
     if (few) {
@@ -53,7 +56,7 @@
         var h = el("h3"); if (k < 3) h.appendChild(el("i", "c" + k)); h.appendChild(document.createTextNode(name)); ls.appendChild(h);
         rows.forEach(function (v) {
           var r = el("div", "ds-v" + (last[v.k] !== k ? " mv" : "")), t = el("span", "n", v.n), o = el("select", pick[v.k] !== undefined ? "me" : "");
-          if (v.b === 2) { t.appendChild(document.createTextNode(" ")); t.appendChild(el("strong", "", "Benchmark")); }
+          if (v.b === 2) { t.appendChild(document.createTextNode(" ")); t.appendChild(el("strong", "", v.w)); }
           o.setAttribute("aria-label", "Use " + v.n + " for");
           N.forEach(function (y, i) { if (v.b === 2 && i < 2) return; var c = el("option", "", y); c.value = i; c.selected = i === k; o.appendChild(c); });
           o.addEventListener("change", function () { last = now; pick[v.k] = +o.value; draw(); });
@@ -73,7 +76,7 @@
   ["pointerup", "pointercancel"].forEach(function (t) { tk.addEventListener(t, function () { act = -1; }); });
   hs.forEach(function (h, k) { h.addEventListener("keydown", function (e) { var d = {ArrowLeft: -1, ArrowRight: 1}[e.key]; if (d) { e.preventDefault(); last = now; set(k, (k ? b : a) + d); } }); });
   q("#ds-rs").addEventListener("click", function () { start(); draw(); });
-  f.addEventListener("submit", function () { var use = {}; if (!few) V.forEach(function (v) { use[v.k] = P[now[v.k]]; }); f.elements.split.value = JSON.stringify({a: a, b: b, use: use}); go.disabled = true; });
+  f.addEventListener("submit", function () { var use = {}; if (!few) V.forEach(function (v) { use[v.k] = P[now[v.k]]; }); f.elements.split.value = JSON.stringify({a: a, b: b, use: use, seen: "{{ seen }}"}); go.disabled = true; });
   start();
   try { var m = JSON.parse(sessionStorage.getItem(mem)); if (m) { a = m[0]; b = m[1]; V.forEach(function (v) { if (v.k in m[2] && !(v.b === 2 && m[2][v.k] < 2)) pick[v.k] = m[2][v.k]; }); } } catch (_) {}
   draw();

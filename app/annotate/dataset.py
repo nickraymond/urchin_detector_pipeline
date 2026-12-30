@@ -87,10 +87,10 @@ def seconds(n: int) -> float:
 
 
 def job_params(folder: Path, files: list[str], name: str, approved: dict | None = None,
-               placed: dict | None = None) -> dict:
+               placed: dict | None = None, held: dict | None = None) -> dict:
     """The ID is not chosen here: the job takes the next one just before it freezes (QC PR 326: two jobs queued
     from two projects would otherwise get the same one; jobs run one at a time). So a name that is just an ID (the page fills in the next one) is no name. With `approved`
-    and `placed` (the page, D216) the job takes those masks and that split and accepts nothing."""
+    and `placed` (the page, D216) the job takes those masks and that split and accepts nothing; `held` = {still: its benchmark video} goes to Test (split.held)."""
     name = " ".join((name or "").split())
     if ID_RULE.match(name):
         name = ""
@@ -99,7 +99,7 @@ def job_params(folder: Path, files: list[str], name: str, approved: dict | None 
     if len(name) > versions.NAME_MAX:
         raise ValueError(f"The name is too long (at most {versions.NAME_MAX} characters).")
     return {"folder": str(folder), "files": list(files), "name": name, "letter": "s",
-            **({"approved": approved, "placed": placed} if placed else {})}
+            **({"approved": approved, "placed": placed} if placed else {}), **({"held": held} if held else {})}
 
 
 def kind() -> Kind:

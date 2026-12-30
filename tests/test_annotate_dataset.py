@@ -52,6 +52,13 @@ def typed(client, folder, monkeypatch):
     return conn, data
 
 
+def post(client, html: str, name: str = "", **split_):
+    """Create dataset as the page's script sends it."""
+    seen = re.search(r'seen: "(\w*)"', html)[1]
+    return client.post("/p/p/annotate/dataset/run", data={"ds_name": name, "split": json.dumps(
+        {"a": 70, "b": 90, "seen": seen, **split_})}, follow_redirects=False).headers["location"]
+
+
 def page_videos(html: str) -> list[dict]:
     return json.loads(re.search(r"var V = (\[.*?\]), few", html)[1])
 
@@ -66,7 +73,7 @@ def test_the_page_and_create_dataset(cu, monkeypatch):
     assert text_of(html).startswith("Annotate 2 masks approved") and 'value="s-001"' in html
     v = page_videos(html)
     assert sum(x["m"] for x in v) == 2 and "Status" not in text_of(html)            # the datasets made are not listed here
-    client.post("/p/p/annotate/dataset/run", data={"ds_name": "  first   set ", "split": '{"a": 50, "b": 90}'})
+    assert "error" not in post(client, html, "  first   set ", a=50)
     assert wait_for(lambda: dataset.made(folder.parents[1]), 60)
     m = versions.list_versions(folder)[-1]
     assert m["dataset_id"] == "s-001" and m["name"] == "first set" and len(m["frames"]) == 2
@@ -91,7 +98,7 @@ def test_masks_nobody_approved_are_kept_out_and_their_places_written_down(cu):
         want[f] = fin["untagged"][:1]
     v = split.view(folder, conn, files(folder), data)
     assert v["approved"] == want and v["masks"] == 2 and v["left"] == 2
-    placed = split.place(v, '{"a": 50, "b": 90}')
+    placed = split.place(v, json.dumps({"a": 50, "b": 90, "seen": v["seen"]}))
     from app.export import writers
     assert writers.run(folder, conn, use_filter=False, only=v["approved"])["ok"]
     m = versions.freeze(folder, placed=placed)["manifest"]
@@ -113,41 +120,101 @@ def test_every_mask_but_the_approved_ones_and_the_areas_is_dropped():
     assert other_masks({"raw": raw, "objects": [{"mask_id": 1}], "areas": [{"mask_id": 4}]}, [1]) == [2, 3]
 
 
-def video(name, n=4, bench=0, test=0):
-    return {"key": name, "name": name, "masks": n, "bench": bench,
-            "stills": [{"file": f"{name}{i}", "masks": 1, "test": i < test} for i in range(n)]}
+def video(name, n=4, bench=0, was=()):
+    return {"key": name, "name": name, "masks": n, "bench": bench, "why": "Benchmark" if bench == 2 else "",
+            "stills": [{"file": f"{name}{i}", "masks": 1, "was": was[i] if i < len(was) else 0} for i in range(n)]}
 
 
 def test_place_checks_what_the_page_posted():
-    v = {"videos": [video("a"), video("b"), video("c", bench=2), video("d", test=1)]}
+    v = {"videos": [video("a"), video("b"), video("c", bench=2), video("d", was=[1])], "seen": "x"}
 
     def post(a="train", b="valid", c="test", d="train", **more):
-        return split.place(v, json.dumps({"a": 70, "b": 90, "use": dict(a=a, b=b, c=c, d=d, **more)}))
+        return split.place(v, json.dumps({"a": 70, "b": 90, "seen": "x", "use": dict(a=a, b=b, c=c, d=d, **more)}))
     got = post()
     assert got["grouped_by"] == "video" and got["files"]["a0"] == ["train", "a"] and got["files"]["c3"] == ["test", "c"]
     assert got["files"]["d0"] == ["test", "d [test]"] and got["files"]["d1"] == ["train", "d"]     # it was Test before
     assert not any(f.startswith("d") for f in post(d="off")["files"])
-    for bad, why in ((dict(c="train"), "benchmark"), (dict(e="train"), "changed"), (dict(b="train"), "Validate"),
+    for bad, why in ((dict(c="train"), "Test or Off only"), (dict(e="train"), "changed"), (dict(b="train"), "Validate"),
                      (dict(a="x"), "changed")):
         with pytest.raises(split.SplitError, match=why):
             post(**bad)
-    for bad in ("", "{}", "[]", '{"a": 90, "b": 70, "use": {}}'):
+    for bad in ("", "-", "{}", "[]", '{"a": 90, "b": 70, "use": {}}', '{"a": 70, "b": 90, "use": {}, "seen": "old"}'):
         with pytest.raises(split.SplitError):
             split.place(v, bad)
+    cut = split.place({"videos": [video("a", 10, was=[2] * 10)], "seen": "x"}, '{"a": 70, "b": 90, "seen": "x"}')["files"]
+    assert [cut[f"a{i}"][0] for i in range(10)] == ["train"] * 7 + ["valid"] * 3        # trained on before: never Test
 
 
 def test_a_benchmark_is_known_by_name_or_from_an_earlier_dataset(cu, monkeypatch):
     client, folder = cu
     conn, data = typed(client, folder, monkeypatch)
-    v = split.view(folder, conn, files(folder), data)
-    assert [x["bench"] for x in v["videos"]] == [0] * len(v["videos"])
-    name = v["videos"][0]["name"]
-    (folder.parents[1] / split.FILE).write_text(json.dumps({"test": [name.replace("_", " ").upper()]}))
-    assert split.view(folder, conn, files(folder), data)["videos"][0]["bench"] == 2
-    (folder.parents[1] / split.FILE).unlink()
-    monkeypatch.setattr(versions, "list_versions", lambda f: [{"frames": [{"file": x, "split": "test"} for x in files(folder)]}])
-    assert all(x["bench"] == 2 for x in split.view(folder, conn, files(folder), data)["videos"])
+    bench = folder.parents[1] / split.FILE
+
+    def videos():
+        return split.view(folder, conn, files(folder), data)["videos"]
+    assert not any(x["bench"] for x in videos())
+    name = videos()[0]["name"]
+    for written in (name.replace("_", " ").upper(), name + ".MP4", name + ".mov"):
+        bench.write_text(json.dumps({"test": [written]}))
+        assert (videos()[0]["bench"], videos()[0]["why"]) == (2, "Benchmark"), written
+    bench.unlink()
+
+    def earlier(part):
+        monkeypatch.setattr(versions, "list_versions", lambda f: [
+            {"number": 1, "dataset_id": "s-001", "frames": [{"file": x, "split": part} for x in files(folder)]}])
+        return {(x["bench"], x["why"], *(s["was"] for s in x["stills"][:1])) for x in videos()}
+    assert earlier("test") == {(2, "Was Test in s-001", 1)}
+    assert earlier("train") == {(3, "", 2)} and earlier("valid") == {(1, "", 0)}
     conn.close()
+
+
+def test_a_benchmark_file_that_cannot_be_used_stops_create_and_a_gap_in_it_is_said(cu, monkeypatch):
+    """QC PR 351: a mistake in the file made its videos ordinary without a word."""
+    client, folder = cu
+    conn, data = typed(client, folder, monkeypatch)
+    bench, page = folder.parents[1] / split.FILE, "/p/p/annotate/dataset"
+    assert "No benchmark.json: no benchmark video is held back." in text_of(client.get(page).text)
+    name = split.view(folder, conn, files(folder), data)["videos"][0]["name"]
+    for bad in ("", "{", "[]", '["a"]', "{}", '{"tests": ["a"]}', '{"test": "a"}', '{"test": [1]}'):
+        bench.write_text(bad)
+        r = client.get(page)
+        assert r.status_code == 200 and "Fix it first." in text_of(r.text) and "disabled>Create dataset" in r.text, bad
+        for d in ({"split": json.dumps({"a": 70, "b": 90, "seen": "x"})}, {}):              # the page, and the flywheel
+            assert "Fix+it+first" in client.post(page + "/run", data=d, follow_redirects=False).headers["location"], bad
+    bench.write_text(json.dumps({"test": ["Nowhere_01", name]}))
+    assert "benchmark.json names no video here: Nowhere_01" in text_of(client.get(page).text)
+    bench.write_text(json.dumps({"validate": [name + ".mp4"]}))
+    assert 'id="ds-note"' not in client.get(page).text
+    conn.close()
+
+
+def test_a_page_left_open_or_without_its_script_saves_nothing(cu, monkeypatch):
+    client, folder = cu
+    conn, data = typed(client, folder, monkeypatch)
+    old = client.get("/p/p/annotate/dataset").text
+    assert 'name="split" value="-"' in old
+    r = client.post("/p/p/annotate/dataset/run", data={"ds_name": "", "split": "-"}, follow_redirects=False)
+    assert "could+not+be+read" in r.headers["location"]
+    f = files(folder)[0]
+    left = next(o["mask_id"] for o in state.final(folder, conn, f, data)["objects"])
+    state.delete(conn, folder, f, [left])
+    assert "The+masks+changed" in post(client, old)
+    assert not dataset.made(folder.parents[1])
+    conn.close()
+
+
+def test_a_dataset_made_without_the_page_keeps_the_benchmark_in_test(cu, monkeypatch):
+    client, folder = cu
+    conn, data = typed(client, folder, monkeypatch)
+    name = split.view(folder, conn, files(folder), data)["videos"][0]["name"]
+    mine = [s["file"] for s in split.view(folder, conn, files(folder), data)["videos"][0]["stills"]]
+    conn.close()
+    (folder.parents[1] / split.FILE).write_text(json.dumps({"test": [name]}))
+    client.post("/p/p/annotate/dataset/run", data={"ds_name": "flywheel r1"})
+    assert wait_for(lambda: dataset.made(folder.parents[1]), 60)
+    m = versions.list_versions(folder)[-1]
+    assert mine and all(f["split"] == "test" and f["group"] == name for f in m["frames"] if f["file"] in mine)
+    assert {"group": name, "split": "test", "frames": len(mine), "carried": "benchmark", "straddles": []} in m["groups"]
 
 
 JS_CHECK = """
@@ -155,10 +222,11 @@ var fails = [], rnd = 7; function r(n) { rnd = (rnd * 1103515245 + 12345) % 2147
 for (var t = 0; t < 400; t++) {
   var V = [], pick = {}, tot = 0;
   for (var i = 0, n = 3 + r(12); i < n; i++) { var s = []; for (var j = 0; j < 1 + r(9); j++) s.push([r(6), r(12) === 0 ? 1 : 0]);
-    var m = s.reduce(function (x, y) { return x + y[0]; }, 0); V.push({k: "v" + i, m: m, b: r(8) === 0 ? 2 : r(6) === 0 ? 1 : 0, s: s}); if (r(9) === 0) pick["v" + i] = r(4); }
+    var m = s.reduce(function (x, y) { return x + y[0]; }, 0); V.push({k: "v" + i, m: m, b: r(8) === 0 ? 2 : r(6) === 0 ? 1 : r(3) === 0 ? 3 : 0, s: s}); if (r(9) === 0) pick["v" + i] = r(4); }
   var a = 5 + r(80), b = a + 5 + r(91 - a), o = dsSplit(V, a, b, pick), sum = 0;
   V.forEach(function (v) { var g = o.g[v.k]; if (g === undefined) fails.push("no place");
     if (v.b === 2 && g < 2) fails.push("benchmark moved"); if (v.b !== 2 && pick[v.k] !== undefined && pick[v.k] !== g) fails.push("hand pick moved");
+    if (v.b === 3 && pick[v.k] === undefined && g === 2) fails.push("trained on, now Test");
     if (g < 3) sum += v.m; });
   if (sum !== o.sum[0] + o.sum[1] + o.sum[2] || sum !== o.tot) fails.push("sum " + sum + " " + o.sum);
 }

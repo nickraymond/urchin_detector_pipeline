@@ -222,3 +222,18 @@ def test_a_trained_segmenter_is_evaluated_through_the_job_with_its_figures(proj,
     assert row["status"] == "evaluated" and set(row["evals"][0]["scores"]["kelp"]) == set(listing.SEG_SCORES)
     from app.evaluate import compare
     assert compare.test_sets(folder) == []                             # Compare takes segmenters in bite 2c
+
+
+def test_a_place_with_an_animal_nobody_approved_is_not_other(tmp_path):
+    """D214, QC PR 351: its pixels were "other", so the model learned the animal as background."""
+    import numpy as np
+    from PIL import Image
+    from app.train import segmenter
+    Image.new("RGB", (40, 20), (9, 9, 9)).save(tmp_path / "a.png")
+    m = np.zeros((20, 40), np.uint8)
+    m[2:6, 2:6] = 3
+    Image.fromarray(m).save(tmp_path / "m.png")
+    s = {"file": "a.png", "image": str(tmp_path / "a.png"), "mask": str(tmp_path / "m.png"), "checked": [3],
+         "ignore": [[4, 4, 10, 10]]}
+    lab = segmenter.frame(s, [3], 40)[1]
+    assert (lab[2:6, 2:6] == 1).all() and (lab[6:14, 4:14] == segmenter.IGNORE).all() and lab[1, 1] == 0 and lab[8, 20] == 0
