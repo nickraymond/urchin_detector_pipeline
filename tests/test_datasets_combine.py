@@ -76,7 +76,7 @@ def test_train_on_the_phone_lists_every_dataset_and_combines(tmp_path, monkeypat
     m = TestClient(phone_server.make_app(a.parents[1], lambda: None, lambda: client.app))
     tok = mobile.app_token(a.parents[1])
     html = m.get(f"/a/{tok}/p/p/studio/new").text
-    # D223: the open project's own is ticked, as on the laptop, though q's is newer; q's is offered, not ticked
+    # D225: the open project's own is ticked, as on the laptop, though q's is newer; q's is offered, not ticked
     assert 'value="p:1" checked' in html and 'value="q:1">' in html and "No dataset yet" not in html
     assert html.index('value="p:1"') < html.index("Other projects") < html.index('value="q:1"')
     assert "No dataset yet" not in client.get("/p/q/studio/new").text          # the laptop: q's own, as before
@@ -96,7 +96,7 @@ def test_train_on_the_phone_lists_every_dataset_and_combines(tmp_path, monkeypat
 
 
 def test_the_phone_ticks_the_laptops_dataset_also_without_an_id(tmp_path, monkeypatch):
-    """D223: Train in an urchin project ticked the newest dataset of a ship project (Nick's data, 2026-12-30)."""
+    """D225: Train in an urchin project ticked the newest dataset of a ship project (Nick's data, 2026-12-30)."""
     import re
 
     from app.annotate import phone_server

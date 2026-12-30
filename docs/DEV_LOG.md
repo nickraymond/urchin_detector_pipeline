@@ -5,7 +5,7 @@ what broke, what's next.*
 
 ---
 
-## 2026-12-30 — Urchins — The phone's Train ticks the project's own dataset (D223)
+## 2026-12-30 — Urchins — The phone's Train ticks the project's own dataset (D225)
 **Branch:** claude/project-thread-u2pd3l
 **Done:** the phone lists the open project's datasets first and ticks the laptop's; other projects' are below, unticked.
 **Broke/surprised us:** the phone ticked the newest ID of the whole data folder, so an urchin project would have trained on ship stills.

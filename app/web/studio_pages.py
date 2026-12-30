@@ -232,7 +232,7 @@ def register(app, templates, with_project, jobctl, job_view):
 
     def all_sets(cfg, name: str) -> list[dict]:
         """D203 (Nick, 2026-12-21, phone test: Train showed "No dataset yet" while s-001 to s-003 were in other
-        projects): every dataset with an ID in the data folder as Train's sets; value "<project>:<n>". D223: the open
+        projects): every dataset with an ID in the data folder as Train's sets; value "<project>:<n>". D225: the open
         project's come first, newest first and with those without an ID, so the one ticked is the laptop's ("mine");
         another project's are offered below, never ticked."""
         from app import project as app_project
