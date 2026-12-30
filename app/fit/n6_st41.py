@@ -30,6 +30,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from app import sidecars
 from app.fit import n6, reports
 
 DEFAULT_BINARY = "/Applications/ST/STEdgeAI/4.1/Utilities/macarm/stedgeai"
@@ -89,7 +90,7 @@ def compile(tflite: Path, out: Path, job: dict) -> dict:
                            "send usage statistics). Fix: none on this system; use the 4.0.0 step.")
     version, version_note = run(sandboxed([str(binary), "--version"]), out)
     made = n6.write_profile(fit["openmv_dir"], out)             # D217: the same option as the 4.0.0 step
-    for pool in config.parent.glob("*.mpool"):                  # the profile names its memory pool file beside itself
+    for pool in sidecars.real(config.parent.glob("*.mpool")):    # the profile names its memory pool file beside itself
         shutil.copyfile(pool, out / pool.name)
     command = [str(binary), "generate", "--target", "stm32n6", "--model", str(tflite),
                "--st-neural-art", f"default@{made}", "--workspace", str(out / "workspace"),
