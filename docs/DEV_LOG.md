@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-29 — Urchins — The N6 accuracy option in every N6 compile (D217)
+**Branch:** claude/project-thread-u2pd3l
+**Done:** `--backward-range-estimation` in both N6 compilers. The December 11 Nano compiled by the app is byte-identical to the file the N6 project made and tested on the board; same size and same steps on the NPU as without the option.
+**Broke/surprised us:** the option belongs to the profile file, not to `stedgeai`'s own command line, so OpenMV's `neuralart.json` is copied, changed and mounted over.
+**Next:** the Compare page.
+
 ## 2026-12-29 — Urchins — Dataset with a split slider; unanswered animals painted out in training (D214, D216)
 **Branch:** claude/project-thread-u2pd3l
 **Done:** the Dataset page Nick approved, laptop and phone. On a copy of RF-DETR-Reef-Check: 3,221 approved masks in 23 videos, 66 / 21 / 14 % at the 70 / 20 / 10 start, and Create dataset froze 579 stills in 155 s with 11,189 places marked as not approved (median 5 % of a still) and no answer or accept changed.

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from app.fit import convert, n6_st41
+from app.fit import convert, n6, n6_st41
 from app.fit.convert_worker import ToolsMissing
 
 REPORT = Path(__file__).parent / "fixtures" / "fit" / "stedgeai_yolox_nano_epochs.txt"
@@ -68,7 +68,8 @@ def test_compile_reports_placement_only_and_logs_the_checksum(tmp_path, monkeypa
     monkeypatch.setattr(n6_st41.sandboxed, "__defaults__", (stats,))
     omv = tmp_path / "omv" / "lib" / "stai" / "scripts"
     omv.mkdir(parents=True)
-    (omv / "neuralart.json").write_text("{}")
+    (omv / "neuralart.json").write_text('{"Profiles": {"default": {"memory_pool": "a.mpool", "options": "--Os"}}}')
+    (omv / "a.mpool").write_text("pool")
     out = tmp_path / "out"
     out.mkdir()
     tool = tmp_path / "stedgeai"
@@ -81,6 +82,7 @@ def test_compile_reports_placement_only_and_logs_the_checksum(tmp_path, monkeypa
     fit = n6_st41.compile(model, out, job)
     assert fit["converts"] and fit["tool"].startswith("ST Edge AI Core v4.1.0") and fit["file_bytes"] is None
     assert fit["placement"]["unit"] == "epochs" and fit["placement"]["cpu"] == 0 and "placement only" in fit["note"]
+    assert (out / "a.mpool").is_file() and n6.ACCURACY_OPTION in (out / "neuralart.json").read_text()       # D217
     assert "unchanged" in fit["stats_file"] and "sha256 before" in (out / "compile.log").read_text()
     tool.write_text("#!/bin/sh\necho 'NOT IMPLEMENTED: Layer of type LESS is currently not supported'; exit 255\n")
     failed = n6_st41.compile(model, out, job)
@@ -100,7 +102,8 @@ def test_a_changed_statistics_file_stops_the_job_with_an_error(tmp_path, monkeyp
     monkeypatch.setattr(n6_st41, "checksum", lambda path: next(sums))
     omv = tmp_path / "omv" / "lib" / "stai" / "scripts"
     omv.mkdir(parents=True)
-    (omv / "neuralart.json").write_text("{}")
+    (omv / "neuralart.json").write_text('{"Profiles": {"default": {"memory_pool": "a.mpool", "options": "--Os"}}}')
+    (omv / "a.mpool").write_text("pool")
     out = tmp_path / "out"
     out.mkdir()
     tool = tmp_path / "stedgeai"
