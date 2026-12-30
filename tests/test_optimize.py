@@ -259,6 +259,10 @@ def test_a_file_that_did_not_run_is_made_again(site, monkeypatch, tmp_path):
     assert runs.read(d / "int8.json")[m["id"]] != runs.int8_sum(m)
     runs._carry(folder, tmp_path / "next", run["types"][0], m)
     assert not (tmp_path / "next").exists()
+    whole = file.rename(file.with_name("aside"))                                       # QC of PR 362: killed inside the rebuild
+    runs._carry(folder, tmp_path / "next", run["types"][0], m)
+    assert not (tmp_path / "next").exists()
+    whole.rename(file)
     runs.note_int8(d, m["id"], runs.int8_sum(m))
     runs._carry(folder, tmp_path / "next", run["types"][0], m)
     assert len(runs.lines(tmp_path / "next", m["id"])) == 4

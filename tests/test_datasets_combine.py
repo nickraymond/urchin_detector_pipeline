@@ -215,3 +215,31 @@ def test_a_newer_datasets_part_for_a_dive_goes_before_an_older_split_by_time(tmp
     versions.freeze(c, "third", dataset_id="s-000")
     again = combine.plan(b, [(c, 1), (b, 2)])["manifest"]
     assert {f["split"] for f in again["frames"] if site_date(f["source"]) == "reef 2025-10-01"} == {"test"}
+
+
+@pytest.mark.parametrize("old,late,other", [
+    ("reef-25-10-01-0900-xx-a.MP4", "reef-25-10-01-1100-xx-b.MP4", "reef-25-10-01-1500-xx-c.MP4"),       # names as before
+    ("South Wreck 21-7-30 f9.MP4", "South_Wreck_2021-07-30_f2.MP4", "South-Wreck-21-07-30-f3.MP4"),      # one date, three ways
+    ("GX010042.MP4", "GX020042.MP4", "GX030042.MP4")])                                                    # GoPro chapters
+@pytest.mark.parametrize("how", ["time", "page"])
+def test_another_video_of_a_newer_datasets_dive_follows_it(tmp_path, how, old, late, other):
+    """QC PR 362: the Dataset page names its groups by video, so the dive's other videos were not found in it."""
+    from tests.dataset_fixtures import frame
+    client, a = make_project(tmp_path, 1)
+    client.post("/projects", data={"name": "q"})
+    b = a.parent / "q"
+
+    def page(folder, name, parts):
+        frames = [frame(f"/videos/{v}", i) for v in parts for i in range(6)]
+        fake_export(folder, frames)
+        versions.freeze(folder, name, dataset_id=name, placed={"grouped_by": "video", "files": {
+            f["file"]: [parts[f["source"].split("/")[-1]], f["source"].split("/")[-1][:-4]] for f in frames}})
+    if how == "time":
+        fake_export(a, [frame(f"/videos/{old}", i) for i in range(10)])
+        versions.freeze(a, "s-001", dataset_id="s-001")
+    else:
+        page(a, "s-001", {old: "train", "wall-25-10-06-0900-xx-a.MP4": "valid"})
+    page(b, "s-002", {late: "test", other: "test", "bay-25-10-03-0900-xx-a.MP4": "train"})
+    m = combine.plan(b, [(a, 1), (b, 1)])["manifest"]
+    assert {f["split"] for f in m["frames"] if f["source"].split("/")[-1] in (old, late, other)} == {"test"}
+    assert len({(g["group"]) for g in m["groups"]}) == len(m["groups"])                      # no group in two parts

@@ -21,8 +21,7 @@ from app.annotate import sources
 from app.datasets import benchmark
 from app.export.splits import _when, site_date
 from app.project import write_json_atomic
-from app.screen import videos as screen_videos
-from app.stages import ingest
+from app.stages import ingest, nereus_media
 
 FILE = "use_for.json"
 USES = ("train", "valid", "test", "cut", "off")
@@ -103,14 +102,14 @@ def places(conn) -> dict[str, float]:
 
 
 def dive(src: str) -> str:
-    """The dive a file came from: site and date of its name or folder, else the GoPro recording its chapter belongs to,
+    """The dive a file came from: site and date of its name or folder, else the camera and day of a file Import fetched, else the GoPro recording its chapter belongs to,
     else "" (its own)."""
     got = site_date(src)
     if got:
         return got
-    m = screen_videos.meta(src)
-    if m["site"] and m["date"]:
-        return f"{m['site']} {m['date']}"
+    fetched = nereus_media.facts(src)
+    if fetched and fetched["camera"] and fetched["date"]:
+        return f"{fetched['camera']} {fetched['date']}"
     rec, _chapter = ingest.recording_of(Path(src))
     return str(Path(src).parent / rec) if rec != Path(src).stem else ""
 

@@ -7,9 +7,10 @@ dataset version (app/datasets/versions.py), so training reads it like any other:
 
 - a still in more than one of them (same picture, by content hash) is taken once, from the newest dataset, with that
   dataset's labels and split (its review is the latest);
-- a group of stills (one site and dive date) keeps one split: the newest dataset's that holds the group (QC PR 340: a
-  dive in valid in one dataset and in train in another would otherwise put the same dive in both); a dataset split by
-  time follows a newer dataset that holds its dive or its video, and keeps each other still's own split (D226);
+- a dive keeps one split: the newest dataset's that holds the dive in one part (QC PR 340: a dive in valid in one
+  dataset and in train in another would otherwise put the same dive in both), whatever each dataset calls its groups: the
+  dive is the one Add media finds (usefor.dive), else the video. A dataset split by time follows a newer one the same
+  way, and keeps each other still's own split (D226);
 - a video the newer dataset cuts into stretches (Add media's Cut, D220) keeps that cut: an older dataset's still takes the
   part of the stretch it lies in, and one in a gap, or one that would leave Test or go from Train to Test, is left out,
   so no near-identical stills end up on both sides;
@@ -33,19 +34,30 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
+from app.annotate import usefor
 from app.datasets import benchmark, versions
 from app.datasets.versions import FreezeError, _copy_once, _counts, _sha, content_hash, sha256_file
-from app.export.splits import BY_TIME, SPLITS, _when, site_date
+from app.export.splits import BY_TIME, SPLITS, _when
 
 
 def _classes(m: dict) -> list[tuple]:
     return sorted((c["id"], c["name"], c.get("kind")) for c in m["classes"])
 
 
+def _ms(row: dict) -> int | None:
+    ms = str(row.get("timestamp_ms") or "")
+    return int(float(ms)) if ms else None
+
+
 def _where(f: dict, row: dict) -> tuple:
     """A still's place in its video, for ordering."""
-    ms = str(row.get("timestamp_ms") or "")
-    return _when({"file": f["file"], "timestamp_ms": int(float(ms)) if ms else None})[:2]
+    return _when({"file": f["file"], "timestamp_ms": _ms(row)})[:2]
+
+
+def _dive(f: dict, row: dict) -> str:
+    """The still's dive, as the Dataset page has it (split.view)."""
+    src = f.get("source") or ""
+    return (usefor.dive(src) or benchmark.source(src, _ms(row))[0]) if src else f["group"]
 
 
 def _timed(m: dict, f: dict) -> bool:
@@ -97,12 +109,7 @@ def plan(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dic
     frames, files, masks, images, annotations, rows_out, head_all = [], [], [], [], [], [], []
     repeats = left_out = 0
     laid: dict[str, list[tuple]] = {}     # a video's stills as the newer datasets place them
-    newer: dict[str, str] = {}            # the same of the datasets gone through so far, for one split by time (D226)
-    group_split: dict[str, str] = {}      # a group's split: the newest dataset's that holds it (QC PR 340)
-    for _, _, m, *_ in reversed(loaded):
-        for f in m["frames"]:
-            if not _timed(m, f):
-                group_split.setdefault(f["group"], f["split"])
+    newer: dict[str, set[str]] = {}       # a dive's splits in the newest dataset so far that holds it, not by time (QC PR 340, D226)
     try:                                 # benchmark.json: Test here too, also from a dataset older than it
         kept_back = [benchmark.held(Path(dest).parents[1], rows) for *_, rows in loaded]
     except benchmark.BenchmarkError as e:
@@ -116,7 +123,10 @@ def plan(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dic
         row_of = {r["frame"]: r for r in rows}
         head_all += [h for h in head if h not in head_all]
         mine: list[tuple] = []
-        whole: dict[str, str] = {}
+        whole: dict[str, set[str]] = {}
+        for f in m["frames"]:
+            if not _timed(m, f) and f["file"] not in held:
+                whole.setdefault(_dive(f, row_of.get(f["file"], {})), set()).add(f["split"])
         for f in m["frames"]:
             if f["image"] in seen_image:
                 repeats += 1
@@ -124,13 +134,11 @@ def plan(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dic
             seen_image.add(f["image"])
             new = dict(f)
             place = _where(f, row_of.get(f["file"], {}))
-            timed = _timed(m, f)
-            if timed:                                # a newer dataset's part for the whole dive goes before the time's
-                dive = site_date(f.get("source") or "") or f.get("source")
-                if dive in newer:
-                    new["split"], new["group"] = newer[dive], dive
-            else:
-                new["split"] = whole[f["group"]] = group_split.get(f["group"], f["split"])
+            timed, dive = _timed(m, f), _dive(f, row_of.get(f["file"], {}))
+            if len(newer.get(dive, ())) == 1:        # one that the newer dataset spreads over parts goes by its videos, below
+                (new["split"],) = newer[dive]
+                if new["split"] != f["split"] or timed:
+                    new["group"] = dive
             if laid.get(f.get("source")) and f["file"] not in held:
                 beside = _beside(laid[f["source"]], place, f["split"])
                 if beside is None:
@@ -160,8 +168,8 @@ def plan(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dic
             r = row_of.get(f["file"])
             if r is not None:
                 rows_out.append({**r, "frame": new["file"], "seg_mask": new["seg_mask"], "split": new["split"]})
-        for g, s in whole.items():
-            newer.setdefault(g, s)
+        for d, s in whole.items():
+            newer.setdefault(d, s)
         for source, x in mine:
             laid.setdefault(source, []).append(x)
         for x in laid.values():

@@ -35,7 +35,7 @@ def add(client, tmp, *names, seconds=6):
 def test_dives_come_from_the_name_the_folder_or_the_gopro_recording():
     d = usefor.dive
     assert d("/x/South-Wreck-21-07-30-f9.MP4") == d("/y/South-Wreck-21-07-30-f10.MP4") == "South-Wreck 2021-07-30"
-    assert d("/x/South Wreck-21-7-30-0946-DanAbbott-f4.MP4") == "South Wreck 21-07-30"
+    assert d("/x/South Wreck-21-7-30-0946-DanAbbott-f4.MP4") == "South-Wreck 2021-07-30"
     assert d("/x/GX010442.MP4") == d("/x/GX020442.MP4") != d("/x/GX010443.MP4")
     assert d("/x/Caspar-25-10-16/IMG_1.MOV") == "Caspar 2025-10-16" and d("/x/IMG_1.MOV") == ""
 

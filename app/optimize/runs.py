@@ -256,7 +256,7 @@ def _carry(folder: Path, d: Path, t: dict, m: dict) -> None:
     want, now = {s["key"] for s in t["settings"]}, int8_sum(m)
     for number in numbers(folder):
         with_ = (read(rdir(folder, number) / "int8.json", {}) or {}).get(m["id"])
-        if now and with_ and with_ != now:                      # scored with another 8-bit file, since made again
+        if with_ and with_ != now:               # scored with another 8-bit file, since made again or about to be
             continue
         old = read(rdir(folder, number) / "run.json") or {}
         for o in old.get("types", []):
