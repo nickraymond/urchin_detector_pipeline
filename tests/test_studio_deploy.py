@@ -151,7 +151,7 @@ def test_ae3_offers_no_model_larger_than_its_free_memory(setup):
         t.write_text(json.dumps({"converts": True, "file_bytes": 5_300_000}))
     assert "Too big" in client.get("/p/p/studio/deploy?device=ae3&types=detector&step=3").text
     assert "Too big" not in client.get("/p/p/studio/deploy?device=n6&types=detector&step=3").text
-    assert "24 MB · 4.1 MB a model" in client.get("/p/p/studio/deploy").text
+    assert "a model" not in client.get("/p/p/studio/deploy").text     # D238: the tile says 24 MB, as in the approved picture
 
 
 def test_install_post_refuses_a_model_too_big_for_the_ae3(setup, monkeypatch):

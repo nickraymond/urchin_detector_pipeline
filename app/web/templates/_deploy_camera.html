@@ -1,0 +1,84 @@
+{# Deploy for the BM camera (D238; pictures approved 2026-12-30, /mnt/project-files/deploy_camera): step 3 picks one run of
+   Optimize with a round button, its mode comes with it; step 4 hands it over as one file. ph = phone, base_url = the
+   phone's prefix. #}
+{% from "_deploy_cells.html" import use, speed, found %}
+{% macro size(f) %}{% if f.bytes %}{{ "~" if f.estimated }}{{ "%.1f" | format(f.bytes / 1048576) }} MB{% else %}–{% endif %}{% endmacro %}
+{% macro round(r) %}<input type="radio" class="dc-r" name="dc-run" value="{{ r.id }}" aria-label="{{ r.size }} {{ use(r) }}, shrink {{ r.shrink }}"{% if r.too_big %} disabled{% elif one and r.id == one.id %} checked{% endif %}>{% endmacro %}
+{% set P = base_url ~ "/p/" ~ info.name %}
+<style>.dc-r{appearance:none;-webkit-appearance:none;box-sizing:border-box;width:18px!important;height:18px!important;min-height:0!important;margin:0!important;padding:0!important;border:1.5px solid #141414!important;border-radius:50%!important;background:#fff!important;vertical-align:middle;cursor:pointer}.dc-r:checked{border-width:6px!important}.dc-r:disabled{border-color:#c9c9cf!important;cursor:default}.dc-r:focus-visible{outline:2px solid #c026d3;outline-offset:2px}
+.dc-off,.dc-off span{color:#a0a0a6!important}.dc-off .st{background:#ececef;color:#6b6b70!important}
+.dc-kv div{display:flex;justify-content:space-between;border-bottom:1px solid #dcdce1;padding:10px 0;font-size:15px}.dc-kv{border-top:1px solid #dcdce1}.dc-kv span:first-child{color:#6b6b70}.dc-kv span:last-child{font:14px 'JetBrains Mono',ui-monospace,monospace}
+.dc-go{display:flex;flex-direction:column;align-items:flex-end;gap:10px;padding-top:16px}.dc-go>*{width:132px;box-sizing:border-box;text-align:center;justify-content:center}.dc-go .est{width:auto}.dc-go .est:empty{display:none}</style>
+{% if step == 3 and not runs %}
+<div {% if ph %}style="padding-bottom: 16px"{% else %}class="wbody"{% endif %}><p style="margin: 0">No object detection run ticked on Optimize yet.</p>
+<div {% if ph %}style="display: flex; justify-content: flex-end; padding-top: 16px"{% else %}class="wnext"{% endif %}><a class="{{ "btn" if ph else "button" }}" href="{{ P }}/studio/optimize">Optimize →</a></div></div>
+{% elif step == 3 %}
+{% if ph %}
+<div style="display: flex; align-items: baseline; gap: 10px; border-bottom: 2px solid #141414; padding: 18px 0 7px"><span style="font-weight: 600; font-size: 15px">{{ titles[types[0]] }}</span><span class="m" style="font-size: 12px; color: #6b6b70">{{ runs[0].version }}</span></div>
+{% for r in runs %}<label class="{{ "dc-off" if r.too_big }}" style="display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; border-bottom: 1px solid #dcdce1; padding: 9px 0; font-size: 15px; line-height: 1.4; min-height: 0">{{ round(r) }}<span><span style="font-weight: 600">{{ r.size }}</span> <span style="color: #5f5f64">{{ use(r) }}</span>{% if r.too_big %} <span class="st">Too big</span>{% endif %}</span><span class="m" style="font-size: 12px; text-align: right">{{ size(r.file) }}</span><span></span><span style="font-size: 12px; color: #5f5f64">{{ r.res }}p · Shrink {{ r.shrink }} · Windows {{ r.windows }} · Look {{ r.second or "Off" }}</span><span style="font-size: 12px; color: #5f5f64; text-align: right">{{ speed(r) }}</span></label>{% endfor %}
+<div style="display: flex; justify-content: flex-end; padding: 16px 0"><a class="btn" id="dc-next" style="min-width: 132px" href="{{ base_url }}{{ here }}&amp;step=4">Package →</a></div>
+{% else %}
+<style>.dc-table th, .dc-table td { white-space: nowrap; overflow-wrap: normal !important; font-size: 14px; } .dc-table th { font-size: 11px; letter-spacing: .06em; } .dc-table td.mono { font-size: 13px; } @media (max-width: 1200px) { .dc-table { table-layout: auto !important; } .dc-table th, .dc-table td { white-space: normal; padding: 8px 6px !important; } .dc-table th { font-size: 10px; letter-spacing: 0; } .dc-table td, .dc-table td.mono { font-size: 12px; } .dc-table td.mono, .dc-table .st { white-space: nowrap; } .dc-table .st { padding: 2px 4px; letter-spacing: 0; } .dc-table col { width: auto !important; } } #dc-next { min-width: 132px; box-sizing: border-box; text-align: center; justify-content: center; }</style>
+<div class="wbody">
+<section class="type-block"><h2 class="type-head">{{ type_icon(types[0]) }} {{ titles[types[0]] }} <span class="est">{{ runs[0].version }}</span></h2>
+<div style="overflow-x: auto"><table class="data deploy-models dc-table"><colgroup><col style="width: 4%"><col style="width: 7%"><col style="width: 12.5%"><col style="width: 9.5%"><col style="width: 7.5%"><col style="width: 8.5%"><col style="width: 11%"><col style="width: 11%"><col style="width: 8%"><col style="width: 10%"><col></colgroup>
+<thead><tr><th></th><th>Size</th><th>For</th><th>Resolution</th><th>Shrink</th><th>Windows</th><th>Second look</th><th class="num">Speed</th><th class="num">Found</th><th class="num">File</th><th></th></tr></thead><tbody>
+{% for r in runs %}<tr class="{{ "dc-off" if r.too_big }}"><td>{{ round(r) }}</td><td><strong>{{ r.size }}</strong></td><td>{{ use(r) }}</td><td>{{ r.res }}p</td><td>{{ r.shrink }}</td><td>{{ r.windows }}</td><td>{{ r.second or "Off" }}</td>
+<td class="num mono">{{ speed(r) }}</td><td class="num mono">{{ found(r) }}</td><td class="num mono">{{ size(r.file) }}</td><td>{% if r.too_big %}<span class="st off">Too big</span>{% endif %}</td></tr>{% endfor %}
+</tbody></table></div></section>
+<div class="wnext"><a class="button" id="dc-next" href="{{ here }}&amp;step=4">Package →</a></div>
+</div>
+{% endif %}
+<script>
+(function () {
+  var next = document.getElementById("dc-next"), rounds = Array.prototype.slice.call(document.querySelectorAll(".dc-r"));
+  function draw() {
+    var on = rounds.filter(function (r) { return r.checked; })[0], u = new URL(next.href);
+    if (on) u.searchParams.set("key", on.value);
+    next.href = u.href;
+    next.style.opacity = on ? "" : ".45"; next.style.pointerEvents = on ? "" : "none";
+    if (on) { next.removeAttribute("aria-disabled"); next.removeAttribute("tabindex"); } else { next.setAttribute("aria-disabled", "true"); next.tabIndex = -1; }
+  }
+  rounds.forEach(function (r) { r.addEventListener("change", draw); });
+  window.addEventListener("pageshow", draw);       /* the browser's Back brings the button back, not the link */
+  draw();
+})();
+</script>
+{% elif step == 4 %}
+<div {% if ph %}style="padding: 0 16px 14px"{% else %}class="wbody"{% endif %}>
+<div class="dc-kv"><div><span>Name</span><span>{{ pack.name or "–" }}</span></div><div><span>Runs</span><span>{{ use(one) }}</span></div><div><span>File</span><span>{{ size(one.file) }}</span></div></div>
+<div class="dc-go"><button type="button" class="{{ "pri" if ph else "primary" }}" id="dc-get"{% if pack.state.busy or not pack.name %} disabled{% endif %}>Download</button><span class="est" id="dc-step" role="status"></span>
+<a class="{{ "btn" if ph else "button" }}" id="dc-dash" href="{{ cam.DASHBOARD }}" target="_blank" rel="noopener noreferrer">Dashboard →</a></div>
+<p class="err" id="dc-err" role="alert" style="text-align: right; margin: 10px 0 0" hidden></p>
+</div>
+<script>
+(function () {
+  var U = {{ (P ~ "/studio/deploy/package") | tojson }}, model = {{ one.model | tojson }}, run = {{ pack.run }}, key = {{ pack.key | tojson }};
+  var get = document.getElementById("dc-get"), step = document.getElementById("dc-step"), err = document.getElementById("dc-err"), wanted = false, timer = 0;
+  function left(s) { return s == null ? "" : s < 60 ? " · <1 min" : " · ~" + Math.round(s / 60) + " min"; }
+  function say(t) { err.textContent = t || ""; err.hidden = !t; }
+  function show(s) {
+    get.disabled = s.busy; step.textContent = s.busy ? s.step + left(s.left) : ""; say(s.error);
+    clearTimeout(timer);
+    if (s.busy) timer = setTimeout(look, 2000);
+  }
+  function look() {
+    fetch(U + "?model=" + encodeURIComponent(model), {cache: "no-store"}).then(function (r) { return r.json(); })
+      .then(function (s) { show(s); if (s.ready && wanted) order(); })
+      .catch(function () { timer = setTimeout(look, 5000); });
+  }
+  function order() {
+    wanted = true; get.disabled = true; say("");
+    fetch(U, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({run: run, key: key})})
+      .then(function (r) { return r.json(); }).then(function (s) {
+        if (!s.file) { if (!s.busy) wanted = false; show(s.step === undefined ? {busy: false, error: s.error} : s); return; }
+        wanted = false; show(s);
+        location.href = U + "/file?model=" + encodeURIComponent(model) + "&file=" + encodeURIComponent(s.file);
+      }).catch(function () { wanted = false; get.disabled = false; say("Not started. Try again."); });
+  }
+  get.addEventListener("click", order);
+  show({{ pack.state | tojson }});
+  {% if not pack.name %}get.disabled = true;{% endif %}
+})();
+</script>
+{% endif %}

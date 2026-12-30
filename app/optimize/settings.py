@@ -35,7 +35,6 @@ AFTER_SHIFT_MS, READ_MS, LOOKS_A_SECOND = 13.0, 100.0, 5      # a picture read b
 
 IN_VIEW_S = (.57, 1.3, 1.97, 2.6, 3.3, 4.0, 4.6, 5.23, 6.0, 7.0)   # how long an animal was in view (131 on 7 clips)
 SPREAD, SEEN = 2.0, 3
-FEW = 4                                                       # settings of a size, per use, counted on video (D237)
 
 
 def starts(length: int, over: int = 64) -> list[int]:
@@ -99,11 +98,6 @@ def base(settings: list[dict]) -> dict:
 def looks(settings: list[dict]) -> set[tuple[int, int, int]]:
     """The separate passes over a still that all the settings need: (res, width, overlap)."""
     return {(s["res"], s["shrink"], s["over"]) for s in settings} | {(s["res"], s["second"], 64) for s in settings if s["second"]}
-
-
-def few_work(settings: list[dict]) -> int:
-    """About how many windows the laptop runs per look for a size's best few, before anyone knows which they are."""
-    return min(work(settings), round(2 * FEW * sum(s["windows"] for s in settings) / len(settings)))
 
 
 def work(settings: list[dict]) -> int:

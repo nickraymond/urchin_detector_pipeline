@@ -86,14 +86,9 @@ def listed(folder: Path, number: int, keys: list[str]) -> dict:
     want, out = set(keys), []
     for k, r in _rows(run, done).items():
         if k in want:
-            found = [p[0] for p in _shares(r).values() if p[0] is not None]
+            found = [p[0] for p in r["per"].values() if p[0] is not None]
             out.append({**r, "id": k, "on": bool(on.get(k)), "found": sum(found) / len(found) if found else None})
     return {"moving": run["moving"], "rows": out}
-
-
-def _shares(r: dict) -> dict:
-    """{class: (found, wrong)} as Optimize's table has them for the run's use."""
-    return {c: [None if v is None else round(v, 4) for v in p] for c, p in runs.of_use(r, ("live", "after").index(r["use"])).items()}
 
 
 def _pass(width: int, overlap: int) -> dict:
@@ -128,7 +123,7 @@ def one(folder: Path, number: int, key: str) -> dict:
         raise runs.RunError("That run is gone. Run Optimize again.")
     mine = rows[key]
     other = next((k for k, r in rows.items() if r["model"] == mine["model"] and r["use"] != mine["use"]
-                  and any(p[0] for p in _shares(r).values())), None)
+                  and any(p[0] for p in r["per"].values())), None)
     t = next(t for t in run["types"] if t["type"] == mine["type"])
     m = next(m for m in t["models"] if m["id"] == mine["model"])
     return _file(folder, number, run, done, rows, t, m, [key] + ([other] if other else []))
@@ -150,7 +145,7 @@ def _file(folder: Path, number: int, run: dict, done: dict, rows: dict, t: dict,
             "score_limit": limit, "detections_per_s": _a_second(r),
             "speed": {"looks_per_s": r["pace"], "estimate": r["about"]} if r["use"] == "live" else
                      {"looks_per_video_s": st.LOOKS_A_SECOND, "wait_s_for_5_s": r["wait"], "estimate": True},
-            "validate": {str(names.get(int(c), c)): {"found": p[0], "wrong": p[1]} for c, p in _shares(r).items()}})
+            "validate": {str(names.get(int(c), c)): {"found": p[0], "wrong": p[1]} for c, p in r["per"].items()}})
     return {"format": FORMAT, "model": m["id"], "code": m["code"], "type": t["type"], "size": m["size"],
             "input": [st.TILE, st.TILE], "classes": [str(names.get(c, c)) for c in m["classes"]], "class_ids": m["classes"],
             "camera": run["device"], "compensation": run["moving"], "tracking": True, "tracker": tracker(folder, m["id"], limit),

@@ -160,15 +160,6 @@ def main() -> None:
         second = made.dataset(at, 12, 1920)
         for kind, size in (("detector", "nano"), ("detector", "tiny"), ("instance", "nano"), ("instance", "tiny")):
             made.model(at, kind, size, second)
-    for name, classes in (("counted", (1,)), ("counted_two", (1, 3))):            # D237: stills whose videos are there
-        if (data / "projects" / name).is_dir():
-            continue
-        from tests import optimize_fixtures as made
-        c.post("/projects", data={"name": name})
-        at = data / "projects" / name
-        number = made.filmed(at, media / name)
-        for kind, size in (("detector", "nano"), ("detector", "tiny"), ("instance", "nano")):
-            made.model(at, kind, size, number, classes=classes)
     server.start_phone(app, cfg)       # D201: the phone app on the phone server (:8941)
     from app.web import mobile
     print(f"Phone app: http://127.0.0.1:8941/a/{mobile.app_token(data)}/  (or this machine's network address)",

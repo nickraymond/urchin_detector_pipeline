@@ -26,7 +26,7 @@ def recorded(rgb: np.ndarray, res: int) -> np.ndarray:
     return _to(rgb, min(st.WIDE[res], max(rgb.shape[:2])))
 
 
-def one(predictor, rec: np.ndarray, full: tuple[int, int], width: int, over: int, low: float = LOW) -> np.ndarray:
+def one(predictor, rec: np.ndarray, full: tuple[int, int], width: int, over: int) -> np.ndarray:
     """One pass at `width`: [x0, y0, x1, y1, score, class index] in the still's own pixels, boxes cut by an inner window
     edge dropped."""
     W, H = full
@@ -41,7 +41,7 @@ def one(predictor, rec: np.ndarray, full: tuple[int, int], width: int, over: int
     for a in range(0, len(at), predictor.batch):
         for (x, y), d in zip(at[a:a + predictor.batch], predictor.predict(cut[a:a + predictor.batch])):
             d = np.asarray(d, float).reshape(-1, 6)
-            d = d[d[:, 4] >= low]
+            d = d[d[:, 4] >= LOW]
             x0, y0, x1, y1 = d[:, 0] - d[:, 2] / 2, d[:, 1] - d[:, 3] / 2, d[:, 0] + d[:, 2] / 2, d[:, 1] + d[:, 3] / 2
             seam = ((x > 0) & (x0 < edge)) | ((y > 0) & (y0 < edge)) | ((x + st.TILE < w) & (x1 > st.TILE - edge)) \
                 | ((y + st.TILE < h) & (y1 > st.TILE - edge))
