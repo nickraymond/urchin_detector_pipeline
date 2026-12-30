@@ -9,7 +9,7 @@ dataset version (app/datasets/versions.py), so training reads it like any other:
   dataset's labels and split (its review is the latest);
 - a group of stills (one site and dive date) keeps one split: the newest dataset's that holds the group (QC PR 340: a
   dive in valid in one dataset and in train in another would otherwise put the same dive in both); a dataset split by
-  time keeps each still's own split;
+  time follows a newer dataset that holds its dive or its video, and keeps each other still's own split (D226);
 - a video the newer dataset cuts into stretches (Add media's Cut, D220) keeps that cut: an older dataset's still takes the
   part of the stretch it lies in, and one in a gap, or one that would leave Test or go from Train to Test, is left out,
   so no near-identical stills end up on both sides;
@@ -35,7 +35,7 @@ from pathlib import Path
 
 from app.datasets import benchmark, versions
 from app.datasets.versions import FreezeError, _copy_once, _counts, _sha, content_hash, sha256_file
-from app.export.splits import BY_TIME, SPLITS, _when
+from app.export.splits import BY_TIME, SPLITS, _when, site_date
 
 
 def _classes(m: dict) -> list[tuple]:
@@ -46,6 +46,11 @@ def _where(f: dict, row: dict) -> tuple:
     """A still's place in its video, for ordering."""
     ms = str(row.get("timestamp_ms") or "")
     return _when({"file": f["file"], "timestamp_ms": int(float(ms)) if ms else None})[:2]
+
+
+def _timed(m: dict, f: dict) -> bool:
+    """A still placed by its time in the video. A combined dataset that is partly split by time holds whole dives too."""
+    return m.get("grouped_by") == BY_TIME and f["group"].endswith(f" [{f['split']}]")
 
 
 def _beside(laid: list[tuple], at: tuple, was: str) -> tuple[str, str] | None:
@@ -92,10 +97,11 @@ def plan(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dic
     frames, files, masks, images, annotations, rows_out, head_all = [], [], [], [], [], [], []
     repeats = left_out = 0
     laid: dict[str, list[tuple]] = {}     # a video's stills as the newer datasets place them
+    newer: dict[str, str] = {}            # the same of the datasets gone through so far, for one split by time (D226)
     group_split: dict[str, str] = {}      # a group's split: the newest dataset's that holds it (QC PR 340)
     for _, _, m, *_ in reversed(loaded):
-        if m.get("grouped_by") != BY_TIME:
-            for f in m["frames"]:
+        for f in m["frames"]:
+            if not _timed(m, f):
                 group_split.setdefault(f["group"], f["split"])
     try:                                 # benchmark.json: Test here too, also from a dataset older than it
         kept_back = [benchmark.held(Path(dest).parents[1], rows) for *_, rows in loaded]
@@ -103,7 +109,6 @@ def plan(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dic
         raise FreezeError(str(e)) from None
     for (folder, vdir, m, coco, head, rows), held in zip(reversed(loaded), reversed(kept_back)):     # newest first: its stills win
         tag = m.get("dataset_id") or f"v{m['number']}"
-        by_time = m.get("grouped_by") == BY_TIME
         by_name = {i["file_name"]: i for i in coco["images"]}
         anns: dict[int, list[dict]] = {}
         for a in coco["annotations"]:
@@ -111,6 +116,7 @@ def plan(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dic
         row_of = {r["frame"]: r for r in rows}
         head_all += [h for h in head if h not in head_all]
         mine: list[tuple] = []
+        whole: dict[str, str] = {}
         for f in m["frames"]:
             if f["image"] in seen_image:
                 repeats += 1
@@ -118,14 +124,19 @@ def plan(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dic
             seen_image.add(f["image"])
             new = dict(f)
             place = _where(f, row_of.get(f["file"], {}))
-            if not by_time:
-                new["split"] = group_split.get(f["group"], f["split"])
-                if laid.get(f.get("source")) and f["file"] not in held:
-                    beside = _beside(laid[f["source"]], place, f["split"])
-                    if beside is None:
-                        left_out += 1
-                        continue
-                    new["split"], new["group"] = beside
+            timed = _timed(m, f)
+            if timed:                                # a newer dataset's part for the whole dive goes before the time's
+                dive = site_date(f.get("source") or "") or f.get("source")
+                if dive in newer:
+                    new["split"], new["group"] = newer[dive], dive
+            else:
+                new["split"] = whole[f["group"]] = group_split.get(f["group"], f["split"])
+            if laid.get(f.get("source")) and f["file"] not in held:
+                beside = _beside(laid[f["source"]], place, f["split"])
+                if beside is None:
+                    left_out += 1
+                    continue
+                new["split"], new["group"] = beside
             if f["file"] in names:                   # another picture with this name: keep both
                 new["file"] = f"{tag}-{f['file']}"
             if new["seg_mask"]:
@@ -135,7 +146,7 @@ def plan(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dic
             if f["file"] in held:
                 new["split"], new["group"] = "test", held[f["file"]]
             frames.append(new)
-            if f.get("source") and not by_time:
+            if f.get("source") and not timed:
                 mine.append((f["source"], (place, new["split"], new["group"])))
             files.append((versions.root(folder) / "images" / f["image"], f["image"]))
             if f["seg_mask"]:
@@ -149,6 +160,8 @@ def plan(dest: Path, picks: list[tuple[Path, int]], dataset_id: str = "") -> dic
             r = row_of.get(f["file"])
             if r is not None:
                 rows_out.append({**r, "frame": new["file"], "seg_mask": new["seg_mask"], "split": new["split"]})
+        for g, s in whole.items():
+            newer.setdefault(g, s)
         for source, x in mine:
             laid.setdefault(source, []).append(x)
         for x in laid.values():
