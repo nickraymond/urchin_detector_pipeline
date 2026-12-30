@@ -38,7 +38,7 @@ def main() -> None:
         for i, f in enumerate(files, 1):
             if not state.frame_state(conn, f).get("accepted"):
                 try:
-                    state.accept(conn, folder, f, data["classes"])
+                    state.accept(conn, folder, f, data["classes"], action="dataset")    # nobody looked: D215
                 except state.ReviewError:
                     refused += 1
             item(i, f)

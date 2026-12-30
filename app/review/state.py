@@ -225,6 +225,25 @@ def keep(conn, folder: Path, frame: str, mask_ids: list[int]) -> None:
     conn.commit()
 
 
+def spot_check(conn, delete: dict, keep: dict, approve: dict, release: dict, reopen=()) -> None:
+    """D215 Clean up's spot check, each {frame: [mask ids]}: `delete` and `keep` are the masks a person looked at,
+    `approve` the rest of a class that passed (marked reviewed), `release` the rest of one that did not (their
+    auto-sort row goes, so they are to check). A frame of `reopen` with a
+    released mask is no longer accepted. One log action per frame and kind; all or nothing."""
+    with conn:                                  # one transaction: a crash never leaves a class half settled
+        for action, group in (("delete", delete), ("keep", keep), ("spot check", approve), ("to check", release)):
+            for frame, ids in group.items():
+                back = action == "to check" and frame in reopen
+                _log(conn, frame, action, ids, with_frame=back)
+                if back:
+                    _put_frame(conn, frame, accepted=0)
+                for mid in ids:
+                    if action == "to check":
+                        conn.execute("DELETE FROM mask_review WHERE frame = ? AND mask_id = ?", (frame, mid))
+                    else:
+                        _put_mask(conn, frame, mid, **({"deleted": 1} if action == "delete" else {}))
+
+
 def auto_checked(conn, frame: str, class_list: list[dict]) -> list[int]:
     """The classes accepting this frame marks fully checked (Nick, 2026-11-28, D64a): every
     urchin type (a class in a sam_group) and sea star, except one the reviewer unticked on this
@@ -266,13 +285,14 @@ def without(fin: dict, mask_ids) -> dict:
 
 
 def accept(conn, folder: Path, frame: str, class_list: list[dict], below: float | None = None,
-           tag_rest: int | None = None) -> None:
+           tag_rest: int | None = None, action: str = "accept") -> None:
     """`Enter`: accept the frame for export (D41); refused while an urchin is untagged (D18).
     Every mask shown on it becomes reviewed, so a re-run keeps it. The urchin types and sea
     star become fully checked unless the reviewer unticked one (D64a); undo takes it all back.
     `below` (the score slider, D125r, as on Review boxes): objects scored under it are deleted in the same step.
     `tag_rest` (the grid's Accept all, Nick 2026-12-03: "tag them purple"): an urchin type id; the untagged urchins
-    get it in the same step instead of refusing the frame, and one Undo takes back both."""
+    get it in the same step instead of refusing the frame, and one Undo takes back both. `action` is the log's
+    name for it: Create dataset accepts as "dataset", so Clean up knows no person looked at the still (D215)."""
     fin = final(folder, conn, frame, class_list)
     low = set(below_score(fin, below))
     untagged = [i for i in fin["untagged"] if i not in low]
@@ -282,7 +302,7 @@ def accept(conn, folder: Path, frame: str, class_list: list[dict], below: float 
                           f"{'have' if n > 1 else 'has'} no type yet: tag "
                           f"{'each' if n > 1 else 'it'} purple, red or black first (D18).")
     ids = [o["mask_id"] for o in fin["objects"]] + [a["mask_id"] for a in fin["areas"]]
-    _log(conn, frame, "accept", ids, with_frame=True)
+    _log(conn, frame, action, ids, with_frame=True)
     for mid in ids:
         change = {"deleted": 1} if mid in low else {}
         if tag_rest is not None and mid in untagged:

@@ -1,0 +1,8 @@
+{% extends "annotate_base.html" %}
+{% import "_look.html" as look %}
+{% block step %}
+{% set p = "/p/" ~ info.name ~ "/annotate/cleanup" %}{{ look.css() }}
+<div class="an-look-h"><a class="button" href="{{ p }}" aria-label="Back to Clean up">‹</a><h2>Blank scenes</h2><span class="est">{{ "{:,}".format(shown | length) }}</span></div>
+<span class="est">Tap any with an animal</span>
+{{ look.blank(p, "", info.name, shown, 6, "primary") }}
+{% endblock %}

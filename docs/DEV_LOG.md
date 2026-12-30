@@ -5,6 +5,11 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-29 — Urchins — Clean up in three numbers, with Spot check and Blank scenes (D215)
+**Branch:** claude/project-thread-u2pd3l
+**Done:** the new Clean up page on the laptop and the phone, Spot check, Blank scenes, sorting inside Label's own run, Pre-check on Advanced. Tried on a copy of RF-DETR-Reef-Check: 18,015 masks = 3,173 + 10,055 + 4,787 and 396 blank scenes, as on the approved picture; sorting all 1,663 stills again, also without its own records, changed none of the 3,585 masks a person answered; the dataset step picks the same 589 stills as before.
+**Next:** the Dataset page with the split slider.
+
 ## 2026-12-29 — Urchins — The Sensor width page is removed (D213)
 **Branch:** claude/project-thread-u2pd3l
 **Done:** `/p/<name>/sizes`, its link and the code only it used. Saved evals are untouched; Deploy and Fit still read ms per tile from `app/evaluate/combined.py`. Also: Restart of an Urchinbot run that began from another project's model keeps that project (QC on PR 348).

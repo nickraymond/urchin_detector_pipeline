@@ -70,7 +70,8 @@ def test_every_annotate_step_on_the_phone(cu):
     html = m.get(f"{a}/label").text
     assert "Label image" in html and "Segment with SAM" in html and f'href="/a/{tok}/p/p/annotate/label?i=1"' in html
     html = m.get(f"{a}/cleanup").text
-    assert "Clean up" in html and f'href="/m/{phone.token(folder)}"' in html and "Review →" in html
+    assert f'href="/m/{phone.token(folder)}">Review</a>' in html
+    assert "4 Masks 0 Approved 0 Suggested 4 To check Review 0 Blank scenes Class" in text_of(html)
     words = text_of(m.get(f"{a}/dataset").text)
     assert "Create dataset" in words and "Datasets" in words
     words = text_of(m.get(f"/a/{tok}/jobs").text)

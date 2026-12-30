@@ -49,8 +49,8 @@ data_dir = "/Volumes/Nick_R_SSD/NereusData/urchin_detector_pipeline"
 # hz = 10
 # bus = 1                           # the Pi's I2C bus
 
-# Build 2 only, optional (S9 bite 7b; DESIGN D99): the data folders whose bench runs give the combined view its
-# ms per tile (read only). Leave it out and the view reads the app's own data folder. A list replaces that default,
+# Build 2 only, optional (S9 bite 7b; DESIGN D99): the data folders whose bench runs give Deploy its
+# ms per tile (read only). Leave it out and the app reads the app's own data folder. A list replaces that default,
 # so name the app's own data folder in it too: bench runs from before D98 live there.
 # [evaluate]
 # bench_data_dirs = ["<your data_dir>", "~/NereusData/urchin_detector_pipeline/bench_app",

@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 
 from app import images, project
 from app.web import mobile
-from app.annotate import cleanup, crops, dataset, owl_stills, phone, phone_server, review_view, slice_worker, sources
+from app.annotate import cleanup, crops, dataset, owl_stills, phone, phone_server, review_view, slice_worker, sources, spotcheck
 from app.cloud import settings as cloud_settings
 from app.cloud.client import Client as CloudClient, CloudError
 from app.sam import class_sets, classes
@@ -69,7 +69,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         got = seen.get(str(folder))
         if got and got[0] == key:
             return got[1]
-        cu = cleanup.summary(folder, conn, label_stills_files(info, conn), class_list)
+        cu = spotcheck.summary(folder, conn, label_stills_files(info, conn), class_list)
         seen[str(folder)] = (key, cu)
         return cu
 
@@ -664,7 +664,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             jc.submit("owl_stills", p, project=str(info["folder"]))
             if sam:
                 # QC PR 321: SAM refuses to start on a still OWL has not boxed (a paused or failed OWL job ahead of it)
-                jc.submit("sam", {**label.job_params(info["folder"], files), "owl_first": True},
+                jc.submit("sam", {**label.job_params(info["folder"], files), "owl_first": True, "sort": True},
                           project=str(info["folder"]))
             return RedirectResponse(back, status_code=303)
         return with_project(request, name, work)
@@ -687,37 +687,117 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         left *= (total - done) / total if total else 1
         return (f"{done} of {total} · " if total else "") + owl_stills.time_text(left)
 
+    def cleanup_page(request, cfg, info, conn, template: str, **more):
+        """A Clean up page or one of its screens: the strip and the step's own numbers."""
+        page = strip(info, conn, "cleanup")
+        s = cleanup_counts(info, conn, class_list_of(info))
+        page["sub"] = f"{s['masks']:,} masks"
+        return templates.TemplateResponse(request, template, {"cfg": cfg, "info": info, **page, "s": s, **more})
+
+    def class_list_of(info) -> list[dict]:
+        cls = classes.read(info["folder"])["data"]
+        return cls["classes"] if cls else []
+
+    def fix_count(info, conn) -> int:
+        return len(phone.to_fix(info["folder"], conn)) + len(spotcheck.to_fix(info["folder"], conn, cleanup_files(info, conn)))
+
     @app.get("/p/{name}/annotate/cleanup", response_class=HTMLResponse)
-    def annotate_cleanup(request: Request, name: str, error: str = ""):
+    def annotate_cleanup(request: Request, name: str, error: str = "", note: str = ""):
+        """D215 (Nick approved the page 2026-12-29): Masks = Approved + Suggested + To check, Blank scenes, the classes."""
         def work(cfg, info, conn):
             sources.adopt(info["folder"], conn)
-            files = cleanup_files(info, conn)
-            cls = classes.read(info["folder"])["data"]
-            class_list = cls["classes"] if cls else []
-            s = cleanup.summary(info["folder"], conn, files, class_list)
             job = cleanup_job(cfg, info)
-            n_judge = cleanup.judge_count(info["folder"], files)
-            page = strip(info, conn, "cleanup")
-            complete = bool(s["stills"]) and s["cleaned"] == s["stills"] and not job
-            for st in page["steps"]:
-                if st["key"] == "cleanup":
-                    st["line"] = f"{s['to_check']:,} to check" if s["stills"] else "–"
-                    st["done"] = complete and not s["to_check"] and not st["on"]
-            page["sub"] = f"{s['masks']:,} masks · {s['to_check']:,} left to check"
             problem = phone_server.ensure(cfg.data_dir, jobctl(cfg))      # the phone review's own listener (D185)
+            tok = phone.token(info["folder"])
+            return cleanup_page(request, cfg, info, conn, "annotate_cleanup.html", error=error, note=note,
+                                running=running_text(job, 0, 0) if job else "", fix=fix_count(info, conn),
+                                fix_mac=len(spotcheck.to_fix(info["folder"], conn, cleanup_files(info, conn))),
+                                phone={"problem": problem, "path": f"/m/{tok}"},      # D201: the phone app's own link
+                                next={"title": "Dataset", "href": url(name, "dataset")})
+        return with_project(request, name, work)
+
+    @app.get("/p/{name}/annotate/cleanup/review", response_class=HTMLResponse)
+    def annotate_cleanup_review(request: Request, name: str):
+        """Review on the laptop: the phone link and its code, Review here, and Fix."""
+        def work(cfg, info, conn):
+            problem = phone_server.ensure(cfg.data_dir, jobctl(cfg))
             link = f"http://{phone_server.host()}:{phone_server.PORT}/m/{phone.token(info['folder'])}"
-            return templates.TemplateResponse(request, "annotate_cleanup.html", {
-                "phone": {"link": link, "qr": phone.qr_svg(link), "problem": problem,
-                          "path": f"/m/{phone.token(info['folder'])}"},      # D201: the phone app's own link
-                "cfg": cfg, "info": info, **page, "s": s, "error": error,
-                "status": "running" if job else ("complete" if complete else ""),
-                "running": running_text(job, s["masks"], n_judge) if job else "", "model": cleanup.MODEL_NAME,
-                "pre_on": bool(job and (job.get("params") or {}).get("precheck")),
-                "est": {"rules": owl_stills.time_text(cleanup.seconds(s["masks"], n_judge, False)),
-                        "pre": owl_stills.time_text(cleanup.seconds(s["masks"], n_judge, True))},
-                "can_run": bool(s["stills"]) and not job and not label_job(cfg, info),
-                "review_href": f"/p/{name}/labels", "fix": len(phone.to_fix(info["folder"], conn)),
-                "next": {"title": "Dataset", "href": url(name, "dataset")}})
+            return cleanup_page(request, cfg, info, conn, "annotate_cleanup_review.html", next=None, look=True,
+                                phone={"link": link, "qr": phone.qr_svg(link), "problem": problem},
+                                review_href=f"/p/{name}/labels", fix=fix_count(info, conn))
+        return with_project(request, name, work)
+
+    def pairs_of(values) -> list[tuple[str, int]]:
+        """"<mask id>:<still>" as the phone's cards send them."""
+        out = []
+        for v in values:
+            m, _, f = str(v).partition(":")
+            if m.isdigit() and f:
+                out.append((f, int(m)))
+        return out
+
+    @app.get("/p/{name}/annotate/cleanup/spot", response_class=HTMLResponse)
+    def annotate_spot(request: Request, name: str, c: str = "", error: str = ""):
+        def work(cfg, info, conn):
+            of = spotcheck.suggested(spotcheck.masks(info["folder"], conn, cleanup_files(info, conn),
+                                                     class_list_of(info))[0])
+            if not of:
+                return RedirectResponse(url(name, "cleanup"), status_code=303)
+            cur = c if c in of else next(iter(of))
+            return cleanup_page(request, cfg, info, conn, "annotate_spot.html", next=None, look=True, error=error, cur=cur,
+                                names=list(of), total=len(of[cur]), shown=spotcheck.sample(cur, of[cur]))
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/annotate/cleanup/spot")
+    async def annotate_spot_done(request: Request, name: str):
+        form = await request.form()
+        cur, shown, wrong = str(form.get("c") or ""), pairs_of(form.getlist("shown")), pairs_of(form.getlist("wrong"))
+
+        def work(cfg, info, conn):
+            if cleanup_job(cfg, info) or label_job(cfg, info):       # their masks would change under the sample
+                return RedirectResponse(url(name, "cleanup/spot", c=cur, error="Wait for the running job."), status_code=303)
+            try:
+                got = spotcheck.finish(conn, info["folder"], cleanup_files(info, conn), class_list_of(info), cur, shown, wrong)
+            except ValueError as e:
+                return RedirectResponse(url(name, "cleanup/spot", c=cur, error=str(e)), status_code=303)
+            note = f"{cur}: {got['wrong']} wrong of {len(shown)}. " + (
+                "The rest approved." if got["passed"] else f"{got['rest']:,} moved to To check." if got["rest"] else "")
+            return RedirectResponse(url(name, "cleanup", note=note.strip()), status_code=303)
+        return await run_in_threadpool(with_project, request, name, work)
+
+    @app.get("/p/{name}/annotate/cleanup/blank", response_class=HTMLResponse)
+    def annotate_blank(request: Request, name: str):
+        def work(cfg, info, conn):
+            left = spotcheck.blank_left(info["folder"], conn, cleanup_files(info, conn), class_list_of(info))
+            if not left:
+                return RedirectResponse(url(name, "cleanup"), status_code=303)
+            return cleanup_page(request, cfg, info, conn, "annotate_blank.html", next=None, look=True, shown=left)
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/annotate/cleanup/blank")
+    async def annotate_blank_done(request: Request, name: str):
+        form = await request.form()
+        shown, wrong = [str(x) for x in form.getlist("shown")], [str(x) for x in form.getlist("wrong")]
+
+        def work(cfg, info, conn):
+            spotcheck.finish_blank(info["folder"], conn, cleanup_files(info, conn), class_list_of(info), shown, wrong)
+            return RedirectResponse(url(name, "cleanup"), status_code=303)
+        return await run_in_threadpool(with_project, request, name, work)
+
+    @app.get("/p/{name}/annotate/cleanup/crop/{file}/{mask}.jpg")
+    def annotate_cleanup_crop(request: Request, name: str, file: str, mask: int, c: str = ""):
+        """A square of the spot check: the mask in its class's color, as the phone review's cards draw it."""
+        def work(cfg, info, conn):
+            from app.sam import results
+            if not results.raw_path(info["folder"], file).is_file():
+                return PlainTextResponse("Not found.", status_code=404)
+            colour = next((classes.colour(x["id"], class_list_of(info)) for x in class_list_of(info)
+                           if c in (x["name"], x.get("sam_group"))), "#e0218a")
+            try:
+                return Response(phone.closeup(info["folder"], file, mask, colour, 260), media_type="image/jpeg",
+                                headers={"Cache-Control": "no-store"})
+            except (FileNotFoundError, OSError, ValueError):
+                return PlainTextResponse("Not found.", status_code=404)
         return with_project(request, name, work)
 
     @app.post("/p/{name}/annotate/cleanup/run")

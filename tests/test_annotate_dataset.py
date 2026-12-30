@@ -42,7 +42,7 @@ def test_only_checked_stills_and_create_dataset(cu, monkeypatch):
     assert "finish+Clean+up" in r.headers["location"]
     monkeypatch.setattr(cleanup, "JUDGE_HOOK", "tests.test_annotate_cleanup:yes")
     client.post("/p/p/annotate/cleanup/run", data={"precheck": "1"})      # Pre-check says yes: nothing left to check
-    assert wait_for(lambda: "complete" in client.get("/p/p/annotate/cleanup").text, 30)
+    assert wait_for(lambda: 'id="an-cu-note"' not in client.get("/p/p/annotate/cleanup").text, 30)
     assert "Total · 0 stills" in text_of(client.get("/p/p/annotate/dataset").text)     # urchins with no type yet
     data = classes.read(folder)["data"]["classes"]
     purple = next(c["id"] for c in data if c["name"] == "purple urchin")
@@ -70,7 +70,7 @@ def test_an_older_version_without_an_id_does_not_swallow_create(cu, monkeypatch)
     client, folder = cu
     monkeypatch.setattr(cleanup, "JUDGE_HOOK", "tests.test_annotate_cleanup:yes")
     client.post("/p/p/annotate/cleanup/run", data={"precheck": "1"})
-    assert wait_for(lambda: "complete" in client.get("/p/p/annotate/cleanup").text, 30)
+    assert wait_for(lambda: 'id="an-cu-note"' not in client.get("/p/p/annotate/cleanup").text, 30)
     data = classes.read(folder)["data"]["classes"]
     purple = next(c["id"] for c in data if c["name"] == "purple urchin")
     conn = sqlite3.connect(folder / "state.sqlite")

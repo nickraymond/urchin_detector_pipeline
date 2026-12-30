@@ -1,5 +1,6 @@
 """Annotate, Clean up (sprint AN, D184): the rules (always, seconds) and the opt-in Pre-check, built to Nick's approved
-mockup of 2026-12-15 with his Pre-check change of the same day."""
+mockup of 2026-12-15 with his Pre-check change of the same day; the page, Spot check and Blank scenes to his approved
+pictures of 2026-12-29 (D215)."""
 
 import json
 import re
@@ -8,7 +9,7 @@ import sqlite3
 import pytest
 from PIL import Image
 
-from app.annotate import cleanup, owl_stills, phone, phone_server
+from app.annotate import cleanup, dataset, owl_stills, phone, phone_server, spotcheck
 from app.review import state
 from app.stages import label
 from tests.test_annotate_label import files
@@ -71,8 +72,8 @@ def test_pre_check_stays_on_this_laptop():
     assert cleanup.parse_verdict('ok {"verdict": "YES"}') == "yes"
 
 
-@pytest.fixture
-def cu(tmp_path, monkeypatch):
+def labeled(tmp_path, monkeypatch):
+    """(client, project folder) after Label's own run on two stills."""
     monkeypatch.setattr(phone_server, "START", False)
     monkeypatch.setattr(owl_stills, "MODEL_HOOK", OWL)
     monkeypatch.setattr(label, "PREDICTOR", SAM)
@@ -93,43 +94,257 @@ def cu(tmp_path, monkeypatch):
     client.post("/p/p/annotate/label/run", data={"mode": "all", "i": "0", "sam": "1"})
     assert wait_for(lambda: len(label.labeled_frames(folder, files(folder))) == 2, 90)
     assert wait_for(lambda: "data-running" not in client.get("/p/p/annotate/label").text, 30)
-    yield client, folder
+    return client, folder
 
 
-def test_clean_up_removes_by_rule_and_leaves_the_rest(cu):
-    client, folder = cu
-    words = text_of(client.get("/p/p/annotate/cleanup").text)
-    assert words.startswith("Annotate 4 masks · 4 left to check ✓ 01 Add media 2 stills")
-    assert ("04 Clean up 4 to check 05 Dataset not made Masks 4 from SAM Rules 0 removed Pre-check 0 accepted "
-            "You 4 to check Pre-check Gemma 4 26B Clean up ~1 s Review on phone") in words
-    assert ("this Mac Review here instead Class Masks Accepted To check Checked urchin 4 0 4 0 ← Label Dataset →") in words
-    client.post("/p/p/annotate/cleanup/run", data={})
-    assert wait_for(lambda: all(cleanup.read(folder, f) for f in files(folder)), 30)
-    assert wait_for(lambda: "complete" in client.get("/p/p/annotate/cleanup").text, 30)
-    words = text_of(client.get("/p/p/annotate/cleanup").text)
-    assert ("Masks 4 from SAM Rules −2 removed Pre-check 0 accepted You 2 to check complete Pre-check Gemma 4 26B "
-            "Clean up ~1 s Review on phone") in words
-    assert ("this Mac Review here instead Class Masks Accepted To check Checked urchin 4 0 2 0 "
-            "Rules · 2 removed Rule Removed Tiny or edge-clipped masks 2 ← Label Dataset →") in words
+@pytest.fixture
+def cs(tmp_path, monkeypatch):
+    return labeled(tmp_path, monkeypatch)
+
+
+@pytest.fixture
+def cu(tmp_path, monkeypatch):
+    """The project before any sorting (four masks to check): Label's own sorting is taken back."""
+    client, folder = labeled(tmp_path, monkeypatch)
+    conn = database(folder)
+    for f in files(folder):
+        assert state.undo(conn, f)
+        cleanup.path(folder, f).unlink()
+    conn.close()
+    return client, folder
+
+
+def idle(client) -> bool:
+    return 'id="an-cu-note"' not in client.get("/p/p/annotate/cleanup").text
+
+
+def database(folder):
     conn = sqlite3.connect(folder / "state.sqlite")
     conn.row_factory = sqlite3.Row
+    return conn
+
+
+def test_label_sorts_its_masks_and_clean_up_shows_what_is_left(cs):
+    """D215: nothing to press. Label's own run took the two tiny masks off; the page counts the rest."""
+    client, folder = cs
+    words = text_of(client.get("/p/p/annotate/cleanup").text)
+    assert words.startswith("Annotate 2 masks ✓ 01 Add media 2 stills")
+    assert words.endswith("04 Clean up 2 to check 05 Dataset not made 2 Masks 0 Approved 0 Suggested 2 To check Review 0 Blank scenes "
+                          "Class Masks Approved Suggested To check urchin 2 0 0 2 Total 2 0 0 2 ← Label Dataset →")
+    conn = database(folder)
     f = files(folder)[0]
-    rows = state.mask_rows(conn, f)
-    assert [r["deleted"] for r in rows.values()] == [1]
+    assert [r["deleted"] for r in state.mask_rows(conn, f).values()] == [1]
     assert state.undo(conn, f)           # Undo on the label review page takes the clean-up back
     conn.close()
-    assert "You 3 to check" in text_of(client.get("/p/p/annotate/cleanup").text)
+    assert "3 Masks 0 Approved 0 Suggested 3 To check" in text_of(client.get("/p/p/annotate/cleanup").text)
 
 
-def test_pre_check_only_when_ticked(cu, monkeypatch):
-    client, folder = cu
+def test_opening_pages_or_labeling_again_never_sorts_a_still_twice(cs):
+    client, folder = cs
+    before = {f: cleanup.path(folder, f).stat().st_mtime_ns for f in files(folder)}
+    log = database(folder).execute("SELECT count(*) FROM label_review_log").fetchone()[0]
+    client.post("/p/p/annotate/label/run", data={"mode": "all", "i": "0", "sam": "1"})
+    assert wait_for(lambda: "data-running" not in client.get("/p/p/annotate/label").text, 60)
+    assert {f: cleanup.path(folder, f).stat().st_mtime_ns for f in files(folder)} == before
+    assert database(folder).execute("SELECT count(*) FROM label_review_log").fetchone()[0] == log
+
+
+def test_pre_check_is_on_advanced_and_its_yes_is_suggested(cs, monkeypatch):
+    client, folder = cs
+    monkeypatch.setattr(cleanup, "JUDGE_HOOK", "tests.test_annotate_cleanup:yes")
+    page = client.get("/p/p/advanced").text
+    assert 'action="/p/p/annotate/cleanup/run"' in page and "Pre-check" in page
+    client.post("/p/p/annotate/cleanup/run", data={"precheck": "1"})
+    assert wait_for(lambda: all((cleanup.read(folder, f) or {}).get("precheck") for f in files(folder)), 30)
+    assert wait_for(lambda: idle(client), 30)
+    words = text_of(client.get("/p/p/annotate/cleanup").text)
+    assert "2 Masks 0 Approved 2 Suggested Spot check 0 To check 0 Blank scenes" in words
+    assert "urchin 2 0 2 0" in words and "✓ 04" not in words      # the step being shown is not ticked
+
+
+def put(folder, n: int, name: str = "urchin", cid: int = 1) -> list[str]:
+    """A project folder of `n` stills with one suggested mask each, and one blank still."""
+    from app import db
+    (folder / "sam_raw").mkdir(parents=True)
+    conn = db.connect(folder / "state.sqlite", create=True)
+    out = []
+    for i in range(n + 1):
+        f = f"s{i:03d}.jpg"
+        ms = [{"mask_id": 1, "class_id": cid, "score": .9, "box": [0, 0, 9, 9], "area": 81, "source": "text"}] if i < n else []
+        (folder / "sam_raw" / f"{f}.json").write_text(json.dumps(
+            {"format": 1, "frame": f, "width": 10, "height": 10, "units": {name: {"kind": "object", "masks": ms}}}))
+        out.append(f)
+    conn.close()
+    return out
+
+
+CL = [{"id": 1, "name": "urchin", "kind": "object", "prompts": ["urchin"]}]
+
+
+def suggest(folder, conn, fs):
+    """Clean up accepts mask 1 of every still, as a Pre-check yes does."""
+    for f in fs:
+        state.auto_sort(conn, folder, f, [], [1])
+        cleanup.write(folder, f, {}, [1], True)
+
+
+@pytest.mark.parametrize("n_wrong", [0, 1, 2])
+def test_a_spot_check_approves_the_class_or_sends_the_rest_to_check(tmp_path, n_wrong):
+    folder = tmp_path / "p"
+    fs = put(folder, 120)
+    conn = database(folder)
+    suggest(folder, conn, fs[:-1])
+    kinds = lambda: {k: spotcheck.summary(folder, conn, fs, CL)[k] for k in ("masks", *spotcheck.KINDS)}   # noqa: E731
+    assert kinds() == {"masks": 120, "approved": 0, "suggested": 120, "to_check": 0}
+    of = spotcheck.suggested(spotcheck.masks(folder, conn, fs, CL)[0])["urchin"]
+    shown = spotcheck.sample("urchin", of)
+    assert len(set(shown)) == 50 and shown == spotcheck.sample("urchin", of[::-1])        # the same after a reload
+    with pytest.raises(state.ReviewError):
+        spotcheck.finish(conn, folder, fs, CL, "urchin", shown[1:], [])     # not what the page has now: nothing changes
+    assert kinds()["suggested"] == 120
+    got = spotcheck.finish(conn, folder, fs, CL, "urchin", shown, shown[:n_wrong])
+    assert got == {"passed": n_wrong < 2, "wrong": n_wrong, "rest": 70}
+    rest = {"approved": 120 - n_wrong, "to_check": 0} if n_wrong < 2 else {"approved": 48, "to_check": 70}
+    assert kinds() == {"masks": 120 - n_wrong, "suggested": 0, **rest}
+    other = next(x for x in of if x not in shown)
+    assert state.undo(conn, other[0])                               # one still at a time, as anywhere else
+    assert kinds()["suggested"] == 1
+    conn.close()
+
+
+def test_a_dataset_does_not_approve_what_nobody_looked_at(tmp_path):
+    folder = tmp_path / "p"
+    fs = put(folder, 2)
+    conn = database(folder)
+    suggest(folder, conn, fs[:-1])
+    state.accept(conn, folder, fs[0], CL, action="dataset")
+    state.accept(conn, folder, fs[1], CL)
+    assert [m["kind"] for m in spotcheck.masks(folder, conn, fs, CL)[0]] == ["suggested", "approved"]
+    conn.close()
+
+
+def test_a_failed_spot_check_reopens_stills_only_a_dataset_accepted(tmp_path):
+    """QC PR 350: they were To check on the page but in no review, and went into the next dataset unchecked."""
+    folder = tmp_path / "p"
+    fs = put(folder, 120)
+    conn = database(folder)
+    conn.executemany("INSERT INTO frames (file, video, status) VALUES (?, '', 'kept')", [(f,) for f in fs])
+    conn.commit()
+    suggest(folder, conn, fs[:-1])
+    for f in fs[:-1]:
+        state.accept(conn, folder, f, CL, action="dataset")
+    of = spotcheck.suggested(spotcheck.masks(folder, conn, fs, CL)[0])["urchin"]
+    shown = spotcheck.sample("urchin", of)
+    entered = next(f for f, _ in of if (f, 1) not in shown)
+    state.set_all_checked(conn, entered, CL)                        # Enter on it: a person's answer
+    assert spotcheck.summary(folder, conn, fs, CL)["approved"] == 1
+    of = spotcheck.suggested(spotcheck.masks(folder, conn, fs, CL)[0])["urchin"]
+    shown = spotcheck.sample("urchin", of)
+    got = spotcheck.finish(conn, folder, fs, CL, "urchin", shown, shown[:2])
+    assert got == {"passed": False, "wrong": 2, "rest": 69} and (entered, 1) not in shown
+    back = {f for f, m in of if (f, m) not in shown}
+    assert {m["file"] for m in spotcheck.masks(folder, conn, fs, CL)[0] if m["kind"] == "to_check"} == back
+    assert {q["file"] for q in phone.queue(folder, conn, fs)} == back              # the review has them
+    assert not back & set(dataset.included(folder, conn, fs, CL)) and entered in dataset.included(folder, conn, fs, CL)
+    f = sorted(back)[0]
+    state.undo(conn, f)                                             # Undo gives the accept back with the mask
+    assert state.frame_state(conn, f)["accepted"] and spotcheck.summary(folder, conn, fs, CL)["suggested"] == 1
+    conn.close()
+
+
+def test_an_answer_given_while_a_spot_check_is_working_is_never_lost(tmp_path, monkeypatch):
+    """QC PR 350: the masks were read before the write lock, so a class changed in between was erased."""
+    folder = tmp_path / "p"
+    fs = put(folder, 60)
+    conn, other = database(folder), database(folder)
+    other.execute("PRAGMA busy_timeout = 0")
+    suggest(folder, conn, fs[:-1])
+    of = spotcheck.suggested(spotcheck.masks(folder, conn, fs, CL)[0])["urchin"]
+    shown, real, tried = spotcheck.sample("urchin", of), spotcheck.masks, []
+    target = next(x for x in of if x not in shown)
+
+    def read_then_answer(*a):
+        got = real(*a)
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            state.keep(other, folder, target[0], [1])
+        other.rollback()
+        tried.append(1)
+        return got
+    monkeypatch.setattr(spotcheck, "masks", read_then_answer)
+    spotcheck.finish(conn, folder, fs, CL, "urchin", shown, shown[:2])
+    monkeypatch.setattr(spotcheck, "masks", real)
+    assert tried and not conn.in_transaction
+    state.keep(other, folder, target[0], [1])                       # it waited, then counts
+    assert spotcheck.summary(folder, conn, fs, CL)["approved"] == 49
+    with pytest.raises(state.ReviewError):
+        spotcheck.finish(conn, folder, fs, CL, "urchin", shown, [])
+    assert not conn.in_transaction                                  # a refused one lets go of the lock
+    conn.close()
+    other.close()
+
+
+@pytest.mark.parametrize("action", ["dataset", "accept"])
+def test_an_animal_on_an_accepted_blank_still_goes_to_fix(tmp_path, action):
+    """QC PR 350: it was not under Fix and stayed in the dataset as blank. "accept" is also what Create dataset logged
+    before D215."""
+    folder = tmp_path / "p"
+    fs = put(folder, 1)
+    conn = database(folder)
+    conn.executemany("INSERT INTO frames (file, video, status) VALUES (?, '', 'kept')", [(f,) for f in fs])
+    conn.commit()
+    state.accept(conn, folder, fs[1], CL, action=action)
+    assert fs[1] in dataset.included(folder, conn, fs, CL)
+    spotcheck.finish_blank(folder, conn, fs, CL, [fs[1]], [fs[1]])
+    assert spotcheck.to_fix(folder, conn, fs) == [fs[1]] and fs[1] not in dataset.included(folder, conn, fs, CL)
+    conn.close()
+
+
+def test_blank_scenes_are_looked_through_once_and_an_animal_goes_to_fix(tmp_path):
+    folder = tmp_path / "p"
+    fs = put(folder, 2)
+    conn = database(folder)
+    state.delete(conn, folder, fs[0], [1])                          # its only mask was wrong: blank too
+    s = spotcheck.summary(folder, conn, fs, CL)
+    assert (s["blank"], s["blank_left"], s["to_check"]) == (2, 2, 1)
+    spotcheck.finish_blank(folder, conn, fs, CL, [fs[0], fs[1], fs[2]], [fs[2]])        # fs[1] has a mask: ignored
+    s = spotcheck.summary(folder, conn, fs, CL)
+    assert (s["blank"], s["blank_left"]) == (1, 0) and spotcheck.to_fix(folder, conn, fs) == [fs[2]]
+    assert spotcheck.read_blank(folder) == {"blank": {fs[0]}, "not_blank": {fs[2]}}
+    from app.sam import add
+    raw = json.loads((folder / "sam_raw" / f"{fs[2]}.json").read_text())
+    raw["units"]["added"] = {"kind": "object", "added_by_hand": True, "masks": [
+        {"mask_id": 9, "class_id": 1, "added_by_hand": True, "score": 1, "box": [0, 0, 5, 5]}]}
+    (folder / "sam_raw" / f"{fs[2]}.json").write_text(json.dumps(raw))
+    assert add and spotcheck.to_fix(folder, conn, fs) == []         # drawn: done, and it counts as approved
+    assert spotcheck.summary(folder, conn, fs, CL)["approved"] == 1
+    conn.close()
+
+
+def test_the_spot_check_and_blank_pages_on_the_laptop_and_the_phone(cs, monkeypatch):
+    client, folder = cs
     monkeypatch.setattr(cleanup, "JUDGE_HOOK", "tests.test_annotate_cleanup:yes")
     client.post("/p/p/annotate/cleanup/run", data={"precheck": "1"})
     assert wait_for(lambda: all((cleanup.read(folder, f) or {}).get("precheck") for f in files(folder)), 30)
-    assert wait_for(lambda: "complete" in client.get("/p/p/annotate/cleanup").text, 30)
-    words = text_of(client.get("/p/p/annotate/cleanup").text)
-    assert "Rules −2 removed Pre-check 2 accepted You 0 to check complete" in words
-    assert "urchin 4 2 0 0" in words and "✓ 04" not in words      # the step being shown is not ticked
+    assert wait_for(lambda: idle(client), 30)
+    page = client.get("/p/p/annotate/cleanup/spot").text
+    assert "Spot check 2 of 2 urchin Tap the wrong ones 0 wrong Done" in text_of(page)
+    shown = re.findall(r'name="shown" value="([^"]+)"', page)
+    src = re.search(r'src="(/p/p/annotate/cleanup/crop/[^"]+)"', page)[1]
+    assert client.get(src).headers["content-type"] == "image/jpeg"
+    r = client.post("/p/p/annotate/cleanup/spot", data={"c": "urchin", "shown": shown[:1]}, follow_redirects=False)
+    assert "error=" in r.headers["location"]
+    r = client.post("/p/p/annotate/cleanup/spot", data={"c": "urchin", "shown": shown, "wrong": shown[:1]})
+    words = text_of(r.text)
+    assert "urchin: 1 wrong of 2. The rest approved. 1 Masks 1 Approved 0 Suggested 0 To check 1 Blank scenes Look through" in words
+    page = client.get("/p/p/annotate/cleanup/blank").text
+    assert "Blank scenes 1 Tap any with an animal 0 not blank Rest are blank" in text_of(page)
+    f = re.search(r'name="shown" value="([^"]+)"', page)[1]
+    client.post("/p/p/annotate/cleanup/blank", data={"shown": f, "wrong": f})
+    assert "0 Blank scenes Class" in text_of(client.get("/p/p/annotate/cleanup").text)
+    review = client.get("/p/p/annotate/cleanup/review").text
+    assert "1 to fix Fix" in text_of(review)
+    assert f'data-file="{f}"' in client.get("/p/p/labels?fix=1").text
+    assert "Spot check" not in text_of(client.get("/p/p/annotate/cleanup/spot").text)       # none left: back to the page
 
 
 def test_pre_check_refused_when_its_model_is_not_running(cu, monkeypatch):
@@ -143,31 +358,19 @@ def test_pre_check_refused_when_its_model_is_not_running(cu, monkeypatch):
 def test_an_undone_clean_up_stays_undone(cu):
     client, folder = cu
     client.post("/p/p/annotate/cleanup/run", data={})
-    assert wait_for(lambda: "complete" in client.get("/p/p/annotate/cleanup").text, 30)
+    assert wait_for(lambda: idle(client), 30)
     conn = sqlite3.connect(folder / "state.sqlite")
     conn.row_factory = sqlite3.Row
     f = files(folder)[0]
     assert state.undo(conn, f)
     conn.close()
     client.post("/p/p/annotate/cleanup/run", data={})
-    assert wait_for(lambda: "complete" in client.get("/p/p/annotate/cleanup").text, 30)
+    assert wait_for(lambda: idle(client), 30)
     conn = sqlite3.connect(folder / "state.sqlite")
     conn.row_factory = sqlite3.Row
     assert state.mask_rows(conn, f) == {}          # the person's to decide, not removed again
     conn.close()
-    assert "You 3 to check" in text_of(client.get("/p/p/annotate/cleanup").text)
-
-
-def test_new_sam_masks_make_a_still_unclean(cu):
-    client, folder = cu
-    client.post("/p/p/annotate/cleanup/run", data={})
-    assert wait_for(lambda: "complete" in client.get("/p/p/annotate/cleanup").text, 30)
-    import os
-    import time
-    from app.sam import results
-    p = results.raw_path(folder, files(folder)[0])
-    os.utime(p, ns=(time.time_ns() + 10**9, time.time_ns() + 10**9))
-    assert "complete" not in client.get("/p/p/annotate/cleanup").text
+    assert "3 To check" in text_of(client.get("/p/p/annotate/cleanup").text)
 
 
 def test_an_anemone_on_any_urchin_is_the_same_spot():
@@ -177,26 +380,23 @@ def test_an_anemone_on_any_urchin_is_the_same_spot():
     assert got[2]["rule"] == got[3]["rule"] == "same_spot"
 
 
-def test_while_pre_check_runs_its_tick_shows_and_time_left(cu, monkeypatch):
+def test_while_pre_check_runs_the_page_shows_its_time_left(cu, monkeypatch):
     client, folder = cu
     monkeypatch.setattr(cleanup, "JUDGE_HOOK", "tests.test_annotate_cleanup:slow_yes")
     client.post("/p/p/annotate/cleanup/run", data={"precheck": "1"})
-    assert wait_for(lambda: "running" in text_of(client.get("/p/p/annotate/cleanup").text), 20)
-    page = client.get("/p/p/annotate/cleanup").text
-    assert 'id="an-pre" checked disabled' in page
-    assert re.search(r"\d of 2 · ~\d+ s", text_of(page))
-    assert wait_for(lambda: "complete" in client.get("/p/p/annotate/cleanup").text, 30)
+    assert wait_for(lambda: re.search(r"\d of 2 · ~\d+ s", text_of(client.get("/p/p/annotate/cleanup").text)), 20)
+    assert wait_for(lambda: idle(client), 30)
 
 
 def test_the_phone_block_and_the_phone_review(cu):
     from fastapi.testclient import TestClient
     client, folder = cu
-    page = client.get("/p/p/annotate/cleanup").text
+    page = client.get("/p/p/annotate/cleanup/review").text
     tok = phone.token(folder)
     assert len(tok) >= 12 and f":{phone_server.PORT}/m/{tok}" in page and "<svg" in page
     words = text_of(page)
-    assert re.search(r"Review on phone http://[\d.]+:8941/m/\S+ Review Copy link 4 of 4 left to check same Wi-Fi as "
-                     r"this Mac Review here instead Class", words)
+    assert re.search(r"Review on phone http://[\d.]+:8941/m/\S+ Review Copy link Review here instead", words)
+    assert "Review 4 to check" in words
     data_dir = folder.parent.parent
     m = TestClient(phone_server.make_app(data_dir))
     assert m.get("/m/wrong-token-000").status_code == 404
@@ -218,7 +418,7 @@ def test_the_phone_block_and_the_phone_review(cu):
     m.post(f"/m/{tok}/undo")
     assert text_of(m.get(f"/m/{tok}").text).startswith("p 1 / 4")
     words = text_of(client.get("/p/p/annotate/cleanup").text)
-    assert "You 3 to check" in words and "urchin 4 0 3 1" in words
+    assert "4 Masks 1 Approved 0 Suggested 3 To check" in words and "urchin 4 1 0 3" in words
 
 
 def test_new_link_and_phone_undo_only_its_own_answer(cu):
@@ -228,8 +428,8 @@ def test_new_link_and_phone_undo_only_its_own_answer(cu):
     old = phone.token(folder)
     client.post("/p/p/annotate/cleanup/run", data={})      # each clean-up gives a new link
     tok = phone.token(folder)
-    assert tok != old and tok in client.get("/p/p/annotate/cleanup").text and "New link" not in client.get("/p/p/annotate/cleanup").text
-    assert wait_for(lambda: "complete" in client.get("/p/p/annotate/cleanup").text, 30)
+    assert tok != old and tok in client.get("/p/p/annotate/cleanup/review").text
+    assert wait_for(lambda: idle(client), 30)
     m = TestClient(phone_server.make_app(folder.parent.parent))
     assert m.get(f"/m/{old}").status_code == 404
     conn = sqlite3.connect(folder / "state.sqlite")
@@ -289,9 +489,8 @@ def test_partly_covered_lists_the_still_to_fix_until_its_mask_is_gone(cu):
     m.post(f"/m/{tok}/answer", data={"file": a["file"], "mask": a["mask"], "what": "partial"})
     assert phone.to_fix(folder, conn) == {a["file"]: [a["mask"]]}
     assert state.mask_rows(conn, a["file"])[a["mask"]]["deleted"] == 0          # kept, and checked
-    words = text_of(client.get("/p/p/annotate/cleanup").text)
-    assert "Review here instead 1 to fix Fix Class" in words
-    assert f'href="/p/p/labels?fix=1"' in client.get("/p/p/annotate/cleanup").text
+    page = client.get("/p/p/annotate/cleanup/review").text
+    assert "Review here instead 1 to fix Fix" in text_of(page) and 'href="/p/p/labels?fix=1"' in page
     fixing = client.get("/p/p/labels?fix=1").text
     others = [f for f in files(folder) if f != a["file"]]
     assert f'data-file="{a["file"]}"' in fixing and all(f'data-file="{f}"' not in fixing for f in others)
@@ -300,7 +499,7 @@ def test_partly_covered_lists_the_still_to_fix_until_its_mask_is_gone(cu):
     state.delete(conn, folder, a["file"], [a["mask"]])                         # the box redrawn, the old mask deleted
     assert phone.to_fix(folder, conn) == {}
     conn.close()
-    assert "to fix" not in text_of(client.get("/p/p/annotate/cleanup").text)
+    assert "to fix" not in text_of(client.get("/p/p/annotate/cleanup/review").text)
     m.post(f"/m/{tok}/answer", data={"file": q[1]["file"], "mask": q[1]["mask"], "what": "partial"})
     m.post(f"/m/{tok}/undo")
     conn = sqlite3.connect(folder / "state.sqlite")

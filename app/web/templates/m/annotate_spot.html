@@ -1,0 +1,10 @@
+{% extends "m/_annotate.html" %}
+{% import "_look.html" as look %}
+{% block step %}
+{% set p = "/p/" ~ info.name ~ "/annotate/cleanup" %}{{ look.css() }}
+<div class="lk"><div class="hh"><a href="{{ base }}{{ p }}" aria-label="Back to Clean up">‹</a><h1>Spot check</h1><span class="m mut">{{ shown | length }} of {{ "{:,}".format(total) }}</span></div>
+{% if error %}<p class="err" style="padding: 8px 0">{{ error }}</p>{% endif %}
+<div class="seg" style="padding: 8px 0; overflow-x: auto">{% for n in names %}<a class="btn sm{{ ' on' if n == cur }}" style="flex: none" href="{{ base }}{{ p }}/spot?c={{ n | urlencode }}">{{ n }}</a>{% endfor %}</div>
+<div class="m mut" style="font-size: 12px">Tap the wrong ones</div>
+{{ look.spot(p, base, cur, shown, 3, "pri") }}</div>
+{% endblock %}
