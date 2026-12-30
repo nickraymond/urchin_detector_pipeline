@@ -345,19 +345,24 @@ def noise(got: list[dict], per: dict, share) -> float:
 
 
 def best_first(rows: list[dict], order: list[int], k: int) -> list[int]:
-    """The order by score, with the pick on top: of the runs within noise of the best score, one whose speed was timed on
-    the camera (live only: afterwards none was), then the better recording (st.liked), then the fewest wrong; the better
-    score names what is still a tie. Afterwards a run that takes much longer than the best is no tie."""
-    if not order:
-        return order
-    top = rows[order[0]]["rank"][k] - rows[order[0]]["noise"][k]
-    most = rows[order[0]]["wait"] * LONGER if k else math.inf
+    """The order by score, with the pick on top. A recording that costs video frames (st.slow) is picked only when it beats
+    every other by more than the noise. Of the runs within noise of the best: one whose speed was timed on the camera (live
+    only: afterwards none was), then the larger recording, then the fewest wrong; the better score names what is still a
+    tie. Afterwards a run that takes much longer than the best is no tie."""
+    def close(of: list[int]) -> list[int]:
+        best = rows[of[0]]
+        return [i for i in of if rows[i]["rank"][k] >= best["rank"][k] - best["noise"][k]
+                and (not k or rows[i]["wait"] <= best["wait"] * LONGER)]
 
     def wrong(r: dict) -> float:
         w = [w or 0.0 for f, w in r["per"].values() if f is not None]
         return sum(w) / len(w) if w else 0.0
-    pick = max((i for i in order if rows[i]["rank"][k] >= top and rows[i]["wait"] <= most),
-               key=lambda i: (not k and not rows[i]["about"], st.liked(rows[i]["res"]), -round(wrong(rows[i]), 4)))
+    if not order:
+        return order
+    quick = [i for i in order if not st.slow(rows[i]["res"])]
+    top = rows[order[0]]
+    near = close(quick if quick and rows[quick[0]]["rank"][k] >= top["rank"][k] - top["noise"][k] else order)
+    pick = max(near, key=lambda i: (not k and not rows[i]["about"], rows[i]["res"], -round(wrong(rows[i]), 4)))
     return [pick] + [i for i in order if i != pick]
 
 

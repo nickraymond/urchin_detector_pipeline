@@ -51,9 +51,9 @@ def count(s: dict) -> int:
     return windows(s["shrink"], s["over"]) + (windows(s["second"], 64) if s["second"] else 0)
 
 
-def liked(res: int) -> tuple[bool, int]:
-    """In a near tie: the largest recording kept at 25 frames a second or more, then the larger one."""
-    return res == max(r for r, fps in RECORDS.items() if fps >= 25), res
+def slow(res: int) -> bool:
+    """The camera is known to record this size below 25 frames a second."""
+    return RECORDS.get(res, 25) < 25
 
 
 def key(s: dict) -> str:
