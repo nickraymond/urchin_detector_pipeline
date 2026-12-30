@@ -178,6 +178,24 @@ def test_review_thumbnail_of_a_rotated_still_is_upright(tmp_path):
     assert out.parent == proj / "framethumbs" / "upright"
 
 
+def test_the_same_still_thumbnail_made_twice_at_once(tmp_path, monkeypatch):
+    """Two open pages shared one temporary name, as the video thumbnails did (2026-12-30)."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    proj, both, save = tmp_path / "p", threading.Barrier(2), Image.Image.save
+    (proj / "frames").mkdir(parents=True)
+    rotated_jpeg(proj / "frames" / "s_aaaaaa_0.jpg", size=(1280, 640))
+
+    def slow(self, *a, **k):
+        save(self, *a, **k)
+        both.wait(10)                                   # neither goes on before the other has written too
+    monkeypatch.setattr(Image.Image, "save", slow)
+    with ThreadPoolExecutor(2) as pool:
+        got = [f.result() for f in [pool.submit(review.thumbnail, proj, "s_aaaaaa_0.jpg") for _ in range(2)]]
+    assert got[0] == got[1] and Image.open(got[0]).size == (640, 1280)
+    assert [p.name for p in got[0].parent.iterdir()] == ["s_aaaaaa_0.jpg"]             # nothing left over
+
+
 def test_ids_stay_below_the_untagged_value():
     """QE PR 24: the class map is one byte per pixel and 255 marks an untagged urchin."""
     for bad in (255, 300):
