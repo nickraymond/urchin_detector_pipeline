@@ -290,8 +290,11 @@ def _carry(folder: Path, d: Path, t: dict, m: dict, now_moving: bool) -> None:
 def count_afresh(d: Path, run: dict) -> None:
     """A run that was stopped before an update of the app and goes on after it: video counts made another way go."""
     if run.get("method") != around.METHOD:
-        for m in (m for t in run["types"] for m in t["models"]):
-            (d / f'{m["id"]}_film.jsonl').unlink(missing_ok=True)
+        for t in run["types"]:
+            for m in t["models"]:
+                (d / f'{m["id"]}_film.jsonl').unlink(missing_ok=True)
+            if t.get("films"):                                          # else the type counts as finished and keeps its old result
+                (d / f'results_{t["type"]}.json').unlink(missing_ok=True)
         run["method"] = around.METHOD
         write(d / "run.json", run)
 
