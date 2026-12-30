@@ -31,7 +31,7 @@ class Int8:
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE)       # its errors go to the job's log
         line = self.child.stdout.readline()
         if not line:
-            raise PredictError(f"The 8-bit model did not open: {tflite}. The job's log says why.")
+            raise PredictError("The 8-bit model did not open. The job's log says why.")
         self.outputs = json.loads(line)["outputs"]
         self.quants = [o["quant"] for o in self.outputs]
 

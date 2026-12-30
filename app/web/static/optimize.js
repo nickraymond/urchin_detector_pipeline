@@ -90,6 +90,7 @@
     var total = used.length ? time(sum) + (used.length > 1 ? " for both" : "") : "–", off = !used.length || st.wait;
     var ln = '<span style="font-size: 14px; color: ' + (short ? "#141414" : MUT) + "; " + (ph ? "flex: 1 0 100%" : "margin-right: auto") + '">' + esc(line) + "</span>";
     var err = st.error ? '<p class="err" role="alert" style="' + (ph ? "padding: 0 0 10px" : "margin: 0 0 12px") + '">' + esc(st.error) + "</p>" : "";
+    if (v.state === "run") return out + going(err);      /* "Change" during a run: these choices are the next run's */
     if (short) out += sec(err + '<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 22px' + (ph ? "; padding: 16px 0" : "") + '">' + ln + big("dataset", "Dataset →") + "</div>");
     else if (ph) out += sec('<div style="padding: 16px 0">' + err + '<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 22px">' + ln + '<span style="font-size: 22px; font-weight: 600' + (off ? "; opacity: .45" : "") + '">' + total + "</span>" + big("run", "Run", true, off) + "</div></div>");
     else out += sec(err + '<div class="act" style="margin: 0; align-items: flex-start">' + ln + "<div>" + big("run", "Run", true, off) + '<span class="est">' + total + "</span></div></div>");
@@ -105,13 +106,16 @@
 
   /* ---- the run and its results */
   var TITLE = {detector: "Detector", instance: "Segmenter"};
+  function going(err) {        /* the run in progress: its bars and Stop */
+    return sec('<div style="padding: ' + (ph ? 20 : 28) + 'px 0 0">' + err + '<div style="text-align: right; ' + MONO + '; font-size: 13px; color: #6b6b70; padding-bottom: 8px">' + (v.paused ? "Paused" : v.queued ? "Queued · " + time(v.left) : time(v.left) + " left") + "</div>"
+      + v.bars.map(function (x) { var full = x.pct === 100; return '<div style="display: grid; grid-template-columns: ' + (ph ? 128 : 150) + "px minmax(0, 1fr) 48px; align-items: center; column-gap: 14px; min-height: " + (ph ? 36 : 38) + 'px"><span><span style="color: ' + MUT + '">' + TITLE[x.type] + '</span> <span style="font-weight: 600">' + x.size + '</span></span><span style="display: block; height: 8px; background: #dcdce1"><span style="display: block; height: 8px; background: ' + (full ? "#0b949e" : PINK) + "; width: " + x.pct + '%"></span></span><span style="text-align: right; font-weight: 600; color: ' + (x.failed ? "#b42318" : full ? "#07717a" : "#141414") + '">' + (x.failed ? "Failed" : full ? "✓" : x.pct ? x.pct + "%" : "") + "</span></div>"; }).join("")
+      + '<div style="display: flex; justify-content: flex-end; gap: 12px; border-top: 1px solid #dcdce1; margin-top: 18px; padding-top: 16px">' + (v.paused ? big("resume", "Resume", true, st.wait) : "") + big("stop", "Stop", false, st.wait) + "</div></div>");
+  }
   function later() {
     var sum = v.types.map(function (t) { return TITLE[t] + " " + v.asked.types[t].sizes.join(", "); }).join(" · "), run = v.state === "run";
     var h = sec(head("✓", "Models", "<span>" + sum + "</span>" + link("edit", "Change"))) + sec(head("✓", "Camera", "<span>" + CAMERAS[0] + ", " + (v.asked.moving ? "moving" : "fixed") + "</span>" + link("edit", "Change")));
     var err = st.error ? '<p class="err" role="alert" style="margin: 0; padding: 10px 0">' + esc(st.error) + "</p>" : "";
-    if (run) h += sec('<div style="padding: ' + (ph ? 20 : 28) + 'px 0 0">' + err + '<div style="text-align: right; ' + MONO + '; font-size: 13px; color: #6b6b70; padding-bottom: 8px">' + (v.paused ? "Paused" : v.queued ? "Queued · " + time(v.left) : time(v.left) + " left") + "</div>"
-      + v.bars.map(function (x) { var full = x.pct === 100; return '<div style="display: grid; grid-template-columns: ' + (ph ? 128 : 150) + "px minmax(0, 1fr) 48px; align-items: center; column-gap: 14px; min-height: " + (ph ? 36 : 38) + 'px"><span><span style="color: ' + MUT + '">' + TITLE[x.type] + '</span> <span style="font-weight: 600">' + x.size + '</span></span><span style="display: block; height: 8px; background: #dcdce1"><span style="display: block; height: 8px; background: ' + (full ? "#0b949e" : PINK) + "; width: " + x.pct + '%"></span></span><span style="text-align: right; font-weight: 600; color: ' + (x.failed ? "#b42318" : full ? "#07717a" : "#141414") + '">' + (x.failed ? "Failed" : full ? "✓" : x.pct ? x.pct + "%" : "") + "</span></div>"; }).join("")
-      + '<div style="display: flex; justify-content: flex-end; gap: 12px; border-top: 1px solid #dcdce1; margin-top: 18px; padding-top: 16px">' + (v.paused ? big("resume", "Resume", true, st.wait) : "") + big("stop", "Stop", false, st.wait) + "</div></div>");
+    if (run) h += going(err);
     else h += err;
     var ready = v.types.filter(function (t) { return v.results[t]; });
     return ready.length ? h + results(ready, run) : h;
@@ -127,7 +131,7 @@
   function results(ready, run) {
     var t = ready.indexOf(st.type) >= 0 ? st.type : ready[0], R = v.results[t], C = R.class_list, open = st.runs === null ? !run : st.runs;
     var cls = C[st.cls % C.length], n = ticked(ready).length;
-    var h = '<div style="border-top: 1px solid #dcdce1; margin-top: ' + (run ? 18 : 0) + "px; padding-top: " + (ph ? 14 : 20) + 'px">' + seg(v.types.map(function (x) { var ok = ready.indexOf(x) >= 0; return [TITLE[x] + (ok ? "" : run ? " " + share(x) + "%" : " failed"), ok ? "type " + x : "", x === t, !ok]; }), ph ? 15 : 16);
+    var h = '<div style="border-top: 1px solid #dcdce1; margin-top: ' + (run ? 18 : 0) + "px; padding-top: " + (ph ? 14 : 20) + 'px">' + seg(v.types.map(function (x) { var ok = ready.indexOf(x) >= 0; return [TITLE[x] + (ok ? "" : run ? " " + share(x) + "%" : v.bars.every(function (y) { return y.type !== x || y.failed; }) ? " failed" : " stopped"), ok ? "type " + x : "", x === t, !ok]; }), ph ? 15 : 16);
     var cols = "display: grid; grid-template-columns: " + (ph ? "82px minmax(0, 1fr) 54px 52px" : "92px minmax(0, 1fr) 70px 62px") + "; align-items: center; column-gap: " + (ph ? 8 : 12) + "px";
     function tile(use, title) {
       if (!R[use].length) return "";
@@ -174,19 +178,22 @@
   function take(n) {
     var had = v.results || {}, same = v.run === n.run;
     if (n.results) Object.keys(n.results).forEach(function (t) { if (!n.results[t] && same) n.results[t] = had[t]; });
+    if (!n.groups) n.groups = v.groups;
     v = n;
   }
   function post(what, body, then) {
     st.wait = true; st.error = ""; draw();
     fetch(at + "/" + what, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})}).then(function (r) { return r.json(); }).then(function (r) {
       st.wait = false;
-      if (r.error) st.error = r.error; else then(r);
+      if (r.error) { st.error = r.error; if (what === "run") reload(); } else then(r);
       draw();
     }).catch(function () { st.wait = false; st.error = "No answer from the app. Reload the page."; draw(); });
   }
-  function edit() { st.edit = true; st.error = ""; if (!v.groups) return reload(function () { fill(); }); fill(); draw(); }
-  function reload(then) { fetch(at + "/state", {cache: "no-store"}).then(function (r) { return r.json(); }).then(function (r) { take(r); if (then) then(); draw(); }); }
-  function stop() { post("stop", {}, function (r) { take(r); st.edit = true; st.runs = null; fill(); }); }
+  function edit() {             /* a run goes on: only Stop stops it */
+    var go = function () { fill(); st.edit = true; };
+    st.error = ""; if (v.groups) go(); else reload(go); }
+  function reload(then) { fetch(at + "/state?groups=1", {cache: "no-store"}).then(function (r) { return r.json(); }).then(function (r) { take(r); if (then) then(); draw(); }); }
+  function stop() { post("stop", {}, function (r) { take(r); st.runs = null; if (!st.edit) fill(); st.edit = true; }); }
   var act = {
     sel: function (t) { st.sel = t; st.hint = null; },
     "in": function (t) { var x = group(v.groups.filter(function (g) { return g.type === t; })[0]), it = x.it; st.sel = t; st.hint = null;
@@ -205,7 +212,7 @@
       post("run", {moving: moving, types: types}, function (r) { take(r); st.edit = false; st.runs = null; st.type = null; st.all = false; }); },
     stop: stop,
     resume: function () { post("resume", {}, take); },
-    edit: function () { if (v.state === "run") stop(); else edit(); },
+    edit: edit,
     type: function (t) { st.type = t; st.use = "live"; st.cls = 0; st.all = false; },
     runs: function () { st.runs = !(st.runs === null ? v.state !== "run" : st.runs); },
     use: function (u) { st.use = u; st.all = false; },
@@ -232,13 +239,13 @@
     box.addEventListener("focusin", function (e) { hint(e, true); }); box.addEventListener("focusout", function (e) { if (e.relatedTarget) hint(e, false); });
   }
   setInterval(function () {
-    if (v.state !== "run" || document.hidden || st.wait) return;
+    if (v.state !== "run" || document.hidden || st.wait || (document.activeElement || {}).tagName === "SELECT") return;
     var run = v.run;
     fetch(at + "/state?have=" + [run].concat(Object.keys(v.results || {})).join(","), {cache: "no-store"}).then(function (r) { return r.json(); }).then(function (r) {
       if (st.wait || v.run !== run || v.state !== "run") return;       /* pressed something meanwhile */
       var t = v.ticks; take(r);
       if (r.run === run) Object.keys(t).forEach(function (k) { v.ticks[k] = t[k]; });
-      if (v.state === "setup") { st.error = v.error; fill(); } else if (v.state === "done" && v.error) st.error = v.error;
+      if (v.state === "setup") { st.error = v.error; if (!st.edit) fill(); } else if (v.state === "done" && v.error) st.error = v.error;
       draw();
     }).catch(function () {});
   }, 3000);

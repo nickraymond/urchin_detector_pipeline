@@ -160,6 +160,41 @@ def test_a_stopped_run_carries_on_and_a_crash_cut_line_is_dropped(site):
     assert len(runs.lines(runs.rdir(folder, 2), f.stem)) == 10
 
 
+@pytest.mark.parametrize("how", ["BAD_MODEL", "BAD_PICTURE"])
+def test_one_bad_model_does_not_end_the_run(site, monkeypatch, how):
+    client, folder, cfg = site
+    codes = {(g["type"], s): x["code"] for g in client.get(URL + "/state").json()["groups"]
+             for s, x in g["versions"][0]["sizes"].items()}
+    monkeypatch.setenv(how, codes["detector", "Nano"])
+    client.post(URL + "/run", json=ask(detector=["Nano"], instance=["Nano"]))
+    v = done(client)
+    assert v["state"] == "done" and not v["error"] and list(v["results"]) == ["instance"]
+    assert [(b["type"], b["failed"]) for b in v["bars"]] == [("detector", True), ("instance", False)]
+    client.post(URL + "/run", json=ask(detector=["Nano"]))                            # no other model: the reason, briefly
+    why = done(client)["error"]
+    assert why.startswith("No model could be run: ") and "/Users" not in why and "'data'" not in why
+    assert ("model_int8.tflite did not open" in why) == (how == "BAD_MODEL")
+    monkeypatch.delenv(how)
+    client.post(URL + "/run", json=ask(detector=["Nano"], instance=["Nano"]))         # the next Run tries it again
+    assert not any(b["failed"] for b in done(client)["bars"])
+
+
+def test_a_model_that_finds_nothing_is_not_ticked(tmp_path):
+    row = {"model": "m1", "size": "Nano", "key": "k"}
+    g = {"live": [0], "after": [0], "rows": [{**row, "per": {"1": [0.0, None]}}]}
+    assert runs.ticks(tmp_path, tmp_path, {"detector": g}) == {}
+    g["rows"][0]["per"]["1"] = [.4, 0.0]
+    assert len(runs.ticks(tmp_path, tmp_path, {"detector": g})) == 2
+
+
+def test_the_choices_are_there_during_a_run_when_asked_for(site):
+    client, folder, cfg = site
+    assert "groups" not in client.post(URL + "/run", json=ask(detector=["Nano", "Tiny"])).json()
+    v = client.get(URL + "/state?groups=1").json()
+    assert v["groups"][0]["versions"][0]["sizes"]
+    done(client)
+
+
 def test_stop_ends_the_job(site):
     client, folder, cfg = site
     client.post(URL + "/run", json=ask(detector=["Nano", "Tiny"], instance=["Nano"]))

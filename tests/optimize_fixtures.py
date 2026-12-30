@@ -2,6 +2,7 @@
 frozen as a dataset, trained models without weights, and a stand-in for the 8-bit model that really looks at the picture,
 so a finer look finds the smaller animals. Used by tests/test_optimize.py and the review copy (tools/annotate_demo.py)."""
 
+import os
 import json
 import zlib
 from pathlib import Path
@@ -68,8 +69,13 @@ class Predictor:
 
     def __init__(self, m: dict):
         self.least, self.classes = SMALLEST[m["size"]], m["classes"]
+        if os.environ.get("BAD_MODEL") == m.get("code", "?"):
+            raise RuntimeError("/Users/someone/data/m1/model_int8.tflite did not open.")
+        self.bad = os.environ.get("BAD_PICTURE") == m.get("code", "?")
 
     def predict(self, stack):
+        if self.bad:
+            raise KeyError("data")
         out = []
         for tile in stack:
             got = []

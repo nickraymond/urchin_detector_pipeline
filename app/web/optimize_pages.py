@@ -15,10 +15,10 @@ from app.train import models
 
 
 def register(app, templates, with_project, jobctl, model_rows) -> None:
-    def state(cfg, info, have: str = "") -> dict:
+    def state(cfg, info, have: str = "", groups: bool = False) -> dict:
         folder = info["folder"]
         v = runs.view(cfg, jobctl(cfg), folder)
-        if v["state"] != "run":
+        if v["state"] != "run" or groups:             # during a run only when "Change" asks for the choices
             v["groups"] = runs.choices(folder, model_rows(cfg, folder), cfg.data_dir)
         for t in have.split(","):                       # results never change once written: not sent twice
             if v.get("results", {}).get(t) and have.startswith(f'{v["run"]},'):
@@ -33,9 +33,9 @@ def register(app, templates, with_project, jobctl, model_rows) -> None:
         return with_project(request, name, work)
 
     @app.get("/p/{name}/studio/optimize/state")
-    def optimize_state(request: Request, name: str, have: str = ""):
+    def optimize_state(request: Request, name: str, have: str = "", groups: int = 0):
         def work(cfg, info, conn):
-            return JSONResponse(state(cfg, info, have), headers={"Cache-Control": "no-store"})
+            return JSONResponse(state(cfg, info, have, bool(groups)), headers={"Cache-Control": "no-store"})
         return with_project(request, name, work)
 
     async def said(request: Request, name: str, do):

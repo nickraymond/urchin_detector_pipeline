@@ -421,6 +421,8 @@ def ticks(folder: Path, d: Path, done: dict[str, dict]) -> dict[str, bool]:
             if not g[use]:
                 continue
             r = g["rows"][g[use][0]]
+            if not any(p[0] for p in r["per"].values()):     # it finds nothing: not offered to the board by itself
+                continue
             if r["model"] not in held:
                 need = (size.get(r["model"]) or {}).get("bytes")
                 if need is None:
