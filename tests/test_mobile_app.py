@@ -70,7 +70,7 @@ def test_every_annotate_step_on_the_phone(cu):
     html = m.get(f"{a}/label").text
     assert "Label image" in html and "Segment with SAM" in html and f'href="/a/{tok}/p/p/annotate/label?i=1"' in html
     html = m.get(f"{a}/cleanup").text
-    assert f'href="/m/{phone.token(folder)}">Review</a>' in html
+    assert f'action="/m/{phone.token(folder)}/look"' in html
     assert "4 Masks Add missing 0 Approved 0 Suggested 4 To check Review 0 Blank scenes Class" in text_of(html)
     words = text_of(m.get(f"{a}/dataset").text)
     assert "Create dataset" in words and "Left out: 4 masks not approved" in words
@@ -111,37 +111,20 @@ def test_train_and_deploy_on_the_phone(setup):
 
 
 def test_class_buttons_on_the_review_screen(cu):
-    """Nick, 2026-12-21: a mask's other class is one tap on the review screen, and tapped squares of a card too."""
+    """Nick, 2026-12-21: a mask's other class is one tap on the review screen."""
     client, folder = cu
     tok = phone.token(folder)
     m = TestClient(phone_server.make_app(folder.parents[1]))
-    html = m.get(f"/m/{tok}").text
-    assert 'value="other:' in html and "Other class" not in html
-    sea_star = int(html.split('value="other:')[1].split('"')[0])
+    star = {c["name"]: c["id"] for c in __import__("app.sam.classes", fromlist=["x"]).read(folder)["data"]["classes"]}["sea star"]
+    assert f'value="yes:{star}"' in m.get(f"/m/{tok}").text
     conn = sqlite3.connect(folder / "state.sqlite")
     conn.row_factory = sqlite3.Row
     q = phone.queue(folder, conn, files(folder))
-    m.post(f"/m/{tok}/answer", data={"file": q[0]["file"], "mask": q[0]["mask"], "what": f"other:{sea_star}"})
-    assert q[0]["mask"] in state.mask_rows(conn, q[0]["file"])
+    one = f"{q[0]['mask']}:{q[0]['file']}"
+    m.post(f"/m/{tok}/card", data={"what": f"yes:{star}", "every": one, "m": one, "again": "1"})
+    assert state.mask_rows(conn, q[0]["file"])[q[0]["mask"]]["class_id"] == star
     conn.close()
     assert text_of(m.get(f"/m/{tok}").text).startswith("p 1 / 4")
-
-
-def test_a_card_gives_its_tapped_squares_another_class(cu):
-    client, folder = cu
-    conn = sqlite3.connect(folder / "state.sqlite")
-    conn.row_factory = sqlite3.Row
-    q = phone.queue(folder, conn, files(folder))
-    cls = {c["name"]: c["id"] for c in __import__("app.sam.classes", fromlist=["x"]).read(folder)["data"]["classes"]}
-    picked = [(q[0]["file"], q[0]["mask"])]
-    phone.class_card(conn, folder, q, picked, cls["sea star"])
-    assert q[0]["mask"] in state.mask_rows(conn, q[0]["file"])
-    assert len(phone.queue(folder, conn, files(folder))) == len(q) - 1
-    assert phone.undo(conn, folder)                                  # one Undo takes the change back
-    assert len(phone.queue(folder, conn, files(folder))) == len(q)
-    with pytest.raises(ValueError):
-        phone.class_card(conn, folder, q, picked, 9999)
-    conn.close()
 
 
 def _links(html: str, tok: str) -> tuple[set[str], set[str]]:

@@ -247,6 +247,19 @@ def spot_check(conn, delete: dict, keep: dict, approve: dict, release: dict, reo
                         _put_mask(conn, frame, mid, **({"deleted": 1} if action == "delete" else {}))
 
 
+def unsuggest(conn, release: dict, reopen=()) -> None:
+    """D249: suggested masks that look like another class go to To check, {frame: [mask ids]}: their auto-sort row goes.
+    Logged as "look", which nobody looked at. A frame of `reopen` is no longer accepted. The caller holds the write lock
+    (it chose the masks under it); this commits."""
+    for frame, ids in release.items():
+        back = frame in reopen
+        _log(conn, frame, "look", ids, with_frame=back)
+        if back:
+            _put_frame(conn, frame, accepted=0)
+        conn.executemany("DELETE FROM mask_review WHERE frame = ? AND mask_id = ?", [(frame, i) for i in ids])
+    conn.commit()
+
+
 def auto_checked(conn, frame: str, class_list: list[dict]) -> list[int]:
     """The classes accepting this frame marks fully checked (Nick, 2026-11-28, D64a): every
     urchin type (a class in a sam_group) and sea star, except one the reviewer unticked on this

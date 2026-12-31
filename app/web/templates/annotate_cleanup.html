@@ -9,8 +9,8 @@
 {% if s.masks %}<div class="an-cu-bar" aria-hidden="true">{% for k in ("approved", "suggested", "to_check") %}{% if s[k] %}<span class="{{ k }}" style="flex: {{ s[k] }}"></span>{% endif %}{% endfor %}</div>{% endif %}
 <table class="t an-cu-todo"><tbody>
 <tr><td class="n">{{ "{:,}".format(s.approved) }}</td><td><i class="approved"></i>Approved</td><td class="r"></td></tr>
-<tr><td class="n">{{ "{:,}".format(s.suggested) }}</td><td><i class="suggested"></i>Suggested</td><td class="r">{% if s.suggested %}<a class="button" href="{{ p }}/spot">Spot check</a>{% endif %}</td></tr>
-<tr><td class="n">{{ "{:,}".format(s.to_check) }}</td><td><i class="to_check"></i>To check</td><td class="r">{% if s.to_check or fix %}<a class="button primary" href="{{ p }}/review">Review</a>{% endif %}</td></tr>
+<tr><td class="n">{{ "{:,}".format(s.suggested) }}</td><td><i class="suggested"></i>Suggested</td><td class="r">{% if s.suggested %}<form method="post" action="{{ p }}/look"><button name="go" value="spot">Spot check</button></form>{% endif %}</td></tr>
+<tr><td class="n">{{ "{:,}".format(s.to_check) }}</td><td><i class="to_check"></i>To check{% if groups %}<span class="est"> {{ groups }}</span>{% endif %}</td><td class="r">{% if s.to_check %}<form method="post" action="{{ p }}/look"><button class="primary" name="go" value="review">Review</button></form>{% elif fix %}<a class="button primary" href="{{ p }}/review">Review</a>{% endif %}</td></tr>
 <tr class="gap"><td class="n">{{ "{:,}".format(s.blank) }}</td><td>Blank scenes</td><td class="r">{% if s.blank_left %}<a class="button" href="{{ p }}/blank">Look through</a>{% endif %}</td></tr>
 </tbody></table>
 {% if s.classes %}<table class="t an-cu-classes">

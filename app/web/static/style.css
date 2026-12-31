@@ -618,6 +618,8 @@ header .crumb { color: var(--mut); font-size: 14px; margin-left: 2px; }
 .an table.an-cu-todo { margin-bottom: 24px; }
 .an table.an-cu-todo td { height: 58px; padding: 0 10px; font-size: 16px; }
 .an table.an-cu-todo .n { width: 120px; text-align: right; font: 600 22px var(--mono); }
+.an-cu-todo form { margin: 0; }
+.an-cu-todo td .est { display: block; margin-left: 23px; }
 .an table.an-cu-todo .gap td { border-top: 2px solid var(--ink); }
 .an-cu-todo i, .an-cu-classes i { display: inline-block; width: 11px; height: 11px; margin-right: 12px; }
 .an a.button { font: 600 14px var(--sans); text-decoration: none; padding: 8px 16px; display: inline-block; border-radius: 0; }
@@ -626,6 +628,20 @@ header .crumb { color: var(--mut); font-size: 14px; margin-left: 2px; }
 .an-look-h { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--rule); padding: 16px 0 10px; }
 .an .an-look-h h2 { margin: 0; padding: 0; border: 0; font: 600 22px var(--sans); letter-spacing: 0; text-transform: none; color: var(--ink); }
 .an-look-h .est { margin-left: auto; }
+.an-look-h .est + a.button { margin-left: 4px; }
+.an-rv-bar { height: 4px; background: var(--rule); margin-bottom: 14px; }
+.an-rv-bar span { display: block; height: 4px; background: #c026d3; }
+.an-rv { display: grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap: 28px; align-items: start; margin: 0 0 24px; }
+.an-rv-q { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 22px; }
+.an-rv-q i { width: 12px; height: 12px; }
+.an-rv-q .est { margin-left: auto; }
+.an-rv .rv-g.one { --cols: 1; max-width: min(560px, 56vh); }
+.an-rv-side { display: flex; flex-direction: column; gap: 10px; --btns: 2; }
+.an-rv-side .rv-b button { min-height: 40px; }
+.an-rv-pic { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.an-rv-pic img { display: block; width: 100%; aspect-ratio: 1; background: #35514f; }
+.an-rv-foot { display: flex; justify-content: space-between; }
+.an .an-rv-foot button { border: 0; background: none; padding: 0; min-height: 0; font: 12px var(--mono); color: var(--mut); text-decoration: underline; text-underline-offset: 3px; }
 .an-look-c { display: flex; margin: 0 0 10px; }
 .an-look-c a.button { margin-left: -1px; }
 .an-look-c a.button.on { background: var(--ink); border-color: var(--ink); color: #fff; }

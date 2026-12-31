@@ -32,7 +32,8 @@ KINDS = ("approved", "suggested", "to_check")
 FORMAT = 1
 
 
-MACHINE = ("auto-sort", "dataset")      # log actions no person looked at: Clean up's own, and Create dataset's accept
+# log actions no person looked at: Clean up's own, Create dataset's accept, and a look-alike of another class (D249)
+MACHINE = ("auto-sort", "dataset", "look")
 
 
 def _log(conn) -> tuple[dict[str, set[int]], set[str]]:
@@ -61,7 +62,7 @@ def masks(folder: Path, conn, files: list[str], class_list: list[dict]) -> tuple
     objects = {c["id"] for c in class_list if c.get("kind", "object") == "object"}
     out, empty = [], []
     for f in files:
-        raw = results.read(folder, f)
+        raw = results.light(folder, f)
         if raw is None:
             continue
         rows, accepted = state.mask_rows(conn, f), state.frame_state(conn, f)["accepted"] and f not in made

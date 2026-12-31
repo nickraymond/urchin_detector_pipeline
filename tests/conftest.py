@@ -38,3 +38,10 @@ def no_rig_tool_from_path():
     new = _reached()[before:].strip()
     if new:
         pytest.fail(f"this test reached a rig tool from PATH: {new.splitlines()[:3]} (use a fake tool's path)")
+
+
+@pytest.fixture(autouse=True)
+def no_real_look_model(monkeypatch):
+    """No test runs DINOv2 (D249), also where its weights are installed: only a stand-in set by the test counts."""
+    from app.annotate import look
+    monkeypatch.setattr(look, "installed", lambda: bool(look.MODEL_HOOK))

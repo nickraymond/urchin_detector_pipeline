@@ -3,7 +3,7 @@
 the first time a Clean up page is shown, once per app process; it never serves any other page, file or project.
 
 Routes: GET /m/<token> (the next mask, or the next grid card, D193), GET /m/<token>/crop/<file>/<mask>.jpg,
-POST /m/<token>/answer, POST /m/<token>/card, POST /m/<token>/undo; GET and POST /m/<token>/fix and POST
+POST /m/<token>/answer, POST /m/<token>/card, POST /m/<token>/undo, POST /m/<token>/look (Review pressed, D249); GET and POST /m/<token>/fix and POST
 /m/<token>/fix/undo (redraw partly covered masks, D198); GET and POST /m/<token>/area and GET /m/<token>/area.jpg (a
 camera's crop, D199).
 
@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import io
 import math
+import re
 import threading
 import time
 from pathlib import Path
@@ -25,7 +26,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse,
 from fastapi.templating import Jinja2Templates
 
 from app import db, images, project
-from app.annotate import crops, guess, phone, phone_fix, review_view
+from app.annotate import crops, look, phone, phone_fix, review_view
 from app.web import mobile
 from app.sam import classes
 from app.stages import extract
@@ -92,64 +93,52 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
     def pairs(xs) -> list[tuple[str, int]]:
         return [(f, int(i)) for i, _, f in (x.partition(":") for x in xs) if i.isdigit() and f]
 
-    def asked(card, class_list) -> dict | None:
-        """What a guess card asks about (D206): {"name", "id": the class, or None for an answer that removes the mask,
-        "what": the form's answer, "sure"}; None for a card made without a guess."""
-        if not card or not card.get("guess"):
-            return None
-        c = next((c for c in class_list if c["name"] == card["guess"]), None)
-        if c is None and card["guess"] not in guess.REMOVE:
-            return None             # a class since taken off the list
-        return {"name": c["name"] if c else guess.REMOVE[card["guess"]], "id": c["id"] if c else None,
-                "what": card["guess"] if c is None else "yes", "sure": round(100 * card["sure"])}
-
     @app.get("/m/{tok}", response_class=HTMLResponse)
-    def page(request: Request, tok: str):
+    def page(request: Request, tok: str, was: str = ""):
         folder, info, conn = opened(tok)
         if folder is None:
             return PlainTextResponse("Not found.", status_code=404)
         try:
             stills = review_view.label_stills(folder, conn, every_s(info))
             names = {s["file"]: s["name"] for s in stills}
-            left = phone.queue(folder, conn, [s["file"] for s in stills])
-            cams = {} if left else crops.cameras(folder, list(names))
-            fix = 0 if left else sum(len(v) for v in phone.to_fix(folder, conn).values())
+            cls = classes.read(folder)["data"]
+            r = phone.review(folder, conn, list(names), cls["classes"] if cls else [])
+            cams = {} if r["left"] else crops.cameras(folder, list(names))
+            fix = 0 if r["left"] else sum(len(v) for v in phone.to_fix(folder, conn).values())
         finally:
             conn.close()
-        cls = classes.read(folder)["data"]
-        class_list = cls["classes"] if cls else []
-        done = phone.answered(folder)
-        total = done + len(left)
-        coming = phone.next_cards(folder, left, class_list)
-        card = coming[0] if coming else None
-        warm(folder, [x["file"] for c in coming[1:3] for x in c["masks"]])
-        cur = card["masks"][0] if card else None
-        colour = "#6b6b70"
-        if cur:
-            c = next((c for c in class_list if (c.get("sam_group") or c["name"]) == cur["unit"]), None)
-            colour = classes.colour(c["id"], class_list) if c else colour
-        ask = asked(card, class_list)
-        if ask and ask["id"]:
-            colour = classes.colour(ask["id"], class_list)
-        others = [{"id": c["id"], "name": c["name"], "colour": classes.colour(c["id"], class_list)}
-                  for c in sorted(class_list, key=lambda c: c["id"])
-                  if c["kind"] == "object"]
+        warm(folder, [x["file"] for c in r["coming"][1:3] for x in c["masks"]])
+        cur = r["card"]["masks"][0] if r["card"] else None
         return TEMPLATES.TemplateResponse(request, "phone_review.html", {
-            "tok": tok, "name": info["name"], "cur": cur, "colour": colour, "done": done, "total": total,
-            "pct": round(100 * done / total) if total else 100, "still": names.get(cur["file"], cur["file"]) if cur else "",
-            "others": others, "ask": ask, "card": card if card and card["kind"] != "one" else None, "fix": fix,
-            "can_fix": jobs() is not None, "crop": bool(cams)},
+            "tok": tok, "name": info["name"], "cur": cur, "still": names.get(cur["file"], cur["file"]) if cur else "",
+            **r, "was": was, "fix": fix, "can_fix": jobs() is not None, "crop": bool(cams)},
             headers={"Cache-Control": "no-store"})
 
+    @app.post("/m/{tok}/look")
+    def look_first(tok: str, back: str = Form("")):
+        """Review pressed on the phone app's Clean up: the review, or Clean up again while a job makes the look-alike
+        vectors (D249). `back`: that Clean up page."""
+        folder, info, conn = opened(tok)
+        if folder is None:
+            return PlainTextResponse("Not found.", status_code=404)
+        try:
+            cls = classes.read(folder)["data"]
+            files = [s["file"] for s in review_view.label_stills(folder, conn, every_s(info))]
+            wait = look.start(folder, conn, files, cls["classes"] if cls else [], jobs(), review=True)
+        finally:
+            conn.close()
+        ok = re.fullmatch(r"/a/[A-Za-z0-9_-]{12,64}/p/[^/?#]+/annotate/cleanup", back)
+        return RedirectResponse(back if wait and ok else f"/m/{tok}", status_code=303)
+
     @app.get("/m/{tok}/crop/{file}/{mask}.jpg")
-    def crop(tok: str, file: str, mask: int, c: str = "#e0218a", s: int = 720, wide: int = 0):
+    def crop(tok: str, file: str, mask: int, c: str = "#e0218a", s: int = 720, wide: int = 0, o: int = 0):
         folder = found(tok)
         if folder is None:
             return PlainTextResponse("Not found.", status_code=404)
         colour = c if len(c) == 7 and c.startswith("#") and all(x in "0123456789abcdefABCDEF" for x in c[1:]) else "#e0218a"
         try:
             return Response(phone.closeup(folder, file, mask, colour, 1600 if wide else min(720, max(96, s)),
-                                          {1: FIX_MARGIN, 2: 1.0}.get(wide, 0.75)), media_type="image/jpeg",
+                                          {1: FIX_MARGIN, 2: 1.0}.get(wide, 0.75), tint=not o), media_type="image/jpeg",
                             headers={"Cache-Control": "no-store"})
         except (FileNotFoundError, OSError, ValueError):
             return PlainTextResponse("Not found.", status_code=404)
@@ -173,27 +162,16 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
         return RedirectResponse(f"/m/{tok}", status_code=303)
 
     @app.post("/m/{tok}/card")
-    def card(tok: str, what: str = Form(...), every: list[str] = Form([]), m: list[str] = Form([])):
-        """A grid card's answer: `every` = all its squares, `m` = the ones still in, each "<mask id>:<still>";
-        what = yes, no, cant, merged, partial, or one (the whole card one at a time), or class:<id> (the squares tapped
-        get that class), or all:<id> (every square still in gets it). yes:<id> and partial:<id> answer a guess card
-        that asks about that class (D206)."""
+    def card(tok: str, what: str = Form(...), every: list[str] = Form([]), m: list[str] = Form([]), again: str = Form("")):
+        """A card's answer: `every` = all its squares, `m` = the ones still in, each "<mask id>:<still>"; `what` = the
+        value of the button pressed (phone.answer_set) or "one" (One by one); `again` = the squares were tapped out before."""
         folder, info, conn = opened(tok)
         if folder is None:
             return PlainTextResponse("Not found.", status_code=404)
         try:
             stills = review_view.label_stills(folder, conn, every_s(info))
             left = phone.queue(folder, conn, [s["file"] for s in stills])
-            keep = [] if what == "one" else pairs(m)
-            out = [x for x in pairs(every) if x not in keep]
-            if what.startswith("class:") and what[6:].isdigit():    # D201: the tapped squares get this class
-                phone.class_card(conn, folder, left, out, int(what[6:]))
-            elif what.startswith("all:") and what[4:].isdigit():
-                phone.answer_card(conn, folder, left, keep, out, "yes", int(what[4:]))
-            else:
-                what, _, cid = what.partition(":")
-                phone.answer_card(conn, folder, left, keep, out, "yes" if what == "one" else what,
-                                  int(cid) if cid.isdigit() else None)
+            phone.act(conn, folder, left, what, pairs(every), pairs(m), bool(again))
         except ValueError:
             pass
         finally:
@@ -206,10 +184,12 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
         if folder is None:
             return PlainTextResponse("Not found.", status_code=404)
         try:
-            phone.undo(conn, folder)
+            cls = classes.read(folder)["data"]
+            was = phone.chosen(folder, cls["classes"] if cls else [])
+            back = phone.undo(conn, folder)
         finally:
             conn.close()
-        return RedirectResponse(f"/m/{tok}", status_code=303)
+        return RedirectResponse(f"/m/{tok}" + (f"?was={quote(was)}" if back and was else ""), status_code=303)
 
     @app.get("/m/{tok}/fix", response_class=HTMLResponse)
     def fix_page(request: Request, tok: str):
