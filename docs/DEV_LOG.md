@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-30 — Urchins — The Models list: open over Save too, and a full row fits (D247)
+**Branch:** claude/project-thread-hug7aa
+**Done:** QC's notes on PR 381: open parts stay over Save, Pause, Resume and Cancel; an unsaved name no longer stops the numbers; an answer that never comes is given up after 15 s; a full row fits a 1280 px window.
+**Broke/surprised us:** the cut-off buttons are older than PR 381: a row with date, scores and two devices was 63 px too wide.
+**Next:** the phone's Deploy page still loads itself again during a build or install.
+
 ## 2026-12-30 — Urchins — The Models list stays open while a model trains (D247)
 **Branch:** claude/project-thread-hug7aa
 **Done:** the list is swapped in place every 5 s instead of loading the page again; seen failing before and passing after in a browser with a training running.

@@ -19,8 +19,13 @@ const { chromium } = require('playwright');
     await p.waitForTimeout(6500); seen.push(await open());
     await p.waitForFunction(was => document.querySelector('.st.run, .st.runn').textContent.trim() !== was, first, { timeout: 30000 }).catch(() => {});
     const typed = p.locator('#models input[name=name], input[name=name]').last();
-    if (await typed.isVisible()) { await typed.fill('kelp'); await typed.evaluate(e => e.blur()); await p.waitForTimeout(6500); }
-    console.log(JSON.stringify({ name, seen, moved: (await list()) !== first, same: await p.evaluate(() => !!window.same),
+    if (await typed.isVisible()) { await typed.fill('kelp'); await typed.evaluate(e => e.blur()); }
+    const before = await list();                                                                   // a name not saved doesn't stop the numbers
+    const on = await p.waitForFunction(was => document.querySelector('.st.run, .st.runn').textContent.trim() !== was, before, { timeout: 30000 }).then(() => true, () => false);
+    const same = await p.evaluate(() => !!window.same);
+    let saved = null;
+    if (name === 'phone') { await p.locator('#models button', { hasText: 'Save' }).last().tap(); await p.waitForLoadState(); await p.waitForTimeout(500); saved = await open(); }
+    console.log(JSON.stringify({ name, seen, moved: (await list()) !== first, same, saved, on,
       typed: await typed.isVisible() ? await typed.inputValue() : null, errors }));
     if (process.argv[4]) await p.screenshot({ path: `${process.argv[4]}_${name}.png` });
   }

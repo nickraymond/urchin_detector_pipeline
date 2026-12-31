@@ -772,6 +772,12 @@ table.studio-models td.num + td, table.studio-models th.num + th { padding-left:
 table.studio-models td.actions { width: auto; min-width: 0; }
 table.studio-models th, table.studio-models td { padding-left: 8px; padding-right: 8px; }
 table.studio-models td.num + td, table.studio-models th.num + th { padding-left: 8px; }
+@media (max-width: 1439px) {   /* a full row still fits beside the rail */
+  table.studio-models { font-size: 13px; }
+  table.studio-models th, table.studio-models td, table.studio-models td.num + td, table.studio-models th.num + th { padding-left: 4px; padding-right: 4px; }
+  table.studio-models th { letter-spacing: 0; }
+  table.studio-models .name-edit input { width: 6em; }
+}
 form.find-station { display: flex; gap: 12px; align-items: center; }
 form.find-station input[name="host"] { width: 14em; }
 /* Models (all scores), Nick 2026-12-08: the record of every model */
