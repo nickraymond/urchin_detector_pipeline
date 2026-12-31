@@ -989,10 +989,12 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                 v, bad = {"videos": [], "from": {"a": 70, "b": 90}, "masks": 0, "left": 0, "blank": 0, "seen": ""}, str(e)
             nv = next_version.view(cfg.data_dir, info["folder"], conn, v, class_list_of(info)) if v.get("approved") else None
             job = dataset_job(cfg, info)
+            last = max(jobs_of(cfg, info), key=lambda j: j["id"], default={})
+            why = (last.get("message") or "") if last.get("kind") == "dataset" and last.get("state") == "error" else ""   # until the next job
             page = strip(info, conn, "dataset")
             page["sub"] = f"{v['masks']:,} masks approved" if not bad else ""
             return templates.TemplateResponse(request, "annotate_dataset.html", {
-                "cfg": cfg, "info": info, **page, "error": bad or error, "nv": nv, "new": new, "videos": split.page_data(v), "start": v["from"], "left": v["left"],
+                "cfg": cfg, "info": info, **page, "error": bad or error or why, "nv": nv, "new": new, "videos": split.page_data(v), "start": v["from"], "left": v["left"],
                 "seen": v["seen"], "note": bench, "blank": v["blank"], "next_id": dataset.next_id(cfg.data_dir), "running": progress_text(job) if job else "",
                 "can_run": bool(v["masks"]) and not job and not label_job(cfg, info) and not cleanup_job(cfg, info),
                 "next": {"title": "Train", "href": f"/p/{name}/train"}})

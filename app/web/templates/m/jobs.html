@@ -11,6 +11,7 @@
 <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 15px"><span class="g" style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ j.what }}{% if j.project_name %} <span class="mut">· {{ j.project_name }}</span>{% endif %}</span>
 <span class="st {{ 'run' if j.state in ('running', 'pausing', 'queued') else 'done' if j.state == 'done' else '' }}">{% if j.state == "running" and j.eta_s %}~{{ minutes(j.eta_s) }}{% else %}{{ j.state }}{% endif %}</span></div>
 {% if j.total %}<div style="display: flex; align-items: center; gap: 8px; margin-top: 6px"><span class="bar{{ ' ok' if j.state == 'done' }}"><span style="width: {{ j.percent }}%"></span></span><span class="m mut" style="font-size: 11px">{{ j.done }}/{{ j.total }}</span></div>{% endif %}
+{% if j.state == "error" and j.message %}<p class="err" style="padding: 6px 0 0">{{ j.message }}</p>{% endif %}
 {% if j.state in ("running", "queued", "paused", "interrupted", "scheduled") %}<div style="display: flex; gap: 8px; justify-content: flex-end; margin-top: 8px">
 {% if j.state == "running" and j.pausable %}<form method="post" action="{{ base }}/jobs/{{ j.id }}/pause"><input type="hidden" name="back" value="{{ back }}"><button class="sm">Pause</button></form>{% endif %}
 {% if j.state in ("paused", "interrupted") %}<form method="post" action="{{ base }}/jobs/{{ j.id }}/resume"><input type="hidden" name="back" value="{{ back }}"><button class="sm">Resume</button></form>{% endif %}

@@ -34,6 +34,7 @@ def two(cu, monkeypatch):   # noqa: F811
     typed(client, folder, monkeypatch)[0].close()
     post(client, client.get(URL).text, "Split by whole dives", a=50)
     assert wait_for(lambda: dataset.made(folder.parents[1]), 60)
+    assert wait_for(lambda: 'id="an-ds-run"' not in client.get(URL).text, 30)                 # its job has ended too
     client.post("/projects", data={"name": "big"})
     big = folder.parent / "big"
     shutil.move(folder / "datasets", big / "datasets")
@@ -141,8 +142,16 @@ def test_a_page_left_open_and_a_damaged_version_make_nothing(two):
     assert writers.run(folder, conn, use_filter=False, only=v["approved"])["ok"]
     mask = big / "datasets" / "v1" / "seg_masks" / next(x["seg_mask"] for x in versions.list_versions(big)[0]["frames"] if x["file"] != f)
     mask.write_bytes(mask.read_bytes() + b"x")
-    with pytest.raises(versions.FreezeError, match="changed by hand"):
-        correct.write(big, 1, folder, [f], "d-005")
+    create(client, client.get(URL).text)                                                   # the reason stands on the page, on both sizes
+    assert wait_for(lambda: "changed by hand" in client.get(URL).text, 60)
+    m, tok = phone_client(client, folder.parents[1])
+    assert "changed by hand" in m.get(f"/a/{tok}{URL}").text and "changed by hand" in m.get(f"/a/{tok}/jobs").text
+    coco = big / "datasets" / "v1" / "detector_coco.json"
+    coco.write_text(coco.read_text() + " ")
+    for what in ("detector_coco.json", mask.name):                                         # one changed file each time
+        with pytest.raises(versions.FreezeError, match=what + ".* changed by hand"):
+            correct.write(big, 1, folder, [f], "d-005")
+        coco.write_text(coco.read_text().rstrip())
     assert len(versions.list_versions(big)) == 1
 
 

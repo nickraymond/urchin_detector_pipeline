@@ -29,6 +29,8 @@ from app.datasets import versions
 from app.datasets.versions import FreezeError, _counts, _sha, content_hash, sha256_file
 from app.export.splits import SPLITS
 
+BY_HAND = "{} of {} was changed by hand: no next version can be made of it."
+
 KEPT = ("frame", "seg_mask", "split", "source", "timestamp_ms")      # of a corrected still's metrics row
 
 
@@ -110,6 +112,9 @@ def write(dest: Path, number: int, source: Path, files: list[str], dataset_id: s
     later = next((v for v in have if (v.get("corrected_from") or {}).get("number") == old["number"]), None)
     if later:                                # two projects at once: the second would lose the first one's labels
         raise FreezeError(f"{later['dataset_id']} was made of {old.get('dataset_id') or old['name']} in the meantime: open the Dataset page again.")
+    for rel in ("detector_coco.json", "frame_metrics.csv"):      # written anew below, so an edit by hand would get in unseen
+        if rel in old["files"] and sha256_file(old_dir / rel) != old["files"][rel]:
+            raise FreezeError(BY_HAND.format(rel, old.get('dataset_id') or old['name']))
     coco = json.loads((old_dir / "detector_coco.json").read_text())
     fresh = json.loads((out / "detector_coco.json").read_text())
     if object_classes(old["classes"]) != object_classes(json.loads((out / "seg_masks" / "classes.json").read_text())["classes"]):
@@ -196,7 +201,7 @@ def write(dest: Path, number: int, source: Path, files: list[str], dataset_id: s
         (new / "splits" / f"{s}.txt").write_text("".join(f"{f['file']}\n" for f in listed if f["split"] == s))
     for rel, want in m["files"].items():
         if sha256_file(new / rel) != want:
-            raise FreezeError(f"{rel} in {old_dir} is not what its manifest says: that version was changed by hand.")
+            raise FreezeError(BY_HAND.format(rel, old.get('dataset_id') or old['name']))
     (new / "manifest.json").write_text(json.dumps(m, indent=1) + "\n")
     os.replace(new, final)
     return {"number": m["number"], "new": True, "manifest": m}

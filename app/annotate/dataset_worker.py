@@ -25,7 +25,7 @@ def main() -> None:
         jw.fail(f"{folder / classes.FILE_NAME} is missing or has problems; fix the classes on Label.")
         return
     placed, approved = job.get("placed"), job.get("approved")   # D216: the page's split and masks; without them (the flywheel) as D189
-    total = len(files) * 3
+    total = len(files) * (2 if job.get("into") else 3)              # accept, export and, for a dataset of its own, freeze
     last = [time.perf_counter()]
 
     def item(i: int, name: str) -> None:
