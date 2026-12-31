@@ -66,3 +66,11 @@ class FakeTrainer:
     def unload(self):
         with open(self.dir / "unloads.log", "a") as f:
             f.write(f"{os.getpid()}\n")
+
+
+class SlowTrainer(FakeTrainer):
+    """About a tenth of a second an epoch, for a page that is watched while a model trains."""
+
+    def run_epoch(self, epoch, start_step, stop):
+        time.sleep(0.1)
+        return super().run_epoch(epoch, start_step, stop)
