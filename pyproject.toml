@@ -48,6 +48,9 @@ dependencies = [
     # torch 2.10.0. transformers 5.24.1: "Apache 2.0 License" (wheel metadata, read 2026-11-28);
     # its core needs numpy >= 1.17 and huggingface-hub < 3, both inside the app's pins.
     "transformers==5.24.1",
+    # D251: the class map (PCA and t-SNE), in a job of its own. scikit-learn 1.10.0 BSD-3-Clause; it brings joblib,
+    # cloudpickle and threadpoolctl (BSD-3-Clause) and narwhals (MIT). Licences from the installed metadata, read 2026-12-31.
+    "scikit-learn>=1.10.0",
 ]
 
 [project.scripts]

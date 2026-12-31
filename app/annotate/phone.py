@@ -124,7 +124,7 @@ def new_token(folder: Path) -> str:
     return token(folder)
 
 
-def _open(folder: Path) -> dict[tuple[str, int], dict]:
+def given(folder: Path) -> dict[tuple[str, int], dict]:
     """{(still, mask): its newest answer that is not undone}."""
     out: dict[tuple[str, int], list[dict]] = {}
     for a in _lines(folder):
@@ -136,10 +136,21 @@ def _open(folder: Path) -> dict[tuple[str, int], dict]:
     return {k: v[-1] for k, v in out.items() if v}
 
 
+def newest(folder: Path) -> dict | None:
+    """The answer Undo takes back."""
+    open_ = []
+    for a in _lines(folder):
+        if not a.get("undo"):
+            open_.append(a)
+        elif open_:
+            open_.pop()
+    return open_[-1] if open_ else None
+
+
 def removed(folder: Path, conn=None) -> dict[tuple[str, int], str]:
     """{(still, mask): "no", "cant" or "merged"} of the masks an answer took off; with `conn`, those still off."""
     from app.review import state
-    out = {k: a["answer"] for k, a in _open(folder).items() if a.get("answer") in DELETES}
+    out = {k: a["answer"] for k, a in given(folder).items() if a.get("answer") in DELETES}
     if conn is None or not out:
         return out
     rows = {f: state.mask_rows(conn, f) for f in {f for f, _ in out}}
@@ -160,11 +171,11 @@ def unclear(folder: Path, conn) -> dict[str, list[list[int]]]:
     return out
 
 
-def answer_set(card: dict | None, class_list: list[dict]) -> dict | None:
+def answer_set(card: dict | None, class_list: list[dict], pick: bool = False) -> dict | None:
     """The buttons of a review card, for every screen that shows one: {"name": what it asks about, "colour", "sure",
     "yes": the big button or None when a person has to pick (an urchin without its type), "classes": the other classes,
     "standard": STANDARD}, each button {"value", "name"}, a class with its
-    "colour" and the "ink" to write on it."""
+    "colour" and the "ink" to write on it. `pick`: every class among "classes" and no big button (Edit on the class map)."""
     if not card:
         return None
     objects = [c for c in sorted(class_list, key=lambda c: c["id"]) if c.get("kind", "object") == "object"]
@@ -174,7 +185,9 @@ def answer_set(card: dict | None, class_list: list[dict]) -> dict | None:
     asks = unit if guess is None or gone else guess
     c = next((c for c in objects if c["name"] == asks), None)
     shown = c or next((c for c in objects if c.get("sam_group") == asks), None)
-    if c:
+    if pick:
+        yes = None
+    elif c:
         yes = {"value": f"yes:{c['id']}", "name": c["name"]}
     elif asks in DELETES:
         yes = {"value": asks, "name": names[asks]}
@@ -184,7 +197,7 @@ def answer_set(card: dict | None, class_list: list[dict]) -> dict | None:
             "colour": classes.colour(shown["id"], class_list) if shown else "#6b6b70",
             "sure": round(100 * card["sure"]) if guess is not None and not gone and card.get("sure") else None,
             "classes": [{"value": f"yes:{x['id']}", "name": x["name"], "colour": classes.colour(x["id"], class_list),
-                         "ink": ink(classes.colour(x["id"], class_list))} for x in objects if x is not c],
+                         "ink": ink(classes.colour(x["id"], class_list))} for x in objects if pick or x is not c],
             "standard": [{"value": f"partial:{c['id']}" if k == "partial" and c else k, "name": n} for k, n in STANDARD]}
 
 
@@ -195,8 +208,15 @@ def ink(colour: str) -> str:
     return "#ffffff" if 1.05 / (lum + .05) >= (lum + .05) / .0533 else "#141414"
 
 
-def chosen(folder: Path, class_list: list[dict]) -> str:
-    """The button of the newest answer that can be undone, "" with none: Undo shows the card again with it filled in."""
+def filled(card: dict | None, was: str, of: str) -> str:
+    """The button to fill after Undo: only on a card with the mask that was undone. Edit on the class map can be undone
+    here too, and its mask need not be in this review (QC, PR 385)."""
+    return was if card and any(f"{x['mask']}:{x['file']}" == of for x in card["masks"]) else ""
+
+
+def chosen(folder: Path, class_list: list[dict]) -> tuple[str, str]:
+    """(The button of the newest answer that can be undone, its mask as "id:still"), ("", "") with none: Undo shows the
+    card again with it filled in."""
     open_ = []
     for a in _lines(folder):
         if not a.get("undo"):
@@ -204,10 +224,11 @@ def chosen(folder: Path, class_list: list[dict]) -> str:
         elif open_:
             open_.pop()
     if not open_:
-        return ""
+        return "", ""
     last = open_[-1]
+    of = f"{last['mask']}:{last['file']}"
     if last["answer"] in DELETES:
-        return last["answer"]
+        return last["answer"], of
     mine = [a for a in open_ if a.get("group") and a["group"] == last.get("group")] or [last]
     cid = next((a["class_id"] for a in mine if a.get("class_id") is not None), None)
     if cid is None:                     # every label was right: the class of the label
@@ -215,7 +236,7 @@ def chosen(folder: Path, class_list: list[dict]) -> str:
                      if any(m["mask_id"] == last["mask"] for m in u.get("masks", []))), None)
         cid = next((c["id"] for c in class_list if c["name"] == unit), None)
     what = "partial" if last["answer"] == "partial" else "yes"
-    return f"{what}:{cid}" if cid is not None else what
+    return (f"{what}:{cid}" if cid is not None else what), of
 
 
 def act(conn, folder: Path, q: list[dict], what: str, every: list[tuple[str, int]], keep: list[tuple[str, int]],
@@ -400,8 +421,9 @@ def to_fix(folder: Path, conn) -> dict[str, list[int]]:
             open_.append(line)
     out: dict[str, list[int]] = {}
     rows: dict[str, dict] = {}
+    last = {(a["file"], a["mask"]): a for a in open_}       # Edit on the class map can answer a mask again
     for a in open_:
-        if a.get("answer") != "partial":
+        if a.get("answer") != "partial" or last[(a["file"], a["mask"])] is not a:
             continue
         f = a["file"]
         if f in done:
@@ -446,6 +468,20 @@ def answer(conn, folder: Path, file: str, mask_id: int, what: str, class_id: int
         state.delete(conn, folder, file, [mask_id])
     _append(folder, {"file": file, "mask": mask_id, "answer": what,
                      **({"class_id": class_id} if class_id is not None and what in ("other", "partial") else {})})
+
+
+def edit(conn, folder: Path, file: str, mask_id: int, what: str) -> None:
+    """Edit on the class map (Nick, 2026-12-31): one mask gets a new answer, also one that was answered before; `what` = a
+    button's value. One review action and one line in answers.jsonl, so Undo and every count work as for the review."""
+    from app.review import state
+    what, _, cid = what.partition(":")
+    cls = (classes.read(folder)["data"] or {"classes": []})["classes"]
+    if what not in ("yes", *dict(STANDARD)) or what == "yes" and not cid.isdigit():
+        raise state.ReviewError("Unknown answer.")
+    class_id = int(cid) if cid.isdigit() and what not in DELETES else None
+    state.edit(conn, folder, file, mask_id, class_id, what in DELETES, cls, reopen=what == "partial")
+    _append(folder, {"file": file, "mask": mask_id, "answer": "other" if what == "yes" else what,
+                     **({"class_id": class_id} if class_id is not None else {})})
 
 
 def answer_card(conn, folder: Path, q: list[dict], keep: list[tuple[str, int]], out: list[tuple[str, int]],

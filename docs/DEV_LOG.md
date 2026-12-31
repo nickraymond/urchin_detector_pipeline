@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-31 — Urchins — The class map on Clean up and Dataset (D251)
+**Branch:** claude/project-thread-5x5i0j
+**Done:** a dot per mask in its class's color, phone and laptop; tap = the mask, Edit with the review's answers, Undo, Review group; tried in a browser on a made-up project of 2,000 masks.
+**Broke/surprised us:** Edit's buttons showed at once on the laptop (a style beat `hidden`); a browser test holds that now.
+**Next:** the map job once on a copy of the Reef Check project (time it, look at it); then live after Nick's review.
+
 ## 2026-12-31 — Urchins — Review asks in groups that look alike (D250)
 **Branch:** claude/project-thread-5x5i0j
 **Done:** the DINOv2 job, the groups on phone and laptop, one shared set of answers for every review screen, look-alikes moved out of Suggested, unclear masks no longer trained on as background; every screen looked at in a browser with a made-up project.

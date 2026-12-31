@@ -115,7 +115,8 @@ def cu(tmp_path, monkeypatch):
 
 
 def idle(client) -> bool:
-    return 'id="an-cu-note"' not in client.get("/p/p/annotate/cleanup").text
+    page = client.get("/p/p/annotate/cleanup").text
+    return 'id="an-cu-note"' not in page and "Making look-alike groups" not in page
 
 
 def database(folder):

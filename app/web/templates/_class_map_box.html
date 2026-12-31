@@ -1,0 +1,11 @@
+{# The box of a tapped dot (D251): the mask, Review group, and Edit with the same answers as every review screen. #}
+{% import "_answers.html" as rv %}
+<div data-class="{{ x.name }}" data-kind="{{ x.kind }}">
+<div class="cm-t"><img src="{{ src }}/crop/{{ x.file | urlencode }}/{{ x.mask }}.jpg?c={{ x.colour | urlencode }}&amp;o=1&amp;s=360" alt="The mask"><div>
+<b><i style="background: {{ x.colour }}"></i>{{ x.name }}</b><p>{{ x.status }}{% if x.alike > 1 %} · {{ x.alike }} alike{% endif %}</p>
+<div class="bs">{% if x.alike > 1 %}<form method="post" action="{{ review }}"><input type="hidden" name="first" value="{{ x.mask }}:{{ x.file }}">{% if back %}<input type="hidden" name="back" value="{{ back }}">{% endif %}<button name="go" value="review">Review group</button></form>{% endif %}
+{% if not edit %}<button type="button" class="cm-e">Edit</button>{% endif %}{% if edit and x.undo %}<button form="cm-f" name="what" value="undo">Undo</button>{% endif %}</div></div></div>
+{% if error %}<p class="cm-er" role="alert">{{ error }}</p>{% endif %}
+<form id="cm-f" class="cm-a" method="post" action="{{ src }}/map/mask"{% if not edit %} hidden{% endif %}><input type="hidden" name="f" value="{{ x.file }}"><input type="hidden" name="m" value="{{ x.mask }}">
+{{ rv.buttons(x.ask, 1, "", x.was) }}</form>
+</div>

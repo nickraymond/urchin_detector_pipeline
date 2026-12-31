@@ -2,10 +2,13 @@
 {# Annotate step 5, Dataset (D216, was D189): name it, split it, create it. Datasets already made are on Train. #}
 {% from "_split.html" import split %}
 {% import "_next_version.html" as n %}
+{% import "_class_map.html" as map %}
 {% block step %}
 {% set p = "/p/" ~ info.name ~ "/annotate" %}
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
-{% if nv %}{{ n.choice(nv, p ~ "/dataset", new) }}{% endif %}
+{{ map.views(p ~ "/dataset", cm) }}
+{% if cm %}<div class="cm-wide">{{ map.show(cm, "dataset") }}</div>{% if cm.making and not cm.there %}<script>setTimeout(function () { location.reload(); }, 4000);</script>{% endif %}
+{% else %}{% if nv %}{{ n.choice(nv, p ~ "/dataset", new) }}{% endif %}
 {% if nv and not new %}{{ n.next_version(nv, p ~ "/dataset/run", running, can_run, "primary") }}{% else %}
-{{ split(p ~ "/dataset/run", p ~ "/cleanup", videos, start, next_id, running, can_run, left, blank, seen, note, "primary", "header") }}{% endif %}
+{{ split(p ~ "/dataset/run", p ~ "/cleanup", videos, start, next_id, running, can_run, left, blank, seen, note, "primary", "header") }}{% endif %}{% endif %}
 {% endblock %}

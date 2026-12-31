@@ -94,7 +94,7 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
         return [(f, int(i)) for i, _, f in (x.partition(":") for x in xs) if i.isdigit() and f]
 
     @app.get("/m/{tok}", response_class=HTMLResponse)
-    def page(request: Request, tok: str, was: str = ""):
+    def page(request: Request, tok: str, was: str = "", of: str = ""):
         folder, info, conn = opened(tok)
         if folder is None:
             return PlainTextResponse("Not found.", status_code=404)
@@ -111,11 +111,11 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
         cur = r["card"]["masks"][0] if r["card"] else None
         return TEMPLATES.TemplateResponse(request, "phone_review.html", {
             "tok": tok, "name": info["name"], "cur": cur, "still": names.get(cur["file"], cur["file"]) if cur else "",
-            **r, "was": was, "fix": fix, "can_fix": jobs() is not None, "crop": bool(cams)},
+            **r, "was": phone.filled(r["card"], was, of), "fix": fix, "can_fix": jobs() is not None, "crop": bool(cams)},
             headers={"Cache-Control": "no-store"})
 
     @app.post("/m/{tok}/look")
-    def look_first(tok: str, back: str = Form("")):
+    def look_first(tok: str, back: str = Form(""), first: str = Form("")):
         """Review pressed on the phone app's Clean up: the review, or Clean up again while a job makes the look-alike
         vectors (D250). `back`: that Clean up page."""
         folder, info, conn = opened(tok)
@@ -125,6 +125,9 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
             cls = classes.read(folder)["data"]
             files = [s["file"] for s in review_view.label_stills(folder, conn, every_s(info))]
             wait = look.start(folder, conn, files, cls["classes"] if cls else [], jobs(), review=True)
+            m, _, f = first.partition(":")                # "Review group" on the class map
+            if m.isdigit() and f:
+                look.put_first(folder, (f, int(m)))
         finally:
             conn.close()
         ok = re.fullmatch(r"/a/[A-Za-z0-9_-]{12,64}/p/[^/?#]+/annotate/cleanup", back)
@@ -185,11 +188,11 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
             return PlainTextResponse("Not found.", status_code=404)
         try:
             cls = classes.read(folder)["data"]
-            was = phone.chosen(folder, cls["classes"] if cls else [])
+            was, of = phone.chosen(folder, cls["classes"] if cls else [])
             back = phone.undo(conn, folder)
         finally:
             conn.close()
-        return RedirectResponse(f"/m/{tok}" + (f"?was={quote(was)}" if back and was else ""), status_code=303)
+        return RedirectResponse(f"/m/{tok}" + (f"?was={quote(was)}&of={quote(of)}" if back and was else ""), status_code=303)
 
     @app.get("/m/{tok}/fix", response_class=HTMLResponse)
     def fix_page(request: Request, tok: str):

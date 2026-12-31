@@ -228,6 +228,27 @@ def keep(conn, folder: Path, frame: str, mask_ids: list[int]) -> None:
     conn.commit()
 
 
+def edit(conn, folder: Path, frame: str, mask_id: int, class_id: int | None, deleted: bool, class_list: list[dict],
+         reopen: bool = False) -> None:
+    """D251 Edit on the class map: a new answer for one mask, whatever it was before (one taken off comes back). One action
+    that Undo takes back, named as the review's own answers are. `class_id` None keeps the class; `reopen`: the frame is no
+    longer accepted (a mask to fix keeps its still out of a dataset)."""
+    unit = _unit_of(_read(folder, frame), [mask_id])[mask_id]
+    by_id = {c["id"]: c for c in class_list}
+    if class_id is not None and (class_id not in by_id or by_id[class_id].get("kind", "object") != "object"):
+        raise ReviewError("Pick a class.")
+    kinds = {u["key"]: u["kind"] for u in overlap.classes_mod.run_units(class_list)}
+    if class_id is not None and unit != overlap.ADDED and kinds.get(unit, "object") != "object":
+        raise ReviewError(f"Mask {mask_id} is an area; {by_id[class_id]['name']} is an object class.")
+    back = reopen and frame_state(conn, frame)["accepted"]
+    with conn:
+        _log(conn, frame, "delete" if deleted else "keep" if class_id is None else f"class {by_id[class_id]['name']}",
+             [mask_id], with_frame=back)
+        _put_mask(conn, frame, mask_id, deleted=int(deleted), **({} if class_id is None else {"class_id": class_id}))
+        if back:
+            _put_frame(conn, frame, accepted=0)
+
+
 def spot_check(conn, delete: dict, keep: dict, approve: dict, release: dict, reopen=()) -> None:
     """D215 Clean up's spot check, each {frame: [mask ids]}: `delete` and `keep` are the masks a person looked at,
     `approve` the rest of a class that passed (marked reviewed), `release` the rest of one that did not (their

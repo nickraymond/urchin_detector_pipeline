@@ -930,3 +930,7 @@ details.station > summary { cursor: pointer; font: 500 11px var(--mono, monospac
 .walk-v2 .st.off { background: #ececef; color: var(--mut); }
 /* Optimize (D221) */
 .op button:focus-visible, .op [role=tab]:focus-visible, .op-v:focus-within { outline: 2px solid var(--pri); outline-offset: 2px; }
+/* The class map next to Clean up's numbers (D251) */
+.an-cu-two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); gap: 28px; align-items: start; }
+.an .cm-wide { max-width: 760px; }
+@media (max-width: 1000px) { .an-cu-two { grid-template-columns: minmax(0, 1fr); } }

@@ -1,16 +1,18 @@
 {% extends "annotate_base.html" %}
 {# Annotate step 4, Clean up (D215), as the picture Nick approved on 2026-12-29: the masks in three parts, the blank
    scenes, the classes. Label sorts the masks by itself; Pre-check is on Advanced. #}
+{% import "_class_map.html" as map %}
 {% block step %}
 {% set p = "/p/" ~ info.name ~ "/annotate/cleanup" %}
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
 {% if note or running %}<p class="est" id="an-cu-note">{{ running or note }}</p>{% endif %}
-<div class="an-cu-tot"><b>{{ "{:,}".format(s.masks) }}</b><span>Masks</span></div>
-{% if s.masks %}<div class="an-cu-bar" aria-hidden="true">{% for k in ("approved", "suggested", "to_check") %}{% if s[k] %}<span class="{{ k }}" style="flex: {{ s[k] }}"></span>{% endif %}{% endfor %}</div>{% endif %}
+<div data-live="tot"><div class="an-cu-tot"><b>{{ "{:,}".format(s.masks) }}</b><span>Masks</span></div>
+{% if s.masks %}<div class="an-cu-bar" aria-hidden="true">{% for k in ("approved", "suggested", "to_check") %}{% if s[k] %}<span class="{{ k }}" style="flex: {{ s[k] }}"></span>{% endif %}{% endfor %}</div>{% endif %}</div>
+<div{% if s.masks and (cm.there or cm.making or cm.can) %} class="an-cu-two"{% endif %}><div data-live="rows">
 <table class="t an-cu-todo"><tbody>
 <tr><td class="n">{{ "{:,}".format(s.approved) }}</td><td><i class="approved"></i>Approved</td><td class="r"></td></tr>
 <tr><td class="n">{{ "{:,}".format(s.suggested) }}</td><td><i class="suggested"></i>Suggested</td><td class="r">{% if s.suggested %}<form method="post" action="{{ p }}/look"><button name="go" value="spot">Spot check</button></form>{% endif %}</td></tr>
-<tr><td class="n">{{ "{:,}".format(s.to_check) }}</td><td><i class="to_check"></i>To check{% if groups %}<span class="est"> {{ groups }}</span>{% endif %}</td><td class="r">{% if s.to_check %}<form method="post" action="{{ p }}/look"><button class="primary" name="go" value="review">Review</button></form>{% elif fix %}<a class="button primary" href="{{ p }}/review">Review</a>{% endif %}</td></tr>
+<tr><td class="n">{{ "{:,}".format(s.to_check) }}</td><td><i class="to_check"></i>To check{% if grouping %}<span class="est"> Making look-alike groups first · {{ grouping }}</span>{% elif groups %}<span class="est"> {{ groups }}</span>{% endif %}</td><td class="r">{% if s.to_check %}<form method="post" action="{{ p }}/look"><button class="primary" name="go" value="review"{% if grouping %} disabled{% endif %}>Review</button></form>{% elif fix %}<a class="button primary" href="{{ p }}/review">Review</a>{% endif %}</td></tr>
 <tr class="gap"><td class="n">{{ "{:,}".format(s.blank) }}</td><td>Blank scenes</td><td class="r">{% if s.blank_left %}<a class="button" href="{{ p }}/blank">Look through</a>{% endif %}</td></tr>
 </tbody></table>
 {% if s.classes %}<table class="t an-cu-classes">
@@ -18,5 +20,6 @@
 <tbody>{% for c in s.classes %}<tr><td><i style="background: {{ c.colour }}"></i>{{ c.name }}</td>{% for k in ("masks", "approved", "suggested", "to_check") %}<td class="mono r">{{ "{:,}".format(c[k]) }}</td>{% endfor %}</tr>{% endfor %}
 <tr class="total"><td>Total</td>{% for k in ("masks", "approved", "suggested", "to_check") %}<td class="mono r">{{ "{:,}".format(s[k]) }}</td>{% endfor %}</tr></tbody>
 </table>{% endif %}
-{% if running %}<script>setTimeout(function () { location.reload(); }, 4000);</script>{% endif %}
+</div>{% if s.masks and (cm.there or cm.making or cm.can) %}<div>{{ map.show(cm, "") }}</div>{% endif %}</div>
+{% if running or grouping or cm.making and not cm.there %}<script>setTimeout(function () { location.reload(); }, 4000);</script>{% endif %}
 {% endblock %}
