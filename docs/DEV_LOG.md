@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-30 — Urchins — The Dataset page says why Create failed (D245)
+**Branch:** claude/project-thread-hug7aa
+**Done:** the reason stands on the page, laptop and phone, until the project's next job; the phone's Jobs shows it too.
+**Broke/surprised us:** nothing.
+**Next:** the South Wreck stills, live.
+
 ## 2026-12-30 — Urchins — Ignored areas on video, and models scored on a corrected dataset (D243, D245)
 **Branch:** claude/project-thread-hug7aa
 **Done:** an ID inside an area the still leaves out is neither found nor wrong; `around.METHOD` is 2. Optimize scores the models one has on a next version when its Train stayed the same (D245).
