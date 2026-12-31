@@ -3,7 +3,7 @@
 the first time a Clean up page is shown, once per app process; it never serves any other page, file or project.
 
 Routes: GET /m/<token> (the next mask, or the next grid card, D193), GET /m/<token>/crop/<file>/<mask>.jpg,
-POST /m/<token>/answer, POST /m/<token>/card, POST /m/<token>/undo, POST /m/<token>/look (Review pressed, D249); GET and POST /m/<token>/fix and POST
+POST /m/<token>/answer, POST /m/<token>/card, POST /m/<token>/undo, POST /m/<token>/look (Review pressed, D250); GET and POST /m/<token>/fix and POST
 /m/<token>/fix/undo (redraw partly covered masks, D198); GET and POST /m/<token>/area and GET /m/<token>/area.jpg (a
 camera's crop, D199).
 
@@ -117,7 +117,7 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
     @app.post("/m/{tok}/look")
     def look_first(tok: str, back: str = Form("")):
         """Review pressed on the phone app's Clean up: the review, or Clean up again while a job makes the look-alike
-        vectors (D249). `back`: that Clean up page."""
+        vectors (D250). `back`: that Clean up page."""
         folder, info, conn = opened(tok)
         if folder is None:
             return PlainTextResponse("Not found.", status_code=404)

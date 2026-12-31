@@ -5,7 +5,7 @@ what broke, what's next.*
 
 ---
 
-## 2026-12-31 — Urchins — Review asks in groups that look alike (D249)
+## 2026-12-31 — Urchins — Review asks in groups that look alike (D250)
 **Branch:** claude/project-thread-5x5i0j
 **Done:** the DINOv2 job, the groups on phone and laptop, one shared set of answers for every review screen, look-alikes moved out of Suggested, unclear masks no longer trained on as background; every screen looked at in a browser with a made-up project.
 **Broke/surprised us:** the real weights can't be loaded here, so the model step ran only with an untrained DINOv2; two job control tests fail in this container on main too (a killed worker is gone at once).

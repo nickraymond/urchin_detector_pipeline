@@ -57,7 +57,7 @@ def left_out(folder: Path, file: str) -> list[list[int]]:
 
 def unlabeled(folder: Path, conn) -> dict[str, list[list[int]]]:
     """{still: [[x0, y0, x1, y1]]} of the places nothing may be learned from: the areas left out, and the boxes round an
-    animal that still has no outline, and the masks answered Can't tell or Several merged (D249)."""
+    animal that still has no outline, and the masks answered Can't tell or Several merged (D250)."""
     from app.annotate import phone
     out = phone.unclear(folder, conn)
     for f, es in _read(_out_path(folder)).items():

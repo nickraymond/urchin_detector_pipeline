@@ -25,7 +25,7 @@ larger mask of their class (a part or a duplicate, `inside`) get cards of their 
 <project>/phone/taken_out.jsonl and comes back alone, as before. A card's answers carry its "group" id in
 answers.jsonl, and one Undo takes the whole card back.
 
-Masks with look-alike vectors are asked about in groups that look alike instead (D249, app/annotate/look.py), and the ones
+Masks with look-alike vectors are asked about in groups that look alike instead (D250, app/annotate/look.py), and the ones
 tapped out come back together.
 
 A project with fingerprints gets its cards by the answer Nick would probably give instead (D206, app/annotate/guess.py):
@@ -148,7 +148,7 @@ def removed(folder: Path, conn=None) -> dict[tuple[str, int], str]:
 
 def unclear(folder: Path, conn) -> dict[str, list[list[int]]]:
     """{still: [[x0, y0, x1, y1]]} of the masks answered Can't tell or Several merged: something is there, so training must
-    not learn "nothing here" from the place (D249)."""
+    not learn "nothing here" from the place (D250)."""
     out: dict[str, list[list[int]]] = {}
     for (f, i), what in removed(folder, conn).items():
         if what == "no":
@@ -311,7 +311,7 @@ def refused(folder: Path) -> dict[tuple[str, int], dict]:
         return out
     for r in rows:
         x = out.get((r["file"], r["mask"]))
-        alone = x is not None or "not" not in r       # a second time, One by one, or a card of before D249
+        alone = x is not None or "not" not in r       # a second time, One by one, or a card of before D250
         out[(r["file"], r["mask"])] = {"not": (x["not"] if x else set()) | ({r["not"]} if r.get("not") else set()), "alone": alone}
     return out
 
@@ -349,7 +349,7 @@ def cards(q: list[dict], out: set[tuple[str, int]] = frozenset()) -> list[dict]:
 
 
 def next_cards(folder: Path, q: list[dict], class_list: list[dict], conn=None, files: list[str] = ()) -> list[dict]:
-    """The queue as cards: groups that look alike when the masks have vectors (D249; needs `conn` and the stills `files`),
+    """The queue as cards: groups that look alike when the masks have vectors (D250; needs `conn` and the stills `files`),
     by guessed answer when the project has fingerprints (D206), else by place (D193)."""
     from app.annotate import guess, look
     out = taken_out(folder)
@@ -455,7 +455,7 @@ def answer_card(conn, folder: Path, q: list[dict], keep: list[tuple[str, int]], 
     back one at a time. Only masks still in the queue `q` and not taken out before count. One review action per still.
     `class_id`: the class a guess card asks about (D206); on a still where SAM named a mask otherwise, yes and partial
     set that class. `again`: the card holds masks that were tapped out before. `alone`: the ones in `out` are asked about
-    one at a time from now on (One by one); else a look-alike group asks about them together (D249)."""
+    one at a time from now on (One by one); else a look-alike group asks about them together (D250)."""
     from app.review import state
     if what not in ("yes", "no", "partial", "cant", "merged"):
         raise state.ReviewError("Unknown answer.")
@@ -567,7 +567,7 @@ def closeup(folder: Path, file: str, mask_id: int, colour: str, size: int = 720,
             tint: bool = True) -> bytes:
     """A JPEG close-up of one mask: its box with margin, the mask tinted and outlined in its class colour, `size` px
     on its longer side (a grid card's squares ask for a small one). Without `tint` the outline only: the tint hides the
-    colour that tells an anemone from an urchin (D249)."""
+    colour that tells an anemone from an urchin (D250)."""
     from PIL import Image
 
     from app import images

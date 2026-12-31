@@ -1,4 +1,4 @@
-"""Measures the look-alike guesses (app/annotate/look.py, D249) against Nick's answers of 2026-12-31. Read-only, runs on the
+"""Measures the look-alike guesses (app/annotate/look.py, D250) against Nick's answers of 2026-12-31. Read-only, runs on the
 Mac, prints numbers only (no picture, no file name):
 
     uv run python tools/look_measure.py ~/NereusData/urchin_detector_pipeline/look_alike_groups

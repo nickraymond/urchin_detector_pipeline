@@ -1291,7 +1291,7 @@ needs beyond it is asked, not added. A separate UI reviewer compares every page 
       style guide names a colour
 - [x] bite 5: Dataset: ID, Name, Create dataset, the class table with its Total row, the Datasets table (D189)
 - [x] Train / Validate / Test at Add media: the slider, Use for per file, one part per dive, long videos cut (D220)
-- [~] Review in groups that look alike, phone and laptop (D249). Open: the guesses measured on the Mac against Nick's
+- [~] Review in groups that look alike, phone and laptop (D250). Open: the guesses measured on the Mac against Nick's
       answers (`tools/look_measure.py`)
 - [ ] Class map on Clean up and Dataset: a dot per mask in its class's color, tap = the mask, Edit = the review's answers
       (Nick approved the pictures 2026-12-31)

@@ -42,6 +42,6 @@ def no_rig_tool_from_path():
 
 @pytest.fixture(autouse=True)
 def no_real_look_model(monkeypatch):
-    """No test runs DINOv2 (D249), also where its weights are installed: only a stand-in set by the test counts."""
+    """No test runs DINOv2 (D250), also where its weights are installed: only a stand-in set by the test counts."""
     from app.annotate import look
     monkeypatch.setattr(look, "installed", lambda: bool(look.MODEL_HOOK))

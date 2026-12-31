@@ -1,4 +1,4 @@
-"""Look-alike groups (D249; Nick, 2026-12-31: grouping by look "really helps speed up review", "make this a part of the
+"""Look-alike groups (D250; Nick, 2026-12-31: grouping by look "really helps speed up review", "make this a part of the
 typical work flow"). The masks left to check are asked about in groups of up to SIZE that look alike.
 
 1. **Vectors.** The "look" job (look_worker.py) runs DINOv2 (facebook/dinov2-base, Apache-2.0) once per mask on a square

@@ -1,4 +1,4 @@
-"""Look-alike vectors (D249): `python -m app.annotate.look_worker <job.json>`. DINOv2 on a close-up of every mask of the
+"""Look-alike vectors (D250): `python -m app.annotate.look_worker <job.json>`. DINOv2 on a close-up of every mask of the
 job's stills that has no vector yet, then the groups Review asks about. Pause stops after the stills in hand; a resumed job
 does only what is missing.
 

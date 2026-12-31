@@ -1,4 +1,4 @@
-"""Look-alike groups (D249; Nick, 2026-12-31: approved pictures of the groups; every review screen has the same answers)."""
+"""Look-alike groups (D250; Nick, 2026-12-31: approved pictures of the groups; every review screen has the same answers)."""
 
 import json
 import re

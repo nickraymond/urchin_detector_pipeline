@@ -248,7 +248,7 @@ def spot_check(conn, delete: dict, keep: dict, approve: dict, release: dict, reo
 
 
 def unsuggest(conn, release: dict, reopen=()) -> None:
-    """D249: suggested masks that look like another class go to To check, {frame: [mask ids]}: their auto-sort row goes.
+    """D250: suggested masks that look like another class go to To check, {frame: [mask ids]}: their auto-sort row goes.
     Logged as "look", which nobody looked at. A frame of `reopen` is no longer accepted. The caller holds the write lock
     (it chose the masks under it); this commits."""
     for frame, ids in release.items():

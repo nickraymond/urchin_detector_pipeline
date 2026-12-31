@@ -715,7 +715,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                 # QC PR 321: SAM refuses to start on a still OWL has not boxed (a paused or failed OWL job ahead of it)
                 jc.submit("sam", {**label.job_params(info["folder"], files), "owl_first": True, "sort": True},
                           project=str(info["folder"]))
-                if mode == "all" and look.installed():       # D249: then Review can ask in groups that look alike
+                if mode == "all" and look.installed():       # D250: then Review can ask in groups that look alike
                     jc.submit("look", look.job_params(info["folder"], files), project=str(info["folder"]))
             return RedirectResponse(back, status_code=303)
         return with_project(request, name, work)
@@ -750,7 +750,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         return cls["classes"] if cls else []
 
     def group_text(info, conn) -> str:
-        """"280 groups": the look-alike groups with a mask still to check (D249); "" before there are any."""
+        """"280 groups": the look-alike groups with a mask still to check (D250); "" before there are any."""
         if not look.saved(info["folder"]):
             return ""
         left = {(m["file"], m["mask"]) for m in spotcheck.masks(info["folder"], conn, cleanup_files(info, conn), class_list_of(info))[0]
@@ -803,7 +803,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
 
     @app.post("/p/{name}/annotate/cleanup/look")
     def annotate_look(request: Request, name: str, go: str = Form("review")):
-        """Review or Spot check pressed (D249): suggested masks that look like another class go to To check, then the
+        """Review or Spot check pressed (D250): suggested masks that look like another class go to To check, then the
         screen; or Clean up again while a job makes the look-alike vectors first."""
         def work(cfg, info, conn):
             wait = look.start(info["folder"], conn, cleanup_files(info, conn), class_list_of(info), jobctl(cfg), go != "spot")
@@ -812,7 +812,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
 
     @app.get("/p/{name}/annotate/cleanup/groups", response_class=HTMLResponse)
     def annotate_groups(request: Request, name: str, was: str = ""):
-        """Review on the laptop (D249): the same cards and answers as on the phone."""
+        """Review on the laptop (D250): the same cards and answers as on the phone."""
         def work(cfg, info, conn):
             r = phone.review(info["folder"], conn, cleanup_files(info, conn), class_list_of(info))
             if not r["card"]:

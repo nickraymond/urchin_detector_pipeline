@@ -32,7 +32,7 @@ KINDS = ("approved", "suggested", "to_check")
 FORMAT = 1
 
 
-# log actions no person looked at: Clean up's own, Create dataset's accept, and a look-alike of another class (D249)
+# log actions no person looked at: Clean up's own, Create dataset's accept, and a look-alike of another class (D250)
 MACHINE = ("auto-sort", "dataset", "look")
 
 

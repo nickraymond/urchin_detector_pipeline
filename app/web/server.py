@@ -208,7 +208,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             jc.register(annotate_pages.slice_kind())   # AN (D182): slice videos into stills, one video at a time
             jc.register(annotate_pages.owl_stills_kind())   # AN (D183): OWL on any still (Label)
             jc.register(annotate_pages.cleanup_kind())      # AN (D184): Clean up (rules, opt-in Pre-check)
-            jc.register(look.kind())                        # D249: look-alike groups for Review
+            jc.register(look.kind())                        # D250: look-alike groups for Review
             jc.register(annotate_pages.dataset_kind())      # AN (D189): Create dataset (accept, export, freeze)
             jc.register(nereus_import_worker.import_kind())   # Build 4 (SI bite 2b): Import from Nereus
             jc.register(nereus_convert_worker.convert_kind())  # Build 4 (SI bite 2e): one waiting upload
