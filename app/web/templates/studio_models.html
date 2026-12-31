@@ -13,6 +13,7 @@
 <div class="band"><div class="hint"><div class="sortby">Sort <a href="?sort=date{{ '&stopped=1' if stopped }}"{% if sort != "score" %} class="on"{% endif %}>Date</a> · <a href="?sort=score{{ '&stopped=1' if stopped }}"{% if sort == "score" %} class="on"{% endif %}>mAP50</a></div></div>
   <div class="run"><a class="button" href="/p/{{ info.name }}/studio/compare">Compare</a> <a class="button primary" href="/p/{{ info.name }}/studio/new">Train new</a></div></div>
 {% if not total %}<p>No model yet. <a href="/p/{{ info.name }}/studio/new">Train new</a></p>{% endif %}
+<div id="models"{% if active %} data-active{% endif %}>
 {% for s in sections if s.count %}
 <section class="type-block" id="type-{{ s.kind }}">
   <h2 class="type-head">{{ type_icon(s.kind) }} {{ s.title }}</h2>
@@ -32,7 +33,7 @@
     <td class="devices">{% for d in m.devices %}<span class="dev on">{{ d.name }}</span>{% endfor %}</td>
     <td class="status">{% if m.scoring %}<span class="st runn">Scoring</span>{% else %}<span class="st {{ m.css }}">{{ m.status }}</span>{% endif %}</td>
     <td class="actions">{% if m.job %}{{ job_buttons(m.job, back) }}
-      {% elif m.status in ("Stopped", "Failed") and not s.foreign %}<details class="more"><summary aria-label="More for {{ m.code }}">⋯</summary><div class="menu">
+      {% elif m.status in ("Stopped", "Failed") and not s.foreign %}<details class="more" data-k="{{ m.id }}"><summary aria-label="More for {{ m.code }}">⋯</summary><div class="menu">
           <form method="post" action="/p/{{ info.name }}/studio/restart"><input type="hidden" name="model" value="{{ m.id }}"><input type="hidden" name="back" value="{{ back }}"><button class="small" title="Train it again as a new model, same training set and type">Restart</button></form>
           <form method="post" action="/p/{{ info.name }}/studio/delete"><input type="hidden" name="model" value="{{ m.id }}"><input type="hidden" name="back" value="{{ back }}"><button class="small" title="Hides it from this list; Advanced › Models can bring it back">Delete</button></form>
         </div></details>{% endif %}</td>
@@ -40,8 +41,7 @@
   {% if s.hidden %}<p class="est"><a href="?stopped=1{{ '&sort=score' if sort == 'score' }}">Show {{ s.hidden }} stopped</a></p>{% endif %}
 </section>
 {% endfor %}
+</div>
 {% if stopped %}<p class="est"><a href="?{{ 'sort=score' if sort == 'score' }}">Hide stopped</a></p>{% endif %}
-{% if active %}<script>setTimeout(function again() {     // not while a name is being typed
-  if (document.activeElement && document.activeElement.name === "name") return setTimeout(again, 5000);
-  location.reload(); }, 5000);</script>{% endif %}
+<script>{% include "_models_live.js" %}</script>
 {% endblock %}

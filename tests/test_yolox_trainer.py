@@ -196,6 +196,7 @@ def test_the_apple_gpu_is_used_when_its_gradients_match_the_cpu(run):
     assert d["device"] == "mps" and d["warning"] == ""
     assert d["gpu_check"]["worst_relative_difference"] < GPU_CHECK_LIMIT / 2
     assert d["gpu_check"]["frames"] == [f"train_{i}.png" for i in range(8)]   # which frames it used
+    assert "more" not in d["gpu_check"]                                       # one batch is enough when it agrees
     res = t.run_epoch(0, 0, lambda: False)
     assert res["done"] and np.isfinite(res["metrics"]["loss"])
 
@@ -231,6 +232,56 @@ def test_wrong_apple_gpu_gradients_send_the_run_to_the_cpu_with_a_warning(run, m
     d = t.describe()
     assert d["device"] == "cpu" and "trains on the CPU" in d["warning"]
     assert d["gpu_check"]["worst_relative_difference"] > 1
+
+
+@pytest.mark.skipif(not _mps(), reason="needs the Apple GPU")
+@pytest.mark.parametrize("wrong, by, tried, device", [((0,), .309, 5, "mps"), ((0, 1), .309, 2, "cpu"), ((0, 4), .309, 5, "cpu"),
+                                                      ((0,), 10.1, 1, "cpu"), ((0,), 1e30, 1, "cpu"), ((0,), float("nan"), 1, "cpu")])
+def test_d246_one_batch_whose_rounding_decides_a_tie_does_not_send_the_run_to_the_cpu(run, monkeypatch, wrong, by, tried, device):
+    """Tiny on d-003 and d-004: two cells of the max-pooling 0.00001 apart gave 0.309 in the check's batch, and at most
+    0.0004 in 13 others; the run took 5.4 hours on the CPU."""
+    from app.train.yolox import Trainer
+    mdir, recipe = run("a")
+    t = Trainer(mdir, recipe, {"limits": {"device": "mps", "threads": 2}})
+    real, asked = t._gpu_gradients_differ_by, []
+
+    def differ(model, k=0):
+        asked.append(k)
+        return {**real(model, k), **({"gpu_vs_float64": by} if k in wrong else {})}
+    monkeypatch.setattr(t, "_gpu_gradients_differ_by", differ)
+    t.load()
+    d = t.describe()
+    assert asked == list(range(tried)) and d["device"] == device and bool(d["warning"]) == (device == "cpu")
+    assert len(d["gpu_check"].get("more", [])) == tried - 1 and bool(d["note"]) == (device == "mps")
+    assert ("another batch too" in d["warning"]) == (device == "cpu" and tried > 1)
+
+
+@pytest.mark.skipif(not _mps(), reason="needs the Apple GPU")
+def test_a_gradient_that_is_no_number_in_a_later_layer_sends_the_run_to_the_cpu(run, monkeypatch):
+    """Python's max() passes over a NaN that is not the first value."""
+    import torch
+    from app.train.yolox import Trainer
+    mdir, recipe = run("a")
+    t = Trainer(mdir, recipe, {"limits": {"device": "mps", "threads": 2}})
+    build = t._build_model
+
+    def broken():
+        m = build()
+        *_, last = m.parameters()
+        last.register_hook(lambda g: g * float("nan") if g.device.type == "mps" else g)
+        return m
+    monkeypatch.setattr(t, "_build_model", broken)
+    copied = torch.nn.Parameter.__deepcopy__                       # the check copies the model; a copy has no hooks
+
+    def deep(self, memo):
+        new = copied(self, memo)
+        for h in (self._backward_hooks or {}).values():
+            new.register_hook(h)
+        return new
+    monkeypatch.setattr(torch.nn.Parameter, "__deepcopy__", deep)
+    t.load()
+    d = t.describe()
+    assert d["device"] == "cpu" and d["gpu_check"]["gpu_vs_float64"] == 1e30 and d["warning"]
 
 
 @pytest.mark.skipif(not _mps(), reason="needs the Apple GPU")
