@@ -1,5 +1,6 @@
 // Deploy while a model builds. Step 3: a tick not sent yet is still there. Step 4: what is open stays open, what is typed stays,
-// the page is never loaded again, and the end of the work shows by itself. Arguments: step 4, step 3, "phone" or
+// the page is never loaded again, and the end of the work shows by itself. On the laptop the window is hidden
+// meanwhile: it goes on asking, shows nothing, and shows the end once it is looked at. Arguments: step 4, step 3, "phone" or
 // "laptop". One JSON line.
 const { chromium } = require('playwright');
 (async () => {
@@ -21,9 +22,18 @@ const { chromium } = require('playwright');
   const first = await text();
   await p.waitForFunction(was => document.getElementById('step-live').innerText !== was, first, { timeout: 20000 }).catch(() => {});
   const moved = (await text()) !== first, open = [await fold.evaluate(d => d.open)];
+  let hidden = null;
+  if (name === 'laptop') {
+    const hide = on => p.evaluate(v => Object.defineProperty(document, 'hidden', { value: v, configurable: true }), on), was = await text();
+    let asked = 0;
+    p.on('request', r => { if (r.url().includes('step=4')) asked++; });
+    await hide(true); await p.waitForTimeout(30000);
+    hidden = [asked, (await text()) === was];
+    await hide(false);
+  }
   await p.waitForFunction(() => !document.getElementById('step-live').hasAttribute('data-active'), null, { timeout: 60000 }).catch(() => {});
   open.push(await fold.evaluate(d => d.open));
-  const got = { name, moved, open, same: await p.evaluate(() => !!window.same), typed: name === 'laptop' ? await host.inputValue() : null,
+  const got = { name, moved, open, hidden, same: await p.evaluate(() => !!window.same), typed: name === 'laptop' ? await host.inputValue() : null,
     install: await p.locator('#step-live button', { hasText: 'Install' }).count() };
   console.log(JSON.stringify({ ...got, tick: kept, errors }));
   await b.close();

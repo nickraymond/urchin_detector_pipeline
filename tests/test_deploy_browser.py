@@ -41,6 +41,13 @@ def test_what_is_open_on_deploy_stays_open_during_a_build(site, monkeypatch):  #
             got[0] = {**got[0], "step": "Failed", "why": f"part {int(t // 4)}", "active": True}
         return got
     monkeypatch.setattr(deploy, "building", building)
+    look, looks = station.look, []
+
+    def slow(*a, **k):                                    # the check of the station when the work is over: longer than 15 s
+        looks.append(1)
+        time.sleep(17)
+        return look(*a, **k)
+    monkeypatch.setattr(station, "look", slow)
     data = folder.parents[1]
     at, servers = [], []
     for app in (phone_server.make_app(data, lambda: None, lambda: client.app), client.app):
@@ -55,16 +62,20 @@ def test_what_is_open_on_deploy_stays_open_during_a_build(site, monkeypatch):  #
         got = {}
         for n, base in enumerate((f"http://127.0.0.1:{at[0]}/a/{mobile.app_token(data)}", f"http://127.0.0.1:{at[1]}")):
             since.clear()
+            looks.clear()
             since["for"] = 22
             out = subprocess.run(["node", str(JS), base + q + "4", base + q + "3", ["phone", "laptop"][n]],
                                  capture_output=True, text=True, timeout=120)
             r = [json.loads(x) for x in out.stdout.splitlines() if x.startswith("{")]
             assert len(r) == 1, out.stderr
-            got[r[0]["name"]] = r[0]
+            got[r[0]["name"]] = {**r[0], "looks": len(looks)}
     finally:
         for s in servers:
             s.should_exit = True
     assert set(got) == {"phone", "laptop"}
     for r in got.values():
         assert r["moved"] and r["open"] == [True, True] and r["same"] and r["install"] and r["tick"] and not r["errors"], r
+        assert r["looks"] == 1, r                         # the station is asked once
+    asked, still = got["laptop"]["hidden"]
+    assert asked >= 2 and still, got["laptop"]
     assert got["laptop"]["typed"] == "pi@reef.local"

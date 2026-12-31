@@ -1,7 +1,9 @@
 /* The Models list while something trains, and Deploy's step 4 while it builds or installs: every 5 s the part is fetched and
    swapped in place when it changed. What is open stays open (Nick, 2026-12-30: "it does not stay open"), also after Save,
    Pause, Resume and Cancel, which load the page again; what is typed but not sent stays in its field; and nothing is swapped
-   under a finger or while someone types. data-at: the address to fetch, when it isn't the page's own. */
+   under a finger or while someone types. data-at: the address to fetch, when it isn't the page's own.
+   Deploy (data-at) is fetched in a hidden window too, since opening it is what starts the comparison after an install; its last
+   answer checks the station, which can take a minute or more, so it is waited for and asked once (QC on 44e12bb). */
 (function () {
   var box = document.getElementById("models") || document.getElementById("step-live"), last = box.innerHTML, pressed = false;
   function opened(el) { var o = {}; el.querySelectorAll("details[data-k]").forEach(function (d) { o[d.dataset.k] = d.open; }); return o; }
@@ -20,22 +22,26 @@
   }
   function again() { setTimeout(tick, 5000); }
   function tick() {
-    if (busy()) return again();
-    var stop = new AbortController(), late = setTimeout(function () { stop.abort(); }, 15000);      /* an answer that never comes */
+    if (busy() && !box.dataset.at) return again();
+    var stop = new AbortController(), late = setTimeout(function () { stop.abort(); }, box.dataset.at ? 180000 : 15000);      /* an answer that never comes */
     fetch(box.dataset.at || location.href, {cache: "no-store", signal: stop.signal}).then(function (r) { if (!r.ok) throw r; return r.text(); }).then(function (t) {
       clearTimeout(late);
       var now = new DOMParser().parseFromString(t, "text/html").getElementById(box.id);
-      if (!now || busy()) return again();
-      if (now.innerHTML !== last) {
-        last = now.innerHTML;
-        reopen(now, opened(box));
-        var typed = {};
-        fields().forEach(function (i) { if (i.value !== i.defaultValue) typed[which(i)] = i.value; });
-        box.innerHTML = now.innerHTML;
-        fields().forEach(function (i) { if (which(i) in typed) i.value = typed[which(i)]; });
-      }
-      if (now.hasAttribute("data-active")) again(); else box.removeAttribute("data-active");
+      if (!now) return again();
+      put(now);
     }).catch(function () { clearTimeout(late); again(); });                                                    /* the app is restarting: try again */
+  }
+  function put(now) {
+    if (busy()) return now.hasAttribute("data-active") ? again() : setTimeout(put, 500, now);      /* the last answer is kept until it can be shown */
+    if (now.innerHTML !== last) {
+      last = now.innerHTML;
+      reopen(now, opened(box));
+      var typed = {};
+      fields().forEach(function (i) { if (i.value !== i.defaultValue) typed[which(i)] = i.value; });
+      box.innerHTML = now.innerHTML;
+      fields().forEach(function (i) { if (which(i) in typed) i.value = typed[which(i)]; });
+    }
+    if (now.hasAttribute("data-active")) again(); else box.removeAttribute("data-active");
   }
   again();
 })();
