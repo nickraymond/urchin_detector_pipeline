@@ -38,9 +38,13 @@ K = 15             # settled masks that vote
 LIKE = 0.5         # neighbours this alike (cosine) on average count in full
 OWN = 0.9          # the vote of the mask's own label while its class has no example; halved at 5 examples
 SURE = 0.5         # masks the examples guess at least this surely are split apart by guess first, then by look
-MOVE = 0.8         # a suggested mask goes to To check when another answer has this share
+# The one place of this limit: a suggested mask goes to To check when another answer has this share of the vote. Measured
+# 2026-12-31 (tools/look_measure.py, 3,652 approved masks, each guessed from other videos): 0.6 catches 848 of 976 wrong labels
+# and moves 80 of 2,676 right ones (0.8: 771 and 41). A mask moved for nothing costs one more look.
+MOVE = 0.6
 KNOWN = 20         # approved examples both classes need before a suggested mask is moved
 MANY = 20          # masks without a vector that are worth a job; fewer are asked about by place
+GUESSED = ("no",)   # answers besides the classes that are guessed: Can't tell and Several merged never came out right (0 of 24)
 MASK_S = 0.022     # seconds a mask (measured on the M1 Max: 18,015 in 6.4 min)
 LOAD_S = 8
 _stores: dict[str, tuple] = {}
@@ -198,10 +202,10 @@ class Voter:
         have = set(files)
         for (f, m), what in phone.removed(folder, conn).items():
             n = self.st.at.get((f, m))
-            if n is not None and f in have:
+            if n is not None and f in have and what in GUESSED:
                 pool.setdefault(n, what)
         self.count = Counter(pool.values())
-        self.labels = [*self.names, *phone.DELETES]
+        self.labels = [*self.names, *GUESSED]
         self.rows = np.array(list(pool), dtype=np.int64)
         self.code = np.array([self.labels.index(x) for x in pool.values()], dtype=np.int64)
         self.weight = np.array([1 / np.sqrt(self.count[x]) if self.count[x] else 0.0 for x in self.labels], np.float32)

@@ -156,6 +156,21 @@ def test_a_drawn_again_mask_and_a_half_written_file_never_give_a_wrong_vector(tm
         look.append(folder, "s003.jpg", [1], [BOX], np.full((1, look.DIM), np.nan))
 
 
+def test_cant_tell_and_several_merged_are_never_guessed(tmp_path):
+    """Measured on the Mac, 2026-12-31: 0 of 24 such guesses were right."""
+    folder = tmp_path / "p"
+    fs = project(folder, [[("urchin", "fish"), ("urchin", "urchin")]] * 24)
+    conn = database(folder)
+    for what, want in (("merged", "urchin"), ("cant", "urchin"), ("no", "no")):
+        q = phone.queue(folder, conn, fs)
+        odd = [x for x in ids(q) if x[1] == 1][:20]
+        phone.act(conn, folder, q, what, odd, odd)
+        v = look.Voter(folder, conn, fs, CL)
+        assert v.ask([look.store(folder).at[(fs[-1], 1)]], ["urchin"])[0] == want, what
+        phone.undo(conn, folder)
+    conn.close()
+
+
 # --- suggested masks ----------------------------------------------------------------------------------------------
 
 def test_a_suggested_mask_that_looks_like_another_class_goes_to_to_check_once(tmp_path):

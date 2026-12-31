@@ -24,8 +24,8 @@ REMOVED = ("no", "cant", "merged")
 
 
 def voter(e, pool: dict[int, str], names: list[str]) -> look.Voter:
-    v = look.Voter.__new__(look.Voter)
-    v.st, v.names, v.count, v.labels = SimpleNamespace(e=e), dict.fromkeys(names), Counter(pool.values()), [*names, *REMOVED]
+    v, pool = look.Voter.__new__(look.Voter), {i: t for i, t in pool.items() if t in names or t in look.GUESSED}
+    v.st, v.names, v.count, v.labels = SimpleNamespace(e=e), dict.fromkeys(names), Counter(pool.values()), [*names, *look.GUESSED]
     v.rows = np.array(list(pool), dtype=np.int64)
     v.code = np.array([v.labels.index(x) for x in pool.values()], dtype=np.int64)
     v.weight = np.array([1 / np.sqrt(v.count[x]) if v.count[x] else 0 for x in v.labels], np.float32)
