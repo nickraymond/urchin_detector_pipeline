@@ -32,7 +32,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import config, db, project, sidecars
-from app.annotate import look, owl_stills, phone, review_view
+from app.annotate import class_map, look, owl_stills, phone, review_view
 from app.optimize import runs as optimize_runs
 from app.train import job as train_job
 from app.studio import score as studio_score
@@ -119,7 +119,7 @@ JOB_NAMES = {"sam": "SAM labeling", "extract": "Extraction", "playback": "Playba
              "export": "Create dataset", "sam_add": "Add a missed object",
              "freeze": "Freeze a dataset version", "train": "Training",
              "screen": "OWL screen", "rescreen": "Re-screen (Suggest clips)", "nereus_import": "Import from Nereus",
-             "nereus_convert": "Convert an uploaded video", "nereus_publish": "Publish to Nereus", "slice": "Slicing", "owl_stills": "OWL on stills", "cleanup": "Clean up", "look": "Look-alikes", "dataset": "Create dataset",
+             "nereus_convert": "Convert an uploaded video", "nereus_publish": "Publish to Nereus", "slice": "Slicing", "owl_stills": "OWL on stills", "cleanup": "Clean up", "look": "Look-alikes", "class_map": "Class map", "dataset": "Create dataset",
              "golden": "Golden score", "optimize": "Optimize"}
 AWAKE_CMD: list[str] | None = None   # tests: a fake keep-awake command (D38); None = the real one
 # A duration as the pages show it: "7 min", or "2.5 h" from 90 min on.
@@ -209,6 +209,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             jc.register(annotate_pages.owl_stills_kind())   # AN (D183): OWL on any still (Label)
             jc.register(annotate_pages.cleanup_kind())      # AN (D184): Clean up (rules, opt-in Pre-check)
             jc.register(look.kind())                        # D250: look-alike groups for Review
+            jc.register(class_map.kind())                   # D251: a dot per mask
             jc.register(annotate_pages.dataset_kind())      # AN (D189): Create dataset (accept, export, freeze)
             jc.register(nereus_import_worker.import_kind())   # Build 4 (SI bite 2b): Import from Nereus
             jc.register(nereus_convert_worker.convert_kind())  # Build 4 (SI bite 2e): one waiting upload

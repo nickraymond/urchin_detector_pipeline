@@ -337,6 +337,23 @@ def groups(folder: Path, q: list[dict], rows: dict[tuple[str, int], int], voter:
         return have
 
 
+def _first(folder: Path) -> tuple[str, int] | None:
+    try:
+        f, m = json.loads((Path(folder) / DIR / "first.json").read_text())
+        return f, int(m)
+    except (OSError, ValueError):
+        return None
+
+
+def put_first(folder: Path, mask: tuple[str, int]) -> None:
+    """Review asks about this mask's group first ("Review group" on the class map)."""
+    if any(mask in g for g in saved(folder)):
+        p = Path(folder) / DIR / "first.json"
+        tmp = p.with_name(p.name + ".tmp")
+        tmp.write_text(json.dumps(mask))
+        os.replace(tmp, p)
+
+
 def count(folder: Path, left: set[tuple[str, int]]) -> tuple[int, int]:
     """(groups answered, groups) of the ones made; `left`: the masks to check."""
     gs = saved(folder)
@@ -377,6 +394,8 @@ def cards(folder: Path, conn, files: list[str], q: list[dict], class_list: list[
     out = [("look", g[n:n + SIZE], True) for g in back.values() for n in range(0, len(g), SIZE)]
     out += [("one", [k], True) for k, r in no.items() if r["alone"]]
     out += [("look", g, False) for g in ([k for k in g if k in by and k not in no] for g in made) if g]
+    top = _first(folder)                   # "Review group" on the class map
+    out.sort(key=lambda x: x[2] or top not in x[1])      # the rest keep their order
     done = [{"kind": "one" if len(g) == 1 else kind, "masks": [by[k] for k in g], "again": again, "inside": False,
              "look": True} for kind, g, again in out]
     if done:
@@ -450,7 +469,7 @@ def active(jobs, folder: Path) -> dict | None:
 def start(folder: Path, conn, files: list[str], class_list: list[dict], jobs, review: bool) -> bool:
     """Review (or Spot check) was pressed. True: a job is making the vectors, look at Clean up until it is done. False: go
     on. A job that failed is not tried again for the same masks: the review then asks by place, as before."""
-    from app.annotate import phone
+    from app.annotate import class_map, phone
     from app.stages import extract
     if any(j["kind"] in ("owl_stills", "sam", "cleanup") and j["state"] in ("queued", "running", "pausing", "paused")
            for j in (jobs.list() if jobs else []) if j.get("project") == str(folder)):
@@ -465,6 +484,7 @@ def start(folder: Path, conn, files: list[str], class_list: list[dict], jobs, re
         gave_up = last and last["state"] in ("error", "cancelled") and set(lack) <= set(last["params"]["files"])
         if n >= MANY and not gave_up:
             jobs.submit("look", job_params(folder, files), project=str(folder))
+            class_map.submit(jobs, folder)
             return True
     move(folder, conn, files, class_list)
     return False

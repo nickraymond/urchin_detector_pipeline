@@ -1291,11 +1291,11 @@ needs beyond it is asked, not added. A separate UI reviewer compares every page 
       style guide names a colour
 - [x] bite 5: Dataset: ID, Name, Create dataset, the class table with its Total row, the Datasets table (D189)
 - [x] Train / Validate / Test at Add media: the slider, Use for per file, one part per dive, long videos cut (D220)
-- [~] Review in groups that look alike, phone and laptop (D250). Guesses measured on the Mac against Nick's
+- [x] Review in groups that look alike, phone and laptop (D250). Guesses measured on the Mac against Nick's
       answers (`tools/look_measure.py`); the job run on a copy of the
       Reef Check project
-- [ ] Class map on Clean up and Dataset: a dot per mask in its class's color, tap = the mask, Edit = the review's answers
-      (Nick approved the pictures 2026-12-31)
+- [~] Class map on Clean up and Dataset: a dot per mask in its class's color, tap = the mask, Edit = the review's answers
+      (D251; Nick approved the pictures 2026-12-31). Open: the map job once on a copy of a real project
 - [~] Optimize, step 03 between Train and Deploy (D221): the N6's camera settings tried on the Validate stills, best for
       live and for after a recording, every run listed. Any run ticked for Deploy, its settings saved next to the model
       (D222, docs/CAMERA_SETTINGS.md). Open: the settings copied to the board and read there; videos counted by hand (tracker, following and scores built, D223; the review page and the scores in Optimize are not); a first run on real models on the Mac

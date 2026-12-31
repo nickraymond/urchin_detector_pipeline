@@ -12,6 +12,7 @@ from app.annotate import look, phone, phone_server, spotcheck
 from app.export import writers
 from app.review import state
 from app.sam import classes, results
+from app.web import mobile
 from tests.test_annotate_cleanup import cu, database, files, idle, labeled  # noqa: F401  (cu: the fixture)
 from tests.test_annotate_media import text_of
 from tests.test_clips import wait_for
@@ -244,7 +245,7 @@ def test_undo_of_a_single_answer_looks_past_a_move_too(tmp_path):
 
 # --- the screens --------------------------------------------------------------------------------------------------
 
-SCREENS = ("group", "odd ones", "one", "place", "place alone")
+SCREENS = ("group", "odd ones", "one", "place", "place alone", "map")
 
 
 @pytest.mark.parametrize("where", ["phone", "laptop"])
@@ -269,7 +270,12 @@ def test_every_review_screen_has_the_same_answers(cu, tmp_path, where, screen): 
     every = [f"1:s{i:03d}.jpg" for i in range(n)]
     m, tok = TestClient(phone_server.make_app(folder.parent.parent)), phone.token(folder)
     send = {"odd ones": dict(what="yes:1", every=every, m=every[2:]), "one": dict(what="one", every=every, m=every)}.get(screen)
-    if where == "phone":
+    if screen == "map":                 # Edit on a dot of the class map (D251)
+        client.get("/p/p/annotate/cleanup/groups")                  # makes the groups
+        head = {mobile.MOBILE: "1", mobile.BASE: "/a/" + "x" * 20} if where == "phone" else {}
+        page = client.get("/p/p/annotate/cleanup/map/mask", params={"f": "s000.jpg", "m": 1}, headers=head).text
+        assert (f'action="/m/{tok}/look"' in page) == (where == "phone")
+    elif where == "phone":
         if send:
             m.post(f"/m/{tok}/card", data=send)
         page = m.get(f"/m/{tok}").text
@@ -285,6 +291,11 @@ def test_every_review_screen_has_the_same_answers(cu, tmp_path, where, screen): 
         assert f"yes:{c['id']}" in got and c["name"] in got[f"yes:{c['id']}"].lower(), c
         big = 'class="rv-yes' in page.split(f'value="yes:{c["id"]}"')[1][:60]
         assert big or f'class="cls" style="--c: {classes.colour(c["id"], CL)}' in page.split(f'value="yes:{c["id"]}"')[1][:60], c
+    if screen == "map":
+        page = client.post("/p/p/annotate/cleanup/map/mask", data={"f": "s000.jpg", "m": 1, "what": "yes:3"}, headers=head).text
+        assert page.count('class="cls on"') == 1 and 'value="yes:3" class="cls on"' in page and "&amp;o=1" in page
+        conn.close()
+        return
     squares = {"odd ones": 2, "one": 1, "place alone": 1}.get(screen, 8)
     assert page.count('name="m"') == squares and ("Tap the odd ones" in page or "tap the odd ones" in page) == (squares > 1)
     if send:            # Undo shows the card again with what was chosen filled in (Nick, 2026-12-31)
@@ -360,6 +371,12 @@ def test_review_makes_the_vectors_of_a_project_labeled_before(cu, monkeypatch, h
     assert not (folder / "look").exists()                                # opening a page starts nothing
     m = TestClient(phone_server.make_app(folder.parent.parent))
     assert go().endswith("/cleanup")
+    row = {"kind": "look", "state": "running", "project": str(folder), "eta_s": 232.0, "params": {"files": []}, "id": 99}
+    with monkeypatch.context() as c:            # the first one takes minutes: said next to Review, on both screens
+        c.setattr(look, "active", lambda *a: row)
+        for head in ({}, {mobile.MOBILE: "1", mobile.BASE: "/a/" + "x" * 20}):
+            page = client.get("/p/p/annotate/cleanup", headers=head).text
+            assert "To check Making look-alike groups first · ~4 min Review" in text_of(page) and "disabled>Review</button>" in page
     assert wait_for(lambda: idle(client), 40)
     assert go().endswith("/cleanup/groups")                              # also after it failed: never a loop
     assert bool(look.saved(folder)) == (hook == HOOK)

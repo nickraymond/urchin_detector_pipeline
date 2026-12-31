@@ -2,9 +2,12 @@
 {# Phone app (D201), Annotate 5: Dataset, the laptop's page (D216). #}
 {% from "_split.html" import split %}
 {% import "_next_version.html" as n %}
+{% import "_class_map.html" as map %}
 {% block step %}
 {% set p = base ~ "/p/" ~ info.name ~ "/annotate" %}
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
-<div style="padding: 0 16px">{% if nv %}{{ n.choice(nv, p ~ "/dataset", new) }}{% endif %}
-{% if nv and not new %}{{ n.next_version(nv, p ~ "/dataset/run", running, can_run, "pri") }}{% else %}{{ split(p ~ "/dataset/run", p ~ "/cleanup", videos, start, next_id, running, can_run, left, blank, seen, note, "pri", ".top") }}{% endif %}</div>
+<div style="padding: 12px 16px 0">{{ map.views(p ~ "/dataset", cm) }}
+{% if cm %}{{ map.show(cm, "dataset") }}{% if cm.making and not cm.there %}<span data-reload-done hidden></span>{% endif %}
+{% else %}{% if nv %}{{ n.choice(nv, p ~ "/dataset", new) }}{% endif %}
+{% if nv and not new %}{{ n.next_version(nv, p ~ "/dataset/run", running, can_run, "pri") }}{% else %}{{ split(p ~ "/dataset/run", p ~ "/cleanup", videos, start, next_id, running, can_run, left, blank, seen, note, "pri", ".top") }}{% endif %}{% endif %}</div>
 {% endblock %}

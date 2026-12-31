@@ -5,6 +5,7 @@ of create_app it needs."""
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -18,7 +19,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 
 from app import images, project
 from app.web import mobile
-from app.annotate import (cleanup, crops, dataset, look, missing, next_version, owl_stills, phone, phone_server, review_view, slice_worker, sources, split,
+from app.annotate import (class_map, cleanup, crops, dataset, look, missing, next_version, owl_stills, phone, phone_server, review_view, slice_worker, sources, split,
                           spotcheck, usefor)
 from app.cloud import settings as cloud_settings
 from app.cloud.client import Client as CloudClient, CloudError
@@ -717,6 +718,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                           project=str(info["folder"]))
                 if mode == "all" and look.installed():       # D250: then Review can ask in groups that look alike
                     jc.submit("look", look.job_params(info["folder"], files), project=str(info["folder"]))
+                    class_map.submit(jc, info["folder"])      # D251
             return RedirectResponse(back, status_code=303)
         return with_project(request, name, work)
 
@@ -768,14 +770,14 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             sources.adopt(info["folder"], conn)
             job, alike = cleanup_job(cfg, info), look.active(jobctl(cfg), info["folder"])
             running = running_text(job, 0, 0) if job else ""
-            if alike and not job:
-                running = "Look-alikes · " + (progress_text(alike) if alike.get("eta_s") else
-                                              "paused" if alike["state"] == "paused" else owl_stills.time_text(
-                                                  look.seconds(sum(map(len, look.todo(info["folder"], conn, alike["params"]["files"]).values())))))
+            grouping = ""          # Review waits for this job (a project's first one takes minutes): said where its button is
+            if alike and not job and not label_job(cfg, info):     # while those run, look.start lets Review go on
+                left = sum(map(len, look.todo(info["folder"], conn, alike["params"]["files"]).values()))
+                grouping = "paused" if alike["state"] == "paused" else owl_stills.time_text(alike.get("eta_s") or look.seconds(left))
             problem = phone_server.ensure(cfg.data_dir, jobctl(cfg))      # the phone review's own listener (D185)
             tok = phone.token(info["folder"])
             return cleanup_page(request, cfg, info, conn, "annotate_cleanup.html", error=error, note=note,
-                                running=running, groups=group_text(info, conn), fix=fix_count(info, conn),
+                                running=running, grouping=grouping, cm=map_view(request, cfg, info), groups=group_text(info, conn), fix=fix_count(info, conn),
                                 fix_mac=len(spotcheck.to_fix(info["folder"], conn, cleanup_files(info, conn))),
                                 phone={"problem": problem, "path": f"/m/{tok}"},      # D201: the phone app's own link
                                 next={"title": "Dataset", "href": url(name, "dataset")})
@@ -802,12 +804,74 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         return out
 
     @app.post("/p/{name}/annotate/cleanup/look")
-    def annotate_look(request: Request, name: str, go: str = Form("review")):
+    def annotate_look(request: Request, name: str, go: str = Form("review"), first: str = Form("")):
         """Review or Spot check pressed (D250): suggested masks that look like another class go to To check, then the
         screen; or Clean up again while a job makes the look-alike vectors first."""
         def work(cfg, info, conn):
             wait = look.start(info["folder"], conn, cleanup_files(info, conn), class_list_of(info), jobctl(cfg), go != "spot")
+            for x in pairs_of([first]):                   # "Review group" on the class map
+                look.put_first(info["folder"], x)
             return RedirectResponse(url(name, "cleanup" + ("" if wait else "/spot" if go == "spot" else "/groups")), status_code=303)
+        return with_project(request, name, work)
+
+    # --- The class map (D251), on Clean up and Dataset
+
+    def map_view(request, cfg, info) -> dict:
+        """What the page needs to show the map: {"src": its address, "there", "making", "can": Make map would do something}."""
+        jobs = jobctl(cfg)
+        making = class_map.active(jobs, info["folder"])
+        return {"src": f"{mobile.base(request)}/p/{info['name']}/annotate/cleanup/map", "there": class_map.read(info["folder"]) is not None,
+                "making": bool(making), "can": not making and (look.installed() or bool(len(look.store(info["folder"]).e)))}
+
+    @app.get("/p/{name}/annotate/cleanup/map")
+    def annotate_map(request: Request, name: str, approved: int = 0):
+        def work(cfg, info, conn):
+            got = class_map.points(info["folder"], conn, cleanup_files(info, conn), class_list_of(info), bool(approved))
+            return Response(json.dumps(got, separators=(",", ":")), media_type="application/json", headers={"Cache-Control": "no-store"})
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/annotate/cleanup/map/make")
+    def annotate_map_make(request: Request, name: str, back: str = Form("")):
+        def work(cfg, info, conn):
+            if label_job(cfg, info) or cleanup_job(cfg, info):
+                return RedirectResponse(url(name, "cleanup", error="Wait for the running job."), status_code=303)
+            class_map.make(info["folder"], conn, cleanup_files(info, conn), jobctl(cfg))
+            return RedirectResponse(url(name, "dataset", view="map") if back == "dataset" else url(name, "cleanup"), status_code=303)
+        return with_project(request, name, work)
+
+    def map_box(request, info, conn, file: str, mask: int, edit: bool = False, error: str = ""):
+        x = class_map.one(info["folder"], conn, cleanup_files(info, conn), class_list_of(info), file, mask)
+        if x is None:
+            return PlainTextResponse("Not found.", status_code=404)
+        phone_app = mobile.is_mobile(request)
+        base = mobile.base(request) + f"/p/{info['name']}/annotate/cleanup"
+        return templates.TemplateResponse(request, "_class_map_box.html", {
+            "x": x, "src": base, "edit": edit, "error": error, "back": base if phone_app else "",
+            "review": f"/m/{phone.token(info['folder'])}/look" if phone_app else f"{base}/look"}, headers={"Cache-Control": "no-store"})
+
+    @app.get("/p/{name}/annotate/cleanup/map/mask", response_class=HTMLResponse)
+    def annotate_map_mask(request: Request, name: str, f: str, m: int):
+        """The box under the map: the mask that was tapped, and Edit with the review's answers."""
+        return with_project(request, name, lambda cfg, info, conn: map_box(request, info, conn, f, m))
+
+    @app.post("/p/{name}/annotate/cleanup/map/mask", response_class=HTMLResponse)
+    def annotate_map_edit(request: Request, name: str, f: str = Form(...), m: int = Form(...), what: str = Form(...)):
+        def work(cfg, info, conn):
+            error = ""
+            if f not in cleanup_files(info, conn):
+                return PlainTextResponse("Not found.", status_code=404)
+            if cleanup_job(cfg, info) or label_job(cfg, info):       # its masks would change under the answer
+                error = "Wait for the running job."
+            elif what == "undo":
+                last = phone.newest(info["folder"])
+                if not last or (last["file"], last["mask"]) != (f, m) or last.get("group") or not phone.undo(conn, info["folder"]):
+                    error = "Something changed since. Nothing was undone."
+            else:
+                try:
+                    phone.edit(conn, info["folder"], f, m, what)
+                except ValueError as e:              # ReviewError: a removed mask or class
+                    error = str(e)
+            return map_box(request, info, conn, f, m, edit=True, error=error)
         return with_project(request, name, work)
 
     @app.get("/p/{name}/annotate/cleanup/groups", response_class=HTMLResponse)
@@ -1037,7 +1101,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         return next((j for j in jobs_of(cfg, info) if j["kind"] == "dataset" and j["state"] in ACTIVE), None)
 
     @app.get("/p/{name}/annotate/dataset", response_class=HTMLResponse)
-    def annotate_dataset(request: Request, name: str, error: str = "", new: int = 0):
+    def annotate_dataset(request: Request, name: str, error: str = "", new: int = 0, view: str = ""):
         """D216 (Nick approved the page 2026-12-29): the name, Create dataset, and which videos train, validate and test.
         D244: stills of another project's dataset lead to its next version first; new=1 is the page above."""
         def work(cfg, info, conn):
@@ -1055,7 +1119,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             page = strip(info, conn, "dataset")
             page["sub"] = f"{v['masks']:,} masks approved" if not bad else ""
             return templates.TemplateResponse(request, "annotate_dataset.html", {
-                "cfg": cfg, "info": info, **page, "error": bad or error or why, "nv": nv, "new": new, "videos": split.page_data(v), "start": v["from"], "left": v["left"],
+                "cfg": cfg, "info": info, **page, "cm": map_view(request, cfg, info) if view == "map" else None, "error": bad or error or why, "nv": nv, "new": new, "videos": split.page_data(v), "start": v["from"], "left": v["left"],
                 "seen": v["seen"], "note": bench, "blank": v["blank"], "next_id": dataset.next_id(cfg.data_dir), "running": progress_text(job) if job else "",
                 "can_run": bool(v["masks"]) and not job and not label_job(cfg, info) and not cleanup_job(cfg, info),
                 "next": {"title": "Train", "href": f"/p/{name}/train"}})

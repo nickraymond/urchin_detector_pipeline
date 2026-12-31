@@ -87,6 +87,16 @@ def masks(folder: Path, conn, files: list[str], class_list: list[dict]) -> tuple
     return out, empty
 
 
+def colours(class_list: list[dict]) -> dict[str, str]:
+    """{class name, or the SAM group a class belongs to: its color}."""
+    out: dict[str, str] = {}
+    for c in class_list:
+        for key in (c["name"], c.get("sam_group")):
+            if key:
+                out.setdefault(key, classes.colour(c["id"], class_list))
+    return out
+
+
 def summary(folder: Path, conn, files: list[str], class_list: list[dict]) -> dict:
     """The Clean up page: {"masks", "approved", "suggested", "to_check", "blank" (stills), "blank_left" (not looked at),
     "stills" (with SAM results),
@@ -97,11 +107,7 @@ def summary(folder: Path, conn, files: list[str], class_list: list[dict]) -> dic
         r = rows.setdefault(m["name"], {"name": m["name"], "masks": 0, **dict.fromkeys(KINDS, 0)})
         r["masks"] += 1
         r[m["kind"]] += 1
-    colour: dict[str, str] = {}
-    for c in class_list:
-        for key in (c["name"], c.get("sam_group")):
-            if key:
-                colour.setdefault(key, classes.colour(c["id"], class_list))
+    colour = colours(class_list)
     for r in rows.values():
         r["colour"] = colour.get(r["name"], "#6b6b70")
     b = read_blank(folder)

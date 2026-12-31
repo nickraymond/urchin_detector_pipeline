@@ -115,7 +115,7 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
             headers={"Cache-Control": "no-store"})
 
     @app.post("/m/{tok}/look")
-    def look_first(tok: str, back: str = Form("")):
+    def look_first(tok: str, back: str = Form(""), first: str = Form("")):
         """Review pressed on the phone app's Clean up: the review, or Clean up again while a job makes the look-alike
         vectors (D250). `back`: that Clean up page."""
         folder, info, conn = opened(tok)
@@ -125,6 +125,9 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
             cls = classes.read(folder)["data"]
             files = [s["file"] for s in review_view.label_stills(folder, conn, every_s(info))]
             wait = look.start(folder, conn, files, cls["classes"] if cls else [], jobs(), review=True)
+            m, _, f = first.partition(":")                # "Review group" on the class map
+            if m.isdigit() and f:
+                look.put_first(folder, (f, int(m)))
         finally:
             conn.close()
         ok = re.fullmatch(r"/a/[A-Za-z0-9_-]{12,64}/p/[^/?#]+/annotate/cleanup", back)
