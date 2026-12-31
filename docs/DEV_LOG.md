@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-30 — Urchins — Tiny trains on the Apple GPU: the GPU check was a false alarm (D246)
+**Branch:** claude/project-thread-u2pd3l
+**Done:** the check tries two more batches when its first one disagrees.
+**Broke/surprised us:** the "GPU fault" was one near tie in a max-pooling, decided by rounding.
+**Next:** Nano and Tiny on d-004.
+
 ## 2026-12-30 — Urchins — The Dataset page says why Create failed (D245)
 **Branch:** claude/project-thread-hug7aa
 **Done:** the reason stands on the page, laptop and phone, until the project's next job; the phone's Jobs shows it too.

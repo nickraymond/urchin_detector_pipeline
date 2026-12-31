@@ -196,6 +196,7 @@ def test_the_apple_gpu_is_used_when_its_gradients_match_the_cpu(run):
     assert d["device"] == "mps" and d["warning"] == ""
     assert d["gpu_check"]["worst_relative_difference"] < GPU_CHECK_LIMIT / 2
     assert d["gpu_check"]["frames"] == [f"train_{i}.png" for i in range(8)]   # which frames it used
+    assert "more" not in d["gpu_check"]                                       # one batch is enough when it agrees
     res = t.run_epoch(0, 0, lambda: False)
     assert res["done"] and np.isfinite(res["metrics"]["loss"])
 
@@ -231,6 +232,26 @@ def test_wrong_apple_gpu_gradients_send_the_run_to_the_cpu_with_a_warning(run, m
     d = t.describe()
     assert d["device"] == "cpu" and "trains on the CPU" in d["warning"]
     assert d["gpu_check"]["worst_relative_difference"] > 1
+
+
+@pytest.mark.skipif(not _mps(), reason="needs the Apple GPU")
+@pytest.mark.parametrize("wrong, device", [((0,), "mps"), ((0, 1), "cpu"), ((0, 2), "cpu")])
+def test_d246_one_batch_whose_rounding_decides_a_tie_does_not_send_the_run_to_the_cpu(run, monkeypatch, wrong, device):
+    """Tiny on d-003 and d-004: two cells of the max-pooling 0.00001 apart gave 0.309 in the check's batch, and at most
+    0.0004 in 13 others; the run took 5.4 hours on the CPU."""
+    from app.train.yolox import Trainer
+    mdir, recipe = run("a")
+    t = Trainer(mdir, recipe, {"limits": {"device": "mps", "threads": 2}})
+    real, asked = t._gpu_gradients_differ_by, []
+
+    def differ(model, k=0):
+        asked.append(k)
+        return {**real(model, k), **({"gpu_vs_float64": .309} if k in wrong else {})}
+    monkeypatch.setattr(t, "_gpu_gradients_differ_by", differ)
+    t.load()
+    d = t.describe()
+    assert asked == [0, 1, 2] and d["device"] == device and bool(d["warning"]) == (device == "cpu")
+    assert d["gpu_check"]["gpu_vs_float64"] == .309 and len(d["gpu_check"]["more"]) == 2
 
 
 @pytest.mark.skipif(not _mps(), reason="needs the Apple GPU")
