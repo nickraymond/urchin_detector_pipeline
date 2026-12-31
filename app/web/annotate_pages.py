@@ -5,6 +5,7 @@ of create_app it needs."""
 
 from __future__ import annotations
 
+import os
 import shutil
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -16,11 +17,12 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 
 from app import images, project
 from app.web import mobile
-from app.annotate import (cleanup, crops, dataset, owl_stills, phone, phone_server, review_view, slice_worker, sources, split,
+from app.annotate import (cleanup, crops, dataset, missing, next_version, owl_stills, phone, phone_server, review_view, slice_worker, sources, split,
                           spotcheck, usefor)
 from app.cloud import settings as cloud_settings
 from app.cloud.client import Client as CloudClient, CloudError
 from app.datasets import benchmark
+from app.review import state as review_state
 from app.sam import class_sets, classes
 from app.stages import extract, heic, ingest, label, nereus_import_worker, review
 
@@ -57,19 +59,27 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
 
     seen: dict[str, tuple] = {}
 
+    def _stamps(folder: Path) -> int | None:
+        """Changes with every file added to, taken from or replaced in a folder."""
+        try:
+            with os.scandir(folder) as it:
+                return hash(frozenset((e.name, (st := e.stat()).st_mtime_ns, st.st_size) for e in it))
+        except OSError:                 # none yet, or a file moved while looking: count again
+            return None
+
     def cleanup_counts(info, conn, class_list) -> dict:
         """Step 4's counts for the strip, kept until SAM, Clean up, a review answer or the classes change (QC PR 326:
-        every Annotate page reloads while a job runs; summary reads every still's sam_raw)."""
+        every Annotate page reloads while a job runs; summary reads every still's sam_raw). By the files themselves: on an
+        exFAT disk a folder's own time stays when a file in it is replaced."""
         folder = Path(info["folder"])
-        key = []
-        for p in (folder / "sam_raw", folder / cleanup.DIR, folder / "state.sqlite", folder / "state.sqlite-wal",
-                  folder / classes.FILE_NAME, folder / "frames", sources.path(folder)):
+        key = [_stamps(p) for p in (folder / "sam_raw", folder / cleanup.DIR, folder / "frames")]
+        for p in (folder / "state.sqlite", folder / "state.sqlite-wal", folder / classes.FILE_NAME, sources.path(folder)):
             try:
-                key.append(p.stat().st_mtime_ns)
+                key.append((p.stat().st_mtime_ns, p.stat().st_size))
             except OSError:
                 key.append(None)
         got = seen.get(str(folder))
-        if got and got[0] == key:
+        if got and got[0] == key and None not in key[:1]:
             return got[1]
         cu = spotcheck.summary(folder, conn, label_stills_files(info, conn), class_list)
         seen[str(folder)] = (key, cu)
@@ -822,6 +832,106 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             return RedirectResponse(url(name, "cleanup"), status_code=303)
         return await run_in_threadpool(with_project, request, name, work)
 
+    # --- Add missing (D242): the phone's own screen of Clean up; the laptop has "+ Object" on its label page
+
+    @app.get("/p/{name}/annotate/missing", response_class=HTMLResponse)
+    def annotate_missing(request: Request, name: str, f: str = "", c: int = 0):
+        if not mobile.is_mobile(request):
+            return RedirectResponse(f"/p/{name}/labels", status_code=303)
+
+        def work(cfg, info, conn):
+            stills, class_list = cleanup_files(info, conn), class_list_of(info)
+            kinds = [k for k in class_list if k.get("kind", "object") == "object"]
+            if not stills or not kinds:
+                return RedirectResponse(url(name, "cleanup"), status_code=303)
+            file = f if f in stills else stills[0]
+            path = still_path(info, conn, file)
+            if path is None:
+                return PlainTextResponse(f"The file of still {file} is missing.", status_code=404)
+            w, h = images.upright_size(path)
+            most = {x["name"]: x["masks"] for x in cleanup_counts(info, conn, class_list)["classes"]}
+            cid = c if c in [k["id"] for k in kinds] else max(kinds, key=lambda k: most.get(k["name"], 0))["id"]
+            i = stills.index(file)
+            return cleanup_page(request, cfg, info, conn, "annotate_missing.html", next=None, look=True, file=file, i=i,
+                                stills=len(stills), w=w, h=h, kinds=kinds, cid=cid,
+                                before=stills[i - 1] if i else "", after=stills[i + 1] if i + 1 < len(stills) else "",
+                                got=missing.still(info["folder"], conn, jobctl(cfg), file, class_list))
+        return with_project(request, name, work)
+
+    @app.get("/p/{name}/annotate/missing/still")
+    def annotate_missing_still(request: Request, name: str, f: str):
+        def work(cfg, info, conn):
+            if f not in cleanup_files(info, conn):
+                return JSONResponse({"error": "That still is gone. Reload the page."}, 404)
+            return JSONResponse(missing.still(info["folder"], conn, jobctl(cfg), f, class_list_of(info)),
+                                headers={"Cache-Control": "no-store"})
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/annotate/missing/act")
+    async def annotate_missing_act(request: Request, name: str):
+        """JSON {file, what: "add" (box, class_id or null = leave out) | "remove" (id) | "send"}; answers the still anew."""
+        try:
+            body = await request.json()
+        except ValueError:
+            body = None
+
+        def work(cfg, info, conn):
+            jc, folder, class_list = jobctl(cfg), info["folder"], class_list_of(info)
+            file = body.get("file") if isinstance(body, dict) else None
+            if not isinstance(file, str) or file not in cleanup_files(info, conn):
+                return JSONResponse({"error": "That still is gone. Reload the page."}, 400)
+            try:
+                if body.get("what") == "add":
+                    box, cid = body.get("box"), body.get("class_id")
+                    if not isinstance(box, list) or len(box) != 4 or not all(type(v) is int for v in box) or \
+                            cid is not None and (type(cid) is not int or cid not in [k["id"] for k in class_list if k.get("kind", "object") == "object"]):
+                        raise ValueError("Reload the page.")
+                    path = still_path(info, conn, file)
+                    if path is None:
+                        raise ValueError("The file of this still is missing.")
+                    missing.add(folder, file, box, cid, *images.upright_size(path),
+                                [b for b in missing.still(folder, conn, jc, file, class_list)["boxes"] if b["state"] == "none"])
+                elif body.get("what") == "remove":
+                    missing.remove(folder, conn, jc, file, str(body.get("id")))
+                elif body.get("what") == "send":
+                    missing.send(folder, conn, jc, file)
+                else:
+                    raise ValueError("Reload the page.")
+            except (ValueError, label.LabelError, review_state.ReviewError) as e:
+                return JSONResponse({"error": str(e)}, 400)
+            return JSONResponse(missing.still(folder, conn, jc, file, class_list))
+        return await run_in_threadpool(with_project, request, name, work)
+
+    @app.get("/p/{name}/annotate/missing/new", response_class=HTMLResponse)
+    def annotate_missing_new(request: Request, name: str):
+        """SAM's new outlines, all together: the wrong ones are tapped."""
+        if not mobile.is_mobile(request):
+            return RedirectResponse(f"/p/{name}/labels", status_code=303)
+
+        def work(cfg, info, conn):
+            t = missing.tally(info["folder"], conn, jobctl(cfg))
+            if not t["check"] and not t["wait"]:
+                if t["again"]:
+                    missing.back(info["folder"], t["again"][0])
+                    return RedirectResponse(url(name, "missing", f=t["again"][0]), status_code=303)
+                return RedirectResponse(url(name, "cleanup"), status_code=303)
+            names = {}
+            for m in spotcheck.masks(info["folder"], conn, sorted({f for f, _ in t["check"]}), class_list_of(info))[0]:
+                names[(m["file"], m["mask"])] = m["name"]
+            return cleanup_page(request, cfg, info, conn, "annotate_missing_new.html", next=None, look=True, wait=t["wait"],
+                                shown=[(f, m, names.get((f, m), "")) for f, m in t["check"]])
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/annotate/missing/new")
+    async def annotate_missing_checked(request: Request, name: str):
+        form = await request.form()
+        shown, wrong = pairs_of(form.getlist("shown")), pairs_of(form.getlist("wrong"))
+
+        def work(cfg, info, conn):
+            missing.checked(info["folder"], conn, shown, wrong)
+            return RedirectResponse(url(name, "missing/new"), status_code=303)       # which goes on from there
+        return await run_in_threadpool(with_project, request, name, work)
+
     @app.get("/p/{name}/annotate/cleanup/crop/{file}/{mask}.jpg")
     def annotate_cleanup_crop(request: Request, name: str, file: str, mask: int, c: str = ""):
         """A square of the spot check: the mask in its class's color, as the phone review's cards draw it."""
@@ -866,8 +976,9 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         return next((j for j in jobs_of(cfg, info) if j["kind"] == "dataset" and j["state"] in ACTIVE), None)
 
     @app.get("/p/{name}/annotate/dataset", response_class=HTMLResponse)
-    def annotate_dataset(request: Request, name: str, error: str = ""):
-        """D216 (Nick approved the page 2026-12-29): the name, Create dataset, and which videos train, validate and test."""
+    def annotate_dataset(request: Request, name: str, error: str = "", new: int = 0):
+        """D216 (Nick approved the page 2026-12-29): the name, Create dataset, and which videos train, validate and test.
+        D244: stills of another project's dataset lead to its next version first; new=1 is the page above."""
         def work(cfg, info, conn):
             sources.adopt(info["folder"], conn)
             bad, bench = "", ""
@@ -876,21 +987,23 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                 bench = benchmark.note(cfg.data_dir)
             except benchmark.BenchmarkError as e:   # benchmark.json can't be used: nothing to split until it is fixed
                 v, bad = {"videos": [], "from": {"a": 70, "b": 90}, "masks": 0, "left": 0, "blank": 0, "seen": ""}, str(e)
+            nv = next_version.view(cfg.data_dir, info["folder"], conn, v, class_list_of(info)) if v.get("approved") else None
             job = dataset_job(cfg, info)
             page = strip(info, conn, "dataset")
             page["sub"] = f"{v['masks']:,} masks approved" if not bad else ""
             return templates.TemplateResponse(request, "annotate_dataset.html", {
-                "cfg": cfg, "info": info, **page, "error": bad or error, "videos": split.page_data(v), "start": v["from"], "left": v["left"],
+                "cfg": cfg, "info": info, **page, "error": bad or error, "nv": nv, "new": new, "videos": split.page_data(v), "start": v["from"], "left": v["left"],
                 "seen": v["seen"], "note": bench, "blank": v["blank"], "next_id": dataset.next_id(cfg.data_dir), "running": progress_text(job) if job else "",
                 "can_run": bool(v["masks"]) and not job and not label_job(cfg, info) and not cleanup_job(cfg, info),
                 "next": {"title": "Train", "href": f"/p/{name}/train"}})
         return with_project(request, name, work)
 
     @app.post("/p/{name}/annotate/dataset/run")
-    def annotate_dataset_run(request: Request, name: str, ds_name: str = Form(""), posted: str = Form("", alias="split")):
+    def annotate_dataset_run(request: Request, name: str, ds_name: str = Form(""), posted: str = Form("", alias="split"), into: str = Form(""), seen: str = Form("")):
         """Create dataset, one job: export the approved masks and freeze them with the page's split and the next ID. A
         call without a split (the flywheel, app/flywheel/round.py; the page always sends one) makes it from every settled
-        still, split by dive (D189), with the benchmark's videos in Test."""
+        still, split by dive (D189), with the benchmark's videos in Test. `into` and `seen` (D244): the next version of the
+        dataset the page showed."""
         def work(cfg, info, conn):
             if dataset_job(cfg, info):
                 return RedirectResponse(url(name, "dataset"), status_code=303)
@@ -899,7 +1012,15 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                                         status_code=303)
             files, folder, class_list = cleanup_files(info, conn), info["folder"], class_list_of(info)
             try:
-                if posted:
+                if into:
+                    v = split.view(folder, conn, files, class_list)
+                    nv = next_version.view(cfg.data_dir, folder, conn, v, class_list)
+                    if nv is None or nv["made"] or (nv["into"], nv["seen"]) != (into, seen):
+                        raise ValueError("Something changed since this page was opened. Look again, then press Create.")
+                    other, _, number = into.rpartition(":")
+                    p = dataset.job_params(folder, sorted(v["approved"]), "", v["approved"],
+                                           into={"project": other, "number": int(number), "letter": nv["new"][0], "seen": seen})
+                elif posted:
                     v = split.view(folder, conn, files, class_list)
                     placed = split.place(v, posted)
                     p = dataset.job_params(folder, list(placed["files"]), ds_name,
@@ -908,7 +1029,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                     benchmark.read(cfg.data_dir)
                     p = dataset.job_params(folder, dataset.included(folder, conn, files, class_list), ds_name)
             except ValueError as e:
-                return RedirectResponse(url(name, "dataset", error=str(e)), status_code=303)
+                return RedirectResponse(url(name, "dataset", error=str(e), **({"new": 1} if posted and not into else {})), status_code=303)
             jobctl(cfg).submit("dataset", p, project=str(info["folder"]))
             return RedirectResponse(url(name, "dataset"), status_code=303)
         return with_project(request, name, work)

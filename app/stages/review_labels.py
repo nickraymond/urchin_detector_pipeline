@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageColor, ImageDraw, ImageFilter
 
+from app.annotate import missing
 from app.review import state, tagging
 from app.sam import classes, overlap, results
 from app.stages import extract, label
@@ -152,6 +153,17 @@ def closeup(folder: Path, conn, frame: str, class_list: list[dict], mask_id: int
     return out.getvalue()
 
 
+def _striped(layer: Image.Image, box: list[int], line: int) -> None:
+    """An area nobody can label: white stripes in a white frame, as on the phone."""
+    w, h = max(1, box[2] - box[0]), max(1, box[3] - box[1])
+    area = Image.new("RGBA", (w, h), (20, 20, 20, 90))
+    d = ImageDraw.Draw(area)
+    for x in range(-h, w, 16 * line):
+        d.line([(x, h), (x + h, 0)], fill=(255, 255, 255, 115), width=5 * line)
+    d.rectangle([0, 0, w - 1, h - 1], outline=(255, 255, 255, 255), width=2 * line)
+    layer.alpha_composite(area, (box[0], box[1]))
+
+
 def picture(folder: Path, conn, frame: str, class_list: list[dict], mode: str = "all",
             selected: int | None = None, width: int = WIDTH, min_score: float | None = None,
             marks: bool = True, hide=()) -> bytes | None:
@@ -206,6 +218,9 @@ def picture(folder: Path, conn, frame: str, class_list: list[dict], mode: str = 
                     _dotted(draw, box, (*rgb, 255), line)
                 else:
                     draw.rectangle(box, outline=(*rgb, 255), width=line)
+    if mode != "none":
+        for x0, y0, x1, y1 in missing.left_out(folder, frame):     # D242: marked on the phone, looked at everywhere
+            _striped(layer, [round(x0 * sx), round(y0 * sy), round(x1 * sx), round(y1 * sy)], line)
     sel = next((m for m in fin["objects"] + fin["areas"] if m["mask_id"] == selected), None)
     if sel is not None and mode != "none":   # none: the raw frame, no outline either
         pos, wh, mk = scaled(sel)

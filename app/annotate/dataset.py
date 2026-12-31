@@ -58,7 +58,7 @@ def included(folder: Path, conn, files: list[str], class_list: list[dict]) -> li
 
 def made(data_dir: Path, every: str = "") -> list[dict]:
     """Every dataset with an ID in this data folder, newest ID first: {"id", "name", "date", "created", "stills",
-    "objects", "classes", "project", "number"}. `every`: a project whose datasets without an ID are listed too, last,
+    "objects", "classes", "project", "number", "corrected_by" (D244)}. `every`: a project whose datasets without an ID are listed too, last,
     newest first, with "" for the ID."""
     out = []
     for name in project.list_projects(data_dir):
@@ -70,7 +70,7 @@ def made(data_dir: Path, every: str = "") -> list[dict]:
             out.append({"id": m["dataset_id"] if named else "", "name": m.get("name") or "",
                         "date": (m.get("created") or "")[:10], "created": m.get("created") or "",
                         "stills": len(m["frames"]), "objects": sum(per), "classes": sum(1 for x in per if x),
-                        "project": name, "number": m["number"]})
+                        "project": name, "number": m["number"], "corrected_by": (m.get("corrected_from") or {}).get("project", "")})
     return sorted(out, key=lambda d: (d["id"][:1], int(d["id"][2:] or 0), d["number"]), reverse=True)
 
 
@@ -80,9 +80,9 @@ def next_id(data_dir: Path, letter: str = "s") -> str:
 
 
 def mine(data_dir: Path, folder: Path) -> list[dict]:
-    """This project's datasets (for the step strip's line)."""
+    """This project's datasets, and the versions it made of another project's (for the step strip's line)."""
     name = Path(folder).name
-    return [d for d in made(data_dir) if d["project"] == name]
+    return [d for d in made(data_dir) if name in (d["project"], d["corrected_by"])]
 
 
 def seconds(n: int) -> float:
@@ -90,10 +90,11 @@ def seconds(n: int) -> float:
 
 
 def job_params(folder: Path, files: list[str], name: str, approved: dict | None = None,
-               placed: dict | None = None) -> dict:
+               placed: dict | None = None, into: dict | None = None) -> dict:
     """The ID is not chosen here: the job takes the next one just before it freezes (QC PR 326: two jobs queued
     from two projects would otherwise get the same one; jobs run one at a time). So a name that is just an ID (the page fills in the next one) is no name. With `approved`
-    and `placed` (the page, D216) the job takes those masks and that split and accepts nothing."""
+    and `placed` (the page, D216) the job takes those masks and that split and accepts nothing.
+    With `into` (D244: {"project", "number", "letter", "seen"}) the stills go into that dataset's next version instead."""
     name = " ".join((name or "").split())
     if ID_RULE.match(name):
         name = ""
@@ -102,7 +103,8 @@ def job_params(folder: Path, files: list[str], name: str, approved: dict | None 
     if len(name) > versions.NAME_MAX:
         raise ValueError(f"The name is too long (at most {versions.NAME_MAX} characters).")
     return {"folder": str(folder), "files": list(files), "name": name, "letter": "s",
-            **({"approved": approved, "placed": placed} if placed else {})}
+            **({"approved": approved, "placed": placed} if placed else {}),
+            **({"approved": approved, "into": into} if into else {})}
 
 
 def kind() -> Kind:

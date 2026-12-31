@@ -16,13 +16,13 @@ _NAMES: dict[str, tuple[float, dict]] = {}
 
 def model_name(path: str) -> str:
     """UI review 2: the model's page name ("Detection 1") for a path inside projects/<p>/models/<id>/, else its short
-    id ("m2"). Names are read once per project until its models folder changes."""
+    id ("m2"). Names are read once per project until its models folder holds others."""
     parts = Path(str(path)).parts
     for i, p in enumerate(parts[:-1]):
         if p == "models" and i > 0:
             mid, folder = parts[i + 1], Path(*parts[:i])
             try:
-                stamp = (folder / "models").stat().st_mtime
+                stamp = sorted(p.name for p in (folder / "models").iterdir())      # an exFAT folder's own time may stay
                 if _NAMES.get(str(folder), (None,))[0] != stamp:
                     from app.studio import models as studio_models
                     _NAMES[str(folder)] = (stamp, studio_models.names(folder))

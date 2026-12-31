@@ -154,7 +154,8 @@ def build(folder: Path, conn, class_list: list[dict], out: Path,
     in-use rule (label.in_use) does not apply to stills Annotate sliced.
     `only` (Annotate's Dataset, D216): {still: its approved mask ids}, those stills instead of the accepted ones, with
     those objects. The boxes of its other objects are written as the image's "ignore_boxes" (D214); every object class
-    counts as checked on the rest of it, except one unticked in review."""
+    counts as checked on the rest of it, except one unticked in review.
+    The areas a person left out and their boxes without an outline (missing.py, D242) are "ignore_boxes" too."""
     by_id = {c["id"]: c for c in class_list}
     from app.stages.label import in_use
     ok = in_use(folder, conn) if use_filter else None
@@ -172,15 +173,17 @@ def build(folder: Path, conn, class_list: list[dict], out: Path,
             "annotations": [],
             "categories": [{"id": c["id"], "name": c["name"], "supercategory": c["kind"]}
                            for c in class_list if c["kind"] == "object"]}
+    from app.annotate import missing
+    away = missing.unlabeled(folder, conn)
     metrics, left_out = [], 0
     for n, f in enumerate(frames, 1):
         if progress:
             progress(n, len(frames), f["file"])
         fin = state.final(folder, conn, f["file"], class_list)
-        ignore = []
+        ignore = [[x0, y0, x1 - x0, y1 - y0] for x0, y0, x1, y1 in away.get(f["file"], [])]
         if only is not None:
             left = [o for o in fin["objects"] if o["mask_id"] not in set(only[f["file"]])]
-            ignore = [[o["box"][0], o["box"][1], o["box"][2] - o["box"][0], o["box"][3] - o["box"][1]] for o in left]
+            ignore += [[o["box"][0], o["box"][1], o["box"][2] - o["box"][0], o["box"][3] - o["box"][1]] for o in left]
             fin = state.final(folder, conn, f["file"], class_list, drop=other_masks(fin, only[f["file"]]))
         if fin["untagged"]:       # accepted before a re-run brought new untagged urchins
             raise ExportError(f"{f['file']} is accepted but has {len(fin['untagged'])} untagged "

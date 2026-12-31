@@ -7,9 +7,9 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from app import db
+from app import db, project
 from app.annotate import dataset
-from app.datasets import versions
+from app.datasets import correct, versions
 from app.export import writers
 from app.jobctl import worker as jw
 from app.review import state
@@ -24,7 +24,7 @@ def main() -> None:
     if not data:
         jw.fail(f"{folder / classes.FILE_NAME} is missing or has problems; fix the classes on Label.")
         return
-    placed = job.get("placed")         # D216: the page's split and approved masks; without it (the flywheel) as D189
+    placed, approved = job.get("placed"), job.get("approved")   # D216: the page's split and masks; without them (the flywheel) as D189
     total = len(files) * 3
     last = [time.perf_counter()]
 
@@ -37,7 +37,7 @@ def main() -> None:
     refused = 0
     try:
         for i, f in enumerate(files, 1):
-            if not placed and not state.frame_state(conn, f).get("accepted"):
+            if not approved and not state.frame_state(conn, f).get("accepted"):
                 try:
                     state.accept(conn, folder, f, data["classes"], action="dataset")    # nobody looked: D215
                 except state.ReviewError:
@@ -45,7 +45,7 @@ def main() -> None:
             item(i, f)
         n = len(files)
         res = writers.run(folder, conn, lambda i, _n, name: item(n + min(i, n), name), use_filter=False,
-                          only={f: job["approved"][f] for f in files} if placed else None)
+                          only={f: approved[f] for f in files} if approved else None)
     finally:
         conn.close()
     if not res["ok"]:
@@ -53,13 +53,21 @@ def main() -> None:
         jw.fail(f"The export did not pass its checks ({bad}); no dataset was made. The failed export is in "
                 f"{res['folder']}.")
         return
+    into = job.get("into")            # D244: the next version of the dataset these stills came from
     try:
-        got = versions.freeze(folder, job.get("name") or "", lambda i, _n, name: item(2 * n + min(i, n), name),
-                              dataset_id=dataset.next_id(folder.parents[1], job.get("letter") or "s"), placed=placed)
+        if into:
+            got = correct.write(project.project_path(folder.parents[1], into["project"]), into["number"], folder, files,
+                                dataset.next_id(folder.parents[1], into["letter"]), into["seen"])
+        else:
+            got = versions.freeze(folder, job.get("name") or "", lambda i, _n, name: item(2 * n + min(i, n), name),
+                                  dataset_id=dataset.next_id(folder.parents[1], job.get("letter") or "s"), placed=placed)
     except versions.FreezeError as e:
         jw.fail(str(e))
         return
     m = got["manifest"]
+    if into:
+        jw.emit("done", message=f"{m['dataset_id']} made: {len(files)} stills corrected" if got["new"] else "Nothing changed: no new version")
+        return
     left = f"; {refused} still{'s' if refused != 1 else ''} with an untyped urchin left out" if refused else ""
     if not got["new"]:
         old = next((v.get("dataset_id") for v in versions.list_versions(folder) if v["number"] == got["number"]), "")
