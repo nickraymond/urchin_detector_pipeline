@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-30 — Urchins — The Models list stays open while a model trains (D247)
+**Branch:** claude/project-thread-hug7aa
+**Done:** the list is swapped in place every 5 s instead of loading the page again; seen failing before and passing after in a browser with a training running.
+**Broke/surprised us:** the phone page closed every type but the first at each reload.
+**Next:** live after Nick's three segmenters have finished.
+
 ## 2026-12-30 — Urchins — Tiny trains on the Apple GPU: the GPU check was a false alarm (D246)
 **Branch:** claude/project-thread-u2pd3l
 **Done:** the check tries four more batches when its first one disagrees a little; a wild difference or a NaN in any layer goes to the CPU at once.
