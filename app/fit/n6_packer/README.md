@@ -16,5 +16,6 @@ over that day; Nick owns both repositories. Used by `app/studio/camera.py` (D238
 
 A new version: take all five files again and put the new hashes here and in the test.
 
-This version makes packages up to 12,582,912 bytes and 80 parts. The camera does not have that room installed yet, and the
-dashboard takes 9 files, so `LIMIT_BYTES` and `PARTS_MAX` in `app/studio/camera.py` stay at 1,327,104 and 9 until both do.
+This version makes packages up to 12,582,912 bytes and 80 parts, and the dashboard takes as much since 2026-12-31 (D249):
+`LIMIT_BYTES` and `PARTS_MAX` in `app/studio/camera.py`. A package over 1,327,104 bytes needs Pi module software 1.0.9 and
+camera firmware a110000a, or newer.
