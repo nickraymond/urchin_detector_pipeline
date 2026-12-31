@@ -46,7 +46,7 @@
 </script>
 {% elif step == 4 %}
 <div {% if ph %}style="padding: 0 16px 14px"{% else %}class="wbody"{% endif %}>
-<div class="dc-kv"><div><span>Name</span><span id="dc-name">{{ pack.name or "–" }}</span></div><div><span>Runs</span><span>{{ use(one) }}</span></div><div><span>File</span><span>{{ size(one.file) }}</span></div></div>
+<div class="dc-kv"><div><span>Name</span><span id="dc-name">{{ pack.name or "–" }}</span></div><div><span>Runs</span><span>{{ use(one) }}</span></div><div><span>File</span><span>{{ size(one.file) }}</span></div>{% if cam.needs(one.file) %}<div id="dc-needs"><span>Needs</span><span>Camera software {{ cam.needs(one.file) }} or newer</span></div>{% endif %}</div>
 <div class="dc-go"><button type="button" class="{{ "pri" if ph else "primary" }}" id="dc-get"{% if pack.state.busy or not pack.name %} disabled{% endif %}>Download</button><span class="est" id="dc-step" role="status"></span>
 <a class="{{ "btn" if ph else "button" }}" id="dc-dash" href="{{ cam.DASHBOARD }}" target="_blank" rel="noopener noreferrer">Dashboard →</a></div>
 <p class="err" id="dc-err" role="alert" style="text-align: right; margin: 10px 0 0" hidden></p>

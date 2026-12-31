@@ -25,10 +25,11 @@ KEY = "bm"                              # the page's name for it; the model file
 NAME = "BM camera N6"
 BOARD = "n6"
 KINDS = ("detector",)                   # the camera's program reads boxes, no outlines (N6 project, 2026-12-30)
-LIMIT_BYTES = 1_327_104                 # what the camera and the dashboard take today, its packer's MODEL_SLOT (a test compares them).
-                                        # The packer itself goes to 12,582,912 and 80 files: ours follow when the camera has that room
+LIMIT_BYTES = 12_582_912                # what the camera and the dashboard take (2026-12-31), its packer's MODEL_LARGE (a test compares them)
+SLOT_BYTES = 1_327_104                  # its MODEL_SLOT: a package over this installs only with the camera software below (D249)
+SOFTWARE = "1.0.9"
 CODE = 6                                # characters of the code in a name: 4 would clash about once in 340 for 20 projects
-PARTS_MAX = 9                           # files of one model the dashboard takes, LIMIT_BYTES together
+PARTS_MAX = 80                          # files of one model the dashboard takes, LIMIT_BYTES together
 NAME_MAX = 23                           # characters of a name the camera's messages and the dashboard show
 DASHBOARD = "https://staging.nereus-vision.com/staff/models"        # "Upload a model"; only staging has it so far
 _packing = threading.Lock()              # one package at a time: the number and the files of a name are never shared
@@ -40,7 +41,7 @@ class PackError(RuntimeError):
 
 
 def space() -> str:
-    return f"{LIMIT_BYTES / 1048576:.1f} MB"
+    return f"{LIMIT_BYTES / 1048576:g} MB"
 
 
 def rows(folder: Path, number: int = 0) -> dict:
@@ -56,6 +57,12 @@ def rows(folder: Path, number: int = 0) -> dict:
 
 def too_big(size: dict) -> bool:
     return (size.get("bytes") or 0) > LIMIT_BYTES
+
+
+def needs(size: dict) -> str:
+    """The camera software a model's package needs, "" for any. The settings and the parts' headers come on top of the
+    model file (about 10 KB with small settings, the settings are 16 KB at most), so it says so from 32 KB below."""
+    return SOFTWARE if (size.get("bytes") or 0) > SLOT_BYTES - 32_768 else ""
 
 
 def pick(rows_: list[dict], key: str) -> dict | None:

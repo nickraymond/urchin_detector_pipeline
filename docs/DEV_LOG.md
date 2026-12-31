@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-31 — Urchins — Tiny and Small are offered for the BM camera (D249)
+**Branch:** claude/project-thread-hug7aa
+**Done:** Deploy's limits for the camera are 12,582,912 bytes and 80 parts; the Package step says when a model needs camera software 1.0.9 or newer. The packer copy stays.
+**Broke/surprised us:** nothing.
+**Next:** one Tiny package made in the test copy on the Mac; the first upload only after the camera's project is told.
+
 ## 2026-12-30 — Urchins — Deploy stays open during a build or install (D248)
 **Branch:** claude/project-thread-hug7aa
 **Done:** step 4 is swapped in place like the Models list, phone and laptop; checked in a browser with a made-up build and the fake board.
