@@ -23,10 +23,10 @@ PACK = DEPLOY + "/package"
 
 @pytest.fixture
 def sized(ran, monkeypatch):  # noqa: F811
-    """Sizes as measured: a Nano fits the camera, a Tiny does not."""
+    """A Nano as measured, and one model made too big for the camera."""
     client, folder, v = ran
     big = {r["model"]: r["size"] != "Nano" for r in v["results"]["detector"]["rows"]}
-    monkeypatch.setattr(deploy, "sizes", lambda f, ids, d: {m: {"bytes": 5_275_192 if big.get(m) else 1_203_736, "estimated": True} for m in ids})
+    monkeypatch.setattr(deploy, "sizes", lambda f, ids, d: {m: {"bytes": 13_000_000 if big.get(m) else 1_203_736, "estimated": True} for m in ids})
     return client, folder, v
 
 
@@ -55,7 +55,7 @@ def test_the_camera_is_a_fourth_tile_and_the_boards_are_unchanged(sized):
     client, folder, _ = sized
     for get in both(client, folder):
         page = get(DEPLOY + "?step=1").text
-        assert "BM camera N6" in page and "device=bm" in page and "1.3 MB" in page and "Dashboard" in page
+        assert "BM camera N6" in page and "device=bm" in page and "12 MB" in page and "Dashboard" in page
         assert all(f"device={d}" in page for d in ("pi", "n6", "ae3"))
 
 
@@ -75,6 +75,23 @@ def test_live_is_chosen_first_and_a_model_too_big_cannot_be(sized):
         assert re.search(r"<span>Name</span><span id=.dc-name.>d-\d+-s1</span>", four)
         assert not rounds(four)
         assert rounds(get(DEPLOY + f"?device=bm&run=1&key={big}&step=4").text)[live] == (True, False)  # not by address either
+
+
+def test_a_large_model_can_be_chosen_and_says_what_it_needs(ran, monkeypatch):  # noqa: F811
+    """D249: Tiny and Small fit since 2026-12-31, with a new enough Pi module and camera; a Nano goes on any."""
+    client, folder, v = ran
+    of = {r["model"]: r["size"] for r in v["results"]["detector"]["rows"]}
+    monkeypatch.setattr(deploy, "sizes", lambda f, ids, d: {m: {"bytes": 1_203_736 if of.get(m) == "Nano" else 5_275_192} for m in ids})
+    nano, tiny = keys(v, "Nano", "live")[0], keys(v, "Tiny", "live")[0]
+    tick(client, v, [nano, tiny])
+    for get in both(client, folder):
+        page = get(DEPLOY + "?device=bm").text
+        assert rounds(page) == {nano: (True, False), tiny: (False, False)} and "Too big" not in page
+        four = get(DEPLOY + f"?device=bm&run=1&key={tiny}&step=4").text
+        assert "<span>Needs Pi module software</span><span>1.0.9 or newer</span>" in four
+        assert "<span>Needs camera firmware</span><span>a110000a or newer</span>" in four
+        assert "dc-needs" not in get(DEPLOY + f"?device=bm&run=1&key={nano}&step=4").text
+    assert [bool(camera.needs({"bytes": b})) for b in (0, 1_290_000, 1_300_000, 5_275_192)] == [False, False, True, True]
 
 
 def test_nothing_ticked_leads_back_to_optimize(sized):
@@ -190,7 +207,9 @@ def test_the_packer_is_the_cameras_own_and_gives_its_sample_packages(tmp_path):
                     ("bmcam/sjson.py", "aaeafcaf670f5bc87a35ca5327364782100eba7284f7fbe917a47b45501e401d"),
                     ("bmcam/floats.py", "23424c2af8152fd27825fd5c025020a36ede77aa47f4d2b6e3c698051614cd90")):
         assert sha((root / f).read_bytes()) == want
-    assert f"MODEL_SLOT = 0x{camera.LIMIT_BYTES:X} " in camera.PACKER.read_text()
+    text = camera.PACKER.read_text()
+    assert f"MODEL_SLOT = 0x{camera.SLOT_BYTES:X} " in text and f"MODEL_LARGE = 0x{camera.LIMIT_BYTES:X} " in text
+    assert f"MODEL_PARTS = {camera.PARTS_MAX} " in text
     for name, times, want in (("packer-test-small", 4, ["b7ad5aa7278926956e9731932cee3e2652502442d3e2dfc0dd572774ab63d54d"]),
                               ("packer-test-parts", 4096, [
                                   "5d4d19a3133d114a430ebb5172d48ae880fcd7ce4e09a345a1ae12dda25aa216",
@@ -205,17 +224,20 @@ def test_the_packer_is_the_cameras_own_and_gives_its_sample_packages(tmp_path):
         model.write_bytes(bytes(range(256)) * times)
         z = zipfile.ZipFile(camera.pack(model, root / "sample_settings.json", name, tmp_path))
         assert [sha(z.read(n)) for n in z.namelist()] == want
-    for spare, fits in ((20000, True), (9000, False)):                                # the parts' headers count too
+    for spare, fits in ((90_000, True), (9000, False)):                               # the parts' headers count too
         model.write_bytes(b"m" * (camera.LIMIT_BYTES - spare))
         if fits:
             z = zipfile.ZipFile(camera.pack(model, root / "sample_settings.json", "y", tmp_path))
-            assert z.namelist() == [f"y_{n}.bin" for n in range(1, 10)] and sum(i.file_size for i in z.infolist()) <= camera.LIMIT_BYTES
+            assert z.namelist() == [f"y_{n}.bin" for n in range(1, len(z.namelist()) + 1)] and 70 < len(z.namelist()) <= 80
+            assert sum(i.file_size for i in z.infolist()) <= camera.LIMIT_BYTES
         else:
-            with pytest.raises(camera.PackError, match="dashboard takes 9"):
+            with pytest.raises(camera.PackError, match="Too big.*dashboard takes 80|the camera has 12582912"):
                 camera.pack(model, root / "sample_settings.json", "y", tmp_path)
-    model.write_bytes(b"m" * 5_300_000)                                                # a Tiny: the packer takes it, the camera not yet
-    with pytest.raises(camera.PackError, match="Too big.*dashboard takes 9"):
-        camera.pack(model, root / "sample_settings.json", "x", tmp_path)
+    for size in (5_275_192, 9_600_000):                                                # a Tiny, and about a Small
+        model.write_bytes(bytes(range(251)) * (size // 251))
+        z = zipfile.ZipFile(camera.pack(model, root / "sample_settings.json", "x", tmp_path))
+        assert sum(i.file_size for i in z.infolist()) > size - 251 and len(z.namelist()) == -(-size // 163840) + 1
+        assert z.testzip() is None and z.namelist()[-1] == f"x_{len(z.namelist())}.bin"
     model.write_bytes(b"m" * 100)
     twice = tmp_path / "twice.json"                                                    # what the camera would ignore stops here
     twice.write_text((root / "sample_settings.json").read_text().replace('"tracking"', '"tracking": true, "tracking"', 1))
