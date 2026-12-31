@@ -8,6 +8,7 @@ import pytest
 import shutil
 
 from app import config
+from app.datasets import versions
 from app.optimize import look, runs
 from app.optimize import settings as st
 from tests import optimize_fixtures as made
@@ -374,3 +375,51 @@ def test_a_run_finished_before_the_limit_promises_no_more_looks_either(tmp_path)
     runs.write(tmp_path / "results_detector.json", {"rows": [{"pace": 8.88}, {"pace": 3.01}]})
     assert [r["pace"] for r in runs.finished(tmp_path, "detector")["rows"]] == [5, 3.01]
     assert runs.finished(tmp_path, "instance") is None
+
+
+def _corrected(folder, number, split):
+    """A next version of `number` with one label more on a still of that part."""
+    old, new = (folder / "datasets" / f"v{n}" for n in (number, number + 1))
+    shutil.copytree(old, new)
+    m, coco = (json.loads((new / n).read_text()) for n in ("manifest.json", "detector_coco.json"))
+    file = next(f["file"] for f in m["frames"] if f["split"] == split)
+    image = next(i["id"] for i in coco["images"] if i["file_name"] == file)
+    coco["annotations"].append({**next(a for a in coco["annotations"] if a["image_id"] == image), "id": 99999, "bbox": [5, 5, 9, 9]})
+    (new / "detector_coco.json").write_text(json.dumps(coco))
+    m["files"]["detector_coco.json"] = versions.sha256_file(new / "detector_coco.json")
+    m.update(number=number + 1, dataset_id=f"d-{number + 1:03d}", corrected_from={"number": number})
+    m["hash"] = versions.content_hash(m)
+    (new / "manifest.json").write_text(json.dumps(m))
+
+
+def test_corrected_validate_and_test_stills_need_no_new_training(site):
+    """D245: the models are offered on the next version while Train and every still's part stay the same, and are scored on it."""
+    client, folder, cfg = site
+    offered = lambda: {v["number"]: v["sizes"] for v in client.get(URL + "/state").json()["groups"][0]["versions"]}
+    _corrected(folder, 1, "test")
+    _corrected(folder, 2, "valid")
+    got = offered()
+    assert list(got) == [3, 2, 1] and {s: x["id"] for s, x in got[3].items()} == {s: x["id"] for s, x in got[1].items()}
+    assert "from" not in got[1]["Nano"] and got[2]["Nano"]["from"] == got[3]["Nano"]["from"] == "Dataset 001"
+    order = ask(detector=["Nano"])
+    client.post(URL + "/run", json=order)
+    done(client)
+    order["types"]["detector"]["version"] = 3
+    client.post(URL + "/run", json=order)
+    v = done(client)
+    assert v["run"] == 2 and not v["error"] and v["results"]["detector"]["test"]
+    assert v["asked"]["types"]["detector"]["version"] == 3
+    n = [sum(runs.stills(folder, k, (1, 3), "test")["animals"].values()) for k in (1, 3)]
+    assert n[1] == n[0] + 1                                                                # scored with the new labels
+    own = made.model(folder, "detector", "nano", 3)                                       # trained on it: that one counts
+    assert offered()[3]["Nano"]["id"] == own and "from" not in offered()[3]["Nano"] and offered()[3]["Tiny"]["from"] == "Dataset 001"
+    _corrected(folder, 3, "test")
+    assert offered()[4]["Tiny"]["from"] == "Dataset 001"
+    p = folder / "datasets" / "v4" / "manifest.json"                                       # a still that changes its part
+    m = json.loads(p.read_text())
+    next(f for f in m["frames"] if f["split"] == "test")["split"] = "valid"
+    p.write_text(json.dumps({**m, "hash": versions.content_hash(m)}))
+    assert offered()[4] == {}
+    shutil.rmtree(folder / "datasets" / "v4")
+    _corrected(folder, 3, "train")
+    assert offered()[4] == {}
