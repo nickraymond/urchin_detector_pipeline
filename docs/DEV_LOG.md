@@ -7,7 +7,7 @@ what broke, what's next.*
 
 ## 2026-12-30 — Urchins — Tiny trains on the Apple GPU: the GPU check was a false alarm (D246)
 **Branch:** claude/project-thread-u2pd3l
-**Done:** the check tries two more batches when its first one disagrees.
+**Done:** the check tries four more batches when its first one disagrees a little; a wild difference or a NaN in any layer goes to the CPU at once.
 **Broke/surprised us:** the "GPU fault" was one near tie in a max-pooling, decided by rounding.
 **Next:** Nano and Tiny on d-004.
 

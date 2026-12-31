@@ -65,7 +65,8 @@ VAL_SCORE, VAL_IOU, NMS_IOU = 0.3, 0.5, 0.45
 VAL_FRAMES = 4
 DRAW_MAX = 1024         # px: the longer side of a drawn validation frame
 GPU_CHECK_FRAMES, GPU_CHECK_LIMIT = 8, 0.05   # load(): devices agreeing give about 0.002; the margin of D65a
-GPU_CHECK_MORE = 2       # batches more when the first one disagrees: rounding can decide a near tie in one batch (D246)
+GPU_CHECK_MORE, GPU_CHECK_WILD = 4, 10   # batches more when the first one disagrees: rounding can decide a near tie in one
+                         # batch (D246), which gave up to 1.9; over 10 is a fault at once
 MAX_DETECTIONS = 100     # per canvas, as YOLOX's own evaluation keeps; an untrained head can fire
                          # on thousands of cells, which made one validation pass take 58 s (seen)
 GREY = samples.GREY
@@ -190,7 +191,7 @@ class Trainer:
         self.dir, self.arch, self.t = Path(model_dir), recipe["arch"], recipe["train"]
         limits = job.get("limits") or {}
         self.device = pick_device(limits.get("device"))
-        self.warning, self.gpu_check, self.no_valid, self.no_background = "", None, "", ""
+        self.note, self.warning, self.gpu_check, self.no_valid, self.no_background = "", "", None, "", ""
         self.threads = int(limits.get("threads") or 4)
         torch.set_num_threads(self.threads)
         self.seed, self.canvas = int(self.t["seed"]), int(self.t["tile"])
@@ -312,7 +313,7 @@ class Trainer:
         return {"device": self.device, "threads": self.threads,
                 "warning": " ".join(w for w in (self.warning, self.no_background,
                                                 self.no_valid) if w),
-                "batch": self.batch, "gpu_check": self.gpu_check,
+                "note": self.note, "batch": self.batch, "gpu_check": self.gpu_check,
                 "steps_per_epoch": self.steps, "train_frames": len(self.train),
                 "valid_frames": len(self.valid),
                 # D66: training frames used for their labeled boxes only; validation frames
@@ -351,11 +352,17 @@ class Trainer:
             # swing at rounding level on any device (CPU float32 vs float64: 0.33), so a fixed limit cannot tell a
             # GPU fault from rounding there; for SiLU both errors are about 0.0004
             limit = lambda d: 2 * d["cpu_vs_float64"] + GPU_CHECK_LIMIT
-            right = lambda d: d["gpu_vs_float64"] <= limit(d)       # False for NaN
+            right = lambda d: d["gpu_vs_float64"] <= min(limit(d), GPU_CHECK_WILD)
             # D246: where two cells of a max-pooling are equal but for rounding, the devices may pick different ones, and
-            # the gradients of that batch differ although both are right. A real fault shows in every batch, so
-            # the GPU is wrong only when one of two other batches disagrees as well.
-            more = [] if right(d) else [self._gpu_gradients_differ_by(model, k) for k in range(1, GPU_CHECK_MORE + 1)]
+            # the gradients of that batch differ although both are right. That stays small and shows in few batches: the GPU
+            # is wrong when the difference is wild, or when one of a few other batches disagrees as well.
+            ok, more = right(d), []
+            if not ok and d["gpu_vs_float64"] <= GPU_CHECK_WILD:
+                for k in range(1, GPU_CHECK_MORE + 1):
+                    more.append(self._gpu_gradients_differ_by(model, k))
+                    if not right(more[-1]):
+                        break
+                ok = right(more[-1])
             self.gpu_check = {"worst_relative_difference": round(d["gpu_vs_cpu"], 5),
                               "gpu_vs_float64": round(d["gpu_vs_float64"], 5),
                               "cpu_vs_float64": round(d["cpu_vs_float64"], 5),
@@ -364,12 +371,15 @@ class Trainer:
                               "frames": [f["file"] for f in self.train[:GPU_CHECK_FRAMES]]}
             if more:
                 self.gpu_check["more"] = [{k: round(v, 5) for k, v in x.items()} for x in more]
-            if not right(d) and not all(map(right, more)):
+                if ok:
+                    self.note = (f"The Apple GPU is used: its first test batch differs from an exact pass by {d['gpu_vs_float64']:.3g}, "
+                                 f"but {len(more)} other batches by {max(x['gpu_vs_float64'] for x in more):.3g} at most, so rounding decided it (D246).")
+            if not ok:
                 self.device = "cpu"
                 self.warning = (
                     "This run trains on the CPU (slower): one test batch gave wrong gradients on the Apple GPU "
                     f"(worst difference from an exact float64 pass {d['gpu_vs_float64']:.3g}; the CPU's own rounding "
-                    f"gives {d['cpu_vs_float64']:.3g}, so up to {limit(d):.3g} is rounding), and another batch too. The run's results are right; "
+                    f"gives {d['cpu_vs_float64']:.3g}, so up to {limit(d):.3g} is rounding){', and another batch too' if more else ''}. The run's results are right; "
                     "tell the team so the GPU fault can be found.")
         self.model = model.to(self.device).train()
         decay, other = [], []
@@ -404,10 +414,10 @@ class Trainer:
         return ck["epoch"], ck["step"]
 
     def _gpu_gradients_differ_by(self, model, k: int = 0) -> dict:
-        """One small batch (the k-th, as epoch k makes it) through copies of the model on the CPU in float32, the Apple GPU, and the CPU in float64 (the
-        exact reference, D65a): for each pair the largest gradient difference of any parameter, as a share of that
+        """One small batch (the k-th, as epoch k makes it) through copies of the model on the CPU in float32, the Apple GPU,
+        and the CPU in float64 (the exact reference, D65a): for each pair the largest gradient difference of any parameter, as a share of that
         parameter's largest reference gradient (parameters whose gradient is next to nothing are measured against the
-        largest gradient of the whole model). Smooth models give about 0.0004 everywhere (measured)."""
+        largest gradient of the whole model); 1e30 when a gradient is not a number. Smooth models give about 0.0004 everywhere (measured)."""
         import copy
         n = min(GPU_CHECK_FRAMES, len(self.train))
         with ThreadPoolExecutor(self.threads) as pool:
@@ -420,6 +430,8 @@ class Trainer:
             grads[key] = [p.grad.detach().cpu().double() for p in m.parameters() if p.grad is not None]
 
         def worst(a, ref):
+            if not all(bool(g.isfinite().all()) for g in (*a, *ref)):       # max() passes over a NaN
+                return 1e30
             top = max(float(g.abs().max()) for g in ref)
             return max(float((x - r).abs().max()) / (float(r.abs().max()) + 1e-3 * top + 1e-30) for x, r in zip(a, ref))
         return {"gpu_vs_cpu": worst(grads["gpu"], grads["cpu"]), "gpu_vs_float64": worst(grads["gpu"], grads["exact"]),
