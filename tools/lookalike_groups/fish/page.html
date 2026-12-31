@@ -1,0 +1,41 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name=robots content=noindex><title>Look-alikes</title><style>
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:#fff;color:#141414;font:16px/1.35 Inter,-apple-system,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+main{max-width:480px;margin:0 auto;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column}
+.top{background:#f3f3f5;border-bottom:1px solid #dcdce1;padding:12px 16px;display:flex;justify-content:space-between;font-weight:600}.top span{color:#6b6b70;font-weight:500}
+.bar{height:4px;background:#dcdce1}.bar i{display:block;height:4px;background:#c026d3}
+h1{font-size:21px;margin:0;padding:14px 16px 8px}p{margin:0;padding:0 16px 12px;color:#55555b}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:0 16px}.grid button{padding:0;border:0;position:relative;background:#35514f;aspect-ratio:1;min-height:0}.grid img{display:block;width:100%;height:100%;object-fit:cover}
+.grid .x img{opacity:.25}.grid .x::after{content:"✕";position:absolute;inset:0;display:grid;place-items:center;font-size:26px;color:#fff;text-shadow:0 0 4px #000}
+.wide{padding:10px 16px 0}.wide img{display:block;width:100%;max-height:36vh;object-fit:contain;background:#35514f}
+button{font:600 17px Inter,-apple-system,system-ui,sans-serif;border:1px solid #bdbdc3;background:#fff;color:#141414;border-radius:0;min-height:48px;cursor:pointer;touch-action:manipulation}button:disabled{opacity:.35}
+.act{position:sticky;bottom:0;margin-top:auto;background:#fff;padding:12px 16px calc(10px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(6,1fr);gap:8px;border-top:1px solid #dcdce1}
+.act button{grid-column:span 2;font-size:14px}.act .b{grid-column:span 3;font-size:17px;min-height:56px}.act .p,.p{background:#c026d3;border-color:#c026d3;color:#fff}.act .h{grid-column:span 3}.act .t{border:0;grid-column:span 2;color:#55555b;text-decoration:underline;font-weight:500;min-height:44px}
+.grid u{position:absolute;left:0;right:0;bottom:0;background:#000b;color:#fff;font:500 11px/1.5 -apple-system,system-ui,sans-serif;text-decoration:none}.grid .s{outline:3px solid #c026d3;outline-offset:-3px}.end{padding:8px 16px;display:grid;gap:10px}.end button{width:100%;min-height:56px}.err{color:#b3261e}
+</style><main id=m></main><script>
+const m=document.getElementById('m');let s,out=new Set,big=0,busy=0,stop=0,cur=-1,back=-1,sel=new Set;const ONE={6:'Fish',5:'Anemone',1:'Urchin',3:'Sea star',cant:"Can't tell",no:'Not fish',merged:'Merged',skip:'Skipped'};
+const given=()=>s.all.map((l,i)=>i).filter(i=>s.all[i].some(n=>s.answers[n]));
+const N={6:'fish',5:'anemones',1:'urchins',3:'sea stars',cant:"can't tell",no:'not fish',merged:'several merged',skip:'skipped'};
+async function call(p,b){busy=1;try{const r=await fetch(p,b?{method:'POST',body:JSON.stringify(b)}:{});if(!r.ok)throw 0;s=await r.json();busy=0;return 1}catch(e){busy=0;alert('No connection to your Mac. Try again.');return 0}}
+function draw(){const P1=s.groups.filter(g=>g.part==1),i=s.groups.findIndex(g=>g.left.length),g=s.groups[i],n1=P1.filter(g=>g.left.length).length;
+if(s.job.on){m.innerHTML=`<div class=top>Saving</div><h1>${s.job.done} of ${s.job.of} saved</h1>`;setTimeout(async()=>{if(await call('state'))draw()},1000);return}
+if(back>=0){old();return}
+const c=Object.entries(s.counts).map(([k,v])=>v+' '+N[k]).join(', '),brk=!n1&&!stop;
+if(!g||brk||stop==2){m.innerHTML=`<div class=top>${g&&brk?'Part 1 done':g?'Paused':'All done'}</div><h1>${c||'No answers yet'}</h1>${s.job.error?`<p class=err>${s.job.error}</p>`:''}<p>${s.unsaved?s.unsaved+' not saved to the project yet.':'Everything is saved to the project.'} ${s.job.note}</p><div class=end>${s.unsaved?'<button class=p id=sv>Save to the project</button>':''}${g?`<button id=go>${brk?'Part 2: '+s.groups.filter(g=>g.left.length).length+' more groups':'Keep going'}</button>`:''}${s.undo?'<button id=un>Undo last answer</button>':''}${given().length?'<button id=bk>Go back to answered ones</button>':''}</div>`;if(m.querySelector('#bk'))bk.onclick=goback;
+if(m.querySelector('#sv'))sv.onclick=async()=>{if(!busy&&await call('save',{}))draw()};if(m.querySelector('#go'))go.onclick=()=>{stop=1;draw()};if(m.querySelector('#un'))un.onclick=undo;return}
+if(i!=cur){cur=i;big=0;scrollTo(0,0)}
+const pt=s.groups.filter(x=>x.part==g.part),d=pt.filter(x=>!x.left.length).length,k=g.left.filter(n=>!out.has(n)).length;if(!g.left.includes(big))big=0;
+m.innerHTML=`<div class=top>Part ${g.part} of 2<span>${d+1} / ${pt.length}</span></div><div class=bar><i style="width:${100*d/pt.length}%"></i></div><h1>Tap the odd ones out</h1><div class=grid>${g.left.map(n=>`<button data-n=${n} class="${out.has(n)?'x':''}" aria-label="Picture"><img src="c/${n}.jpg" alt=""></button>`).join('')}</div><div class=wide ${big?'':'hidden'}><img src="${big?'w/'+big+'.jpg':''}" alt="Larger view"></div>
+<div class=act><button class="b p" data-w=6>Fish · ${k}</button><button class=b data-w=no>Not a fish · ${k}</button><button class=h data-w=merged>Several merged</button><button class=h data-w=cant>Can't tell</button><button class=t id=un ${s.undo?'':'disabled'}>Undo</button><button class=t id=bk ${given().length?'':'disabled'}>Go back</button><button class=t id=pz>Pause / save</button></div>`;
+m.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{const n=+b.dataset.n;out.has(n)?out.delete(n):out.add(n);big=n;draw()});
+m.querySelectorAll('[data-w]').forEach(b=>{b.disabled=!k;b.onclick=async()=>{if(busy)return;const keep=g.left.filter(n=>!out.has(n));if(await call('answer',{g:i,what:b.dataset.w,keep})){out.clear();draw()}}});
+un.onclick=undo;pz.onclick=()=>{stop=2;draw()};bk.onclick=goback;
+const nx=s.groups.slice(i+1).find(g=>g.left.length);if(nx)nx.left.forEach(n=>{new Image().src='c/'+n+'.jpg'})}
+function goback(){const l=given();back=l[l.length-1];sel.clear();big=0;scrollTo(0,0);draw()}
+function old(){const l=given(),j=l.indexOf(back),ns=s.all[back].filter(n=>s.answers[n]);if(j<0){back=-1;return draw()}
+m.innerHTML=`<div class=top>Answered<span>${j+1} / ${l.length}</span></div><h1>Tap the ones to change</h1><div class=grid>${ns.map(n=>`<button data-n=${n} class="${sel.has(n)?'s':''}" aria-label="${ONE[s.answers[n]]}"><img src="c/${n}.jpg" alt=""><u>${ONE[s.answers[n]]}</u></button>`).join('')}</div><div class=wide ${big?'':'hidden'}><img src="${big?'w/'+big+'.jpg':''}" alt="Larger view"></div>
+<div class=act><button class="b p" data-w=merged>Several merged · ${sel.size}</button><button class=b data-w=6>Fish</button><button class=h data-w=no>Not a fish</button><button class=h data-w=cant>Can't tell</button><button class=t id=ea ${j?'':'disabled'}>Earlier</button><button class=t id=la ${j<l.length-1?'':'disabled'}>Later</button><button class=t id=ex>Done</button></div>`;
+m.querySelectorAll('[data-n]').forEach(b=>b.onclick=()=>{const n=+b.dataset.n;sel.has(n)?sel.delete(n):sel.add(n);big=n;draw()});
+m.querySelectorAll('[data-w]').forEach(b=>{b.disabled=!sel.size;b.onclick=async()=>{if(!busy&&await call('fix',{what:b.dataset.w,keep:[...sel]})){sel.clear();big=0;draw()}}});
+const go=d=>{back=l[j+d];sel.clear();big=0;scrollTo(0,0);draw()};ea.onclick=()=>go(-1);la.onclick=()=>go(1);ex.onclick=()=>{back=-1;sel.clear();big=0;stop=s.unsaved?2:stop;draw()}}
+async function undo(){if(!busy&&await call('undo',{})){out.clear();if(s.groups.some(g=>g.part==1&&g.left.length))stop=0;else stop=1;draw()}}
+call('state').then(o=>o&&draw())</script></html>
