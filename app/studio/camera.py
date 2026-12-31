@@ -26,8 +26,9 @@ NAME = "BM camera N6"
 BOARD = "n6"
 KINDS = ("detector",)                   # the camera's program reads boxes, no outlines (N6 project, 2026-12-30)
 LIMIT_BYTES = 12_582_912                # what the camera and the dashboard take (2026-12-31), its packer's MODEL_LARGE (a test compares them)
-SLOT_BYTES = 1_327_104                  # its MODEL_SLOT: a package over this installs only with the camera software below (D249)
-SOFTWARE = "1.0.9"
+SLOT_BYTES = 1_327_104                  # its MODEL_SLOT: a package over this installs only with the two versions below (D249)
+NEEDS = (("Pi module software", "1.0.9"),   # the Raspberry Pi that hands packages to the camera
+         ("camera firmware", "a110000a"))   # the first with the large model area; `fw=` in the camera's heartbeat
 CODE = 6                                # characters of the code in a name: 4 would clash about once in 340 for 20 projects
 PARTS_MAX = 80                          # files of one model the dashboard takes, LIMIT_BYTES together
 NAME_MAX = 23                           # characters of a name the camera's messages and the dashboard show
@@ -59,10 +60,10 @@ def too_big(size: dict) -> bool:
     return (size.get("bytes") or 0) > LIMIT_BYTES
 
 
-def needs(size: dict) -> str:
-    """The camera software a model's package needs, "" for any. The settings and the parts' headers come on top of the
+def needs(size: dict) -> tuple:
+    """What a model's package needs on the module and the camera (`NEEDS`), nothing for a small one. The settings and the parts' headers come on top of the
     model file (about 10 KB with small settings, the settings are 16 KB at most), so it says so from 32 KB below."""
-    return SOFTWARE if (size.get("bytes") or 0) > SLOT_BYTES - 32_768 else ""
+    return NEEDS if (size.get("bytes") or 0) > SLOT_BYTES - 32_768 else ()
 
 
 def pick(rows_: list[dict], key: str) -> dict | None:

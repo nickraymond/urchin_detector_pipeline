@@ -7,7 +7,7 @@ what broke, what's next.*
 
 ## 2026-12-31 — Urchins — Tiny and Small are offered for the BM camera (D249)
 **Branch:** claude/project-thread-hug7aa
-**Done:** Deploy's limits for the camera are 12,582,912 bytes and 80 parts; the Package step says when a model needs camera software 1.0.9 or newer. The packer copy stays.
+**Done:** Deploy's limits for the camera are 12,582,912 bytes and 80 parts; the Package step says which Pi module software and camera firmware a large model needs. The packer copy stays.
 **Broke/surprised us:** nothing.
 **Next:** one Tiny package made in the test copy on the Mac; the first upload only after the camera's project is told.
 

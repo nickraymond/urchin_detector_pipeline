@@ -77,8 +77,8 @@ def test_live_is_chosen_first_and_a_model_too_big_cannot_be(sized):
         assert rounds(get(DEPLOY + f"?device=bm&run=1&key={big}&step=4").text)[live] == (True, False)  # not by address either
 
 
-def test_a_large_model_can_be_chosen_and_says_which_camera_software_it_needs(ran, monkeypatch):  # noqa: F811
-    """D249: Tiny and Small fit since 2026-12-31, on a camera with new enough software; a Nano goes on any."""
+def test_a_large_model_can_be_chosen_and_says_what_it_needs(ran, monkeypatch):  # noqa: F811
+    """D249: Tiny and Small fit since 2026-12-31, with a new enough Pi module and camera; a Nano goes on any."""
     client, folder, v = ran
     of = {r["model"]: r["size"] for r in v["results"]["detector"]["rows"]}
     monkeypatch.setattr(deploy, "sizes", lambda f, ids, d: {m: {"bytes": 1_203_736 if of.get(m) == "Nano" else 5_275_192} for m in ids})
@@ -87,7 +87,9 @@ def test_a_large_model_can_be_chosen_and_says_which_camera_software_it_needs(ran
     for get in both(client, folder):
         page = get(DEPLOY + "?device=bm").text
         assert rounds(page) == {nano: (True, False), tiny: (False, False)} and "Too big" not in page
-        assert "Camera software 1.0.9 or newer" in get(DEPLOY + f"?device=bm&run=1&key={tiny}&step=4").text
+        four = get(DEPLOY + f"?device=bm&run=1&key={tiny}&step=4").text
+        assert "<span>Needs Pi module software</span><span>1.0.9 or newer</span>" in four
+        assert "<span>Needs camera firmware</span><span>a110000a or newer</span>" in four
         assert "dc-needs" not in get(DEPLOY + f"?device=bm&run=1&key={nano}&step=4").text
     assert [bool(camera.needs({"bytes": b})) for b in (0, 1_290_000, 1_300_000, 5_275_192)] == [False, False, True, True]
 
