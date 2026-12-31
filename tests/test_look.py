@@ -195,6 +195,53 @@ def test_a_suggested_mask_that_looks_like_another_class_goes_to_to_check_once(tm
     conn.close()
 
 
+def group_answered_then_moved(tmp_path):
+    """Six stills with a group answered on mask 3 while masks 1 and 2 are suggested; mask 1 looks like an anemone."""
+    from app.annotate import cleanup
+    folder, n = tmp_path / "p", 6
+    fs = project(folder, [[("urchin", "urchin"), ("anemone", "anemone")]] * look.KNOWN
+                 + [[("urchin", "anemone"), ("urchin", "urchin"), ("urchin", "anemone")]] * n)
+    conn = database(folder)
+    for f in fs[:-n]:
+        state.keep(conn, folder, f, [1, 2])
+    for f in fs[-n:]:
+        state.auto_sort(conn, folder, f, [], [1, 2])
+        cleanup.write(folder, f, {}, [1, 2], True)
+    rows = lambda: {f: state.mask_rows(conn, f) for f in fs}      # noqa: E731
+    before, r = rows(), review(folder, conn, fs)
+    q = ids(r["card"]["masks"])
+    assert len(q) == n
+    phone.act(conn, folder, r["left"], r["ask"]["yes"]["value"], q, q)
+    return folder, conn, fs, q, before, rows
+
+
+@pytest.mark.parametrize("moved", ["every still", "one still"])
+def test_undo_takes_the_whole_group_back_after_review_moved_a_mask_on_its_stills(tmp_path, moved):
+    """QC of PR 384: the move is the still's newest action, so Undo took back nothing, or half of the group."""
+    folder, conn, fs, q, before, rows = group_answered_then_moved(tmp_path)
+    if moved == "every still":
+        assert look.move(folder, conn, fs, CL) == 6
+    else:
+        conn.execute("BEGIN")
+        state.unsuggest(conn, {q[2][0]: [1]})
+    off = {(f, 1) for f, _ in (q if moved == "every still" else q[2:3])}
+    assert phone.answered(folder) == 6 and phone.undo(conn, folder) and phone.answered(folder) == 0
+    want = {f: {i: r for i, r in ms.items() if (f, i) not in off} for f, ms in before.items()}
+    assert rows() == want                                    # the answers are gone, the moved masks stay to check
+    assert state.undo(conn, q[2][0]) and rows()[q[2][0]] == before[q[2][0]]      # Z on the label page still undoes the move
+    conn.close()
+
+
+def test_undo_of_a_single_answer_looks_past_a_move_too(tmp_path):
+    folder, conn, fs, q, before, rows = group_answered_then_moved(tmp_path)
+    assert phone.undo(conn, folder)
+    phone.answer(conn, folder, *q[0], "no")
+    assert look.move(folder, conn, fs, CL) == 6 and phone.undo(conn, folder) and q[0][1] not in rows()[q[0][0]]
+    state.keep(conn, folder, q[0][0], [3])                   # the laptop acted since: not the phone's to take back
+    assert not phone.undo(conn, folder)
+    conn.close()
+
+
 # --- the screens --------------------------------------------------------------------------------------------------
 
 SCREENS = ("group", "odd ones", "one", "place", "place alone")

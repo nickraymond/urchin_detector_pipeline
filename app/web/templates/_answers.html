@@ -22,6 +22,7 @@
 .rv-g input[type=checkbox]:focus-visible+img{outline:3px solid #141414;outline-offset:-3px}
 .rv-b{display:grid;grid-template-columns:repeat(var(--btns,4),minmax(0,1fr));gap:8px}
 .rv-b button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:48px;padding:6px 4px;font-size:14px;line-height:1.2;overflow-wrap:anywhere}
+@media (max-width:374px){.rv-b button{font-size:12.5px;padding:6px 1px}}      /* "container" on one line */
 .rv-b button.cls{border:2px solid var(--c);background:#fff;color:#141414}
 .rv-b button.on{background:#141414;border-color:#141414;color:#fff}.rv-b button.cls.on{background:var(--c);border-color:var(--c);color:var(--ink)}
 button.rv-yes.pri.primary{min-height:60px;font-size:18px;font-weight:600;background:#c026d3;border:0;color:#fff}
@@ -57,6 +58,9 @@ button.rv-yes.pri.primary{min-height:60px;font-size:18px;font-weight:600;backgro
   grid.addEventListener("change", function (e) {
     count();
     form.dispatchEvent(new CustomEvent("look-at", {detail: e.target.closest("label").querySelector("img").src}));
+  });
+  form.addEventListener("keydown", function (e) {      // Enter on a square would press the form's first button, a class nobody chose
+    if (e.key === "Enter" && e.target.tagName === "INPUT") e.preventDefault();
   });
   form.addEventListener("submit", function (e) {
     if (sent) { e.preventDefault(); return; }

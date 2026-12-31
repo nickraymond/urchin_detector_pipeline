@@ -512,11 +512,11 @@ def _undo_card(conn, folder: Path, open_: list[dict]) -> bool:
         by_still.setdefault(line["file"], []).append(line["mask"])
     n = 0
     for f, ids in by_still.items():
-        r = conn.execute("SELECT before, action FROM label_review_log WHERE frame = ? ORDER BY id DESC LIMIT 1", (f,)).fetchone()
+        r = state.newest(conn, f)
         if r is None or r["action"].split()[0] != did[f] \
-                or sorted(json.loads(r[0]).get("masks", {})) != sorted(str(i) for i in ids):
+                or sorted(json.loads(r["before"]).get("masks", {})) != sorted(str(i) for i in ids):
             return n > 0    # the laptop acted on this still since: it and the card's earlier stills stay answered
-        state.undo(conn, f)
+        state.undo(conn, f, past_look=True)
         for m in ids:
             _append(folder, {"undo": True, "file": f, "mask": m, "group": group})
         n += 1
@@ -545,12 +545,11 @@ def undo(conn, folder: Path) -> bool:
     last = open_[-1]
     if last.get("group"):
         return _undo_card(conn, folder, open_)
-    r = conn.execute("SELECT before, action FROM label_review_log WHERE frame = ? ORDER BY id DESC LIMIT 1",
-                     (last["file"],)).fetchone()
+    r = state.newest(conn, last["file"])
     if r is None or r["action"].split()[0] != _action(last) \
-            or list(json.loads(r[0]).get("masks", {})) != [str(last["mask"])]:
+            or list(json.loads(r["before"]).get("masks", {})) != [str(last["mask"])]:
         return False        # QC PR 324: the still's newest action is not this answer (the laptop acted since)
-    state.undo(conn, last["file"])
+    state.undo(conn, last["file"], past_look=True)
     _append(folder, {"undo": True, "file": open_[-1]["file"], "mask": open_[-1]["mask"]})
     return True
 
