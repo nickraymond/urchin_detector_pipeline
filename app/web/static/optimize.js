@@ -90,11 +90,13 @@
     var used = gs.filter(function (x) { return x.on; }), short = used.filter(function (x) { return x.ver.short; })[0], sum = used.reduce(function (a, x) { return a + x.secs; }, 0);
     var counts = used.map(function (x) { return x.ver.videos; }).filter(function (n, i, xs) { return xs.indexOf(n) === i; }).sort(function (x, y) { return x - y; });
     var line = short ? short.ver.short : counts.length ? "Scored on " + (counts.length > 1 ? counts[0] + " and " : "") + vids(counts[counts.length - 1], "Validate") : "";
+    var none = !used.length && cur.ver && !SIZES.some(function (s) { return cur.trained[s]; });
+    if (none) line = "No model trained on " + cur.ver.name + ".";
     var total = used.length ? time(sum) + (used.length > 1 ? " for both" : "") : "–", off = !used.length || st.wait;
-    var ln = '<span style="font-size: 14px; color: ' + (short ? "#141414" : MUT) + "; " + (ph ? "flex: 1 0 100%" : "margin-right: auto") + '">' + esc(line) + "</span>";
+    var ln = '<span style="font-size: 14px; color: ' + (short || none ? "#141414" : MUT) + "; " + (ph ? "flex: 1 0 100%" : "margin-right: auto") + '">' + esc(line) + "</span>";
     var err = st.error ? '<p class="err" role="alert" style="' + (ph ? "padding: 0 0 10px" : "margin: 0 0 12px") + '">' + esc(st.error) + "</p>" : "";
     if (v.state === "run") return out + going(err) + (finished().length ? results(finished(), true) : "");      /* "Change" during a run: these choices are the next run's */
-    if (short) out += sec(err + '<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 22px' + (ph ? "; padding: 16px 0" : "") + '">' + ln + big("dataset", "Dataset →") + "</div>");
+    if (short || none) out += sec(err + '<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 22px' + (ph ? "; padding: 16px 0" : "") + '">' + ln + (none ? big("train", "Train →") : big("dataset", "Dataset →")) + "</div>");
     else if (ph) out += sec('<div style="padding: 16px 0">' + err + '<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px 22px">' + ln + '<span style="font-size: 22px; font-weight: 600' + (off ? "; opacity: .45" : "") + '">' + total + "</span>" + big("run", "Run", true, off) + "</div></div>");
     else out += sec(err + '<div class="act" style="margin: 0; align-items: flex-start">' + ln + "<div>" + big("run", "Run", true, off) + '<span class="est">' + total + "</span></div></div>");
     return out;
@@ -214,6 +216,7 @@
     moving: function (x) { moving = x === "1"; },
     cams: function () { st.cams = !st.cams; },
     dataset: function () { location.href = O.at + "/annotate/dataset"; },
+    train: function () { location.href = train(); },
     run: function () { var types = {}; v.groups.map(group).forEach(function (x) { if (x.on) types[x.g.type] = {version: x.ver.number, sizes: x.sizes, factors: x.fx}; });
       post("run", {moving: moving, types: types}, function (r) { take(r); st.edit = st.mine = false; st.runs = null; st.type = null; st.all = false; }); },
     stop: stop,

@@ -131,7 +131,7 @@ def _works(side: int) -> tuple[tuple[int, int], ...]:
 def choices(folder: Path, rows: list[dict], data_dir: Path) -> list[dict]:
     """Per type its dataset versions, newest first, with the trained sizes of each: what the page offers. `rows` are the
     Models rows; of two models of one type, size and version the newest counts. A size with "from" was trained on that
-    older version, which taught the same (D245). A model trained on outside data has no
+    older version, which taught the same (D245); the newest version without a model has no "sizes". A model trained on outside data has no
     stills of this project to be scored on."""
     made = {m["number"]: m for m in versions.list_versions(folder)}
     speed, out = speeds(data_dir), []
@@ -177,6 +177,10 @@ def choices(folder: Path, rows: list[dict], data_dir: Path) -> list[dict]:
                         "sizes": by[number], "stills": len(v["samples"]), "videos": v["videos"],
                         "test_videos": tested["videos"], "short": short, "side": v["side"],
                         "films": films, "work": list(_works(v["side"])) if v["side"] else []})
+        top = max(made, default=0)
+        if got and top not in by:                    # the newest dataset comes first also when no model is trained on it: the page says so
+            got.insert(0, {"number": top, "name": made[top].get("dataset_id") or f"Dataset {top:03d}", "day": _day(made[top].get("created", "")),
+                           "sizes": {}, "stills": 0, "videos": 0, "test_videos": 0, "short": "", "side": 0, "films": 0, "work": []})
         out.append({"type": kind, "title": title, "versions": got, "int8": speed["int8_s"], "film": speed["film_s"], "looks": around.LOOKS,
                     "second": {s: speed[f"{kind}/{s}"] for s in st.SIZES}})
     return out

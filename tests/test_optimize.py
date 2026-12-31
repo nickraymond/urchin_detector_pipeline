@@ -419,7 +419,7 @@ def test_corrected_validate_and_test_stills_need_no_new_training(site):
     m = json.loads(p.read_text())
     next(f for f in m["frames"] if f["split"] == "test")["split"] = "valid"
     p.write_text(json.dumps({**m, "hash": versions.content_hash(m)}))
-    assert 4 not in offered()
+    assert offered()[4] == {}
     shutil.rmtree(folder / "datasets" / "v4")
     _corrected(folder, 3, "train")
-    assert 4 not in offered()
+    assert offered()[4] == {}

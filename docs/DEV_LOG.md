@@ -9,7 +9,8 @@ what broke, what's next.*
 **Branch:** claude/project-thread-hug7aa
 **Done:** an ID inside an area the still leaves out is neither found nor wrong; `around.METHOD` is 2. Optimize scores the models one has on a next version when its Train stayed the same (D245).
 **Broke/surprised us:** a large dark area can't be followed, and hid the animals beside it from the count.
-**Next:** `tools/check_around.py` against the hand counts on the Mac.
+Checked again on the 7 hand-counted clips: the counts are the same as before, with the places nobody could name left out (after a recording found 73.6 %, wrong 13.8 %; full count 73.0 and 13.7).
+**Next:** the same real dives counted the old and the new way on the Mac.
 
 ## 2026-12-30 — Urchins — Corrected stills make the dataset's next version (D244)
 **Branch:** claude/project-thread-hug7aa
