@@ -22,10 +22,10 @@
 {% if cm.there %}<div class="cm-m"><canvas role="img" aria-label="Class map: a dot per mask in its class's color, masks that look alike close together"></canvas><div class="cm-ns"></div>
 <div class="cm-z"><button type="button" data-z="0.5" aria-label="Zoom out" disabled>−</button><button type="button" data-z="2" aria-label="Zoom in">+</button></div></div>
 <div class="cm-lg">{% if page != "dataset" %}<span><i style="background:#141414"></i>approved</span><span><i style="background:#a5a5ab"></i>not yet</span>{% endif %}</div>
-<div class="cm-new" hidden><form method="post" action="{{ cm.src }}/make"><input type="hidden" name="back" value="{{ page }}">{% if cm.making %}<span class="est">Making the map</span>{% elif cm.can %}<button class="btn sm">Update map</button>{% endif %}</form></div>
+<div class="cm-new" hidden><form method="post" action="{{ cm.src }}/make"><input type="hidden" name="back" value="{{ page }}">{% if cm.making %}<span class="est">{{ "The map waits for another job" if cm.behind else "Making the map" }}</span>{% elif cm.can %}<button class="btn sm">Update map</button>{% endif %}</form></div>
 <div class="cm-box" hidden></div>
 <script>{% include "_class_map.js" %}</script>
-{% elif cm.making %}<div class="cm-none est" style="text-align:left">Making the map</div>
+{% elif cm.making %}<div class="cm-none est" style="text-align:left">{{ "The map waits for another job" if cm.behind else "Making the map" }}</div>
 {% elif cm.can %}<div class="cm-none"><form method="post" action="{{ cm.src }}/make"><input type="hidden" name="back" value="{{ page }}"><button class="btn">Make map</button></form></div>
 {% else %}<div class="cm-none est" style="text-align:left">No map: the look-alike model is not on this Mac.</div>{% endif %}
 </div>

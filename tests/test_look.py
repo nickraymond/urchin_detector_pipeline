@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app.annotate import look, phone, phone_server, spotcheck
+from app.annotate import class_map, look, phone, phone_server, spotcheck
 from app.export import writers
 from app.review import state
 from app.sam import classes, results
@@ -373,7 +373,7 @@ def test_review_makes_the_vectors_of_a_project_labeled_before(cu, monkeypatch, h
     assert go().endswith("/cleanup")
     row = {"kind": "look", "state": "running", "project": str(folder), "eta_s": 232.0, "params": {"files": []}, "id": 99}
     with monkeypatch.context() as c:            # the first one takes minutes: said next to Review, on both screens
-        c.setattr(look, "active", lambda *a: row)
+        c.setattr(look, "waits", lambda *a: row)
         for head in ({}, {mobile.MOBILE: "1", mobile.BASE: "/a/" + "x" * 20}):
             page = client.get("/p/p/annotate/cleanup", headers=head).text
             assert "To check Making look-alike groups first · ~4 min Review" in text_of(page) and "disabled>Review</button>" in page
@@ -382,6 +382,53 @@ def test_review_makes_the_vectors_of_a_project_labeled_before(cu, monkeypatch, h
     assert bool(look.saved(folder)) == (hook == HOOK)
     page = text_of(m.get(f"/m/{phone.token(folder)}").text)
     assert ("alike" in page) == (hook == HOOK), page
+
+
+def test_review_never_waits_behind_another_job(cu, monkeypatch):  # noqa: F811
+    """QC, PR 385: jobs run one at a time in all projects, so a training run kept Review off for hours."""
+    client, folder = cu
+    monkeypatch.setattr(look, "MANY", 3)
+    monkeypatch.setattr(look, "MODEL_HOOK", HOOK)
+    rows = [{"id": 1, "kind": "train", "state": "running", "project": "/other", "params": {}}]
+
+    class Jobs:
+        def list(self):
+            return rows[::-1]
+
+        def submit(self, kind, params, project=None, **k):
+            rows.append({"id": len(rows) + 1, "kind": kind, "state": "queued", "project": project, "params": params, "eta_s": None})
+    jobs, conn = Jobs(), database(folder)
+    fs = files(folder)
+    go = lambda: look.start(folder, conn, fs, CL, jobs, review=True)  # noqa: E731
+    assert go() is False and [r["kind"] for r in rows] == ["train", "look", "class_map"]      # queued, and Review goes on
+    assert go() is False and len(rows) == 3                                                   # queued once
+    assert class_map.behind(jobs, rows[2])
+    rows[0]["state"] = "done"                                                                 # its turn: now it is quick
+    assert go() is True and look.waits(jobs, folder) is rows[1] and not class_map.behind(jobs, rows[2])
+    rows[1]["state"] = "running"
+    assert go() is True
+    rows[1]["state"] = "paused"
+    assert go() is False and len(rows) == 3 and class_map.behind(jobs, rows[2])
+    with monkeypatch.context() as c:
+        c.setattr(look, "active", lambda *a: rows[1])
+        for head in ({}, {mobile.MOBILE: "1", mobile.BASE: "/a/" + "x" * 20}):
+            page = client.get("/p/p/annotate/cleanup", headers=head).text
+            assert "Making look-alike" not in page and "disabled>Review</button>" not in page
+    conn.close()
+
+
+def test_undo_of_an_edit_on_the_map_fills_no_button_of_another_card(tmp_path, monkeypatch):
+    client, folder = labeled(tmp_path, monkeypatch)
+    m, tok = TestClient(phone_server.make_app(folder.parent.parent)), phone.token(folder)
+    conn = database(folder)
+    shown = {(x["file"], x["mask"]) for x in review(folder, conn, files(folder))["card"]["masks"]}
+    key = next((f, i) for f in files(folder) for i in state.mask_rows(conn, f) if (f, i) not in shown)
+    for undo in (lambda: client.post("/p/p/annotate/cleanup/groups/undo"), lambda: m.post(f"/m/{tok}/undo")):
+        phone.edit(conn, folder, *key, "no")
+        page = undo().text
+        answers = re.findall(r'<button name="what"[^>]*>', page)
+        assert len(answers) >= 5 and not [b for b in answers if ' on"' in b or '"on"' in b]
+    conn.close()
 
 
 def test_review_on_the_phone_goes_through_the_same_step(cu, monkeypatch):  # noqa: F811

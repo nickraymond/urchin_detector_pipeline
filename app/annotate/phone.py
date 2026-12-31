@@ -208,8 +208,15 @@ def ink(colour: str) -> str:
     return "#ffffff" if 1.05 / (lum + .05) >= (lum + .05) / .0533 else "#141414"
 
 
-def chosen(folder: Path, class_list: list[dict]) -> str:
-    """The button of the newest answer that can be undone, "" with none: Undo shows the card again with it filled in."""
+def filled(card: dict | None, was: str, of: str) -> str:
+    """The button to fill after Undo: only on a card with the mask that was undone. Edit on the class map can be undone
+    here too, and its mask need not be in this review (QC, PR 385)."""
+    return was if card and any(f"{x['mask']}:{x['file']}" == of for x in card["masks"]) else ""
+
+
+def chosen(folder: Path, class_list: list[dict]) -> tuple[str, str]:
+    """(The button of the newest answer that can be undone, its mask as "id:still"), ("", "") with none: Undo shows the
+    card again with it filled in."""
     open_ = []
     for a in _lines(folder):
         if not a.get("undo"):
@@ -217,10 +224,11 @@ def chosen(folder: Path, class_list: list[dict]) -> str:
         elif open_:
             open_.pop()
     if not open_:
-        return ""
+        return "", ""
     last = open_[-1]
+    of = f"{last['mask']}:{last['file']}"
     if last["answer"] in DELETES:
-        return last["answer"]
+        return last["answer"], of
     mine = [a for a in open_ if a.get("group") and a["group"] == last.get("group")] or [last]
     cid = next((a["class_id"] for a in mine if a.get("class_id") is not None), None)
     if cid is None:                     # every label was right: the class of the label
@@ -228,7 +236,7 @@ def chosen(folder: Path, class_list: list[dict]) -> str:
                      if any(m["mask_id"] == last["mask"] for m in u.get("masks", []))), None)
         cid = next((c["id"] for c in class_list if c["name"] == unit), None)
     what = "partial" if last["answer"] == "partial" else "yes"
-    return f"{what}:{cid}" if cid is not None else what
+    return (f"{what}:{cid}" if cid is not None else what), of
 
 
 def act(conn, folder: Path, q: list[dict], what: str, every: list[tuple[str, int]], keep: list[tuple[str, int]],

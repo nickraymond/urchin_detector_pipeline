@@ -768,12 +768,12 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         """D215 (Nick approved the page 2026-12-29): Masks = Approved + Suggested + To check, Blank scenes, the classes."""
         def work(cfg, info, conn):
             sources.adopt(info["folder"], conn)
-            job, alike = cleanup_job(cfg, info), look.active(jobctl(cfg), info["folder"])
+            job, alike = cleanup_job(cfg, info), look.waits(jobctl(cfg), info["folder"])
             running = running_text(job, 0, 0) if job else ""
             grouping = ""          # Review waits for this job (a project's first one takes minutes): said where its button is
             if alike and not job and not label_job(cfg, info):     # while those run, look.start lets Review go on
                 left = sum(map(len, look.todo(info["folder"], conn, alike["params"]["files"]).values()))
-                grouping = "paused" if alike["state"] == "paused" else owl_stills.time_text(alike.get("eta_s") or look.seconds(left))
+                grouping = owl_stills.time_text(alike.get("eta_s") or look.seconds(left))
             problem = phone_server.ensure(cfg.data_dir, jobctl(cfg))      # the phone review's own listener (D185)
             tok = phone.token(info["folder"])
             return cleanup_page(request, cfg, info, conn, "annotate_cleanup.html", error=error, note=note,
@@ -821,7 +821,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         jobs = jobctl(cfg)
         making = class_map.active(jobs, info["folder"])
         return {"src": f"{mobile.base(request)}/p/{info['name']}/annotate/cleanup/map", "there": class_map.read(info["folder"]) is not None,
-                "making": bool(making), "can": not making and (look.installed() or bool(len(look.store(info["folder"]).e)))}
+                "making": bool(making), "behind": bool(making) and class_map.behind(jobs, making), "can": not making and (look.installed() or bool(len(look.store(info["folder"]).e)))}
 
     @app.get("/p/{name}/annotate/cleanup/map")
     def annotate_map(request: Request, name: str, approved: int = 0):
@@ -875,14 +875,14 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         return with_project(request, name, work)
 
     @app.get("/p/{name}/annotate/cleanup/groups", response_class=HTMLResponse)
-    def annotate_groups(request: Request, name: str, was: str = ""):
+    def annotate_groups(request: Request, name: str, was: str = "", of: str = ""):
         """Review on the laptop (D250): the same cards and answers as on the phone."""
         def work(cfg, info, conn):
             r = phone.review(info["folder"], conn, cleanup_files(info, conn), class_list_of(info))
             if not r["card"]:
                 return RedirectResponse(url(name, "cleanup"), status_code=303)
             phone_server.warm(info["folder"], [x["file"] for c in r["coming"][1:3] for x in c["masks"]])
-            return cleanup_page(request, cfg, info, conn, "annotate_groups.html", next=None, look=True, was=was, **r)
+            return cleanup_page(request, cfg, info, conn, "annotate_groups.html", next=None, look=True, was=phone.filled(r["card"], was, of), **r)
         return with_project(request, name, work)
 
     @app.post("/p/{name}/annotate/cleanup/groups")
@@ -901,9 +901,9 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
     @app.post("/p/{name}/annotate/cleanup/groups/undo")
     def annotate_groups_undo(request: Request, name: str):
         def work(cfg, info, conn):
-            was = phone.chosen(info["folder"], class_list_of(info))
+            was, of = phone.chosen(info["folder"], class_list_of(info))
             back = phone.undo(conn, info["folder"])
-            return RedirectResponse(url(name, "cleanup/groups", **({"was": was} if back and was else {})), status_code=303)
+            return RedirectResponse(url(name, "cleanup/groups", **({"was": was, "of": of} if back and was else {})), status_code=303)
         return with_project(request, name, work)
 
     @app.get("/p/{name}/annotate/cleanup/spot", response_class=HTMLResponse)

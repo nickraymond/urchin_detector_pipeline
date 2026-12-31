@@ -466,17 +466,33 @@ def active(jobs, folder: Path) -> dict | None:
     return next((j for j in _of(jobs, folder) if j["state"] in ("queued", "running", "pausing", "paused")), None)
 
 
+def blocked(jobs, job: dict) -> bool:
+    """The job is not being done and is not next: paused, or behind another job (one runs at a time in all projects)."""
+    if job["state"] in ("running", "pausing"):
+        return False
+    return job["state"] != "queued" or any(j["state"] in ("running", "pausing") or j["state"] == "queued" and j["id"] < job["id"]
+                                           for j in jobs.list() if j["id"] != job["id"])
+
+
+def waits(jobs, folder: Path) -> dict | None:
+    """The job Review waits for: only one that is being done now. Behind a training run it could take hours, so the review
+    asks by place until the groups are there (QC, PR 385)."""
+    job = active(jobs, folder)
+    return job if job and not blocked(jobs, job) else None
+
+
 def start(folder: Path, conn, files: list[str], class_list: list[dict], jobs, review: bool) -> bool:
     """Review (or Spot check) was pressed. True: a job is making the vectors, look at Clean up until it is done. False: go
-    on. A job that failed is not tried again for the same masks: the review then asks by place, as before."""
+    on, also while that job waits for another one. A job that failed is not tried again for the same masks: the review then
+    asks by place, as before."""
     from app.annotate import class_map, phone
     from app.stages import extract
     if any(j["kind"] in ("owl_stills", "sam", "cleanup") and j["state"] in ("queued", "running", "pausing", "paused")
            for j in (jobs.list() if jobs else []) if j.get("project") == str(folder)):
         return False                       # its masks change under us; Label queues the job itself
-    if active(jobs, folder):
+    if waits(jobs, folder):
         return review
-    if review and jobs and installed():
+    if review and jobs and installed() and not active(jobs, folder):
         lack = todo(folder, conn, files)
         q = {(x["file"], x["mask"]) for x in phone.queue(folder, conn, files)}
         n = sum((f, m["mask_id"]) in q for f, ms in lack.items() if extract.find_file(folder, f) for m in ms)
@@ -485,7 +501,8 @@ def start(folder: Path, conn, files: list[str], class_list: list[dict], jobs, re
         if n >= MANY and not gave_up:
             jobs.submit("look", job_params(folder, files), project=str(folder))
             class_map.submit(jobs, folder)
-            return True
+            if waits(jobs, folder):
+                return True
     move(folder, conn, files, class_list)
     return False
 

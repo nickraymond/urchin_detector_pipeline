@@ -128,6 +128,12 @@ def submit(jobs, folder: Path) -> None:
         jobs.submit("class_map", {"folder": str(folder)}, project=str(folder))
 
 
+def behind(jobs, job: dict) -> bool:
+    """The map waits for a job that is not its own look-alike job: another project's, or a pause."""
+    alike = look.active(jobs, Path(job["project"]))
+    return look.blocked(jobs, alike) if alike else look.blocked(jobs, job)
+
+
 def make(folder: Path, conn, files: list[str], jobs) -> None:
     """"Make map" was pressed: the vectors that are missing first, then the map."""
     if active(jobs, folder):
