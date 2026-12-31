@@ -156,6 +156,29 @@ def read(folder: Path, frame: str) -> dict | None:
                          "labeled again on the next Run.") from e
 
 
+_light: dict[str, tuple[tuple[int, int], dict]] = {}
+
+
+def light(folder: Path, frame: str) -> dict | None:
+    """`read` without the outlines ("rle"), kept in memory until the file changes: for pages that go through every mask
+    of a project. Shared, so a caller never changes it."""
+    p = raw_path(folder, frame)
+    try:
+        st = p.stat()
+    except OSError:
+        _light.pop(str(p), None)
+        return None
+    stamp, old = (st.st_mtime_ns, st.st_size), _light.get(str(p))
+    if old and old[0] == stamp:
+        return old[1]
+    data = read(folder, frame)
+    if data is not None:
+        data = {**data, "units": {k: {**u, "masks": [{a: v for a, v in m.items() if a != "rle"} for m in u.get("masks", [])]}
+                                  for k, u in data.get("units", {}).items()}}
+        _light[str(p)] = (stamp, data)
+    return data
+
+
 SOURCES_FILE = "sam_sources.json"   # the SAM page's two ticks (D125 step 5); absent = both on
 
 

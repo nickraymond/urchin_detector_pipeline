@@ -1,0 +1,38 @@
+{% extends "annotate_base.html" %}
+{% import "_answers.html" as rv %}
+{# Clean up's Review on the laptop (D250), as in Nick's approved picture of 2026-12-31: the squares on the left, the one under
+   the pointer or tapped last and the answers on the right. The same cards and answers as the phone's (_answers.html). #}
+{% block step %}
+{% set p = "/p/" ~ info.name ~ "/annotate/cleanup" %}{% set n = card.masks[:20] | length %}{% set x = card.masks[0] %}
+<style>{{ rv.css() }}</style>
+<div class="an-look-h"><a class="button" href="{{ p }}" aria-label="Back to Clean up">‹</a><h2>Review</h2><span class="est">{{ "{:,}".format(done) }} / {{ "{:,}".format(total) }}</span><a class="button" href="{{ p }}/review">On phone</a></div>
+<div class="an-rv-bar"><span style="width: {{ pct }}%"></span></div>
+<form method="post" action="{{ p }}/groups" id="card" class="an-rv">
+<div><div class="an-rv-q"><i style="background: {{ ask.colour }}"></i><b>{{ ask.name }}?</b><span class="est">{% if n > 1 %}{{ n }} {{ "left" if card.again else "inside another" if card.inside else "same place" if card.kind == "place" else "alike" }} · tap the odd ones{% elif x.score is not none %}SAM {{ "%.2f" | format(x.score) }}{% endif %}</span></div>
+{{ rv.squares(card, p ~ "/crop", ask.colour) }}</div>
+<div class="an-rv-side">
+{% set src = p ~ "/crop/" ~ (x.file | urlencode) ~ "/" ~ x.mask ~ ".jpg?c=" ~ (ask.colour | urlencode) ~ "&o=1&s=480" %}
+<div class="an-rv-pic"><img id="near" src="{{ src }}" alt="The square tapped last"><img id="wide" src="{{ src }}&amp;wide=1" alt="The same mask in its still"></div>
+{{ rv.buttons(ask, n, "Enter" if ask.yes else "", was) }}
+<div class="an-rv-foot"><button form="undo">Undo</button>{% if n > 1 %}<button name="what" value="one">One by one</button>{% endif %}</div>
+</div>
+</form>
+<form method="post" action="{{ p }}/groups/undo" id="undo"></form>
+{{ rv.js(false) }}
+<script>
+(function () {
+  var form = document.getElementById("card"), near = document.getElementById("near"), wide = document.getElementById("wide");
+  function look(src) {
+    src = src.replace(/&s=\d+/, "&s=480");
+    if (near.getAttribute("src") !== src) { near.src = src; wide.src = src + "&wide=1"; }
+  }
+  form.addEventListener("look-at", function (e) { look(e.detail); });
+  document.addEventListener("keydown", function (e) {
+    var b = document.getElementById("yes");
+    if (e.key !== "Enter" || e.repeat || !b || b.disabled || /^(BUTTON|A|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    e.preventDefault();
+    b.click();
+  });
+})();
+</script>
+{% endblock %}

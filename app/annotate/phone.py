@@ -25,6 +25,9 @@ larger mask of their class (a part or a duplicate, `inside`) get cards of their 
 <project>/phone/taken_out.jsonl and comes back alone, as before. A card's answers carry its "group" id in
 answers.jsonl, and one Undo takes the whole card back.
 
+Masks with look-alike vectors are asked about in groups that look alike instead (D250, app/annotate/look.py), and the ones
+tapped out come back together.
+
 A project with fingerprints gets its cards by the answer Nick would probably give instead (D206, app/annotate/guess.py):
 the card asks about that guess, which may be another class than SAM's, so its Yes may change the class."""
 
@@ -46,6 +49,9 @@ DIR = "phone"
 ANSWERS = {"yes": "Yes", "no": "No", "cant": "Can't tell", "merged": "Several merged", "partial": "Partly covered",
            "other": "Other class"}
 DELETES = ("no", "cant", "merged")
+# The answers every review screen offers after the classes, in this order (Nick, 2026-12-31: a review tool without "Partly
+# covered" is "unfortunate"): the screens draw them from `answer_set`, and a test opens each screen and looks for all.
+STANDARD = (("partial", "Partly covered"), ("merged", "Several merged"), ("cant", "Can't tell"), ("no", "None of these"))
 CARD = 36          # squares on one grid card (6 x 6)
 INSIDE = 0.8       # this share of a mask within a larger mask of its class: "inside another" (a part or a duplicate)
 LARGER = 1.15      # how much larger that other mask must be
@@ -118,14 +124,119 @@ def new_token(folder: Path) -> str:
     return token(folder)
 
 
+def _open(folder: Path) -> dict[tuple[str, int], dict]:
+    """{(still, mask): its newest answer that is not undone}."""
+    out: dict[tuple[str, int], list[dict]] = {}
+    for a in _lines(folder):
+        mine = out.setdefault((a.get("file"), a.get("mask")), [])
+        if not a.get("undo"):
+            mine.append(a)
+        elif mine:
+            mine.pop()
+    return {k: v[-1] for k, v in out.items() if v}
+
+
+def removed(folder: Path, conn=None) -> dict[tuple[str, int], str]:
+    """{(still, mask): "no", "cant" or "merged"} of the masks an answer took off; with `conn`, those still off."""
+    from app.review import state
+    out = {k: a["answer"] for k, a in _open(folder).items() if a.get("answer") in DELETES}
+    if conn is None or not out:
+        return out
+    rows = {f: state.mask_rows(conn, f) for f in {f for f, _ in out}}
+    return {(f, m): what for (f, m), what in out.items() if (rows[f].get(m) or {}).get("deleted")}
+
+
+def unclear(folder: Path, conn) -> dict[str, list[list[int]]]:
+    """{still: [[x0, y0, x1, y1]]} of the masks answered Can't tell or Several merged: something is there, so training must
+    not learn "nothing here" from the place (D250)."""
+    out: dict[str, list[list[int]]] = {}
+    for (f, i), what in removed(folder, conn).items():
+        if what == "no":
+            continue
+        box = next((m["box"] for u in (results.light(folder, f) or {}).get("units", {}).values() for m in u.get("masks", [])
+                    if m["mask_id"] == i), None)
+        if box:
+            out.setdefault(f, []).append([int(v) for v in box])
+    return out
+
+
+def answer_set(card: dict | None, class_list: list[dict]) -> dict | None:
+    """The buttons of a review card, for every screen that shows one: {"name": what it asks about, "colour", "sure",
+    "yes": the big button or None when a person has to pick (an urchin without its type), "classes": the other classes,
+    "standard": STANDARD}, each button {"value", "name"}, a class with its
+    "colour" and the "ink" to write on it."""
+    if not card:
+        return None
+    objects = [c for c in sorted(class_list, key=lambda c: c["id"]) if c.get("kind", "object") == "object"]
+    unit, guess = card["masks"][0]["unit"], card.get("guess")
+    names = dict(STANDARD)
+    gone = guess is not None and guess not in names and all(c["name"] != guess for c in class_list)   # taken off the list
+    asks = unit if guess is None or gone else guess
+    c = next((c for c in objects if c["name"] == asks), None)
+    shown = c or next((c for c in objects if c.get("sam_group") == asks), None)
+    if c:
+        yes = {"value": f"yes:{c['id']}", "name": c["name"]}
+    elif asks in DELETES:
+        yes = {"value": asks, "name": names[asks]}
+    else:                          # a group can hold other labels, so only a class says what all of it is
+        yes = None if card.get("look") and len(card["masks"]) > 1 else {"value": "yes", "name": asks}
+    return {"name": names.get(asks, asks) if not c else asks, "yes": yes,
+            "colour": classes.colour(shown["id"], class_list) if shown else "#6b6b70",
+            "sure": round(100 * card["sure"]) if guess is not None and not gone and card.get("sure") else None,
+            "classes": [{"value": f"yes:{x['id']}", "name": x["name"], "colour": classes.colour(x["id"], class_list),
+                         "ink": ink(classes.colour(x["id"], class_list))} for x in objects if x is not c],
+            "standard": [{"value": f"partial:{c['id']}" if k == "partial" and c else k, "name": n} for k, n in STANDARD]}
+
+
+def ink(colour: str) -> str:
+    """Black or white, whichever reads better on a class's colour."""
+    r, g, b = (int(colour[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    lum = sum(w * (v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4) for w, v in ((.2126, r), (.7152, g), (.0722, b)))
+    return "#ffffff" if 1.05 / (lum + .05) >= (lum + .05) / .0533 else "#141414"
+
+
+def chosen(folder: Path, class_list: list[dict]) -> str:
+    """The button of the newest answer that can be undone, "" with none: Undo shows the card again with it filled in."""
+    open_ = []
+    for a in _lines(folder):
+        if not a.get("undo"):
+            open_.append(a)
+        elif open_:
+            open_.pop()
+    if not open_:
+        return ""
+    last = open_[-1]
+    if last["answer"] in DELETES:
+        return last["answer"]
+    mine = [a for a in open_ if a.get("group") and a["group"] == last.get("group")] or [last]
+    cid = next((a["class_id"] for a in mine if a.get("class_id") is not None), None)
+    if cid is None:                     # every label was right: the class of the label
+        unit = next((k for k, u in (results.light(folder, last["file"]) or {}).get("units", {}).items()
+                     if any(m["mask_id"] == last["mask"] for m in u.get("masks", []))), None)
+        cid = next((c["id"] for c in class_list if c["name"] == unit), None)
+    what = "partial" if last["answer"] == "partial" else "yes"
+    return f"{what}:{cid}" if cid is not None else what
+
+
+def act(conn, folder: Path, q: list[dict], what: str, every: list[tuple[str, int]], keep: list[tuple[str, int]],
+        again: bool = False) -> None:
+    """A review card's answer, from any screen: `what` = a button's value, or "one" (the masks still in, one at a time)."""
+    what, _, cid = what.partition(":")
+    alone = what == "one"
+    out = list(every) if alone else [x for x in every if x not in keep]
+    answer_card(conn, folder, q, [] if alone else keep, out, "yes" if alone else what, int(cid) if cid.isdigit() else None,
+                again=again, alone=alone)
+
+
 def queue(folder: Path, conn, files: list[str]) -> list[dict]:
     """The masks left for a person, in Review's still order then mask id: no review row, still not accepted."""
-    from app.annotate import guess
+    from app.annotate import guess, look
     from app.review import state
     out = []
-    by_guess = guess.load(folder) is not None    # its cards never ask what lies inside what, and that decodes every mask
+    # their cards never ask what lies inside what, and that decodes every mask
+    by_guess = guess.load(folder) is not None or len(look.store(folder).e) > 0
     for f in files:
-        raw = results.read(folder, f)
+        raw = results.light(folder, f) if by_guess else results.read(folder, f)
         if raw is None or state.frame_state(conn, f).get("accepted"):
             continue
         rows = state.mask_rows(conn, f)
@@ -190,6 +301,21 @@ def taken_out(folder: Path) -> set[tuple[str, int]]:
         return set()
 
 
+def refused(folder: Path) -> dict[tuple[str, int], dict]:
+    """{(still, mask): {"not": the answers it was tapped out of, "alone": asked about by itself (tapped out twice, or
+    "One by one")}} of taken_out.jsonl."""
+    out: dict[tuple[str, int], dict] = {}
+    try:
+        rows = [json.loads(x) for x in (Path(folder) / DIR / "taken_out.jsonl").read_text().splitlines() if x.strip()]
+    except (OSError, ValueError):
+        return out
+    for r in rows:
+        x = out.get((r["file"], r["mask"]))
+        alone = x is not None or "not" not in r       # a second time, One by one, or a card of before D250
+        out[(r["file"], r["mask"])] = {"not": (x["not"] if x else set()) | ({r["not"]} if r.get("not") else set()), "alone": alone}
+    return out
+
+
 def cards(q: list[dict], out: set[tuple[str, int]] = frozenset()) -> list[dict]:
     """The queue as cards, the masks in `out` first, then in queue order of each card's first mask: {"kind", "masks"}. "place" = one class, boxes
     overlapping from still to still; "one" = a single mask: one with no such partner, and every mask in `out`.
@@ -222,15 +348,33 @@ def cards(q: list[dict], out: set[tuple[str, int]] = frozenset()) -> list[dict]:
             for kind, g in made]
 
 
-def next_cards(folder: Path, q: list[dict], class_list: list[dict]) -> list[dict]:
-    """The queue as cards: by guessed answer when the project has fingerprints (D206), else by place (D193)."""
-    from app.annotate import guess
+def next_cards(folder: Path, q: list[dict], class_list: list[dict], conn=None, files: list[str] = ()) -> list[dict]:
+    """The queue as cards: groups that look alike when the masks have vectors (D250; needs `conn` and the stills `files`),
+    by guessed answer when the project has fingerprints (D206), else by place (D193)."""
+    from app.annotate import guess, look
     out = taken_out(folder)
-    made = guess.cards(folder, q, out, _lines(folder), class_list, CARD)
+    made = look.cards(folder, conn, list(files), q, class_list) if conn is not None else None
+    if made is None:
+        made = guess.cards(folder, q, out, _lines(folder), class_list, CARD)
     if made is None:
         return cards(q, out)
     have = {(x["file"], x["mask"]) for c in made for x in c["masks"]}
     return made + cards([x for x in q if (x["file"], x["mask"]) not in have], out)
+
+
+def review(folder: Path, conn, files: list[str], class_list: list[dict]) -> dict:
+    """What a review screen shows, on the phone and the laptop: {"left": the queue, "coming": its cards, "card": the first
+    one or None, "ask": its buttons, "done", "total"}: in groups when the cards are, else in masks."""
+    from app.annotate import look
+    left = queue(folder, conn, files)
+    coming = next_cards(folder, left, class_list, conn, files)
+    done = answered(folder)
+    total = done + len(left)
+    if coming and coming[0].get("look"):
+        done, total = look.count(folder, {(x["file"], x["mask"]) for x in left})
+    card = coming[0] if coming else None
+    return {"left": left, "coming": coming, "card": card, "ask": answer_set(card, class_list), "done": done, "total": total,
+            "pct": round(100 * done / total) if total else 100}
 
 
 def answered(folder: Path) -> int:
@@ -305,12 +449,13 @@ def answer(conn, folder: Path, file: str, mask_id: int, what: str, class_id: int
 
 
 def answer_card(conn, folder: Path, q: list[dict], keep: list[tuple[str, int]], out: list[tuple[str, int]],
-                what: str, class_id: int | None = None) -> None:
+                what: str, class_id: int | None = None, again: bool = False, alone: bool = False) -> None:
     """One answer (yes, no, cant, merged or partial: Partly covered, kept and listed to fix, D191) for every mask of a grid card
     in `keep`; the masks in `out` were tapped out and come
     back one at a time. Only masks still in the queue `q` and not taken out before count. One review action per still.
     `class_id`: the class a guess card asks about (D206); on a still where SAM named a mask otherwise, yes and partial
-    set that class."""
+    set that class. `again`: the card holds masks that were tapped out before. `alone`: the ones in `out` are asked about
+    one at a time from now on (One by one); else a look-alike group asks about them together (D250)."""
     from app.review import state
     if what not in ("yes", "no", "partial", "cant", "merged"):
         raise state.ReviewError("Unknown answer.")
@@ -319,14 +464,16 @@ def answer_card(conn, folder: Path, q: list[dict], keep: list[tuple[str, int]], 
         raise state.ReviewError("Pick a class.")
     asked = next((c["name"] for c in cls["classes"] if c["id"] == class_id), None) if cls else None
     unit = {(x["file"], x["mask"]): x["unit"] for x in q}
-    left = {(x["file"], x["mask"]) for x in q} - taken_out(folder)     # a square taken out is answered alone
+    left = set(unit) - (set() if again else taken_out(folder))         # an old page never answers a square taken out
+    known = {c["name"] for c in (classes.read(folder)["data"] or {"classes": []})["classes"]}
     group = secrets.token_hex(4)
     p = Path(folder) / DIR / "taken_out.jsonl"
     p.parent.mkdir(parents=True, exist_ok=True)
     with p.open("a") as fh:
         for f, m in out:
             if (f, m) in left:
-                fh.write(json.dumps({"file": f, "mask": m, "group": group}) + "\n")
+                no = None if alone else what if what in DELETES else asked or (unit[(f, m)] if unit[(f, m)] in known else None)
+                fh.write(json.dumps({"file": f, "mask": m, "group": group, **({} if alone else {"not": no or ""})}) + "\n")
     by_still: dict[str, list[int]] = {}
     for f, m in keep:
         if (f, m) in left and (f, m) not in out and m not in by_still.get(f, []):
@@ -342,26 +489,6 @@ def answer_card(conn, folder: Path, q: list[dict], keep: list[tuple[str, int]], 
             row = {"answer": "other" if what == "yes" else what, "class_id": class_id}
         for m in ids:
             _append(folder, {"file": f, "mask": m, **row, "group": group})
-
-
-def class_card(conn, folder: Path, q: list[dict], picked: list[tuple[str, int]], class_id: int) -> None:
-    """The squares tapped on a grid card get the class picked, one review action per still (D201; Nick, 2026-12-21:
-    change the class on the review screen, no other screen). The rest of the card stays for its Yes or No. Only masks
-    still in the queue `q` count; one Undo takes the change back whole."""
-    from app.review import state
-    cls = classes.read(folder)["data"]
-    if not cls or class_id not in {c["id"] for c in cls["classes"]}:
-        raise state.ReviewError("Pick a class.")
-    left = {(x["file"], x["mask"]) for x in q}
-    group = secrets.token_hex(4)
-    by_still: dict[str, list[int]] = {}
-    for f, m in picked:
-        if (f, m) in left and m not in by_still.get(f, []):
-            by_still.setdefault(f, []).append(m)
-    for f, ids in by_still.items():
-        state.set_class(conn, folder, f, ids, class_id, cls["classes"])
-        for m in ids:
-            _append(folder, {"file": f, "mask": m, "answer": "other", "class_id": class_id, "group": group})
 
 
 def _action(line: dict) -> str:
@@ -385,11 +512,11 @@ def _undo_card(conn, folder: Path, open_: list[dict]) -> bool:
         by_still.setdefault(line["file"], []).append(line["mask"])
     n = 0
     for f, ids in by_still.items():
-        r = conn.execute("SELECT before, action FROM label_review_log WHERE frame = ? ORDER BY id DESC LIMIT 1", (f,)).fetchone()
+        r = state.newest(conn, f)
         if r is None or r["action"].split()[0] != did[f] \
-                or sorted(json.loads(r[0]).get("masks", {})) != sorted(str(i) for i in ids):
+                or sorted(json.loads(r["before"]).get("masks", {})) != sorted(str(i) for i in ids):
             return n > 0    # the laptop acted on this still since: it and the card's earlier stills stay answered
-        state.undo(conn, f)
+        state.undo(conn, f, past_look=True)
         for m in ids:
             _append(folder, {"undo": True, "file": f, "mask": m, "group": group})
         n += 1
@@ -418,12 +545,11 @@ def undo(conn, folder: Path) -> bool:
     last = open_[-1]
     if last.get("group"):
         return _undo_card(conn, folder, open_)
-    r = conn.execute("SELECT before, action FROM label_review_log WHERE frame = ? ORDER BY id DESC LIMIT 1",
-                     (last["file"],)).fetchone()
+    r = state.newest(conn, last["file"])
     if r is None or r["action"].split()[0] != _action(last) \
-            or list(json.loads(r[0]).get("masks", {})) != [str(last["mask"])]:
+            or list(json.loads(r["before"]).get("masks", {})) != [str(last["mask"])]:
         return False        # QC PR 324: the still's newest action is not this answer (the laptop acted since)
-    state.undo(conn, last["file"])
+    state.undo(conn, last["file"], past_look=True)
     _append(folder, {"undo": True, "file": open_[-1]["file"], "mask": open_[-1]["mask"]})
     return True
 
@@ -436,9 +562,11 @@ def square(box: list, margin: float = 0.75) -> list[int]:
     return [cx - half, cy - half, cx + half, cy + half]
 
 
-def closeup(folder: Path, file: str, mask_id: int, colour: str, size: int = 720, margin: float = 0.75) -> bytes:
+def closeup(folder: Path, file: str, mask_id: int, colour: str, size: int = 720, margin: float = 0.75,
+            tint: bool = True) -> bytes:
     """A JPEG close-up of one mask: its box with margin, the mask tinted and outlined in its class colour, `size` px
-    on its longer side (a grid card's squares ask for a small one)."""
+    on its longer side (a grid card's squares ask for a small one). Without `tint` the outline only: the tint hides the
+    colour that tells an anemone from an urchin (D250)."""
     from PIL import Image
 
     from app import images
@@ -464,7 +592,8 @@ def closeup(folder: Path, file: str, mask_id: int, colour: str, size: int = 720,
     sub = np.asarray(Image.fromarray(sub.astype(np.uint8) * 255).resize(size, Image.NEAREST)) > 0
     crop = np.asarray(plain).astype(np.float32)
     rgb = np.array([int(colour[i:i + 2], 16) for i in (1, 3, 5)], dtype=np.float32)
-    crop[sub] = crop[sub] * 0.7 + rgb * 0.3
+    if tint:
+        crop[sub] = crop[sub] * 0.7 + rgb * 0.3
     edge = sub & ~cleanup._shift_all(sub, np.logical_and)
     crop[cleanup._shift_all(edge, np.logical_or)] = rgb
     out = Image.fromarray(crop.clip(0, 255).astype(np.uint8))

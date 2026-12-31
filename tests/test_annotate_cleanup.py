@@ -404,7 +404,7 @@ def test_the_phone_block_and_the_phone_review(cu):
     q = phone.queue(folder, None or __import__("app.db", fromlist=["db"]).connect(folder / "state.sqlite"), files(folder))
     assert len(q) == 4
     first = text_of(m.get(f"/m/{tok}").text)
-    assert first.startswith("p 0 / 4 urchin? SAM 0.") and "Can't tell Several merged Partly covered It is a purple urchin red urchin sea star" in first
+    assert first.startswith("p 0 / 4 urchin? SAM 0.") and "Partly covered Several merged Can't tell None of these Undo" in first
     r = m.get(f"/m/{tok}/crop/{q[0]['file']}/{q[0]['mask']}.jpg?c=%23e0218a")
     assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
     m.post(f"/m/{tok}/answer", data={"file": q[0]["file"], "mask": q[0]["mask"], "what": "yes"})
@@ -545,7 +545,7 @@ def test_a_grid_card_answers_the_rest_and_undo_takes_it_back_whole(cu):
     for c in (cards[0], cards[2]):                                     # the two single masks first, one by one
         phone.answer(conn, folder, c["masks"][0]["file"], c["masks"][0]["mask"], "yes")
     page = m.get(f"/m/{tok}").text
-    assert page.count('name="m"') == 2 and page.count("&amp;s=200") == 2 and "One by one" in page
+    assert page.count('name="m"') == 2 and page.count("&amp;s=480") == 2 and "One by one" in page
     r = m.get(f"/m/{tok}/crop/{card[0]['file']}/{card[0]['mask']}.jpg?s=200")
     assert r.status_code == 200 and max(Image.open(__import__("io").BytesIO(r.content)).size) == 200
     ids = [f"{x['mask']}:{x['file']}" for x in card]
@@ -581,7 +581,7 @@ def test_a_grid_card_can_go_to_the_fix_list_whole(cu):
     for x in phone.queue(folder, conn, files(folder)):
         if x not in card:
             phone.answer(conn, folder, x["file"], x["mask"], "yes")
-    assert "Partly covered · 2" in text_of(m.get(f"/m/{tok}").text)
+    assert "Partly covered" in text_of(m.get(f"/m/{tok}").text)
     ids = [f"{x['mask']}:{x['file']}" for x in card]
     m.post(f"/m/{tok}/card", data={"what": "partial", "every": ids, "m": ids})
     assert [state.mask_rows(conn, x["file"])[x["mask"]]["deleted"] for x in card] == [0, 0]      # kept, to fix
@@ -801,11 +801,11 @@ def test_a_guess_card_can_change_the_class_and_undo_takes_it_back_whole(cu):
     phone.answer(conn, folder, q[0]["file"], q[0]["mask"], "other", fish)       # the pool: one mask, a fish
     rest = q[1:]
     words = text_of(m.get(f"/m/{tok}").text)
-    assert words.startswith("p 1 / 4 fish? 3 · 100% sure") and "Not an animal · 3" in words and "All · change to" in words
+    assert words.startswith("p 1 / 4 fish? 3 alike Tap the odd ones") and "✓ Fish · 3 urchin" in words
     ids = [f"{x['mask']}:{x['file']}" for x in rest]
     row = lambda x: state.mask_rows(conn, x["file"]).get(x["mask"])      # noqa: E731
     for what, want in ((f"yes:{fish}", (fish, 0)), (f"partial:{fish}", (fish, 0)), ("no", (None, 1)), ("cant", (None, 1)),
-                       ("all:1", (None, 0))):
+                       ("yes:1", (None, 0))):
         m.post(f"/m/{tok}/card", data={"what": what, "every": ids, "m": ids})
         assert [(row(x)["class_id"], row(x)["deleted"]) for x in rest] == [want] * 3, what
         assert phone.answered(folder) == 4 and sum(map(len, phone.to_fix(folder, conn).values())) == (3 if "partial" in what else 0)
@@ -815,7 +815,7 @@ def test_a_guess_card_can_change_the_class_and_undo_takes_it_back_whole(cu):
     assert phone.answered(folder) == 1
     m.post(f"/m/{tok}/card", data={"what": f"yes:{fish}", "every": ids, "m": ids[1:]})     # the first one tapped out
     page = m.get(f"/m/{tok}").text
-    assert text_of(page).startswith("p 3 / 4 fish? 100% sure") and f'value="other:{fish}" class="pri"' in page
+    assert text_of(page).startswith("p 3 / 4 fish? SAM") and f'value="yes:{fish}" class="rv-yes' in page
     m.post(f"/m/{tok}/answer", data={"file": rest[0]["file"], "mask": rest[0]["mask"], "what": f"partial:{fish}"})
     assert row(rest[0])["class_id"] == fish and sum(map(len, phone.to_fix(folder, conn).values())) == 1
     m.post(f"/m/{tok}/undo")

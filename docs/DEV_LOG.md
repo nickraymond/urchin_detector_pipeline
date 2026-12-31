@@ -5,6 +5,15 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-31 — Urchins — Review asks in groups that look alike (D250)
+**Branch:** claude/project-thread-5x5i0j
+**Done:** the DINOv2 job, the groups on phone and laptop, one shared set of answers for every review screen, look-alikes moved out of Suggested, unclear masks no longer trained on as background; every screen looked at in a browser with a made-up project.
+**Broke/surprised us:** the real weights can't be loaded here, so the model step ran only with an untrained DINOv2; two job control tests fail in this container on main too (a killed worker is gone at once).
+**Measured on the Mac:** guesses 93.7 % right from other videos; suggested masks now move at 0.6, not 0.8; Can't tell and Several merged are never guessed.
+**QC found:** a move made after an answer blocked its Undo, or half of a group's; Enter on a square pressed a class when there was no big button. Both fixed.
+**Real run (a copy of the Reef Check project, Mac):** 18,421 masks in 225 s, no approved mask changed, 459 of 9,711 suggested masks moved, 360 groups.
+**Next:** the class map on Clean up and Dataset, with Edit.
+
 ## 2026-12-31 — Urchins — Tiny and Small are offered for the BM camera (D249)
 **Branch:** claude/project-thread-hug7aa
 **Done:** Deploy's limits for the camera are 12,582,912 bytes and 80 parts; the Package step says which Pi module software and camera firmware a large model needs. The packer copy stays.

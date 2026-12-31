@@ -6,6 +6,7 @@ of create_app it needs."""
 from __future__ import annotations
 
 import os
+import re
 import shutil
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -17,7 +18,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 
 from app import images, project
 from app.web import mobile
-from app.annotate import (cleanup, crops, dataset, missing, next_version, owl_stills, phone, phone_server, review_view, slice_worker, sources, split,
+from app.annotate import (cleanup, crops, dataset, look, missing, next_version, owl_stills, phone, phone_server, review_view, slice_worker, sources, split,
                           spotcheck, usefor)
 from app.cloud import settings as cloud_settings
 from app.cloud.client import Client as CloudClient, CloudError
@@ -714,6 +715,8 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                 # QC PR 321: SAM refuses to start on a still OWL has not boxed (a paused or failed OWL job ahead of it)
                 jc.submit("sam", {**label.job_params(info["folder"], files), "owl_first": True, "sort": True},
                           project=str(info["folder"]))
+                if mode == "all" and look.installed():       # D250: then Review can ask in groups that look alike
+                    jc.submit("look", look.job_params(info["folder"], files), project=str(info["folder"]))
             return RedirectResponse(back, status_code=303)
         return with_project(request, name, work)
 
@@ -746,6 +749,15 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         cls = classes.read(info["folder"])["data"]
         return cls["classes"] if cls else []
 
+    def group_text(info, conn) -> str:
+        """"280 groups": the look-alike groups with a mask still to check (D250); "" before there are any."""
+        if not look.saved(info["folder"]):
+            return ""
+        left = {(m["file"], m["mask"]) for m in spotcheck.masks(info["folder"], conn, cleanup_files(info, conn), class_list_of(info))[0]
+                if m["kind"] == "to_check"}
+        done, total = look.count(info["folder"], left)
+        return f"{total - done:,} group{'' if total - done == 1 else 's'}" if total > done else ""
+
     def fix_count(info, conn) -> int:
         return len(phone.to_fix(info["folder"], conn)) + len(spotcheck.to_fix(info["folder"], conn, cleanup_files(info, conn)))
 
@@ -754,11 +766,16 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         """D215 (Nick approved the page 2026-12-29): Masks = Approved + Suggested + To check, Blank scenes, the classes."""
         def work(cfg, info, conn):
             sources.adopt(info["folder"], conn)
-            job = cleanup_job(cfg, info)
+            job, alike = cleanup_job(cfg, info), look.active(jobctl(cfg), info["folder"])
+            running = running_text(job, 0, 0) if job else ""
+            if alike and not job:
+                running = "Look-alikes · " + (progress_text(alike) if alike.get("eta_s") else
+                                              "paused" if alike["state"] == "paused" else owl_stills.time_text(
+                                                  look.seconds(sum(map(len, look.todo(info["folder"], conn, alike["params"]["files"]).values())))))
             problem = phone_server.ensure(cfg.data_dir, jobctl(cfg))      # the phone review's own listener (D185)
             tok = phone.token(info["folder"])
             return cleanup_page(request, cfg, info, conn, "annotate_cleanup.html", error=error, note=note,
-                                running=running_text(job, 0, 0) if job else "", fix=fix_count(info, conn),
+                                running=running, groups=group_text(info, conn), fix=fix_count(info, conn),
                                 fix_mac=len(spotcheck.to_fix(info["folder"], conn, cleanup_files(info, conn))),
                                 phone={"problem": problem, "path": f"/m/{tok}"},      # D201: the phone app's own link
                                 next={"title": "Dataset", "href": url(name, "dataset")})
@@ -783,6 +800,47 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             if m.isdigit() and f:
                 out.append((f, int(m)))
         return out
+
+    @app.post("/p/{name}/annotate/cleanup/look")
+    def annotate_look(request: Request, name: str, go: str = Form("review")):
+        """Review or Spot check pressed (D250): suggested masks that look like another class go to To check, then the
+        screen; or Clean up again while a job makes the look-alike vectors first."""
+        def work(cfg, info, conn):
+            wait = look.start(info["folder"], conn, cleanup_files(info, conn), class_list_of(info), jobctl(cfg), go != "spot")
+            return RedirectResponse(url(name, "cleanup" + ("" if wait else "/spot" if go == "spot" else "/groups")), status_code=303)
+        return with_project(request, name, work)
+
+    @app.get("/p/{name}/annotate/cleanup/groups", response_class=HTMLResponse)
+    def annotate_groups(request: Request, name: str, was: str = ""):
+        """Review on the laptop (D250): the same cards and answers as on the phone."""
+        def work(cfg, info, conn):
+            r = phone.review(info["folder"], conn, cleanup_files(info, conn), class_list_of(info))
+            if not r["card"]:
+                return RedirectResponse(url(name, "cleanup"), status_code=303)
+            phone_server.warm(info["folder"], [x["file"] for c in r["coming"][1:3] for x in c["masks"]])
+            return cleanup_page(request, cfg, info, conn, "annotate_groups.html", next=None, look=True, was=was, **r)
+        return with_project(request, name, work)
+
+    @app.post("/p/{name}/annotate/cleanup/groups")
+    async def annotate_groups_answer(request: Request, name: str):
+        form = await request.form()
+
+        def work(cfg, info, conn):
+            try:
+                phone.act(conn, info["folder"], phone.queue(info["folder"], conn, cleanup_files(info, conn)), str(form.get("what") or ""),
+                          pairs_of(form.getlist("every")), pairs_of(form.getlist("m")), bool(form.get("again")))
+            except ValueError:          # ReviewError: a removed mask or class; the next card is shown
+                pass
+            return RedirectResponse(url(name, "cleanup/groups"), status_code=303)
+        return await run_in_threadpool(with_project, request, name, work)
+
+    @app.post("/p/{name}/annotate/cleanup/groups/undo")
+    def annotate_groups_undo(request: Request, name: str):
+        def work(cfg, info, conn):
+            was = phone.chosen(info["folder"], class_list_of(info))
+            back = phone.undo(conn, info["folder"])
+            return RedirectResponse(url(name, "cleanup/groups", **({"was": was} if back and was else {})), status_code=303)
+        return with_project(request, name, work)
 
     @app.get("/p/{name}/annotate/cleanup/spot", response_class=HTMLResponse)
     def annotate_spot(request: Request, name: str, c: str = "", error: str = ""):
@@ -933,16 +991,19 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         return await run_in_threadpool(with_project, request, name, work)
 
     @app.get("/p/{name}/annotate/cleanup/crop/{file}/{mask}.jpg")
-    def annotate_cleanup_crop(request: Request, name: str, file: str, mask: int, c: str = ""):
-        """A square of the spot check: the mask in its class's color, as the phone review's cards draw it."""
+    def annotate_cleanup_crop(request: Request, name: str, file: str, mask: int, c: str = "", s: int = 260,
+                              wide: int = 0, o: int = 0):
+        """A square of the spot check or a group: the mask in its class's color (`c` = the class or the color), as the
+        phone review's cards draw it."""
         def work(cfg, info, conn):
             from app.sam import results
             if not results.raw_path(info["folder"], file).is_file():
                 return PlainTextResponse("Not found.", status_code=404)
-            colour = next((classes.colour(x["id"], class_list_of(info)) for x in class_list_of(info)
-                           if c in (x["name"], x.get("sam_group"))), "#e0218a")
+            colour = c if re.fullmatch(r"#[0-9a-fA-F]{6}", c) else next(
+                (classes.colour(x["id"], class_list_of(info)) for x in class_list_of(info) if c in (x["name"], x.get("sam_group"))), "#e0218a")
             try:
-                return Response(phone.closeup(info["folder"], file, mask, colour, 260), media_type="image/jpeg",
+                return Response(phone.closeup(info["folder"], file, mask, colour, min(720, max(96, s)),
+                                              phone_server.FIX_MARGIN if wide else 0.75, tint=not o), media_type="image/jpeg",
                                 headers={"Cache-Control": "no-store"})
             except (FileNotFoundError, OSError, ValueError):
                 return PlainTextResponse("Not found.", status_code=404)

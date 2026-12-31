@@ -247,6 +247,19 @@ def spot_check(conn, delete: dict, keep: dict, approve: dict, release: dict, reo
                         _put_mask(conn, frame, mid, **({"deleted": 1} if action == "delete" else {}))
 
 
+def unsuggest(conn, release: dict, reopen=()) -> None:
+    """D250: suggested masks that look like another class go to To check, {frame: [mask ids]}: their auto-sort row goes.
+    Logged as "look", which nobody looked at. A frame of `reopen` is no longer accepted. The caller holds the write lock
+    (it chose the masks under it); this commits."""
+    for frame, ids in release.items():
+        back = frame in reopen
+        _log(conn, frame, "look", ids, with_frame=back)
+        if back:
+            _put_frame(conn, frame, accepted=0)
+        conn.executemany("DELETE FROM mask_review WHERE frame = ? AND mask_id = ?", [(frame, i) for i in ids])
+    conn.commit()
+
+
 def auto_checked(conn, frame: str, class_list: list[dict]) -> list[int]:
     """The classes accepting this frame marks fully checked (Nick, 2026-11-28, D64a): every
     urchin type (a class in a sam_group) and sea star, except one the reviewer unticked on this
@@ -359,12 +372,19 @@ def last_action(conn, frame: str) -> str | None:
     return r[0] if r else None
 
 
-def undo(conn, frame: str | None = None) -> str | None:
+def newest(conn, frame: str) -> sqlite3.Row | None:
+    """The frame's newest action a person can mean by Undo in the review: a look-alike move (`unsuggest`) made since is
+    looked past. It only ever takes the rows of masks nobody answered, so an answer under it can go back on its own."""
+    return conn.execute("SELECT * FROM label_review_log WHERE frame = ? AND action != 'look' ORDER BY id DESC LIMIT 1",
+                        (frame,)).fetchone()
+
+
+def undo(conn, frame: str | None = None, past_look: bool = False) -> str | None:
     """`Z`: undo the newest action (on this frame, or anywhere if frame is None). Returns what
-    was undone, or None when there is nothing left to undo."""
+    was undone, or None when there is nothing left to undo. `past_look`: the frame's `newest` instead."""
     q = "SELECT * FROM label_review_log" + (" WHERE frame = ?" if frame else "") + \
         " ORDER BY id DESC LIMIT 1"
-    r = conn.execute(q, (frame,) if frame else ()).fetchone()
+    r = newest(conn, frame) if past_look else conn.execute(q, (frame,) if frame else ()).fetchone()
     if r is None:
         return None
     before = json.loads(r["before"])

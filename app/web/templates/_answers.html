@@ -1,0 +1,72 @@
+{# The review screens' one set of answers (phone.answer_set; Nick, 2026-12-31: the classes in their colors, then the
+   standard buttons, the same on every screen; a class button is outlined in its color, and filled once chosen), and the
+   squares they answer. `n` = squares still in, `was` = the value chosen before (after Undo). #}
+{% macro buttons(ask, n, key="", was="") %}
+{% if ask.yes %}<button name="what" value="{{ ask.yes.value }}" class="rv-yes pri primary" id="yes">✓ {{ ask.yes.name[0] | upper }}{{ ask.yes.name[1:] }}{% if n > 1 %} · <span class="n">{{ n }}</span>{% endif %}{% if key %} <kbd>{{ key }}</kbd>{% endif %}</button>{% endif %}
+{% if ask.classes %}<div class="rv-b">{% for c in ask.classes %}<button name="what" value="{{ c.value }}" class="cls{{ ' on' if c.value == was }}" style="--c: {{ c.colour }}; --ink: {{ c.ink }}">{{ c.name }}</button>{% endfor %}</div>{% endif %}
+<div class="rv-b">{% for b in ask.standard %}<button name="what" value="{{ b.value }}"{% if b.value == "no" %} id="no"{% endif %}{% if b.value == was %} class="on"{% endif %}>{{ b.name }}</button>{% endfor %}</div>
+{% endmacro %}
+{# The squares: a tap marks an odd one. `src`: the start of a close-up's address, `max`: at most this many squares. #}
+{% macro squares(card, src, colour, max=20) %}
+{% set shown = card.masks[:max] %}{% set px = 720 if shown | length == 1 else 480 if shown | length < 7 else 240 %}
+<div class="rv-g{{ ' one' if shown | length == 1 }}">{% for x in shown %}<label><input {% if shown | length == 1 %}type="hidden"{% else %}type="checkbox" checked aria-label="In the group"{% endif %} name="m" value="{{ x.mask }}:{{ x.file }}"><img src="{{ src }}/{{ x.file | urlencode }}/{{ x.mask }}.jpg?c={{ colour | urlencode }}&amp;o=1&amp;s={{ px }}" alt=""><span>✕</span><input type="hidden" name="every" value="{{ x.mask }}:{{ x.file }}"></label>{% endfor %}</div>
+{% if card.again or shown | length == 1 %}<input type="hidden" name="again" value="1">{% endif %}
+{% endmacro %}
+{% macro css() %}
+.rv-g{display:grid;grid-template-columns:repeat(var(--cols,5),minmax(0,1fr));gap:6px;align-content:start}
+.rv-g label{display:block;position:relative;cursor:pointer;margin:0}.rv-g label[hidden]{display:none}.rv-g.one label{cursor:default}
+.rv-g img{display:block;width:100%;aspect-ratio:1;object-fit:cover;background:#35514f}
+.rv-g input[type=checkbox]{position:absolute;opacity:0;width:100%;height:100%;min-height:0;margin:0;inset:0;cursor:inherit}
+.rv-g span{display:none;position:absolute;inset:0;border:4px solid #c026d3;pointer-events:none;color:#fff;font:600 14px/26px system-ui;text-align:right}
+.rv-g input[type=checkbox]:not(:checked)~span{display:block;background:linear-gradient(#c026d3,#c026d3) top right/26px 26px no-repeat;padding-right:6px;box-sizing:border-box}
+.rv-g input[type=checkbox]:focus-visible+img{outline:3px solid #141414;outline-offset:-3px}
+.rv-b{display:grid;grid-template-columns:repeat(var(--btns,4),minmax(0,1fr));gap:8px}
+.rv-b button{display:flex;align-items:center;justify-content:center;gap:7px;min-height:48px;padding:6px 4px;font-size:14px;line-height:1.2;overflow-wrap:anywhere}
+@media (max-width:374px){.rv-b button{font-size:12.5px;padding:6px 1px}}      /* "container" on one line */
+.rv-b button.cls{border:2px solid var(--c);background:#fff;color:#141414}
+.rv-b button.on{background:#141414;border-color:#141414;color:#fff}.rv-b button.cls.on{background:var(--c);border-color:var(--c);color:var(--ink)}
+button.rv-yes.pri.primary{min-height:60px;font-size:18px;font-weight:600;background:#c026d3;border:0;color:#fff}
+.rv-yes kbd{font:12px "SF Mono",ui-monospace,Menlo,monospace;border:1px solid rgba(255,255,255,.6);padding:2px 6px;margin-left:8px}
+{% endmacro %}
+{# The buttons count the squares still in; none left: the buttons are off, One by one asks about each. `fit`: the squares take as few columns as fit the space, and the ones that do
+   not fit are not sent, so an answer never counts a square nobody saw (D202). #}
+{% macro js(fit) %}<script>
+(function () {
+  var form = document.getElementById("card"), grid = form.querySelector(".rv-g"), sent = false;
+  var labels = Array.prototype.slice.call(grid.querySelectorAll("label"));
+  function count() {
+    var n = grid.classList.contains("one") ? 1 : grid.querySelectorAll("input[name=m]:checked:enabled").length;
+    form.querySelectorAll(".n, #alike").forEach(function (s) { s.textContent = s.id ? grid.querySelectorAll("input[name=m]:enabled").length : n; });
+    form.querySelectorAll(".rv-yes, .rv-b button").forEach(function (b) { b.disabled = !n; });
+  }
+  {% if fit %}function fit() {
+    var w = grid.clientWidth, h = grid.clientHeight, n = labels.length, cols = 1;
+    function rows(c) { return Math.floor((h + 6) / ((w - 6 * (c - 1)) / c + 6)); }
+    while (cols < 5 && rows(cols) * cols < n) cols++;
+    var room = Math.max(1, rows(cols)) * cols;
+    grid.style.setProperty("--cols", cols);
+    labels.forEach(function (l, i) {
+      l.hidden = i >= room;
+      l.querySelectorAll("input").forEach(function (x) { x.disabled = i >= room; });
+    });
+    count();
+  }
+  var later;
+  window.addEventListener("resize", function () { clearTimeout(later); later = setTimeout(fit, 150); });
+  if (!grid.classList.contains("one")) fit();
+  window.addEventListener("pageshow", function () { sent = false; if (!grid.classList.contains("one")) fit(); });{% else %}window.addEventListener("pageshow", function () { sent = false; count(); });{% endif %}
+  grid.addEventListener("change", function (e) {
+    count();
+    form.dispatchEvent(new CustomEvent("look-at", {detail: e.target.closest("label").querySelector("img").src}));
+  });
+  form.addEventListener("keydown", function (e) {      // Enter on a square would press the form's first button, a class nobody chose
+    if (e.key === "Enter" && e.target.tagName === "INPUT") e.preventDefault();
+  });
+  form.addEventListener("submit", function (e) {
+    if (sent) { e.preventDefault(); return; }
+    sent = true;
+    form.querySelectorAll(".rv-b .on").forEach(function (b) { b.classList.remove("on"); });
+    if (e.submitter && e.submitter.closest(".rv-b")) e.submitter.classList.add("on");      // filled while the next card loads
+  });
+})();
+</script>{% endmacro %}
