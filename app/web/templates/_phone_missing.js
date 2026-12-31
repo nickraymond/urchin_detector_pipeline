@@ -38,7 +38,7 @@
     u.textContent = s ? "Remove" : "Undo";
     u.disabled = !!busy || !(s ? s.state !== "wait" : newest());
     var n = got.boxes.filter(function (b) { return b.state === "none"; }).length;
-    if (n) tell("SAM found no outline in the yellow box" + (n > 1 ? "es" : "") + ".");
+    if (n) tell("No outline in the yellow box" + (n > 1 ? "es" : "") + ".");
   }
   function newest() {      // the box drawn last here that can be taken back
     var mine = order.filter(function (id) { return own().some(function (b) { return b.id === id && b.state !== "wait"; }); });

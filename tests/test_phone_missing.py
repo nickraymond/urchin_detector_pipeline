@@ -80,6 +80,9 @@ def test_a_box_becomes_a_mask_and_a_wrong_one_comes_off(ph):
     assert not [o for o in state.final(folder, conn, f, data)["objects"] if o["added"]]
     r = m.get(at + "/missing/new", follow_redirects=False)
     assert r.headers["location"].endswith(f"/missing?f={f}")                                   # back to draw it again
+    assert m.get(at + "/missing/new", follow_redirects=False).headers["location"].endswith("/cleanup")      # but only once
+    boxes = act(what="add", box=[v + 1 for v in TINY], class_id=1).json()["boxes"]             # drawn anew: in the old one's place
+    assert [(b["box"][0], b["state"]) for b in boxes] == [(WATER[0], "none"), (TINY[0] + 1, "drawn")]
 
 
 def test_a_box_sam_never_got_to_goes_along_with_the_next(cu, monkeypatch):   # noqa: F811

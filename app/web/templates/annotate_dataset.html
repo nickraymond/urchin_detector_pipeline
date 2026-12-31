@@ -1,8 +1,11 @@
 {% extends "annotate_base.html" %}
 {# Annotate step 5, Dataset (D216, was D189): name it, split it, create it. Datasets already made are on Train. #}
 {% from "_split.html" import split %}
+{% import "_next_version.html" as n %}
 {% block step %}
 {% set p = "/p/" ~ info.name ~ "/annotate" %}
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
-{{ split(p ~ "/dataset/run", p ~ "/cleanup", videos, start, next_id, running, can_run, left, blank, seen, note, "primary", "header") }}
+{% if nv %}{{ n.choice(nv, p ~ "/dataset", new) }}{% endif %}
+{% if nv and not new %}{{ n.next_version(nv, p ~ "/dataset/run", running, can_run, "primary") }}{% else %}
+{{ split(p ~ "/dataset/run", p ~ "/cleanup", videos, start, next_id, running, can_run, left, blank, seen, note, "primary", "header") }}{% endif %}
 {% endblock %}

@@ -1,0 +1,21 @@
+{# D244: a project whose stills belong to a dataset of another project makes that dataset's next version, the same on the
+   laptop and the phone. `nv` = next_version.view. #}
+{% macro choice(nv, here, new) %}
+<style>.nv-seg{display:flex;border-top:1px solid var(--ln);padding:14px 0}.nv-seg a{display:flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid #bdbdc3;color:#141414;text-decoration:none;font-weight:600;font-size:15px}.nv-seg a+a{border-left:0}.nv-seg a.on{background:#141414;color:#fff;border-color:#141414}
+.nv table{width:100%;max-width:640px;border-collapse:collapse;font-size:16px;margin:0 0 22px}.nv td,.nv th{padding:11px 0;border:0;border-top:1px solid var(--ln);text-align:right;font-variant-numeric:tabular-nums;background:none}.nv tr:first-child th{border-top:0;padding-bottom:9px}.nv td+td,.nv th+th{width:86px}.nv td:first-child,.nv th:first-child{text-align:left}.nv th{font:400 12px var(--mono,ui-monospace,monospace);letter-spacing:.06em;color:var(--mu);text-transform:none}.nv th:first-child{text-transform:uppercase}
+.nv i{display:inline-block;width:12px;height:12px;margin-right:10px}.nv i.p0{background:#0b949e}.nv i.p1{background:#8fd0d5}.nv i.p2{background:#c026d3}.nv b{color:#0b7a83;font-weight:600}.nv .r{display:flex;justify-content:flex-end;align-items:center;gap:14px}.nv .r button{min-height:46px;padding:0 22px}</style>
+<div class="nv-seg"><a href="{{ here }}"{% if not new %} class="on" aria-current="true"{% endif %}>Next version of {{ nv.old }}</a><a href="{{ here }}?new=1"{% if new %} class="on" aria-current="true"{% endif %}>New dataset</a></div>
+{% endmacro %}
+{% macro next_version(nv, action, running, can_run, pri) %}
+<form method="post" action="{{ action }}" class="nv" id="nv"><input type="hidden" name="into" value="{{ nv.into }}"><input type="hidden" name="seen" value="{{ nv.seen }}">
+<table><tr><th>Your {{ nv.stills }} still{{ "" if nv.stills == 1 else "s" }}</th><th>{{ nv.old }}</th><th>{{ nv.new }}</th></tr>
+{% for name, a, b in nv.rows %}<tr><td>{{ name }}</td><td>{{ "{:,}".format(a) }}</td><td>{% if a != b %}<b>{{ "{:,}".format(b) }}</b>{% else %}{{ "{:,}".format(b) }}{% endif %}</td></tr>
+{% endfor %}</table>
+<table><tr><th>All stills</th><th>{{ nv.old }}</th><th>{{ nv.new }}</th></tr>
+{% for part, n in nv.parts %}<tr><td><i class="p{{ loop.index0 }}"></i>{{ {"train": "Train", "valid": "Validate", "test": "Test"}[part] }}</td><td>{{ "{:,}".format(n) }}</td><td>{{ "{:,}".format(n) }}</td></tr>
+{% endfor %}</table>
+<div class="r">{% if running %}<span class="est" id="an-ds-run">{{ running }}</span>{% endif %}<button class="{{ pri }}" id="an-ds-go"{% if not can_run or nv.made %} disabled{% endif %}>{% if nv.made %}✓ {{ nv.new }}{% else %}Create {{ nv.new }}{% endif %}</button></div>
+</form>
+<script>document.getElementById("nv").addEventListener("submit", function () { document.getElementById("an-ds-go").disabled = true; });</script>
+{% if running %}<script>setTimeout(function () { location.reload(); }, 3000);</script>{% endif %}
+{% endmacro %}

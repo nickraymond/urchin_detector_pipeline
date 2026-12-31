@@ -1,8 +1,10 @@
 {% extends "m/_annotate.html" %}
 {# Phone app (D201), Annotate 5: Dataset, the laptop's page (D216). #}
 {% from "_split.html" import split %}
+{% import "_next_version.html" as n %}
 {% block step %}
 {% set p = base ~ "/p/" ~ info.name ~ "/annotate" %}
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
-<div style="padding: 0 16px">{{ split(p ~ "/dataset/run", p ~ "/cleanup", videos, start, next_id, running, can_run, left, blank, seen, note, "pri", ".top") }}</div>
+<div style="padding: 0 16px">{% if nv %}{{ n.choice(nv, p ~ "/dataset", new) }}{% endif %}
+{% if nv and not new %}{{ n.next_version(nv, p ~ "/dataset/run", running, can_run, "pri") }}{% else %}{{ split(p ~ "/dataset/run", p ~ "/cleanup", videos, start, next_id, running, can_run, left, blank, seen, note, "pri", ".top") }}{% endif %}</div>
 {% endblock %}

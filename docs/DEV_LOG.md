@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-30 — Urchins — Corrected stills make the dataset's next version (D244)
+**Branch:** claude/project-thread-hug7aa
+**Done:** Dataset opens on "Next version of d-004" when the project's stills belong to it; Create writes d-005 beside it. The whole way clicked through at phone size: draw, check, Dataset, Create, Train.
+**Broke/surprised us:** a box SAM can't outline sent the person back to the same still for ever; now once.
+**Next:** the 10 South Wreck stills, live.
+
 ## 2026-12-30 — Urchins — Missing animals are drawn on the phone (D242)
 **Branch:** claude/project-thread-hug7aa
 **Done:** "Add missing" on the phone's Clean up: boxes for SAM, undo, next still, and "Ignore area" for areas nobody can label. Tested with real touches in Chromium at phone size.

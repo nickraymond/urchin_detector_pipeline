@@ -118,8 +118,14 @@ def still(folder: Path, conn, jobs, file: str, class_list: list[dict]) -> dict:
     return {"labels": labels, "boxes": own, "out": _read(_out_path(folder)).get(file, [])}
 
 
-def add(folder: Path, file: str, box: list[int], class_id: int | None, width: int, height: int) -> None:
-    """Keep a drawn box, held to the still; class_id None = leave this area out."""
+def _inside(a: list[int], b: list[int]) -> bool:
+    """Whether the middle of one box is in the other."""
+    return any(q[0] <= (p[0] + p[2]) / 2 <= q[2] and q[1] <= (p[1] + p[3]) / 2 <= q[3] for p, q in ((a, b), (b, a)))
+
+
+def add(folder: Path, file: str, box: list[int], class_id: int | None, width: int, height: int, lost=()) -> None:
+    """Keep a drawn box, held to the still; class_id None = leave this area out. It takes the place of a box on the same
+    spot that gave no outline (`lost`: the still's own such boxes)."""
     x0, y0, x1, y1 = max(0, box[0]), max(0, box[1]), min(width, box[2]), min(height, box[3])
     if x1 - x0 < LEAST or y1 - y0 < LEAST:
         raise ValueError("Draw a larger box.")
@@ -131,7 +137,9 @@ def add(folder: Path, file: str, box: list[int], class_id: int | None, width: in
             _write(_out_path(folder), d)
         else:
             d = _read(_path(folder))
-            d.setdefault("stills", {}).setdefault(file, []).append({**e, "class_id": class_id})
+            mine = d.setdefault("stills", {}).setdefault(file, [])
+            mine[:] = [x for x in mine if x["id"] not in {b["id"] for b in lost if _inside(b["box"], e["box"])}]
+            mine.append({**e, "class_id": class_id})
             _write(_path(folder), d)
 
 
@@ -177,7 +185,7 @@ def send(folder: Path, conn, jobs, file: str) -> int | None:
 
 def tally(folder: Path, conn, jobs) -> dict:
     """{"check": [(still, mask)] SAM's outlines nobody has looked at, "wait": how many it is still at, "again": [stills
-    with a box that gave no good outline or never got to SAM]}."""
+    with a box that gave no good outline or never got to SAM, and that the person was not sent back to yet]}."""
     check, wait, again = [], 0, []
     for f, es in sorted(_read(_path(folder)).get("stills", {}).items()):
         added = _added(folder, conn, f)
@@ -186,9 +194,18 @@ def tally(folder: Path, conn, jobs) -> dict:
             if what == "done" and not e.get("ok"):
                 check.append((f, mask))
             wait += what == "wait"
-            if what in ("none", "drawn") and f not in again:
+            if what in ("none", "drawn") and not e.get("back") and f not in again:
                 again.append(f)
     return {"check": check, "wait": wait, "again": again}
+
+
+def back(folder: Path, file: str) -> None:
+    """The person is sent back to this still's boxes without an outline: once is enough, an animal may have none."""
+    with _lock:
+        d = _read(_path(folder))
+        for e in d.get("stills", {}).get(file, []):
+            e["back"] = True
+        _write(_path(folder), d)
 
 
 def checked(folder: Path, conn, shown: list[tuple[str, int]], wrong: list[tuple[str, int]]) -> None:

@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 
 from app import images, project
 from app.web import mobile
-from app.annotate import (cleanup, crops, dataset, missing, owl_stills, phone, phone_server, review_view, slice_worker, sources, split,
+from app.annotate import (cleanup, crops, dataset, missing, next_version, owl_stills, phone, phone_server, review_view, slice_worker, sources, split,
                           spotcheck, usefor)
 from app.cloud import settings as cloud_settings
 from app.cloud.client import Client as CloudClient, CloudError
@@ -880,7 +880,8 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                     path = still_path(info, conn, file)
                     if path is None:
                         raise ValueError("The file of this still is missing.")
-                    missing.add(folder, file, box, cid, *images.upright_size(path))
+                    missing.add(folder, file, box, cid, *images.upright_size(path),
+                                [b for b in missing.still(folder, conn, jc, file, class_list)["boxes"] if b["state"] == "none"])
                 elif body.get("what") == "remove":
                     missing.remove(folder, conn, jc, file, str(body.get("id")))
                 elif body.get("what") == "send":
@@ -898,7 +899,10 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         def work(cfg, info, conn):
             t = missing.tally(info["folder"], conn, jobctl(cfg))
             if not t["check"] and not t["wait"]:
-                return RedirectResponse(url(name, "missing", f=t["again"][0]) if t["again"] else url(name, "cleanup"), status_code=303)
+                if t["again"]:
+                    missing.back(info["folder"], t["again"][0])
+                    return RedirectResponse(url(name, "missing", f=t["again"][0]), status_code=303)
+                return RedirectResponse(url(name, "cleanup"), status_code=303)
             names = {}
             for m in spotcheck.masks(info["folder"], conn, sorted({f for f, _ in t["check"]}), class_list_of(info))[0]:
                 names[(m["file"], m["mask"])] = m["name"]
@@ -960,8 +964,9 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         return next((j for j in jobs_of(cfg, info) if j["kind"] == "dataset" and j["state"] in ACTIVE), None)
 
     @app.get("/p/{name}/annotate/dataset", response_class=HTMLResponse)
-    def annotate_dataset(request: Request, name: str, error: str = ""):
-        """D216 (Nick approved the page 2026-12-29): the name, Create dataset, and which videos train, validate and test."""
+    def annotate_dataset(request: Request, name: str, error: str = "", new: int = 0):
+        """D216 (Nick approved the page 2026-12-29): the name, Create dataset, and which videos train, validate and test.
+        D244: stills of another project's dataset lead to its next version first; new=1 is the page above."""
         def work(cfg, info, conn):
             sources.adopt(info["folder"], conn)
             bad, bench = "", ""
@@ -970,21 +975,23 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                 bench = benchmark.note(cfg.data_dir)
             except benchmark.BenchmarkError as e:   # benchmark.json can't be used: nothing to split until it is fixed
                 v, bad = {"videos": [], "from": {"a": 70, "b": 90}, "masks": 0, "left": 0, "blank": 0, "seen": ""}, str(e)
+            nv = next_version.view(cfg.data_dir, info["folder"], conn, v, class_list_of(info)) if v.get("approved") else None
             job = dataset_job(cfg, info)
             page = strip(info, conn, "dataset")
             page["sub"] = f"{v['masks']:,} masks approved" if not bad else ""
             return templates.TemplateResponse(request, "annotate_dataset.html", {
-                "cfg": cfg, "info": info, **page, "error": bad or error, "videos": split.page_data(v), "start": v["from"], "left": v["left"],
+                "cfg": cfg, "info": info, **page, "error": bad or error, "nv": nv, "new": new, "videos": split.page_data(v), "start": v["from"], "left": v["left"],
                 "seen": v["seen"], "note": bench, "blank": v["blank"], "next_id": dataset.next_id(cfg.data_dir), "running": progress_text(job) if job else "",
                 "can_run": bool(v["masks"]) and not job and not label_job(cfg, info) and not cleanup_job(cfg, info),
                 "next": {"title": "Train", "href": f"/p/{name}/train"}})
         return with_project(request, name, work)
 
     @app.post("/p/{name}/annotate/dataset/run")
-    def annotate_dataset_run(request: Request, name: str, ds_name: str = Form(""), posted: str = Form("", alias="split")):
+    def annotate_dataset_run(request: Request, name: str, ds_name: str = Form(""), posted: str = Form("", alias="split"), into: str = Form(""), seen: str = Form("")):
         """Create dataset, one job: export the approved masks and freeze them with the page's split and the next ID. A
         call without a split (the flywheel, app/flywheel/round.py; the page always sends one) makes it from every settled
-        still, split by dive (D189), with the benchmark's videos in Test."""
+        still, split by dive (D189), with the benchmark's videos in Test. `into` and `seen` (D244): the next version of the
+        dataset the page showed."""
         def work(cfg, info, conn):
             if dataset_job(cfg, info):
                 return RedirectResponse(url(name, "dataset"), status_code=303)
@@ -993,7 +1000,15 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                                         status_code=303)
             files, folder, class_list = cleanup_files(info, conn), info["folder"], class_list_of(info)
             try:
-                if posted:
+                if into:
+                    v = split.view(folder, conn, files, class_list)
+                    nv = next_version.view(cfg.data_dir, folder, conn, v, class_list)
+                    if nv is None or nv["made"] or (nv["into"], nv["seen"]) != (into, seen):
+                        raise ValueError("Something changed since this page was opened. Look again, then press Create.")
+                    other, _, number = into.rpartition(":")
+                    p = dataset.job_params(folder, sorted(v["approved"]), "", v["approved"],
+                                           into={"project": other, "number": int(number), "letter": nv["new"][0], "seen": seen})
+                elif posted:
                     v = split.view(folder, conn, files, class_list)
                     placed = split.place(v, posted)
                     p = dataset.job_params(folder, list(placed["files"]), ds_name,
@@ -1002,7 +1017,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                     benchmark.read(cfg.data_dir)
                     p = dataset.job_params(folder, dataset.included(folder, conn, files, class_list), ds_name)
             except ValueError as e:
-                return RedirectResponse(url(name, "dataset", error=str(e)), status_code=303)
+                return RedirectResponse(url(name, "dataset", error=str(e), **({"new": 1} if posted and not into else {})), status_code=303)
             jobctl(cfg).submit("dataset", p, project=str(info["folder"]))
             return RedirectResponse(url(name, "dataset"), status_code=303)
         return with_project(request, name, work)
