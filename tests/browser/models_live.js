@@ -27,6 +27,13 @@ const { chromium } = require('playwright');
     if (name === 'phone') { await p.locator('#models button', { hasText: 'Save' }).last().tap(); await p.waitForLoadState(); await p.waitForTimeout(500); saved = await open(); }
     console.log(JSON.stringify({ name, seen, moved: (await list()) !== first, same, saved, on,
       typed: await typed.isVisible() ? await typed.inputValue() : null, errors }));
+    if (name === 'laptop') {                                                                      // an action closes the "⋯" menu
+      p.on('dialog', d => d.accept());
+      await p.locator('form[action$="/cancel"] button').last().click(); await p.waitForTimeout(1000);
+      await p.goto(at + '?stopped=1'); await p.locator('details.more > summary').first().click();
+      await p.locator('input[name=name]').last().press('Enter'); await p.waitForTimeout(1500);
+      console.log(JSON.stringify({ name: 'menu', open: await p.locator('details.more[open]').count(), menus: await p.locator('details.more').count() }));
+    }
     if (process.argv[4]) await p.screenshot({ path: `${process.argv[4]}_${name}.png` });
   }
   await b.close();

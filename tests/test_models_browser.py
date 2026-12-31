@@ -53,7 +53,9 @@ def test_what_is_open_stays_open_while_a_model_trains(page, monkeypatch):  # noq
             if part.split('"')[0].endswith("/cancel"):
                 client.post(f"/jobs/{part.split('/')[0]}/cancel", data={"back": "/p/p/studio/models"})
     got = {r["name"]: r for r in (json.loads(x) for x in out.stdout.splitlines() if x.startswith("{"))}
+    menu = got.pop("menu", None)
     assert set(got) == {"phone", "laptop"}, out.stderr
+    assert menu and menu["menus"] and not menu["open"], menu
     assert got["phone"]["seen"] == [[True, False, True, False], [True, False, True, True]]      # type, its model, type, its model
     assert got["phone"]["saved"] == [True, False, True, True]                                   # Save loads the page again
     for r in got.values():

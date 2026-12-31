@@ -7,7 +7,8 @@
   function reopen(el, o) { el.querySelectorAll("details[data-k]").forEach(function (d) { if (d.dataset.k in o) d.open = o[d.dataset.k]; }); }
   var key = "models-open " + location.pathname;
   try { reopen(box, JSON.parse(sessionStorage.getItem(key)) || {}); sessionStorage.removeItem(key); } catch (e) {}
-  box.addEventListener("submit", function () { try { sessionStorage.setItem(key, JSON.stringify(opened(box))); } catch (e) {} });
+  box.addEventListener("submit", function () { try { var o = opened(box); box.querySelectorAll("details.more").forEach(function (d) { delete o[d.dataset.k]; });      /* not a "⋯" menu */
+    sessionStorage.setItem(key, JSON.stringify(o)); } catch (e) {} });
   if (!box.hasAttribute("data-active")) return;
   ["pointerdown", "touchstart"].forEach(function (e) { document.addEventListener(e, function () { pressed = true; }); });
   ["pointerup", "pointercancel", "touchend", "touchcancel"].forEach(function (e) { document.addEventListener(e, function () { setTimeout(function () { pressed = false; }, 400); }); });
