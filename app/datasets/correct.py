@@ -59,6 +59,33 @@ def labels(folder: Path, manifest: dict, files) -> dict:
     return {"objects": objects, "ignored": {i["file_name"]: i.get("ignore_boxes") or [] for i in ids.values()}}
 
 
+@functools.lru_cache(maxsize=64)
+def _lessons(top: str, number: int, content: str) -> str:
+    v = Path(top) / f"v{number}"
+    m, coco = (json.loads((v / n).read_text()) for n in ("manifest.json", "detector_coco.json"))
+    of = {i["id"]: i for i in coco["images"]}
+    learned = {f["file"]: [{k: x for k, x in f.items() if k != "group"}, m["files"].get(f"seg_masks/{f.get('seg_mask')}")]
+               for f in m["frames"] if f["split"] == "train"}
+    for a in coco["annotations"]:
+        f = of[a["image_id"]]["file_name"]
+        if f in learned:
+            learned[f].append({k: x for k, x in a.items() if k not in ("id", "image_id")})
+    for i in coco["images"]:
+        if i["file_name"] in learned:
+            learned[i["file_name"]].append({k: x for k, x in i.items() if k != "id"})
+    parts = sorted((f["file"], f["image"], f["split"]) for f in m["frames"])
+    return _sha(json.dumps([m["classes"], m.get("outside"), parts, sorted(learned.items())], sort_keys=True).encode())
+
+
+def same_lessons(folder: Path, a: dict, b: dict) -> bool:
+    """Whether two versions (manifests) of a project teach a model the same: their Train stills with everything on them, and
+    every still in the same part. Validate only picks a training's best step, so its labels may differ, as Test's may."""
+    try:
+        return len({_lessons(str(versions.root(folder)), m["number"], m["hash"]) for m in (a, b)}) == 1
+    except (OSError, ValueError, KeyError):
+        return False
+
+
 def left_out(old: dict, had: list | None, file: str, source: str, now: list) -> tuple[list, list]:
     """(a still's places to leave out, those of them that `source` adds): what the older version left out, but for what
     this same project added to it earlier, and what the project leaves out now."""
@@ -80,6 +107,9 @@ def write(dest: Path, number: int, source: Path, files: list[str], dataset_id: s
     old = next((v for v in have if v["number"] == int(number)), None)
     if old is None:
         raise FreezeError(f"{dest.name} has no version {number} any more: open the Dataset page again.")
+    later = next((v for v in have if (v.get("corrected_from") or {}).get("number") == old["number"]), None)
+    if later:                                # two projects at once: the second would lose the first one's labels
+        raise FreezeError(f"{later['dataset_id']} was made of {old.get('dataset_id') or old['name']} in the meantime: open the Dataset page again.")
     coco = json.loads((old_dir / "detector_coco.json").read_text())
     fresh = json.loads((out / "detector_coco.json").read_text())
     if object_classes(old["classes"]) != object_classes(json.loads((out / "seg_masks" / "classes.json").read_text())["classes"]):
@@ -136,6 +166,9 @@ def write(dest: Path, number: int, source: Path, files: list[str], dataset_id: s
               **{f"seg_masks/{k}": v for k, v in masks.items()}}
 
     listed = [frames[f["file"]] for f in old["frames"]]
+    lost = next((f for f in listed if f.get("seg_mask") and f"seg_masks/{f['seg_mask']}" not in {**old["files"], **writes}), None)
+    if lost:
+        raise FreezeError(f"{old.get('dataset_id') or old['name']} does not list the mask of {lost['file']}: no next version can be made of it.")
     m = {**old, "number": have[-1]["number"] + 1, "created": datetime.now().isoformat(timespec="seconds"), "previous": old["number"],
          "export": {}, "frames": listed, "files": {**old["files"], **{k: _sha(v) for k, v in writes.items()}},
          "counts": _counts(coco, {f["file"]: f["split"] for f in listed}, {c["id"]: c["name"] for c in old["classes"]}),

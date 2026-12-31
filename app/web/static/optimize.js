@@ -77,14 +77,14 @@
     var tip = "background: #fff; border: 1px solid #141414; padding: 10px 12px; font-size: 14px; line-height: 1.4; color: #141414; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2px 14px";
     h += lbl("Sizes") + three(SIZES.map(function (s) {
       var no = !cur.trained[s], on = cur.sizes.indexOf(s) >= 0;
-      return cell("size " + s, s, on, no, "Not trained", !ph && st.hint === s ? '<div role="tooltip" style="position: absolute; left: 0; right: 0; top: 100%; z-index: 5; padding-top: 6px"><div style="' + tip + '">' + tipText(s) + "</div></div>" : "", 'data-size="' + s + '"'); }));
+      return cell("size " + s, s, on, no, no ? "Not trained" : cur.trained[s].from && "From " + cur.trained[s].from, !ph && st.hint === s ? '<div role="tooltip" style="position: absolute; left: 0; right: 0; top: 100%; z-index: 5; padding-top: 6px"><div style="' + tip + '">' + tipText(s) + "</div></div>" : "", 'data-size="' + s + '"'); }));
     if (ph && st.hint) h += '<div role="status" style="' + tip + '; margin-top: 8px">' + tipText(st.hint) + "</div>";
     h += lbl("Try", ph) + '<div style="display: flex; flex-wrap: wrap; gap: ' + (ph ? "0 18px" : "8px 26px") + '">' + TRY.map(function (f) {
       return b("fx " + f, tick(!cur.it.fx[f]) + f, "display: inline-flex; align-items: center; justify-content: flex-start; gap: 9px; border: 0; background: none; color: #141414; padding: 0; min-height: " + (ph ? 44 : 32) + "px; font-weight: 400; font-size: " + (ph ? 15 : 14) + "px" + (ph ? "; width: calc(50% - 9px); white-space: nowrap" : ""), 'role="checkbox" aria-checked="' + !cur.it.fx[f] + '"' + (cur.ver ? "" : " disabled")); }).join("") + "</div>";
     var out = sec(head("01", "Models") + '<div style="' + (ph ? "padding-bottom: 12px" : "margin: 14px 0 0 36px") + '">' + h + "</div>");
     var mv = seg([["Moving", "moving 1", moving], ["Fixed", "moving 0", !moving]]);
     out += sec(head("✓", "Camera", (ph ? "" : mv) + "<span>" + CAMERAS[0] + "</span>" + link("cams", "Change"))
-      + (st.cams ? '<div style="' + (ph ? "padding-bottom: 12px" : "margin: 14px 0 0 36px") + '">' + three(CAMERAS.map(function (c, i) { return cell(i ? "" : "cams", c, !i, i > 0, "Speed not measured", "", ""); })) + "</div>" : "")
+      + (st.cams ? '<div style="' + (ph ? "padding-bottom: 12px" : "margin: 14px 0 0 36px") + '">' + three(CAMERAS.map(function (c, i) { return cell(i ? "" : "cams", c, !i, i > 0, i ? "Speed not measured" : "", "", ""); })) + "</div>" : "")
       + (ph ? '<div style="display: flex; justify-content: flex-end; padding-bottom: 14px">' + mv + "</div>" : ""));
     /* the last section: where it is scored, the time and Run */
     var used = gs.filter(function (x) { return x.on; }), short = used.filter(function (x) { return x.ver.short; })[0], sum = used.reduce(function (a, x) { return a + x.secs; }, 0);
@@ -102,7 +102,7 @@
   function train() { return O.at + "/studio/new"; }
   function three(x) { return '<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: ' + (ph ? 8 : 14) + 'px">' + x.join("") + "</div>"; }
   function cell(act, name, on, no, why, more, attr) {
-    return '<div ' + attr + ' style="position: relative; display: grid">' + b(act, '<span style="display: flex; align-items: center; gap: 9px; font-size: ' + (ph && name.length > 6 ? 13 : 15) + 'px; font-weight: 600">' + tick(on, no ? "#bdbdc3" : "") + esc(name) + "</span>" + (no ? '<span style="font-size: 12px; font-weight: 400; color: #6b6b70; padding-left: ' + (ph ? 0 : 23) + 'px">' + why + "</span>" : ""),
+    return '<div ' + attr + ' style="position: relative; display: grid">' + b(act, '<span style="display: flex; align-items: center; gap: 9px; font-size: ' + (ph && name.length > 6 ? 13 : 15) + 'px; font-weight: 600">' + tick(on, no ? "#bdbdc3" : "") + esc(name) + "</span>" + (why ? '<span style="font-size: 12px; font-weight: 400; color: #6b6b70; padding-left: ' + (ph ? 0 : 23) + 'px">' + esc(why) + "</span>" : ""),
       "display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; text-align: left; min-height: 60px; box-sizing: border-box; border: " + (on ? "2px solid " + PINK : "1px solid #dcdce1") + "; background: " + (on ? "#fae5fc" : no ? "#f3f3f5" : "#fff") + "; color: " + (no ? "#85858b" : "#141414") + "; padding: 8px " + (on ? 11 : 12) + "px",
       (no ? 'aria-disabled="true"' : 'aria-pressed="' + on + '"')) + (more || "") + "</div>"; }
   function foot(x) { return ph ? '<div style="position: sticky; bottom: calc(56px + env(safe-area-inset-bottom)); background: #fff; display: flex; align-items: center; justify-content: flex-end; border-top: 1px solid #dcdce1; margin-top: 14px; padding: 12px 0">' + x + "</div>" : '<div class="an-next"><div>' + x + "</div></div>"; }

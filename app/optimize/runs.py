@@ -18,7 +18,7 @@ from datetime import datetime
 from itertools import zip_longest
 from pathlib import Path
 
-from app.datasets import loaders, versions
+from app.datasets import correct, loaders, versions
 from app.fit import convert, trained
 from app.jobctl import JobError, Kind
 from app.modeldefs import ModelDefError
@@ -130,7 +130,8 @@ def _works(side: int) -> tuple[tuple[int, int], ...]:
 
 def choices(folder: Path, rows: list[dict], data_dir: Path) -> list[dict]:
     """Per type its dataset versions, newest first, with the trained sizes of each: what the page offers. `rows` are the
-    Models rows; of two models of one type, size and version the newest counts. A model trained on outside data has no
+    Models rows; of two models of one type, size and version the newest counts. A size with "from" was trained on that
+    older version, which taught the same (D245). A model trained on outside data has no
     stills of this project to be scored on."""
     made = {m["number"]: m for m in versions.list_versions(folder)}
     speed, out = speeds(data_dir), []
@@ -149,6 +150,11 @@ def choices(folder: Path, rows: list[dict], data_dir: Path) -> list[dict]:
             by.setdefault(number, {}).setdefault(r["arch_size"], {
                 "id": r["id"], "code": r["code"], "classes": [int(c) for c in t.get("class_ids") or []],
                 "ready": convert.int8_ready(int8_file(folder, r["id"]).parents[1])})
+        for number in sorted(made):                  # D245: corrected Validate and Test stills need no new training
+            before = made.get((made[number].get("corrected_from") or {}).get("number"))
+            if before and by.get(before["number"]) and correct.same_lessons(folder, before, made[number]):
+                for size, s in by[before["number"]].items():
+                    by.setdefault(number, {}).setdefault(size, {"from": before.get("dataset_id") or f"Dataset {before['number']:03d}", **s})
         got = []
         for number in sorted(by, reverse=True):
             m, names = made[number], {c["id"]: c["name"] for c in made[number]["classes"]}

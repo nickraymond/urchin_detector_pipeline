@@ -144,3 +144,20 @@ def test_a_page_left_open_and_a_damaged_version_make_nothing(two):
     with pytest.raises(versions.FreezeError, match="changed by hand"):
         correct.write(big, 1, folder, [f], "d-005")
     assert len(versions.list_versions(big)) == 1
+
+
+def test_a_mask_not_listed_and_a_version_already_followed_make_nothing(two):
+    client, folder, big, conn = two
+    f = files(folder)[0]
+    create(client, client.get(URL).text)
+    assert made(big, 2)["corrected_from"]["number"] == 1
+    with pytest.raises(versions.FreezeError, match="d-005 was made of d-004 in the meantime"):       # a second project's order
+        correct.write(big, 1, folder, [f], "d-006")
+    p = big / "datasets" / "v2" / "manifest.json"
+    m = json.loads(p.read_text())
+    mask = next(x["seg_mask"] for x in m["frames"] if x["file"] != f)
+    del m["files"][f"seg_masks/{mask}"]
+    p.write_text(json.dumps(m))
+    with pytest.raises(versions.FreezeError, match="does not list the mask of"):
+        correct.write(big, 2, folder, [f], "d-006")
+    assert [v["number"] for v in versions.list_versions(big)] == [1, 2] and not (big / "datasets" / "v3").exists()

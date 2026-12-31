@@ -173,6 +173,21 @@ def test_only_what_the_still_shows_is_judged():
     assert around.judge({i: [[1, *track.moved(box, at[i][:2])]] for i in range(5)}, [0], [], moves, size, reach) == [1, 0, 0, 0]   # next to a lost one
 
 
+def test_a_large_area_left_out_counts_neither_way():
+    """D243: an area too dark to label holds many IDs, each far smaller than the area, and often can't be followed itself."""
+    animal, dark = np.array([10.0, 60, 20, 70]), np.array([0.0, 0, 100, 50])
+
+    class Still:
+        def carry(self, i, n):
+            return (animal, True) if n == 0 else (dark, False)
+
+        def back(self, i, x, y):
+            return np.array([x, y])
+    shown = {i: [[1, 10, 60, 20, 70], [2, 30, 10, 40, 20], [3, 60, 20, 70, 30], [4, 80, 80, 90, 90]] for i in range(5)}
+    assert around.judge(shown, [0], [1], Still(), (100, 100), (0, 4), [dark]) == [1, 1, 1, 0]                    # only 4 is wrong
+    assert around.judge(shown, [0], [1], Still(), (100, 100), (0, 4), [np.array([0.0, 0, 100, 100])]) == [1, 1, 0, 0]  # an animal in it is found
+
+
 def test_a_disk_that_goes_away_leaves_the_stills_to_decide_until_it_is_back(make):
     client, folder = make()
     videos = {s["video"] for s in runs.filmed(folder, 1, (1, 3), "valid")}

@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-30 — Urchins — Ignored areas on video, and models scored on a corrected dataset (D243, D245)
+**Branch:** claude/project-thread-hug7aa
+**Done:** an ID inside an area the still leaves out is neither found nor wrong; `around.METHOD` is 2. Optimize scores the models one has on a next version when its Train stayed the same (D245).
+**Broke/surprised us:** a large dark area can't be followed, and hid the animals beside it from the count.
+**Next:** `tools/check_around.py` against the hand counts on the Mac.
+
 ## 2026-12-30 — Urchins — Corrected stills make the dataset's next version (D244)
 **Branch:** claude/project-thread-hug7aa
 **Done:** Dataset opens on "Next version of d-004" when the project's stills belong to it; Create writes d-005 beside it. The whole way clicked through at phone size: draw, check, Dataset, Create, Train.

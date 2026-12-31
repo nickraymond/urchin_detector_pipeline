@@ -5,7 +5,8 @@ A still of a dataset version is fully checked, so the animals on it are the trut
 from BEFORE seconds ahead of the still; its IDs are compared with the still's animals for up to BESIDE seconds either
 side: each animal is carried along by the picture's motion right there (`Field`), so near and far things may move
 differently, as when a diver swims forward. Only the part of the picture the still shows is
-judged: what comes into view later was never checked. An animal on two stills counts on both.
+judged: what comes into view later was never checked. An ID on a place the still leaves out (D242: an area too dark to
+label may be a third of the picture) counts neither way. An animal on two stills counts on both.
 
 Against the 7 hand-counted clips (16 settings of four models after a recording, 2026-12-30): found and wrong are within a
 point of the full count, and the settings come in nearly the same order."""
@@ -24,7 +25,7 @@ from app.datasets import versions
 from app.optimize import look
 from app.optimize import settings as st
 
-METHOD = 1                               # goes up with every change to how a still is counted, here or in app/count: runs count again (D240)
+METHOD = 2                               # goes up with every change to how a still is counted, here or in app/count: runs count again (D240)
 BEFORE, BESIDE, LEAST = 3.0, 2.0, 1.0    # s: the tracker's run-up, how far a still's animals are followed, and at least, both sides together
 LOOKS = round((BEFORE + BESIDE) * st.LOOKS_A_SECOND) + 1       # at most, a still
 FULL = 4096                              # px: a video's frames are read at their own size
@@ -86,7 +87,7 @@ def read(sample: dict, picture: np.ndarray, sizes: set[int], rest) -> dict | Non
     if hi - lo < LEAST * fps:
         return None
     return {"size": size, "fps": fps, "every": every, "still": still, "frames": len(times), "looks": looks, "squares": squares,
-            "field": field, "reach": (lo, hi)}
+            "field": field, "reach": (lo, hi), "out": left}
 
 
 def _small(rgb: np.ndarray) -> np.ndarray:
@@ -236,7 +237,7 @@ def count(predictor, film: dict, sample: dict, ids: list[int], settings: list[di
                          for i in when}
                 shown = follow(track.Tracker(moving, tracker["start"], tracker["continue"]), when, size, boxes, motion, film["frames"])
                 there = [j for j, b in enumerate(sample["boxes"]) if b[0] == cid]
-                per[str(cid)] = judge(shown, there, left, film["field"], size, film["reach"])
+                per[str(cid)] = judge(shown, there, left, film["field"], size, film["reach"], film["out"])
             out[use][s["key"]] = per
     return out
 
@@ -252,22 +253,28 @@ def follow(tracker: track.Tracker, when: list[int], size: tuple[int, int], boxes
     return out
 
 
-def judge(shown: dict[int, list[list]], there, left, field, size: tuple[int, int], reach: tuple[int, int]) -> list[int]:
+def judge(shown: dict[int, list[list]], there, left, field, size: tuple[int, int], reach: tuple[int, int], out=()) -> list[int]:
     """[animals, found, wrong, twice]: the IDs shown while the still's animals (`there`) and the places nobody could name
-    (`left`) can be followed, both as numbers of the field's boxes. Left out are IDs outside the part of the picture the still shows, and those next to an animal
-    that is lost at that moment."""
+    (`left`) can be followed, both as numbers of the field's boxes. An ID whose place on the still is in one of the boxes
+    `out` (the same places, on the still) and that is on no animal counts neither way, also when that place can't be followed.
+    Left out are IDs outside the part of the picture the still shows, and those next to an animal that is lost at that moment."""
     truth, leave, ids = {}, {}, {}
     for i, rows in shown.items():
         if not reach[0] <= i <= reach[1]:
             continue
         at = {(k, n): field.carry(i, n) for k, group in enumerate((there, left)) for n in group}
         truth[i], leave[i] = ({n: b.tolist() for (g, n), (b, ok) in at.items() if g == k and ok} for k in (0, 1))
-        lost = [b for b, ok in at.values() if not ok]
-        ids[i] = []
+        lost = [b for (g, _), (b, ok) in at.items() if g == 0 and not ok]
+        animal, ids[i] = np.array([*truth[i].values()], float).reshape(-1, 4), []
         for r in rows:
             x, y = (r[1] + r[3]) / 2, (r[2] + r[4]) / 2
-            if _inside(field.back(i, x, y), size) and not any(abs(x - (b[0] + b[2]) / 2) < b[2] - b[0] and abs(y - (b[1] + b[3]) / 2) < b[3] - b[1] for b in lost):
-                ids[i].append(r)
+            p = field.back(i, x, y)
+            if not _inside(p, size) or any(abs(x - (b[0] + b[2]) / 2) < b[2] - b[0] and abs(y - (b[1] + b[3]) / 2) < b[3] - b[1] for b in lost):
+                continue
+            ids[i].append(r)
+            if any(b[0] <= p[0] <= b[2] and b[1] <= p[1] <= b[3] for b in out) and \
+                    not (len(animal) and score.overlaps(np.array(r[1:5], float), animal)[0].max() >= score.ON):
+                leave[i]["id", r[0]] = r[1:5]
     got = score.score(truth, ids, leave)
     return [len(there), got["found"], got["wrong"], got["twice"]]
 
