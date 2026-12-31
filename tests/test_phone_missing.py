@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -23,6 +24,7 @@ from app.stages import label
 from app.web import mobile
 from tests.test_annotate_cleanup import cu, wait_for   # noqa: F401 (fixture: a project with SAM masks)
 from tests.test_annotate_label import files
+from tests.test_annotate_media import text_of
 from tests.test_mobile_app import phone_client
 
 JS = Path(__file__).parent / "browser" / "add_missing.js"
@@ -59,12 +61,16 @@ def test_a_box_becomes_a_mask_and_a_wrong_one_comes_off(ph):
     got = act(what="add", box=[-20, 94, 262, 900], class_id=1).json()["boxes"]
     assert got[0]["box"] == [0, 94, 262, 240] and got[0]["state"] == "drawn"                   # held to the still
     assert act(what="remove", id=got[0]["id"]).json()["boxes"] == []
+    assert "3 Masks" in text_of(m.get(at + "/cleanup").text)
+    raw = os.stat(folder / "sam_raw")
     act(what="add", box=TINY, class_id=1)
     act(what="add", box=WATER, class_id=1)
     assert [b["state"] for b in act(what="send").json()["boxes"]] in (["wait"] * 2, ["done", "none"])
     assert wait_for(lambda: [b["state"] for b in still()["boxes"]] == ["done", "none"], 60)
     s = still()
     assert len(s["labels"]) == before and s["boxes"][0]["p"]                                   # his own is not drawn twice
+    os.utime(folder / "sam_raw", ns=(raw.st_atime_ns, raw.st_mtime_ns))                        # an exFAT folder's time stays as it was
+    assert "4 Masks" in text_of(m.get(at + "/cleanup").text)
     act(what="send")                                                                          # nothing new: no second mask
     fresh = [o for o in state.final(folder, conn, f, classes.read(folder)["data"]["classes"])["objects"] if o["added"]]
     assert [(o["box"], o["class_id"]) for o in fresh] == [([250, 100, 256, 200], 1)]
@@ -88,7 +94,8 @@ def test_a_box_becomes_a_mask_and_a_wrong_one_comes_off(ph):
 def test_a_box_sam_never_got_to_goes_along_with_the_next(cu, monkeypatch):   # noqa: F811
     _, folder = cu
     monkeypatch.setattr(label, "ADD_PREDICTOR", "tests.fake_sam:FakeClickPredictor")
-    monkeypatch.setattr(JobControl, "submit", lambda self, *a, **k: 7)
+    sent = []
+    monkeypatch.setattr(JobControl, "submit", lambda self, kind, params, **k: sent.append(params["items"]) or len(sent))
     conn, f, jc = db.connect(folder / "state.sqlite"), files(folder)[0], JobControl(folder / "jobs")
     data = classes.read(folder)["data"]["classes"]
     missing.add(folder, f, TINY, 1, 320, 240)
@@ -99,6 +106,10 @@ def test_a_box_sam_never_got_to_goes_along_with_the_next(cu, monkeypatch):   # n
         if how == "running":
             with pytest.raises(ValueError, match="still drawing"):
                 missing.remove(folder, conn, jc, f, missing.still(folder, conn, jc, f, data)["boxes"][0]["id"])
+    assert len(sent) == 2 and sent[0][0]["request"] == sent[1][0]["request"]                   # so a job that goes on adds no second mask
+    for k in range(55):
+        missing.add(folder, f, [5 * k, 10, 5 * k + 5, 20], 1, 320, 240)
+    assert len(missing.send(folder, conn, jc, f)) == 2 and [len(x) for x in sent[2:]] == [50, 5]
     conn.close()
 
 
@@ -140,12 +151,14 @@ def test_wrong_requests_change_nothing(ph, cu):   # noqa: F811
     m, at, folder, conn, f = ph
     act = acts(m, at, f)
     for bad in ({"what": "add", "box": [1, 2, 3], "class_id": 1}, {"what": "add", "box": WATER, "class_id": 999},
-                {"what": "add", "box": [10, 10, 12, 60], "class_id": 1}, {"what": "?"}, {"what": "add", "file": "../x.jpg"}):
+                {"what": "add", "box": [10, 10, 12, 60], "class_id": 1}, {"what": "?"},
+                {"what": "add", "box": WATER, "class_id": True}, {"what": "add", "box": WATER, "class_id": 1.0}, {"what": "add", "file": "../x.jpg"}):
         r = act(**bad)
         assert r.status_code == 400 and r.json()["error"], bad
     assert not (folder / "phone" / "missing.json").exists() and not (folder / "leave_out.json").exists()
     r = cu[0].get("/p/p/annotate/missing", follow_redirects=False)                             # the laptop has its own page
     assert r.headers["location"] == "/p/p/labels"
+    assert cu[0].get("/p/p/annotate/missing/new", follow_redirects=False).headers["location"] == "/p/p/labels"
     assert not mobile.allowed("p/p/annotate/missing/other")
 
 

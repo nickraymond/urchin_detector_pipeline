@@ -5,6 +5,7 @@ of create_app it needs."""
 
 from __future__ import annotations
 
+import os
 import shutil
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -58,19 +59,27 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
 
     seen: dict[str, tuple] = {}
 
+    def _stamps(folder: Path) -> int | None:
+        """Changes with every file added to, taken from or replaced in a folder."""
+        try:
+            with os.scandir(folder) as it:
+                return hash(frozenset((e.name, (st := e.stat()).st_mtime_ns, st.st_size) for e in it))
+        except OSError:                 # none yet, or a file moved while looking: count again
+            return None
+
     def cleanup_counts(info, conn, class_list) -> dict:
         """Step 4's counts for the strip, kept until SAM, Clean up, a review answer or the classes change (QC PR 326:
-        every Annotate page reloads while a job runs; summary reads every still's sam_raw)."""
+        every Annotate page reloads while a job runs; summary reads every still's sam_raw). By the files themselves: on an
+        exFAT disk a folder's own time stays when a file in it is replaced."""
         folder = Path(info["folder"])
-        key = []
-        for p in (folder / "sam_raw", folder / cleanup.DIR, folder / "state.sqlite", folder / "state.sqlite-wal",
-                  folder / classes.FILE_NAME, folder / "frames", sources.path(folder)):
+        key = [_stamps(p) for p in (folder / "sam_raw", folder / cleanup.DIR, folder / "frames")]
+        for p in (folder / "state.sqlite", folder / "state.sqlite-wal", folder / classes.FILE_NAME, sources.path(folder)):
             try:
-                key.append(p.stat().st_mtime_ns)
+                key.append((p.stat().st_mtime_ns, p.stat().st_size))
             except OSError:
                 key.append(None)
         got = seen.get(str(folder))
-        if got and got[0] == key:
+        if got and got[0] == key and None not in key[:1]:
             return got[1]
         cu = spotcheck.summary(folder, conn, label_stills_files(info, conn), class_list)
         seen[str(folder)] = (key, cu)
@@ -875,7 +884,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                 if body.get("what") == "add":
                     box, cid = body.get("box"), body.get("class_id")
                     if not isinstance(box, list) or len(box) != 4 or not all(type(v) is int for v in box) or \
-                            cid is not None and cid not in [k["id"] for k in class_list if k.get("kind", "object") == "object"]:
+                            cid is not None and (type(cid) is not int or cid not in [k["id"] for k in class_list if k.get("kind", "object") == "object"]):
                         raise ValueError("Reload the page.")
                     path = still_path(info, conn, file)
                     if path is None:
@@ -896,6 +905,9 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
     @app.get("/p/{name}/annotate/missing/new", response_class=HTMLResponse)
     def annotate_missing_new(request: Request, name: str):
         """SAM's new outlines, all together: the wrong ones are tapped."""
+        if not mobile.is_mobile(request):
+            return RedirectResponse(f"/p/{name}/labels", status_code=303)
+
         def work(cfg, info, conn):
             t = missing.tally(info["folder"], conn, jobctl(cfg))
             if not t["check"] and not t["wait"]:

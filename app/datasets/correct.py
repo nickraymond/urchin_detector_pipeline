@@ -99,12 +99,13 @@ def write(dest: Path, number: int, source: Path, files: list[str], dataset_id: s
     changed = {images[f]["id"] for f in files}
     coco["annotations"] = [a for a in coco["annotations"] if a["image_id"] not in changed]
     last = max((a["id"] for a in coco["annotations"]), default=0)
-    known = np.array([i if i in {c["id"] for c in old["classes"]} else 0 for i in range(256)], np.uint8)
+    ids = {c["id"] for c in old["classes"]}
+    known = np.array([i if i in ids else 0 for i in range(256)], np.uint8)
     masks: dict[str, bytes] = {}
     ours: dict[str, list] = {}
     for f in files:
         i, n = images[f], new_images[f]
-        i["checked_classes"] = frames[f]["checked_classes"] = n["checked_classes"]
+        i["checked_classes"] = frames[f]["checked_classes"] = [c for c in n["checked_classes"] if c in ids]      # not another set's
         left, ours[f] = left_out(old, frames[f].get("ignore_boxes") or i.get("ignore_boxes"), f, source.name, n.get("ignore_boxes") or [])
         for d in (i, frames[f]):
             d.pop("ignore_boxes", None)
@@ -124,6 +125,8 @@ def write(dest: Path, number: int, source: Path, files: list[str], dataset_id: s
     for r in rows:
         if r["frame"] in files:
             r.update({k: v for k, v in new_rows[r["frame"]].items() if k in head and k not in KEPT}, seg_mask=frames[r["frame"]]["seg_mask"])
+            if "checked_classes" in head:
+                r["checked_classes"] = " ".join(map(str, frames[r["frame"]]["checked_classes"]))
     coco_bytes = json.dumps(coco, separators=(",", ":")).encode()
     text = io.StringIO(newline="")
     w = csv.DictWriter(text, fieldnames=head, restval="")

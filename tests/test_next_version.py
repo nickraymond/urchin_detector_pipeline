@@ -85,6 +85,7 @@ def test_the_corrected_still_goes_into_the_next_version(two):
     a, b = ({x["file"]: x for x in v["frames"]} for v in (old, new))
     assert list(a) == list(b) and b[other] == a[other]
     assert {k: b[f][k] for k in ("image", "split", "group", "source", "seg_mask")} == {k: a[f][k] for k in ("image", "split", "group", "source", "seg_mask")}
+    assert b[f]["checked_classes"] == [c for c in b[f]["checked_classes"] if c in {x["id"] for x in new["classes"]}]
     assert new["groups"] == old["groups"] and new["corrected_from"]["project"] == "p" and new["corrected_from"]["dataset_id"] == "d-004"
     got = next(s for s in loaders.detector_samples(big, 2, b[f]["split"], [1])["samples"] if s["file"] == f)
     assert len(got["boxes"]) == 2 and [100, 0, 100, 50] in got["ignore"]

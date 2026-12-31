@@ -166,21 +166,25 @@ def remove(folder: Path, conn, jobs, file: str, key: str) -> None:
         _write(_path(folder), {"stills": {f: es for f, es in d["stills"].items() if es}})
 
 
-def send(folder: Path, conn, jobs, file: str) -> int | None:
-    """Queue SAM for the still's boxes it has not seen; the job's number, or None when there are none."""
+def send(folder: Path, conn, jobs, file: str) -> list[int]:
+    """Queue SAM for the still's boxes it has not seen; the jobs' numbers. A box whose job stopped keeps its request, so
+    SAM draws it once, also when the stopped job goes on later."""
     from app.stages import label
     with _lock:
         d = _read(_path(folder))
         added = _added(folder, conn, file)
-        new = [e for e in d.get("stills", {}).get(file, []) if _state(e, added, jobs)[0] == "drawn"][:label.ADD_MAX]
-        if not new:
-            return None
-        params = label.add_params(folder, file, [{"class_id": e["class_id"], "box": e["box"]} for e in new])
-        job = jobs.submit("sam_add", params, project=str(folder))
-        for e, item in zip(new, params["items"]):
-            e.update(request=item["request"], job=job)
-        _write(_path(folder), d)
-        return job
+        new = [e for e in d.get("stills", {}).get(file, []) if _state(e, added, jobs)[0] == "drawn"]
+        out = []
+        for k in range(0, len(new), label.ADD_MAX):
+            some = new[k:k + label.ADD_MAX]
+            params = label.add_params(folder, file, [{"class_id": e["class_id"], "box": e["box"]} for e in some])
+            for e, item in zip(some, params["items"]):
+                item["request"] = e.get("request") or item["request"]
+            out.append(jobs.submit("sam_add", params, project=str(folder)))
+            for e, item in zip(some, params["items"]):
+                e.update(request=item["request"], job=out[-1])
+            _write(_path(folder), d)
+        return out
 
 
 def tally(folder: Path, conn, jobs) -> dict:
