@@ -1,7 +1,7 @@
 """Bring in the RF-DETR-Seg Large run that was trained outside the app on 2026-12-31 (D258; Nick: "this should not be a one
 off", "capture the training split so we document the data set and its breakdown"). Run by hand, once the training is over:
 
-    uv run python -m app.train.bring_in <run folder> --project <project> [--config config.local.toml]
+    uv run python -m app.train.bring_in <run folder> --project <project> [--config config.local.toml] [--unfinished]
 
 The run folder (tools/rfdetr_first, its README) is only read. What is made in the project, with the app's own code:
 - the run's dataset as a frozen version: its stills, outlines, ignored places and its split by whole dives, from
@@ -10,7 +10,8 @@ The run folder (tools/rfdetr_first, its README) is only read. What is made in th
   rounds as train.jsonl, and a recipe that says where it came from ("brought_in").
 
 The app then lists, scores and compares it like any other. It is scored at the size its tiles had in training. A run that
-was brought in before is refused, and so is one while a job runs (jobs also write the project's export/)."""
+was brought in before is refused, one that has not ended needs --unfinished, and none goes in while a job runs (jobs also
+write the project's export/)."""
 
 from __future__ import annotations
 
@@ -34,6 +35,7 @@ from app import ORT_OFF, config
 from app.annotate import dataset
 from app.datasets import breakdown, loaders, versions
 from app.export import checks, splits, writers
+from app.jobctl.store import ACTIVE
 from app.sam import classes as sam_classes
 from app.train import job as train_job
 from app.train import models, starting, tiles
@@ -65,10 +67,12 @@ def read_run(run: Path) -> dict:
                "settings": json.loads((run / "settings.json").read_text()), "info": json.loads((run / "run_info.json").read_text())}
     except OSError as e:
         raise BringInError(f"{e.filename} is missing: is this the run's folder?") from None
+    except (ValueError, EOFError, LookupError, TypeError, AttributeError, pickle.UnpicklingError) as e:
+        raise BringInError(f"A file of the run is cut short or damaged ({type(e).__name__}: {e}). Nothing was made.") from None
     best = next((run / "run" / n for n in BEST if (run / "run" / n).is_file()), None)
     if best is None or not rounds:
         raise BringInError("No finished round with best weights in this run yet.")
-    return {**out, "best": best, "finished": (run / "DONE").is_file()}
+    return {**out, "best": best, "best_sha": versions.sha256_file(best), "finished": (run / "DONE").is_file()}
 
 
 def _put_export(folder: Path, got: dict, class_list: list[dict]) -> dict[str, list[str]]:
@@ -141,25 +145,31 @@ def _clip(b, w: int, h: int) -> tuple[int, int, int, int]:
 
 
 def bring_dataset(folder: Path, got: dict) -> dict:
-    """The run's dataset as a frozen version -> versions.freeze's answer. The export/ that was there is put back."""
+    """The run's dataset as a frozen version -> versions.freeze's answer. The export/ that was there is put back;
+    where there was none, none is left."""
     data = sam_classes.read(folder)["data"]
     if not data:
         raise BringInError("The project's classes cannot be read.")
     now, mine, kept = folder / "export", folder / "export.new", folder / "export.before"
     if kept.exists():
         raise BringInError(f"{kept} is left from an earlier try: move it back to export/ first.")
+    had = now.exists()
     try:
         placed = _put_export(folder, got, data["classes"])
-        if now.exists():
+        if had:
             os.replace(now, kept)
         os.replace(mine, now)
-        return versions.freeze(folder, got["manifest"]["name"][:versions.NAME_MAX], dataset_id=dataset.next_id(folder.parents[1], "s"),
+        made = versions.freeze(folder, got["manifest"]["name"][:versions.NAME_MAX], dataset_id=dataset.next_id(folder.parents[1], "s"),
                                placed={"grouped_by": BY_DIVE, "files": placed})
+        # a second try finds its own version again: that one's manifest, with the ID it got then
+        return {**made, "manifest": next(v for v in versions.list_versions(folder) if v["number"] == made["number"])}
     finally:
         shutil.rmtree(mine, ignore_errors=True)
         if kept.exists():
             shutil.rmtree(now, ignore_errors=True)
             os.replace(kept, now)
+        elif not had:                       # Publish reads export/: the run's may not stay as the project's
+            shutil.rmtree(now, ignore_errors=True)
 
 
 def check_counts(folder: Path, number: int, man: dict) -> None:
@@ -208,7 +218,7 @@ def bring_model(folder: Path, got: dict, number: int, tools_dir) -> Path:
         raise BringInError("This run started from other weights than the app's published ones.")
     recipe["train"].update(
         patience=t["early_stopping_patience"], **scale_of(folder, number, order, cfg["input"], float(man["tiling"]["tile"].rsplit("/", 1)[1])),
-        brought_in={"dataset_hash": man["hash"], "weights": got["best"].name, "finished": got["finished"], "settings": cfg, "versions": got["info"],
+        brought_in={"dataset_hash": man["hash"], "weights": got["best"].name, "weights_sha256": got["best_sha"], "finished": got["finished"], "settings": cfg, "versions": got["info"],
                     "tiling": man["tiling"], "augmentation": got["info"].get("augmentation")})
     recipe["train"]["dataset"]["breakdown"] = breakdown.of(folder, number)
     python = train_job.tool_python("rfdetr-seg", tools_dir)
@@ -229,10 +239,11 @@ def bring_model(folder: Path, got: dict, number: int, tools_dir) -> Path:
     return mdir
 
 
-def already(folder: Path, run_hash: str) -> str:
+def already(folder: Path, weights_sha: str) -> str:
+    """The model made of these very weights: another run on the same dataset, or this run further on, is another model."""
     for mid in models.list_ids(folder):
         try:
-            if models.read_recipe(models.root(folder) / mid)["train"].get("brought_in", {}).get("dataset_hash") == run_hash:
+            if models.read_recipe(models.root(folder) / mid)["train"].get("brought_in", {}).get("weights_sha256") == weights_sha:
                 return mid
         except (models.ModelError, KeyError):
             continue
@@ -240,16 +251,18 @@ def already(folder: Path, run_hash: str) -> str:
 
 
 def busy(data_dir: Path) -> bool:
-    db = Path(data_dir) / "jobs.sqlite"
+    db = Path(data_dir) / "jobs" / "jobs.sqlite"
     if not db.is_file():
         return False
     with sqlite3.connect(db.as_uri() + "?mode=ro", uri=True) as conn:
-        return bool(conn.execute("SELECT 1 FROM jobs WHERE state IN ('queued', 'running') LIMIT 1").fetchone())
+        return bool(conn.execute("SELECT 1 FROM jobs WHERE state IN (?, ?, ?) LIMIT 1", ("queued", *ACTIVE)).fetchone())
 
 
-def bring(run: Path, folder: Path, tools_dir) -> tuple[dict, Path]:
+def bring(run: Path, folder: Path, tools_dir, unfinished: bool = False) -> tuple[dict, Path]:
     got = read_run(run)
-    if mid := already(folder, got["manifest"]["hash"]):
+    if not got["finished"] and not unfinished:
+        raise BringInError(f"This run has not ended: {run / 'DONE'} is not there. If it was stopped for good, add --unfinished.")
+    if mid := already(folder, got["best_sha"]):
         raise BringInError(f"This run is in the project already: {mid}.")
     if busy(folder.parents[1]):
         raise BringInError("A job is running or waiting in the app: try again when it is done.")
@@ -264,6 +277,7 @@ def main() -> int:
     ap.add_argument("run", type=Path)
     ap.add_argument("--project", required=True)
     ap.add_argument("--config", type=Path, default=config.DEFAULT_PATH)
+    ap.add_argument("--unfinished", action="store_true", help="the run was stopped for good before its end")
     a = ap.parse_args()
     cfg = config.load(a.config)
     folder = Path(cfg.data_dir or "") / "projects" / a.project
@@ -271,7 +285,7 @@ def main() -> int:
         print("; ".join(cfg.problems) or f"No project {a.project} in {cfg.data_dir}.", file=sys.stderr)
         return 2
     try:
-        made, mdir = bring(a.run.expanduser().resolve(), folder, cfg.tools_dir)
+        made, mdir = bring(a.run.expanduser().resolve(), folder, cfg.tools_dir, a.unfinished)
     except (BringInError, versions.FreezeError, ValueError) as e:
         print(e, file=sys.stderr)
         return 1

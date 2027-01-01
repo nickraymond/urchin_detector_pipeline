@@ -11,6 +11,7 @@ from PIL import Image, ImageDraw
 
 from app.datasets import breakdown, loaders, versions
 from app.evaluate import run as eval_runs
+from app.jobctl.store import Store
 from app.train import bring_in, models, starting
 from tests.test_preview import make_project
 
@@ -48,6 +49,7 @@ def brought(tmp_path, monkeypatch):
     (run / "rounds.jsonl").write_text(json.dumps(ROUND) + "\n")
     (run / "settings.json").write_text(json.dumps({"input": 504, "train": {"seed": 1, "early_stopping_patience": 10}}))
     (run / "run_info.json").write_text(json.dumps({"weights_sha256": starting.PUBLISHED["rfdetr-seg-large-coco"]["sha256"]}))
+    (run / "DONE").write_text("x")
     monkeypatch.setattr(bring_in.train_job, "tool_python", lambda *a: "python")
     asked = []
 
@@ -73,7 +75,7 @@ def test_the_run_becomes_a_dataset_with_its_own_split_and_a_model(brought):
     assert len(got) == 2 and got[0]["ignore"] == [[300, 100, 60, 70]] and len(got[0]["polygons"]) == 2
     rec = models.read_recipe(mdir)
     assert rec["arch"]["classes"] == ["sea star", "fish"] and rec["train"]["class_ids"] == [3, 6]
-    assert rec["train"]["dataset"]["breakdown"] == b and rec["train"]["brought_in"]["finished"] is False
+    assert rec["train"]["dataset"]["breakdown"] == b and rec["train"]["brought_in"]["finished"] is True
     assert eval_runs.scale_for(folder, rec["train"])["eval_scale"]["factor"] == pytest.approx(504 * 1.8 / 180)
     assert models.read_metrics(mdir)[0] == {"epoch": 0, "seconds": 9, "val_mask_ap50": 0.4, "val_mask_ap50_95": 0.2, "loss": 3.0}
     assert (mdir / "checkpoints" / "best.pt").read_bytes() == b"weights" and asked[0][3].endswith("checkpoint_best_ema.pth")
@@ -92,4 +94,52 @@ def test_a_changed_still_or_a_pickle_with_code_makes_nothing(brought):
     assert not versions.list_versions(folder) and not models.list_ids(folder) and not list(folder.glob("export*"))
     (run / "dataset" / "gathered.pkl").write_bytes(pickle.dumps([print]))
     with pytest.raises(bring_in.BringInError, match="not plain data"):
+        bring_in.bring(run, folder, folder)
+
+
+@pytest.mark.parametrize("state", ["queued", "running", "pausing"])
+def test_nothing_goes_in_while_a_job_runs(brought, state):
+    folder, run, _ = brought
+    jobs = folder.parents[1] / "jobs"                       # where app/jobctl keeps it
+    jobs.mkdir(exist_ok=True)
+    store = Store(jobs / "jobs.sqlite")
+    job = store.add("export", {}, state=state)
+    with pytest.raises(bring_in.BringInError, match="A job is running or waiting"):
+        bring_in.bring(run, folder, folder)
+    assert not versions.list_versions(folder)
+    store.update(job, state="done")
+    bring_in.bring(run, folder, folder)
+    store.close()
+
+
+def test_a_run_that_has_not_ended_needs_the_flag_and_the_ended_one_still_goes_in(brought):
+    folder, run, _ = brought
+    (run / "DONE").unlink()
+    with pytest.raises(bring_in.BringInError, match="has not ended"):
+        bring_in.bring(run, folder, folder)
+    one, early = bring_in.bring(run, folder, folder, unfinished=True)
+    assert models.read_recipe(early)["train"]["brought_in"]["finished"] is False
+    (run / "DONE").write_text("x")
+    (run / "run" / "checkpoint_best_total.pth").write_bytes(b"total")
+    two, late = bring_in.bring(run, folder, folder)
+    assert late != early and two["number"] == one["number"] and len(versions.list_versions(folder)) == 1
+
+
+def test_a_failed_weights_step_leaves_no_export_and_the_next_try_keeps_the_dataset_id(brought, monkeypatch):
+    folder, run, _ = brought
+    good = bring_in.subprocess.run
+    monkeypatch.setattr(bring_in.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=1, stderr="no fit"))
+    with pytest.raises(bring_in.BringInError, match="no fit"):
+        bring_in.bring(run, folder, folder)
+    assert not list(folder.glob("export*")) and not models.list_ids(folder)
+    monkeypatch.setattr(bring_in.subprocess, "run", good)
+    made, _ = bring_in.bring(run, folder, folder)
+    assert made["manifest"]["dataset_id"] == "s-001" and not list(folder.glob("export*"))
+
+
+@pytest.mark.parametrize("name", ["rounds.jsonl", "dataset/gathered.pkl"])
+def test_a_file_cut_short_says_so(brought, name):
+    folder, run, _ = brought
+    (run / name).write_bytes((run / name).read_bytes()[:-9])
+    with pytest.raises(bring_in.BringInError, match="cut short or damaged"):
         bring_in.bring(run, folder, folder)
