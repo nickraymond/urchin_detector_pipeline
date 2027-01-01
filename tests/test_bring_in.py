@@ -74,7 +74,7 @@ def brought(tmp_path, monkeypatch):
     def convert(cmd, **kw):
         asked.append(cmd)
         open(cmd[4], "wb").write(b"weights")
-        return SimpleNamespace(returncode=0, stderr="")
+        return SimpleNamespace(returncode=0, stderr="", stdout="a note\n" + ("regular" if "regular" in cmd[3] else "ema") + "\n")
     monkeypatch.setattr(bring_in.subprocess, "run", convert)
     return folder, run, asked
 
@@ -154,6 +154,22 @@ def test_two_stages_become_one_model_when_the_second_won(brought):
     assert rec["epochs"] == 3 and rec["brought_in"]["stage2"]["settings"]["train"] == {"lr": 1e-5}
     assert rec["brought_in"]["result"]["validate"] == {"mask_ap50": 0.5}
     assert asked[0][3].endswith("stage2/run/checkpoint_best_total.pth")
+
+
+def test_a_stage_won_by_plain_weights_shows_their_scores(brought):
+    """The run of 2026-12-31: stage 1's best were averaged weights, stage 2's the plain ones."""
+    folder, run, asked = brought
+    second_stage(run)
+    two = run / "stage2"
+    (two / "rounds.jsonl").write_text("".join(json.dumps({**ROUND, "round": n, "val/segm_mAP_50": 0.8, "val/segm_mAP_50_95": 0.6 + n / 100,
+                                                          "val/mAP_50": 0.9, "val/ema_mAP_50": 0.1}) + "\n" for n in (1, 2)))
+    (two / "run" / "checkpoint_best_regular.pth").write_bytes(b"plain")
+    ended(run, 2, str(two / "run" / "checkpoint_best_regular.pth"))
+    _, mdir = bring_in.bring(run, folder, folder)
+    assert [(r["val_mask_ap50"], r["val_mask_ap50_95"], r.get("val_box_ap50")) for r in models.read_metrics(mdir)] == [
+        (0.4, 0.2, None), (0.8, 0.61, 0.9), (0.8, 0.62, 0.9)]
+    assert models.read_recipe(mdir)["train"]["brought_in"]["weights_kind"] == "regular"
+    assert asked[0][3].endswith("stage2/run/checkpoint_best_regular.pth")
 
 
 def test_when_the_first_stage_won_the_second_is_a_note(brought):
