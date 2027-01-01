@@ -9,6 +9,10 @@ The run folder (tools/rfdetr_first, its README) is only read. What is made in th
 - its model as models/m<N>-...: best.pt from the run's best weights (bring_in_weights.py, in the tool environment), the
   rounds as train.jsonl, and a recipe that says where it came from ("brought_in").
 
+A run ends by writing result.json: {"stage": 1 or 2, "checkpoint": path, "sha256", and its scores}. Stage 2 is a second,
+short training in stage2/ that starts from stage 1's best weights, on the same set. When its weights won, the model has both
+stages' rounds, one after the other; when stage 1's won, stage 2 is only a note in the recipe.
+
 The app then lists, scores and compares it like any other. It is scored at the size its tiles had in training. A run that
 was brought in before is refused, one that has not ended needs --unfinished, and none goes in while a job runs (jobs also
 write the project's export/)."""
@@ -57,22 +61,62 @@ class _Plain(pickle.Unpickler):
         raise BringInError(f"gathered.pkl holds {module}.{name}, not plain data. Nothing was made.")
 
 
+def _json(p: Path) -> dict:
+    return json.loads(p.read_text())
+
+
+def _rounds(p: Path) -> list[dict]:
+    return [json.loads(x) for x in p.read_text().splitlines() if x.strip()]
+
+
+def _inside(run: Path, name: str) -> Path:
+    """A file that the run's own notes name, by its full path or from the run's folder; never one outside the run."""
+    p = (run / name).resolve()
+    if not p.is_relative_to(run.resolve()) or not p.is_file():
+        raise BringInError(f"{name} is not a file of this run. Nothing was made.")
+    return p
+
+
 def read_run(run: Path) -> dict:
     run = Path(run)
     try:
-        man = json.loads((run / "dataset" / "manifest.json").read_text())
         stills = _Plain(io.BytesIO((run / "dataset" / "gathered.pkl").read_bytes())).load()
-        rounds = [json.loads(x) for x in (run / "rounds.jsonl").read_text().splitlines() if x.strip()]
-        out = {"manifest": man, "stills": {s["file"]: s for s in stills}, "rounds": rounds,
-               "settings": json.loads((run / "settings.json").read_text()), "info": json.loads((run / "run_info.json").read_text())}
+        out = {"manifest": _json(run / "dataset" / "manifest.json"), "stills": {s["file"]: s for s in stills},
+               "rounds": _rounds(run / "rounds.jsonl"), "settings": _json(run / "settings.json"), "info": _json(run / "run_info.json"),
+               "result": _json(run / "result.json") if (run / "result.json").is_file() else None, "stage2": None}
+        if out["result"]:
+            best = _inside(run, out["result"]["checkpoint"])
+            if versions.sha256_file(best) != out["result"]["sha256"]:
+                raise BringInError(f"{best.name} is not the file that result.json names. Nothing was made.")
+            if (run / "stage2" / "rounds.jsonl").is_file():
+                out["stage2"] = {"settings": _json(run / "stage2" / "settings.json"), "rounds": _rounds(run / "stage2" / "rounds.jsonl")}
+            if out["result"]["stage"] == 2:
+                _join(run, out, best)
+            elif out["result"]["stage"] != 1 or best.is_relative_to((run / "stage2").resolve()):
+                raise BringInError("result.json names a stage and a checkpoint that do not belong together. Nothing was made.")
+        else:
+            best = next((run / "run" / n for n in BEST if (run / "run" / n).is_file()), None)
     except OSError as e:
         raise BringInError(f"{e.filename} is missing: is this the run's folder?") from None
     except (ValueError, EOFError, LookupError, TypeError, AttributeError, pickle.UnpicklingError) as e:
         raise BringInError(f"A file of the run is cut short or damaged ({type(e).__name__}: {e}). Nothing was made.") from None
-    best = next((run / "run" / n for n in BEST if (run / "run" / n).is_file()), None)
-    if best is None or not rounds:
+    if best is None or not out["rounds"]:
         raise BringInError("No finished round with best weights in this run yet.")
-    return {**out, "best": best, "best_sha": versions.sha256_file(best), "finished": (run / "DONE").is_file()}
+    return {**out, "best": best, "best_sha": versions.sha256_file(best)}
+
+
+def _join(run: Path, out: dict, best: Path) -> None:
+    """Stage 2 won: its rounds follow stage 1's, counted on. It must have learned from stage 1's weights, at the same size."""
+    two = out["stage2"]
+    if two is None or not two["rounds"] or not best.is_relative_to((run / "stage2").resolve()):
+        raise BringInError("result.json says stage 2 won, but its rounds or its checkpoint are not in stage2/. Nothing was made.")
+    if two["settings"]["input"] != out["settings"]["input"]:
+        raise BringInError("Stage 2 learned at another picture size than stage 1. Nothing was made.")
+    start = _inside(run, two["settings"]["weights_from"])
+    if start.is_relative_to((run / "stage2").resolve()) or versions.sha256_file(start) != two["settings"]["weights_sha256"]:
+        raise BringInError("Stage 2 did not start from stage 1's weights. Nothing was made.")
+    last = out["rounds"][-1]["round"]
+    out["rounds"] = out["rounds"] + [{**r, "round": last + r["round"], "stage": 2} for r in two["rounds"]]
 
 
 def _put_export(folder: Path, got: dict, class_list: list[dict]) -> dict[str, list[str]]:
@@ -218,7 +262,8 @@ def bring_model(folder: Path, got: dict, number: int, tools_dir) -> Path:
         raise BringInError("This run started from other weights than the app's published ones.")
     recipe["train"].update(
         patience=t["early_stopping_patience"], **scale_of(folder, number, order, cfg["input"], float(man["tiling"]["tile"].rsplit("/", 1)[1])),
-        brought_in={"dataset_hash": man["hash"], "weights": got["best"].name, "weights_sha256": got["best_sha"], "finished": got["finished"], "settings": cfg, "versions": got["info"],
+        brought_in={"dataset_hash": man["hash"], "weights": got["best"].name, "weights_sha256": got["best_sha"], "finished": got["result"] is not None, "result": got["result"],
+                    "stage2": got["stage2"], "settings": cfg, "versions": got["info"],
                     "tiling": man["tiling"], "augmentation": got["info"].get("augmentation")})
     recipe["train"]["dataset"]["breakdown"] = breakdown.of(folder, number)
     python = train_job.tool_python("rfdetr-seg", tools_dir)
@@ -260,8 +305,9 @@ def busy(data_dir: Path) -> bool:
 
 def bring(run: Path, folder: Path, tools_dir, unfinished: bool = False) -> tuple[dict, Path]:
     got = read_run(run)
-    if not got["finished"] and not unfinished:
-        raise BringInError(f"This run has not ended: {run / 'DONE'} is not there. If it was stopped for good, add --unfinished.")
+    if not got["result"] and not unfinished:
+        raise BringInError(f"This run has not ended: {run / 'result.json'} is not there. If it was stopped for good, add --unfinished "
+                           "(it takes stage 1's best weights).")
     if mid := already(folder, got["best_sha"]):
         raise BringInError(f"This run is in the project already: {mid}.")
     if busy(folder.parents[1]):

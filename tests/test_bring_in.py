@@ -20,6 +20,24 @@ CLASSES = [{"model_output": 1, "name": "sea star", "app_class_id": 3}, {"model_o
 ROUND = {"round": 1, "seconds": 9, "at": "x", "val/ema_segm_mAP_50": 0.4, "val/ema_segm_mAP_50_95": 0.2, "train/loss": 3.0}
 
 
+def ended(run, stage, checkpoint):
+    (run / "result.json").write_text(json.dumps({"stage": stage, "checkpoint": checkpoint,
+                                                 "sha256": versions.sha256_file(run / checkpoint), "validate": {"mask_ap50": 0.5}}))
+
+
+def second_stage(run):
+    """stage2/ as the training leaves it: started from stage 1's averaged weights, two rounds, its set a link to stage 1's."""
+    two = run / "stage2"
+    (two / "run").mkdir(parents=True)
+    (run / "set").mkdir()
+    (two / "set").symlink_to(run / "set")
+    start = run / "run" / "checkpoint_best_ema.pth"
+    (two / "run" / "checkpoint_best_total.pth").write_bytes(b"two")
+    (two / "settings.json").write_text(json.dumps({"input": 504, "weights_from": str(start), "weights_sha256": versions.sha256_file(start),
+                                                   "stage1_rounds": 1, "train": {"lr": 1e-5}}))
+    (two / "rounds.jsonl").write_text("".join(json.dumps({**ROUND, "round": n, "val/ema_segm_mAP_50": round(0.4 + n / 10, 2)}) + "\n" for n in (1, 2)))
+
+
 @pytest.fixture
 def brought(tmp_path, monkeypatch):
     _, folder = make_project(tmp_path, 1)
@@ -49,7 +67,7 @@ def brought(tmp_path, monkeypatch):
     (run / "rounds.jsonl").write_text(json.dumps(ROUND) + "\n")
     (run / "settings.json").write_text(json.dumps({"input": 504, "train": {"seed": 1, "early_stopping_patience": 10}}))
     (run / "run_info.json").write_text(json.dumps({"weights_sha256": starting.PUBLISHED["rfdetr-seg-large-coco"]["sha256"]}))
-    (run / "DONE").write_text("x")
+    ended(run, 1, "run/checkpoint_best_ema.pth")
     monkeypatch.setattr(bring_in.train_job, "tool_python", lambda *a: "python")
     asked = []
 
@@ -114,15 +132,54 @@ def test_nothing_goes_in_while_a_job_runs(brought, state):
 
 def test_a_run_that_has_not_ended_needs_the_flag_and_the_ended_one_still_goes_in(brought):
     folder, run, _ = brought
-    (run / "DONE").unlink()
+    (run / "result.json").unlink()
+    (run / "DONE").write_text("x")                          # stage 1's: stage 2 may still be running
     with pytest.raises(bring_in.BringInError, match="has not ended"):
         bring_in.bring(run, folder, folder)
     one, early = bring_in.bring(run, folder, folder, unfinished=True)
     assert models.read_recipe(early)["train"]["brought_in"]["finished"] is False
-    (run / "DONE").write_text("x")
     (run / "run" / "checkpoint_best_total.pth").write_bytes(b"total")
+    ended(run, 1, "run/checkpoint_best_total.pth")
     two, late = bring_in.bring(run, folder, folder)
     assert late != early and two["number"] == one["number"] and len(versions.list_versions(folder)) == 1
+
+
+def test_two_stages_become_one_model_when_the_second_won(brought):
+    folder, run, asked = brought
+    second_stage(run)
+    ended(run, 2, "stage2/run/checkpoint_best_total.pth")
+    _, mdir = bring_in.bring(run, folder, folder)
+    rec = models.read_recipe(mdir)["train"]
+    assert [(r["epoch"], r["val_mask_ap50"]) for r in models.read_metrics(mdir)] == [(0, 0.4), (1, 0.5), (2, 0.6)]
+    assert rec["epochs"] == 3 and rec["brought_in"]["stage2"]["settings"]["train"] == {"lr": 1e-5}
+    assert rec["brought_in"]["result"]["validate"] == {"mask_ap50": 0.5}
+    assert asked[0][3].endswith("stage2/run/checkpoint_best_total.pth")
+
+
+def test_when_the_first_stage_won_the_second_is_a_note(brought):
+    folder, run, asked = brought
+    second_stage(run)
+    _, mdir = bring_in.bring(run, folder, folder)
+    rec = models.read_recipe(mdir)["train"]
+    assert len(models.read_metrics(mdir)) == 1 and len(rec["brought_in"]["stage2"]["rounds"]) == 2
+    assert asked[0][3].endswith("run1/run/checkpoint_best_ema.pth")
+
+
+@pytest.mark.parametrize("change, says", [
+    (lambda run: (run / "stage2" / "run" / "checkpoint_best_total.pth").write_bytes(b"later"), "is not the file that result.json names"),
+    (lambda run: (run / "run" / "checkpoint_best_ema.pth").write_bytes(b"other"), "did not start from stage 1"),
+    (lambda run: ended(run, 2, "run/checkpoint_best_ema.pth"), "not in stage2/"),
+    (lambda run: ended(run, 1, "stage2/run/checkpoint_best_total.pth"), "do not belong together"),
+    (lambda run: ended(run, 2, "../outside.pth"), "not a file of this run")])
+def test_stages_that_do_not_fit_together_make_nothing(brought, change, says):
+    folder, run, _ = brought
+    second_stage(run)
+    (run.parent / "outside.pth").write_bytes(b"x")
+    ended(run, 2, "stage2/run/checkpoint_best_total.pth")
+    change(run)
+    with pytest.raises(bring_in.BringInError, match=says):
+        bring_in.bring(run, folder, folder)
+    assert not versions.list_versions(folder) and not models.list_ids(folder)
 
 
 def test_a_failed_weights_step_leaves_no_export_and_the_next_try_keeps_the_dataset_id(brought, monkeypatch):
