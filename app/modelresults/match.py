@@ -7,6 +7,9 @@ without a find is missed, a find without a label extra. Left out, because nothin
 label that is taken, a find on an animal of a class the model was not trained on, and one on a place marked as not to learn
 from (missing.unlabeled).
 
+Only a mask the person approved is their label, as for Dataset (D216). The other masks get a find when the labels have
+theirs; store.settle leaves those out until a person answers the mask (D267).
+
 The groups of the review: one pair of answers (you, the model) each, split by look (look.split), at most look.SIZE."""
 
 from __future__ import annotations
@@ -24,7 +27,8 @@ from app.jobctl import worker as jw
 from app.modelresults import find, store
 from app.sam import classes, results
 
-OVERLAP = 0.3
+OVERLAP = store.OVERLAP
+SAME = 0.5      # two masks are on one animal from this IoU up
 
 
 def native(line: dict, k: int, width: int, height: int) -> tuple[list[int], np.ndarray] | None:
@@ -76,10 +80,7 @@ def pairs(finds: list[dict], labels: list[dict], known: set[int], ignore: list[l
     out = [(labels[j], finds[i]) for i, j in of.items()]
     out += [(x, None) for j, x in enumerate(labels) if j not in taken and x["class"] in known]
     for i, f in enumerate(finds):
-        x0, y0, x1, y1 = f["box"]
-        size = max(1, (x1 - x0) * (y1 - y0))
-        hidden = any(max(0, min(x1, b[2]) - max(x0, b[0])) * max(0, min(y1, b[3]) - max(y0, b[1])) >= size / 2 for b in ignore)
-        if i not in of and not hidden and all(v < OVERLAP for v in table[i]):
+        if i not in of and not store.within(f["box"], ignore) and all(v < OVERLAP for v in table[i]):
             out.append((None, f))
     return out
 
@@ -90,8 +91,9 @@ def outline(f: dict) -> list[list[float]]:
     return writers.polygons(f["mask"], x0, y0) if f["mask"] is not None else [[x0, y0, x1, y0, x1, y1, x0, y1]]
 
 
-def still_items(line: dict, fin: dict, known: set[int], ignore: list) -> list[dict]:
-    """The items of one still, without their numbers (`id`): see store.py. "box" holds both outlines; "at" is the one the
+def still_items(line: dict, fin: dict, still_open: list[dict], known: set[int], ignore: list) -> list[dict]:
+    """The items of one still, without their numbers (`id`): see store.py. `fin`: the still with the approved masks alone;
+    `still_open`: its other objects. "box" holds both outlines; "at" is the one the
     close-up is of; "poly" the model's outline; "n" the find's place in its line."""
     W, H = fin["width"], fin["height"]
     raw = {m["mask_id"]: m for u in fin["raw"]["units"].values() for m in u["masks"]}
@@ -104,7 +106,9 @@ def still_items(line: dict, fin: dict, known: set[int], ignore: list) -> list[di
     draws = any(f["mask"] is not None for f in finds)
     labels = [{"class": o["class_id"], "box": [int(v) for v in o["box"]], "id": o["mask_id"],
                "mask": results.decode_box(raw[o["mask_id"]]["rle"], [int(v) for v in o["box"]]) if draws else None}
-              for o in fin["objects"]]
+              for o in [*fin["objects"], *still_open]]
+    mine = labels[:len(fin["objects"])]             # an open mask on an approved one's animal is that animal
+    labels = mine + [x for x in labels[len(mine):] if all(overlap((x["box"], x["mask"]), (y["box"], y["mask"])) < SAME for y in mine)]
     out = []
     for x, f in pairs(finds, labels, known, ignore):
         a, b = (x or f)["box"], (f or x)["box"]
@@ -176,7 +180,8 @@ def after_find(jobs, job: dict) -> None:
 
 
 def main() -> None:
-    from app.annotate import missing
+    from app.annotate import missing, spotcheck
+    from app.export import writers
     from app.review import state
     job = jw.load_job()
     jw.listen()
@@ -187,20 +192,24 @@ def main() -> None:
     conn = db.connect(folder / "state.sqlite")
     try:
         ignore = missing.unlabeled(folder, conn)
+        approved = spotcheck.approved(folder, conn, [line["file"] for line in lines if line["file"] in job["paths"]], class_list)
         for k, line in enumerate(lines, 1):
             f = line["file"]
             if f not in job["paths"] or results.light(folder, f) is None:
                 gone += 1               # not among this project's labels (any more): nothing to compare with
                 continue
             stills.append(f)
-            items += still_items(line, state.final(folder, conn, f, class_list), known, ignore.get(f, []))
+            every, mine = state.final(folder, conn, f, class_list), approved.get(f, set())
+            fin = state.final(folder, conn, f, class_list, drop=writers.other_masks(every, mine))
+            items += still_items(line, fin, [o for o in every["objects"] if o["mask_id"] not in mine], known, ignore.get(f, []))
             jw.emit("progress", percent=20 * k / len(lines), message=f"comparing still {k} of {len(lines)}")
+        for i, x in enumerate(items):
+            x["id"] = i
+        shown = store.settle(folder, conn, items, {})
     finally:
         conn.close()
     if not stills:
         raise RuntimeError("None of the model's Validate stills is in this project with labels, so there is nothing to compare with.")
-    for i, x in enumerate(items):
-        x["id"] = i
     e = vectors(job, items) if items and job["look"] else None
     if e is not None:
         jw.emit("progress", percent=88, message="laying out the map")
@@ -214,12 +223,12 @@ def main() -> None:
             raise RuntimeError(f"The map could not be laid out: {r.stderr.strip()[-400:]}")
     else:
         (out / "map.f32").unlink(missing_ok=True)
-    store.write(out / "items.json", {"format": 1, "class_ids": sorted(known), "stills": stills, "left_out": gone, "items": items,
-                                     "groups": groups(items, e)})
-    store.write(out / "done.json", {"items": len(items), "stills": len(stills), "map": e is not None})
-    differ = sum(x["you"] != x["model"] for x in items)
-    jw.emit("item", i=1, n=1, name="map", counts={"labels and finds": len(items)})
-    jw.emit("done", message=f"Results: {differ} of {len(items)} finds and labels differ on {len(stills)} stills"
+    store.write(out / "items.json", {"format": store.FORMAT, "class_ids": sorted(known), "stills": stills, "left_out": gone, "items": items,
+                                     "groups": groups(shown, e)})
+    store.write(out / "done.json", {"format": store.FORMAT, "items": len(items), "stills": len(stills), "map": e is not None})
+    differ = sum(x["you"] != x["model"] for x in shown)
+    jw.emit("item", i=1, n=1, name="map", counts={"labels and finds": len(shown)})
+    jw.emit("done", message=f"Results: {differ} of {len(shown)} finds and labels differ on {len(stills)} stills"
                             + (f"; {gone} stills are not in this project" if gone else ""))
 
 

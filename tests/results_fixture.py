@@ -10,6 +10,7 @@ from PIL import Image, ImageDraw
 
 from app import db
 from app.datasets import versions
+from app.review import state
 from app.sam import classes, results
 from app.train import models
 from tests.dataset_fixtures import dive, fake_export
@@ -117,7 +118,7 @@ def project(folder, kind: str = "instance", stills: int = 4, many: int = 1, mixe
                                         "added_by_hand": False})
         results.raw_path(folder, f).write_text(json.dumps({"format": 1, "frame": f, "width": w, "height": h, "units": units, "next_mask_id": k + 1}))
         conn.execute("INSERT OR REPLACE INTO frames (file, video, timestamp_ms, status) VALUES (?, 'abc123', ?, 'kept')", (f, n * 2000))
-        conn.execute("INSERT INTO frame_review (frame, accepted, checked) VALUES (?, 1, '[1, 3]')", (f,))
+        state.accept(conn, folder, f, CL)
     conn.commit()
     conn.close()
     (out / "detector_coco.json").write_text(json.dumps(coco))

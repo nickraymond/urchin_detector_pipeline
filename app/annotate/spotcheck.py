@@ -87,6 +87,15 @@ def masks(folder: Path, conn, files: list[str], class_list: list[dict]) -> tuple
     return out, empty
 
 
+def approved(folder: Path, conn, files: list[str], class_list: list[dict]) -> dict[str, set[int]]:
+    """{still: its masks a person approved, with a class}: what counts as the person's labels (D216)."""
+    out: dict[str, set[int]] = {}
+    for m in masks(folder, conn, files, class_list)[0]:
+        if m["kind"] == "approved" and m["class_id"] is not None:
+            out.setdefault(m["file"], set()).add(m["mask"])
+    return out
+
+
 def colours(class_list: list[dict]) -> dict[str, str]:
     """{class name, or the SAM group a class belongs to: its color}."""
     out: dict[str, str] = {}

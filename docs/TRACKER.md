@@ -1303,7 +1303,7 @@ needs beyond it is asked, not added. A separate UI reviewer compares every page 
 - [~] RF-DETR trains in the app (D255), in every Apache-2.0 size, picked on Train new by type, architecture and size (D259); every model keeps its dataset's breakdown (D256), shown on
       Models, laptop and phone (D257). The script run of 2026-12-31 was brought in on the Mac on 2027-01-01 (D258). Open: a first run on the Mac's GPU
 - [x] Models shows accuracy against speed for the newest test set, one dot per model (D262); Results opens from each trained model: a map of
-      where it and the labels agree and differ, and the review of the differences in groups or one still at a time (D264)
+      where it and the labels agree and differ, and the review of the differences in groups or one still at a time (D264; only approved masks count as labels, D267)
 - [ ] Compare shows how the models evolve over the runs (Nick, 2027-01-01); pictures first
 **Demo (Nick):** add a Nereus entry and a local video, slice, leave stills out, label all, clean up on the phone,
 create the dataset, and see it in Train.
