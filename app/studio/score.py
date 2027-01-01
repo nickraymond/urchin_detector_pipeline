@@ -39,7 +39,7 @@ def queue(cfg, jc, folder: Path, rows: list[dict]) -> str:
     for j in reversed(jobs):                       # jc.list() is newest first: the newest per model wins
         last[j["params"].get("model_id")] = j["state"]
     for r in rows:                                 # newest first
-        if r["status"] != "Trained" or not r.get("deployable") or r.get("scores"):
+        if r["status"] != "Trained" or not (r.get("deployable") or r.get("computer")) or r.get("scores"):
             continue
         if last.get(r["id"]) in GAVE_UP or last.get(r["id"]) == "done":
             continue                               # failed: the Advanced page says why; done: scores of old weights
@@ -66,7 +66,7 @@ def notes(jc, folder: Path, rows: list[dict]) -> dict[str, str]:
         j = last.get(r["id"])
         if r["status"] != "Trained":
             out[r["id"]] = "Scored when training finishes."
-        elif not r.get("deployable"):
+        elif not (r.get("deployable") or r.get("computer")):
             out[r["id"]] = "Not scored here: score it on Advanced › Models."
         elif j and j["state"] in GAVE_UP:
             out[r["id"]] = (f"Scoring {j['state']}" + (f": {why(j)}" if why(j) != j["state"] else "") +

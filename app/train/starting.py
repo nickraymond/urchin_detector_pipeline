@@ -38,6 +38,15 @@ PUBLISHED: dict[str, dict] = {
                          ("tiny", 40755013, "9de513de589ac98bb92d3bca53b5af7b9acfa9b0bacb831f7999d0f7afaee8f0"),
                          # D210: the local copy (~/nereus_ml/weights/yolox_s_coco.pth); its size equals the release's
                          ("s", 72089125, "f55ded7181e1b0c13285c56e7790b8f0e8f8db590fe4edb37f0b7f345c913a30"))}
+# D255: RF-DETR-Seg Large. Roboflow's README states the licence for "every RF-DETR-Seg size" (read 2027-01-01); the file's
+# md5 is the one rfdetr 1.9.4 lists for it. 91 COCO classes
+PUBLISHED["rfdetr-seg-large-coco"] = {
+    "family": "rfdetr", "size": "seg-large", "file": "rf-detr-seg-l-ft.pth",
+    "url": "https://storage.googleapis.com/rfdetr/rf-detr-seg-l-ft.pth", "bytes": 145055866,
+    "sha256": "ca7b7c630ba22496067cc4f034c4e70c8e47fd7adcea04c3a49aa8c1755cbe6b",
+    "licence": "Apache-2.0 (Roboflow, RF-DETR-Seg Large COCO weights)",
+    "licence_source": "THIRD_PARTY_LICENSES (RF-DETR); DESIGN D255", "label": "RF-DETR-Seg Large COCO weights (Roboflow)",
+    "setup": True}                # "Set up the tools" downloads it (app/fit/setup.py)
 NOT_OFFERED = [
     {"name": "Earlier YOLOX stage-1 weights (~/nereus_ml/runs)",
      "why": "Trained on Urchinbot + DUO + RF100; no DUO-trained weights (Nick, 2026-11-27)."},
@@ -106,8 +115,9 @@ def published_path(data_dir, name: str):
     pub = PUBLISHED[name]
     p = Path(data_dir) / "weights" / "published" / pub["file"]
     if not p.is_file():
-        return p, (f"{pub['label']} are not in the data folder: download {pub['url']} ({pub['bytes']:,} bytes) "
-                   f"to {p}.")
+        return p, (f"{pub['label']} are not in the data folder. " + (
+            "Fix: Set up the tools on the Fit page, then start again." if pub.get("setup") else
+            f"Download {pub['url']} ({pub['bytes']:,} bytes) to {p}."))
     h = hashlib.sha256(p.read_bytes()).hexdigest()
     if h != pub["sha256"]:
         return p, f"{p} is not the file listed (sha256 {h[:12]}..., expected {pub['sha256'][:12]}...): download it again."

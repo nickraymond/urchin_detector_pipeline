@@ -38,7 +38,7 @@ def register(app, templates, config_path, jobctl, dashboard) -> None:
             # S7 bite 6c: the several-models headline per camera, from the board's runs where they exist
             "several": report.several(rows, table.stored_together(rows), report.several_runs(cfg.bench_dirs,
                                                                                              cfg.data_dir)),
-            "tools": setup.items(cfg.tools_dir), "outside": setup.outside(cfg.fit),
+            "tools": setup.items(cfg.tools_dir, cfg.data_dir), "outside": setup.outside(cfg.fit),
             "setup_job": jobctl(cfg).latest("tools_setup"),
             "cameras": [(c, convert.CAMERAS[c]) for c in table.CAMERA_ORDER], "active": len(active),
             "missing": len(table.missing(cfg.data_dir)) - sum(c in convert.CAMERAS for _, c in active), "mib": table.mib, "memory_figure": table.memory_figure,
@@ -85,7 +85,7 @@ def register(app, templates, config_path, jobctl, dashboard) -> None:
         if last and last["state"] in WAITING:
             return back(note="The tools are already being set up; see Jobs.")
         try:
-            jc.submit("tools_setup", {"tools_dir": str(cfg.tools_dir)})
+            jc.submit("tools_setup", {"tools_dir": str(cfg.tools_dir), "data_dir": str(cfg.data_dir)})
         except JobError as e:
             return back(error=str(e))
         return back(note="Setting the tools up: this downloads several GB the first time and can take "

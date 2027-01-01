@@ -137,18 +137,25 @@ def _start(folder: Path, recipe: dict, model_type: str, scores: dict | None = No
         if _fits(a, r["arch"], families) and clean.clean(folder, version, mid):
             return mid
     if "published" in train_job.MODEL_TYPES[model_type].get("starts", ()):
+        needs = train_job.MODEL_TYPES[model_type].get("needs_weights")       # D255: without the file the plan says what to do
         for name, pub in starting.PUBLISHED.items():     # the plan checks the file's sha256 before any run is made
-            if pub["family"] in families and pub["size"] == a.get("size") and \
-                    (Path(folder).parents[1] / "weights" / "published" / pub["file"]).is_file():
+            if pub["family"] in families and pub["size"] == a.get("size") and (
+                    needs or (Path(folder).parents[1] / "weights" / "published" / pub["file"]).is_file()):
                 return name
     return ""
 
 
 def _planned(folder: Path, version: int, ids: list[int], mtype: str, start: str, cfg_outside,
              own: dict | None = None) -> tuple[str, dict]:
-    form = _Form(data="project", **{"epochs": str(EPOCHS), **(own or {})}, classes=[str(i) for i in ids], start_published=start)
+    form = _Form(data="project", **{"epochs": str(epochs_of(mtype)), **(own or {})}, classes=[str(i) for i in ids], start_published=start)
     kind = "scratch" if not start else "published" if start in starting.PUBLISHED else "pretrained"
     return train_pages.plan(folder, version, form, mtype, kind, start, cfg_outside)
+
+
+def epochs_of(mtype: str) -> int:
+    """The epochs Train new gives a type: EPOCHS, or the type's own (D255: RF-DETR-Seg Large)."""
+    t = train_job.MODEL_TYPES.get(mtype) or {}
+    return t["defaults"]["epochs"] if t.get("own_epochs") else EPOCHS
 
 
 def _newest(mid: str) -> tuple:
@@ -342,7 +349,7 @@ def estimate_one(folder: Path, key: str) -> float:
             continue
         rows = models.read_metrics(mdir)
         if t.get("model_type") == mtype and rows and len(rows) >= int(t.get("epochs") or 1e9):
-            return _seconds(mdir) * EPOCHS / len(rows)
+            return _seconds(mdir) * epochs_of(mtype) / len(rows)
     return 0.0
 
 
