@@ -126,8 +126,8 @@ def _inside(a: list[int], b: list[int]) -> bool:
     return any(q[0] <= (p[0] + p[2]) / 2 <= q[2] and q[1] <= (p[1] + p[3]) / 2 <= q[3] for p, q in ((a, b), (b, a)))
 
 
-def add(folder: Path, file: str, box: list[int], class_id: int | None, width: int, height: int, lost=()) -> None:
-    """Keep a drawn box, held to the still; class_id None = leave this area out. It takes the place of a box on the same
+def add(folder: Path, file: str, box: list[int], class_id: int | None, width: int, height: int, lost=()) -> str:
+    """Keep a drawn box, held to the still, and return its id; class_id None = leave this area out. It takes the place of a box on the same
     spot that gave no outline (`lost`: the still's own such boxes)."""
     x0, y0, x1, y1 = max(0, box[0]), max(0, box[1]), min(width, box[2]), min(height, box[3])
     if x1 - x0 < LEAST or y1 - y0 < LEAST:
@@ -144,6 +144,7 @@ def add(folder: Path, file: str, box: list[int], class_id: int | None, width: in
             mine[:] = [x for x in mine if x["id"] not in {b["id"] for b in lost if _inside(b["box"], e["box"])}]
             mine.append({**e, "class_id": class_id})
             _write(_path(folder), d)
+    return e["id"]
 
 
 def remove(folder: Path, conn, jobs, file: str, key: str) -> None:

@@ -76,3 +76,14 @@ def test_the_phone_review_goes_back_to_the_numbers(cu):  # noqa: F811
     assert m.get("/m/wrong-token-000/summary").status_code == 404
 
 
+
+
+def test_a_jobs_log_is_a_page_with_a_way_back(cu):  # noqa: F811
+    """The job line at the top of every page opens the log: it was plain text without the menu, a dead end."""
+    client, folder = cu
+    jobs = folder.parents[1] / "jobs"
+    jobs.mkdir(exist_ok=True)
+    (jobs / "77.log").write_text("line one <b>\n")
+    page = client.get("/jobs/77/log", headers={"accept": "text/html,*/*"}).text
+    assert BACK.findall(page) == [("/jobs", "Jobs")] and "line one &lt;b&gt;" in page and "Projects" in page
+    assert client.get("/jobs/77/log").text == "line one <b>\n"            # anything that is not a browser gets the text

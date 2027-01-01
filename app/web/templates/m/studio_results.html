@@ -1,0 +1,10 @@
+{% extends "m/_base.html" %}
+{# Phone app, Results of one model (D264). #}
+{% block page %}Train{% endblock %}
+{% block tab %}train{% endblock %}
+{% block body %}
+<h1>Results</h1>
+<div class="sub">{{ row.code }} · {{ row.arch }} {{ row.arch_size }} · Validate · {{ "{:,}".format(stills) }} stills</div>
+<div style="padding: 6px 16px 0">{% set phone = true %}{% include "_results_map.html" %}</div>
+<div class="act" data-part="go">{% if n.left %}<a class="btn pri" href="{{ base }}/p/{{ info.name }}/studio/results/review?model={{ row.id | urlencode }}">Review {{ "{:,}".format(n.left) }}</a>{% elif n.differ %}<a class="btn" href="{{ base }}/p/{{ info.name }}/studio/results/review?model={{ row.id | urlencode }}&amp;view=stills&amp;s=0">All reviewed</a>{% endif %}</div>
+{% endblock %}

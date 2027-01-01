@@ -330,6 +330,7 @@ def register(app, templates, with_project, jobctl, job_view):
         rows, jobs = studio_models.rows(folder, cfg.data_dir), training(cfg, folder)
         for r in rows:
             r.update(studio_models.progress(r, jobs.get(r["id"]), templates.env.globals["minutes"]))
+            r["results"] = r["status"] == "Trained" and r["kind"] in ("detector", "instance") and not r["outside"]      # D264
         return rows
 
     def best_scores(cfg, folder: Path) -> dict:

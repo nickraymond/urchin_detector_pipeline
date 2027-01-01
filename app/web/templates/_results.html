@@ -1,0 +1,25 @@
+{# Results (D264): the parts its pages share on laptop and phone. `x`: an item as results_pages.drawn gives it. The person's
+   outline is solid, the model's dashed, each in its class's color on a white line, so it shows on any water. #}
+{% macro sw(c) %}<i class="rs-s" style="background: {{ c }}"></i>{% endmacro %}
+{% macro who(name, colour, nobody) %}{% if name %}{{ sw(colour) }}{{ name }}{% else %}<span class="rs-m">{{ nobody }}</span>{% endif %}{% endmacro %}
+{% macro lines(x, w=3) %}{% if x.yours %}<path class="u" d="{{ x.yours }}" style="stroke-width: {{ w + 2 }}px"/><path d="{{ x.yours }}" style="stroke: {{ x.you_colour }}; stroke-width: {{ w }}px"/>{% endif %}
+{% if x.theirs %}<path class="u d" d="{{ x.theirs }}" style="stroke-width: {{ w + 2 }}px"/><path class="d" d="{{ x.theirs }}" style="stroke: {{ x.model_colour }}; stroke-width: {{ w }}px"/>{% endif %}{% endmacro %}
+{% macro crop(x, src, model, px=240) %}<span class="rs-c"><img src="{{ src }}/crop/{{ x.id }}.jpg?model={{ model | urlencode }}&amp;s={{ px }}" alt="{{ x.name }}{% if x.you_name %}, you: {{ x.you_name }}{% endif %}{% if x.model_name %}, model: {{ x.model_name }}{% endif %}"><svg viewBox="{{ x.square[0] }} {{ x.square[1] }} {{ x.side }} {{ x.side }}" aria-hidden="true">{{ lines(x) }}</svg></span>{% endmacro %}
+{% macro views(link, view) %}<div class="rs-f"><a href="{{ link() }}"{% if view != "stills" %} class="on" aria-current="true"{% endif %}>Groups</a><a href="{{ link(view="stills") }}"{% if view == "stills" %} class="on" aria-current="true"{% endif %}>One at a time</a></div>{% endmacro %}
+{% macro steps(prev, next) %}<span class="rs-n">{% if prev %}<a href="{{ prev }}" aria-label="Previous">‹</a>{% else %}<a class="off" aria-hidden="true">‹</a>{% endif %}{% if next %}<a href="{{ next }}" aria-label="Next">›</a>{% else %}<a class="off" aria-hidden="true">›</a>{% endif %}</span>{% endmacro %}
+{% macro css() %}
+.rs-s{display:inline-block;width:10px;height:10px;margin-right:8px;flex:none}.rs-m{color:#6b6b70}
+.rs-c{display:block;position:relative;aspect-ratio:1;background:#35514f}.rs-c img,.rs-c svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.rs-c path,.rs-p path{fill:none;vector-effect:non-scaling-stroke;stroke-linejoin:round}.rs-c path.u,.rs-p path.u{stroke:#fff}.rs-c path.d,.rs-p path.d{stroke-dasharray:9 6}
+.rs-f{display:flex;flex-wrap:wrap;padding-left:1px}.rs-f a,.rs .rs-f button{border:1px solid #bdbdc3;margin:0 0 -1px -1px;padding:0 14px;height:41px;min-height:0;display:inline-flex;align-items:center;white-space:nowrap;font:600 14px/1.4 Inter,-apple-system,system-ui,sans-serif;color:#141414;background:#fff;text-decoration:none}
+.rs-f button span{font:500 12.5px "JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace;color:#6b6b70;margin-left:5px}.rs-f a.on,.rs .rs-f button.on{background:#141414;color:#fff;border-color:#141414}.rs-f button.on span{color:#dcdce1}
+.rs-n{display:inline-flex;gap:6px;margin-left:auto}.rs-n a{border:1px solid #bdbdc3;min-width:44px;height:42px;font:600 18px/40px Inter,system-ui,sans-serif;text-align:center;color:#141414;text-decoration:none;background:#fff}.rs-n a.off{color:#bdbdc3}
+table.rs-t{width:100%;border-collapse:collapse;font-size:14px;margin:0}.rs-t th,.rs-t td{border:0;border-bottom:1px solid #dcdce1;padding:9px 8px;text-align:right;font-weight:400;white-space:nowrap;background:none}
+.rs-t tbody th{font:400 14px Inter,-apple-system,system-ui,sans-serif;text-transform:none;letter-spacing:0;color:#141414}.rs-t .l{text-align:left}.rs-t td{font-family:"JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace;font-size:13px}
+.rs-t thead th{font:500 11px/1.3 "JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;color:#6b6b70;vertical-align:bottom;background:none}
+.rs .rs-t button{border:0;background:none;padding:4px 0;min-height:0;font:inherit;color:#141414;text-decoration:underline;text-underline-offset:3px;cursor:pointer}.rs .rs-t button.on{background:#141414;color:#fff;padding:4px 6px;margin-right:-6px;text-decoration:none}
+.rs-t .t>*{font-weight:600;border-top:2px solid #141414}.rs-t tr.on>*{background:#fae5fc}.rs-t a{color:inherit;text-decoration:none;display:block}
+.rs-k{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:13px;padding:8px 0}.rs-k>span{display:inline-flex;align-items:center}.rs-k svg{margin-right:7px;flex:none}
+.rs-w{font:13px "JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace;color:#6b6b70}
+.rs-e{color:#b4235a;font-size:14px;margin:10px 0}
+{% endmacro %}

@@ -40,7 +40,8 @@
       {% elif m.status in ("Stopped", "Failed") and not s.foreign %}<details class="more" data-k="{{ m.id }}"><summary aria-label="More for {{ m.code }}">⋯</summary><div class="menu">
           <form method="post" action="/p/{{ info.name }}/studio/restart"><input type="hidden" name="model" value="{{ m.id }}"><input type="hidden" name="back" value="{{ back }}"><button class="small" title="Train it again as a new model, same training set and type">Restart</button></form>
           <form method="post" action="/p/{{ info.name }}/studio/delete"><input type="hidden" name="model" value="{{ m.id }}"><input type="hidden" name="back" value="{{ back }}"><button class="small" title="Hides it from this list; Advanced › Models can bring it back">Delete</button></form>
-        </div></details>{% endif %}</td>
+        </div></details>
+      {% elif m.results and not s.foreign %}<a class="button small" style="white-space: nowrap" href="/p/{{ info.name }}/studio/results?model={{ m.id | urlencode }}">Results</a>{% endif %}</td>
   </tr>{% else %}<tr><td colspan="12" class="est">No {{ s.title | lower }} model yet.</td></tr>{% endfor %}</tbody></table>
   {% if s.hidden %}<p class="est"><a href="?stopped=1{{ '&sort=score' if sort == 'score' }}">Show {{ s.hidden }} stopped</a></p>{% endif %}
 </section>

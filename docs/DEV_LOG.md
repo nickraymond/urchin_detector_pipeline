@@ -5,6 +5,13 @@ what broke, what's next.*
 
 ---
 
+## 2027-01-01 — Urchins — Results: where a model and the labels disagree (D264)
+**Branch:** claude/project-thread-qz8ydk
+**Done:** the page Nick approved, laptop and phone: map with filters, a box per dot, review in groups or one still at a time, opened from each trained model on Models. Also from QC on PR 390: a plot label no longer covers a number of the time axis, and the phone's Train new has "Models →" without a dataset.
+From walking the whole workflow: a job's log is a page with the menu and a way back (it was bare text), link buttons are square on every page, and Recall no longer touches Dataset in Models' tables.
+**Broke/surprised us:** `data-live` on the laptop is fetched as an address by live.js, so the page's own parts are `data-part`.
+**Next:** the whole workflow walked start to finish; the run of 2026-12-31 brought in; then Compare.
+
 ## 2027-01-01 — Urchins — Accuracy and speed plot on Models; Train opens Train new (D262, D263)
 **Branch:** claude/project-thread-qz8ydk
 **Done:** the plot Nick approved, laptop and phone, from the scores and times each evaluation already keeps; it appears by itself when a model is scored.

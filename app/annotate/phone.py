@@ -149,6 +149,17 @@ def newest(folder: Path) -> dict | None:
     return open_[-1] if open_ else None
 
 
+def open_answers(folder: Path) -> list[tuple[str, int]]:
+    """(still, mask) of every answer that is not undone, oldest first."""
+    out: list[dict] = []
+    for a in _lines(folder):
+        if not a.get("undo"):
+            out.append(a)
+        elif out:
+            out.pop()
+    return [(a["file"], a["mask"]) for a in out]
+
+
 def removed(folder: Path, conn=None) -> dict[tuple[str, int], str]:
     """{(still, mask): "no", "cant" or "merged"} of the masks an answer took off; with `conn`, those still off."""
     from app.review import state

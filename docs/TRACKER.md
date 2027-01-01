@@ -1301,7 +1301,10 @@ needs beyond it is asked, not added. A separate UI reviewer compares every page 
       live and for after a recording, every run listed. Any run ticked for Deploy, its settings saved next to the model
       (D222, docs/CAMERA_SETTINGS.md). Open: the settings copied to the board and read there; videos counted by hand (tracker, following and scores built, D223; the review page and the scores in Optimize are not); a first run on real models on the Mac
 - [~] RF-DETR trains in the app (D255), in every Apache-2.0 size, picked on Train new by type, architecture and size (D259); every model keeps its dataset's breakdown (D256), shown on
-      Models, laptop and phone (D257). Open: Nick's word on D259's pictures; the script run of 2026-12-31 brought in on the Mac (D258, the command is there); a first run on the Mac's GPU
+      Models, laptop and phone (D257). Open: the script run of 2026-12-31 brought in on the Mac (D258, the command is there); a first run on the Mac's GPU
+- [x] Models shows accuracy against speed for the newest test set, one dot per model (D262); Results opens from each trained model: a map of
+      where it and the labels agree and differ, and the review of the differences in groups or one still at a time (D264)
+- [ ] Compare shows how the models evolve over the runs (Nick, 2027-01-01); pictures first
 **Demo (Nick):** add a Nereus entry and a local video, slice, leave stills out, label all, clean up on the phone,
 create the dataset, and see it in Train.
 

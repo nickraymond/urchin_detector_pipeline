@@ -1,0 +1,25 @@
+{# No results yet (D264): one button with its time; the job while it runs; why it stopped. `b`: "/a/<token>" on the phone. #}
+{% macro body(job, between, seconds, error, info, row, b, back, buttons, minutes) %}
+<div id="res"{% if job or between %} data-making{% endif %}>
+{% if error and not job and not between %}<p class="rs-e err" style="color: #b4235a; padding-left: 0; padding-right: 0">{{ error }}</p>{% endif %}
+{% if job or between %}<div class="rs-run"><b>{{ "Making the results" if between or job.state == "running" else "Waiting for another job" if job.state == "queued" else "Paused" if job.state in ("paused", "interrupted", "pausing") else job.state | capitalize }}</b>
+{% if job %}<span class="bar"><span style="width: {{ job.percent }}%"></span></span><span class="est">{% if job.kind == "results" and job.total %}{{ job.done }} / {{ job.total }} stills{% elif job.total %}map {{ job.percent | round | int }} %{% endif %}{% if job.eta_s and job.state == "running" and job.kind == "results" %} · ~{{ minutes(job.eta_s) }}{% endif %}</span>{{ buttons }}{% endif %}</div>
+{% else %}<form method="post" action="{{ b }}/p/{{ info.name }}/studio/results/make" class="rs-go"><input type="hidden" name="model" value="{{ row.id }}"><button class="pri primary">Make results</button>{% if seconds %}<span class="est">~{{ minutes(seconds) }}</span>{% endif %}</form>{% endif %}
+</div>
+<style>.rs-run{display:flex;flex-direction:column;gap:10px;border-top:1px solid #dcdce1;padding:16px 0 0}.rs-run .bar{display:block;height:4px;background:#dcdce1}.rs-run .bar>span{display:block;height:4px;background:#c026d3}.rs-run .est{text-align:left}.rs-go{display:flex;flex-direction:column;align-items:flex-end;gap:6px;margin:18px 0}</style>
+<script>
+(function () {                         // while it runs the part follows by itself; when it is over the page loads again
+  var box = document.getElementById("res");
+  function tick() {
+    if (!box.hasAttribute("data-making")) return;
+    fetch(location.href, {cache: "no-store"}).then(function (r) { if (!r.ok) throw 0; return r.text(); }).then(function (t) {
+      var now = new DOMParser().parseFromString(t, "text/html").getElementById("res");
+      if (!now || !now.hasAttribute("data-making")) return location.reload();
+      if (now.innerHTML !== box.innerHTML) box.innerHTML = now.innerHTML;
+      setTimeout(tick, 3000);
+    }).catch(function () { setTimeout(tick, 5000); });
+  }
+  setTimeout(tick, 2000);
+})();
+</script>
+{% endmacro %}

@@ -69,11 +69,12 @@ def _log_ticks(lo: float, hi: float) -> list[float]:
     return [t for t in out if lo <= t <= hi]
 
 
-def _labels(marks: list[tuple], w: int) -> list[tuple]:
-    """((x, y), text, anchor) of each point's size, where it covers no point and no other label. `marks` (x, y, text, is it
+def _labels(marks: list[tuple], w: int, numbers: list[tuple] = ()) -> list[tuple]:
+    """((x, y), text, anchor) of each point's size, where it covers no point, no other label and none of the
+    time axis's `numbers` (their middles). `marks` (x, y, text, is it
     its line's last). In a crowd the line ends get theirs first and a point without room has none: its line is in the
     order of the sizes, the title and the table name it."""
-    taken = [(x - 7, y - 7, x + 7, y + 7) for x, y, *_ in marks]
+    taken = [(x - 7, y - 7, x + 7, y + 7) for x, y, *_ in marks] + [(x - 14, y - 10, x + 14, y + 2) for x, y in numbers]
     firsts = [i for i, m in enumerate(marks) if m[3]]
     out = []
     for i in firsts + [i for i in range(len(marks)) if i not in firsts]:
@@ -121,6 +122,7 @@ def chart(points: list[dict], w: int, h: int) -> str:
     for p in points:
         s += _mark(p["kind"], COLORS.get(p["arch"], OTHER), x(p["s"]), y(p["map50"]),
                    f'{p["code"]} {p["arch"]} {p["size"]}: mAP50 {p["map50"]:.2f}, {p["s"]:.2f} s')
-    for at, t, anchor in _labels([(x(p["s"]), y(p["map50"]), p["size"], p is groups[p["arch"], p["kind"]][-1]) for p in points], w):
+    for at, t, anchor in _labels([(x(p["s"]), y(p["map50"]), p["size"], p is groups[p["arch"], p["kind"]][-1]) for p in points], w,
+                                 [(x(t), h - bottom + 18) for t in _log_ticks(lo, hi)]):
         s += _text(*at, t, anchor, True)
     return f'<svg class="c" viewBox="0 0 {w} {h}" role="img" aria-label="Accuracy and speed">{s}</svg>'
