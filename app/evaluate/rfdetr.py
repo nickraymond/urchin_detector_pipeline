@@ -50,12 +50,17 @@ class Predictor:
 
     @torch.no_grad()
     def predict(self, tiles: np.ndarray) -> list[np.ndarray]:
-        size = torch.tensor([[tiles.shape[1], tiles.shape[2]]]).repeat(len(tiles), 1)
+        size = torch.tensor([[tiles.shape[1], tiles.shape[2]]], device=self.device).repeat(len(tiles), 1)
         res = self.post(self.net(self._inputs(tiles)), size)
         out = []
         for r in res:
             keep = (r["scores"] >= runs.SCORE_FLOOR) & (r["labels"] < self.n_classes)   # never the extra logit
             b, s, lab = r["boxes"][keep], r["scores"][keep], r["labels"][keep]
             xywh = torch.cat([(b[:, :2] + b[:, 2:]) / 2, b[:, 2:] - b[:, :2]], 1)
-            out.append(torch.cat([xywh, s[:, None], lab[:, None].float()], 1).numpy().astype(np.float32))
+            out.append(torch.cat([xywh, s[:, None], lab[:, None].float()], 1).cpu().numpy().astype(np.float32))
         return out
+
+
+class GpuPredictor(Predictor):
+    """D259: the sizes trained from published weights, in `rfdetr-train-venv`, whose torch runs them on the Apple GPU."""
+    CPU_ONLY = False

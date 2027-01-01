@@ -16,7 +16,7 @@ from app.train import models
 TYPES = {"detector": "Object detection", "instance": "Instance segmentation", "segmenter": "Semantic segmentation"}
 NAMES = {"detector": "Detection", "instance": "Segmentation", "segmenter": "Areas"}
 DEPLOYABLE = {("detector", "yolox"), ("instance", "yoloxproto")}     # D134: the two families proven on all 3 boards
-COMPUTER = {("instance", "rfdetr-seg-large")}         # D255: runs on a computer only; scored like the others, never on Deploy
+COMPUTER = ("rfdetr-det-", "rfdetr-seg-")             # D255, D259, model types: runs on a computer only; scored like the others, never on Deploy
 DEVICES = {"pi": "Raspberry Pi Zero 2W", "n6": "OpenMV N6", "ae3": "OpenMV AE3"}   # SPEC Q39: plain names
 SHORT = {"pi": "Pi Zero 2W", "n6": "N6", "ae3": "AE3"}
 
@@ -24,7 +24,13 @@ SHORT = {"pi": "Pi Zero 2W", "n6": "N6", "ae3": "AE3"}
 # Nick, 2026-12-09: the Models and Deploy tables show the architecture ("YOLOX") and its size ("Nano", "Tiny")
 ARCH_NAMES = {"yolox": "YOLOX", "yoloxproto": "YOLOX", "rfdetr": "RF-DETR", "rfdetrplus": "RF-DETR",
               "rtmdetins": "RTMDet-Ins", "tvseg": "DeepLabV3", "plainseg": "Plain segmenter"}
-SIZE_NAMES = {"s": "Small", "m": "Medium", "seg-large": "Large"}       # as Train's Size line says them (D211)
+SIZE_NAMES = {"s": "Small", "m": "Medium", "xlarge": "XL", "2xlarge": "2XL"}       # as Train's Size line says them (D211)
+
+
+def size_name(size: str) -> str:
+    """"det-nano" and "seg-nano" are RF-DETR's (app/modeldefs/rfdetr.py TRAINED)."""
+    size = size.removeprefix("det-").removeprefix("seg-")
+    return SIZE_NAMES.get(size, size.capitalize())
 
 
 def family(r: dict) -> str:
@@ -129,13 +135,13 @@ def rows(folder, data_dir=None) -> list[dict]:
             "dataset_name": ids.dataset_name(folder, r.get("version")) if r.get("data") != "outside" else "",
             "type": TYPES.get(r.get("kind", ""), r.get("kind") or "—"),
             "arch": ARCH_NAMES.get(family(r).split("-")[0], family(r).split("-")[0].upper() or "—"),
-            "arch_size": SIZE_NAMES.get(str(r.get("size") or ""), str(r.get("size") or "").capitalize()) or "—", "model_type": r.get("type") or "",
+            "arch_size": size_name(str(r.get("size") or "")) or "—", "model_type": r.get("type") or "",
             "held": held(folder, r),
             "set": ("Outside data" if r.get("data") == "outside" else
                     f"Version {r['version']}" if r.get("version") is not None else "—"),
             "date": (r.get("date") or "")[:10], "status": label, "css": css, "built": built,
             "deployable": label == "Trained" and (r.get("kind"), family(r)) in DEPLOYABLE,
-            "computer": (r.get("kind"), family(r)) in COMPUTER,
+            "computer": str(r.get("type") or "").startswith(COMPUTER),
             "kind": r.get("kind", ""), "scores": scores(folder, r) if label == "Trained" else {},
             "start": start(folder, r["id"]), "has_best": r.get("status") != "training" and not r.get("error")})
     return out

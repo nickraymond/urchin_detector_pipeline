@@ -11,7 +11,7 @@
 <h1>Models</h1>
 {% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
 <div class="band"><div class="hint"><div class="sortby">Sort <a href="?sort=date{{ '&stopped=1' if stopped }}"{% if sort != "score" %} class="on"{% endif %}>Date</a> · <a href="?sort=score{{ '&stopped=1' if stopped }}"{% if sort == "score" %} class="on"{% endif %}>mAP50</a></div></div>
-  <div class="run"><a class="button" href="/p/{{ info.name }}/studio/compare">Compare</a> <a class="button primary" href="/p/{{ info.name }}/studio/new">Train new</a></div></div>
+  <div class="run" style="flex-direction: row; gap: 10px"><a class="button" href="/p/{{ info.name }}/studio/compare">Compare</a> <a class="button primary" href="/p/{{ info.name }}/studio/new">Train new</a></div></div>
 {% if not total %}<p>No model yet. <a href="/p/{{ info.name }}/studio/new">Train new</a></p>{% endif %}
 <div id="models"{% if active %} data-active{% endif %}>
 {% for s in sections if s.count %}
@@ -29,7 +29,7 @@
     {% set sc = m.scores %}
     <td class="num">{% if s.kind == "instance" %}{{ score(sc.mask_map50, sc.mask_map50_ci, why=notes.get(m.id, "")) }}{% else %}{{ score(sc.map50, sc.map50_ci, why=notes.get(m.id, "")) }}{% endif %}</td>
     <td class="num">{{ score(sc.precision, whisker=false) }}</td><td class="num">{{ score(sc.recall, whisker=false) }}</td>
-    <td>{% if m.held %}<details class="held" data-k="held-{{ m.id }}"><summary>{{ m.dataset_name or m.dataset }}</summary><div class="held-box">{{ held_table(m.held) }}</div></details>{% else %}{{ m.dataset_name or m.dataset }}{% endif %}</td>
+    <td>{% if m.held %}<details class="held" data-k="held-{{ m.id }}"><summary>{{ m.dataset_name or m.dataset }}</summary></details>{% else %}{{ m.dataset_name or m.dataset }}{% endif %}</td>
     <td class="devices">{% for d in m.devices %}<span class="dev on">{{ d.name }}</span>{% endfor %}</td>
     <td class="status">{% if m.scoring %}<span class="st runn">Scoring</span>{% else %}<span class="st {{ m.css }}">{{ m.status }}</span>{% endif %}</td>
     <td class="actions">{% if m.job %}{{ job_buttons(m.job, back) }}
@@ -37,7 +37,8 @@
           <form method="post" action="/p/{{ info.name }}/studio/restart"><input type="hidden" name="model" value="{{ m.id }}"><input type="hidden" name="back" value="{{ back }}"><button class="small" title="Train it again as a new model, same training set and type">Restart</button></form>
           <form method="post" action="/p/{{ info.name }}/studio/delete"><input type="hidden" name="model" value="{{ m.id }}"><input type="hidden" name="back" value="{{ back }}"><button class="small" title="Hides it from this list; Advanced › Models can bring it back">Delete</button></form>
         </div></details>{% endif %}</td>
-  </tr>{% else %}<tr><td colspan="12" class="est">No {{ s.title | lower }} model yet.</td></tr>{% endfor %}</tbody></table>
+  </tr>{% if m.held %}<tr class="held-row"><td colspan="12">{{ held_table(m.held) }}</td></tr>{% endif %}
+  {% else %}<tr><td colspan="12" class="est">No {{ s.title | lower }} model yet.</td></tr>{% endfor %}</tbody></table>
   {% if s.hidden %}<p class="est"><a href="?stopped=1{{ '&sort=score' if sort == 'score' }}">Show {{ s.hidden }} stopped</a></p>{% endif %}
 </section>
 {% endfor %}

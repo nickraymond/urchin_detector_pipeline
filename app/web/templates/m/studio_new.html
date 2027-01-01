@@ -1,12 +1,15 @@
 {% extends "m/_base.html" %}
 {% import "_back.html" as bk %}
-{# Phone app (D201), Train: the model type tiles, the training set, its classes, Train. Advanced (compare models)
-   stays on the laptop. The laptop's POST /p/<name>/studio/new; the new runs then show on Models. #}
+{# Phone app (D201), Train: the type tiles as tabs, the open one's architectures and sizes (D259), the training set, its
+   classes, Train. The laptop's POST /p/<name>/studio/new; the new runs then show on Models. #}
 {% block page %}Train{% endblock %}
 {% block tab %}train{% endblock %}
 {% block css %}
 .ty{position:relative}.ty input{position:absolute;opacity:0;pointer-events:none}
 .ty:has(input:checked){border:2px solid #c026d3;padding:9px;background:#fae5fc}
+.ty img{width:100%;height:auto;display:block;margin-bottom:6px;filter:grayscale(1);opacity:.55}.ty:has(input:checked) img{filter:none;opacity:1}
+.ar{padding:12px 16px;border-bottom:1px solid #dcdce1}.ar .tt{font-weight:600}.ar .sz{display:flex;flex-wrap:wrap;gap:4px 18px;margin-top:4px}
+.ar label{display:flex;align-items:center;gap:8px;min-height:40px}.ar label.off{color:#6b6b70;opacity:.55}.ar .est{align-self:center;text-align:left}
 {% endblock %}
 {% block body %}
 <h1>Train new</h1>
@@ -15,19 +18,20 @@
 {% else %}
 <form method="post" action="{{ base }}/p/{{ info.name }}/studio/new" id="f">
 <div class="lbl" style="padding: 10px 16px 0">Type</div>
-<div class="tiles">{% for key, c in choices.items() %}<label class="tile ty" data-secs="{{ pre[key].secs | round | int }}"><input type="checkbox" name="types" value="{{ key }}" checked><div class="tt">{{ c[1] }}</div><div class="d">{{ "boxes" if key == "boxes" else "masks" }}</div></label>{% endfor %}</div>
-<div id="sizes"><div class="lbl" style="padding: 14px 16px 2px">Size</div><input type="hidden" name="sizes_shown" value="1">
-{% for z in sizes %}<label class="row"{% for t in z.for %} data-{{ t }}="{{ z.secs[t] | round | int }}"{% endfor %}><span class="g" style="display: flex; align-items: center; gap: 10px"><input type="checkbox" name="sizes" value="{{ z.key }}"{% if z.ticked %} checked{% endif %}>{{ z.name }}</span>{% if z.note %}<span class="m mut" style="font-size: 13px">{{ z.note }}</span>{% endif %}</label>{% endfor %}</div>
+<div class="tiles">{% for key, title in choices.items() %}<label class="tile ty"><input type="radio" name="tab" value="{{ key }}"{% if loop.first %} checked{% endif %}>{% if example %}<img src="{{ base }}/p/{{ info.name }}/studio/example/{{ key }}.jpg" alt="" width="480" height="288">{% endif %}<div class="tt">{{ title }}</div><div class="d">{{ "boxes" if key == "boxes" else "outlines" }}</div></label>{% endfor %}</div>
+{% for key, archs in picker.items() %}<div class="arch-pick" data-tab="{{ key }}"{% if not loop.first %} hidden{% endif %}>
+{% for a in archs %}<div class="ar"><div class="tt">{{ a.name }}</div>{% if a.note %}<div class="est">{{ a.note }}</div>{% endif %}<div class="sz">{% for z in a.sizes %}{% if z.type %}<label><input type="checkbox" name="models" value="{{ z.type }}" data-tab="{{ key }}" data-secs="{{ z.secs | round | int }}" data-title="{{ a.name }} {{ z.name }}"{% if z.outside %} data-outside{% endif %}>{{ z.name }}</label>{% else %}<label class="off"><input type="checkbox" disabled>{{ z.name }}</label>{% endif %}{% endfor %}{% if a.sizes | selectattr("type", "none") | list %}<span class="est">not Apache 2.0</span>{% endif %}</div></div>
+{% endfor %}</div>{% endfor %}
 <div class="lbl" style="padding: 14px 16px 2px">Datasets</div>
 {% for s in sets %}{% if not s.mine and (loop.first or loop.previtem.mine) %}<div class="lbl" style="padding: 14px 16px 2px">Other projects</div>
 {% endif %}<label class="row ds"><span class="g" style="display: flex; align-items: center; gap: 10px"><input type="checkbox" name="sets" value="{{ s.value }}"{% if loop.first and s.mine %} checked{% endif %}><span class="m" style="font-weight: 600">{{ s.id }}</span>{{ s.name }}</span><span class="m mut" style="font-size: 13px">{{ "{:,}".format(s.stills) }}</span></label>{% endfor %}
 <p class="est" id="both" style="padding: 4px 16px 0" hidden>combined · a still in more than one is used once</p>
-<input type="hidden" name="classes_shown" value="1"><input type="hidden" name="advanced" value="0">
+<input type="hidden" name="classes_shown" value="1">
 <div class="lbl" style="padding: 14px 16px 2px">Classes</div>
 {% for s in sets %}<fieldset class="cp" data-version="{{ s.value }}" style="border: 0; margin: 0; padding: 0"{% if not (loop.first and s.mine) %} hidden disabled{% endif %}>
-{% for c in s.classes %}<label class="row"><span class="g" style="display: flex; align-items: center; gap: 10px"><input type="checkbox" name="classes" value="{{ c.id }}"{% if c.id in s.default %} checked{% endif %}{% if s.outside %} disabled{% endif %}>{{ c.name }}</span><span class="m mut" style="font-size: 13px">{{ "{:,}".format(c.objects) }}</span></label>
+{% for c in s.classes %}<label class="row"><span class="g" style="display: flex; align-items: center; gap: 10px"><input type="checkbox" name="classes" value="{{ c.id }}"{% if c.id in s.default %} checked{% endif %}{% if s.outside %} disabled{% endif %}>{{ c.name }}</span><span class="m mut n" style="font-size: 13px" data-boxes="{{ c.objects }}" data-outlines="{{ c.outlines if c.outlines is defined else 0 }}">{{ "{:,}".format(c.objects) }}</span></label>
 {% else %}<p class="sub">–</p>{% endfor %}</fieldset>{% endfor %}
-<div class="act"><button class="pri" id="go">Train</button><span class="est" id="est">on this computer</span><span class="est" id="from"></span></div>
+<div class="act"><button class="pri" id="go" disabled>Train</button><span class="est" id="what"></span><span class="est" id="est">on this computer</span><span class="est" id="from"></span></div>
 </form>
 <div class="next">{{ bk.link(back_to(request, info), base) }}<a class="btn" href="{{ base }}/p/{{ info.name }}/studio/models">Models →</a></div>
 {% endif %}
@@ -41,21 +45,21 @@
     f.querySelectorAll(".cp").forEach(function (fs) { var on = fs.dataset.version === pick.value; fs.hidden = !on; fs.disabled = !on; });
     var n = f.querySelectorAll('input[name="sets"]:checked').length;
     document.getElementById("both").hidden = n < 2;
-    var s = 0, known = true, picked = [], from = [];
-    // D211, D219: each ticked type counts once per ticked size
-    var types = f.querySelectorAll('input[name="types"]:checked');
-    // D257: a size shows when a ticked type has it (Large: masks only); a hidden one is not sent
-    f.querySelectorAll("#sizes label").forEach(function (l) { var has = false; types.forEach(function (i) { has = has || i.value in l.dataset; });
-      l.hidden = types.length > 0 && !has; l.style.display = l.hidden ? "none" : ""; l.querySelector("input").disabled = l.hidden; });
-    types.forEach(function (i) { f.querySelectorAll('input[name="sizes"]:checked:enabled').forEach(function (z) {
-      if (!(i.value in z.closest("label").dataset)) return;
-      picked.push({key: i.value + ":" + z.value, secs: +z.closest("label").dataset[i.value]}); }); });
-    document.getElementById("sizes").hidden = !types.length;
+    // D259: the open tab's architectures show; ticks on both tabs count, and the line by the button names every model
+    var tab = f.querySelector('input[name="tab"]:checked').value, titles = {{ choices | tojson }}, outside = pick.value.indexOf("outside:") === 0;
+    f.querySelectorAll(".arch-pick").forEach(function (t) { t.hidden = t.dataset.tab !== tab; });
+    f.querySelectorAll('input[name="models"]').forEach(function (i) { i.disabled = outside && !("outside" in i.dataset);
+      i.closest("label").classList.toggle("off", i.disabled); });
+    f.querySelectorAll(".cp .n").forEach(function (e) { e.textContent = (+(tab === "outlines" ? e.dataset.outlines : e.dataset.boxes)).toLocaleString("en-US"); });
+    var s = 0, known = true, from = [], picked = [].slice.call(f.querySelectorAll('input[name="models"]:checked:enabled'));
     // several datasets: what they start from is only known once they are combined, so no line
-    picked.forEach(function (i) { if (!i.secs) known = false; s += i.secs;
-      var w = n < 2 && (starts[pick.value] || {})[i.key]; if (w) from.push(w === "scratch" ? "from scratch" : "from " + w); });
+    picked.forEach(function (i) { if (!+i.dataset.secs) known = false; s += +i.dataset.secs;
+      var w = n < 2 && (starts[pick.value] || {})[i.value]; if (w) from.push(w === "scratch" ? "from scratch" : "from " + w); });
     document.getElementById("go").disabled = !picked.length || !n;
-    document.getElementById("go").textContent = picked.length === 1 ? "Train 1 model" : "Train " + picked.length + " models";
+    document.getElementById("go").textContent = !picked.length ? "Train" : picked.length === 1 ? "Train 1 model" : "Train " + picked.length + " models";
+    document.getElementById("what").textContent = Object.keys(titles).map(function (t) {
+      return [titles[t], picked.filter(function (i) { return i.dataset.tab === t; }).map(function (i) { return i.dataset.title; }).join(", ")];
+    }).filter(function (x) { return x[1]; }).map(function (x) { return x[0] + ": " + x[1]; }).join(" · ");
     document.getElementById("est").textContent = !s || !known || pick.value.indexOf("outside:") === 0 ? "on this computer" :
       (s < 5400 ? "~" + Math.max(1, Math.ceil(s / 60)) + " min" : "~" + (s / 3600).toFixed(1) + " h");
     document.getElementById("from").textContent = from.length ? "starts " + from.filter(function (x, k) { return from.indexOf(x) === k; }).join(", ") : "";

@@ -1,4 +1,4 @@
-"""The RF-DETR-Seg Large predictor for the evaluate job (D255): best.pt's weights, inference only, in the tool
+"""The RF-DETR-Seg predictor for the evaluate job (D255; every size, D259): best.pt's weights, inference only, in the tool
 environment it trained in, on the GPU when there is one. `predict(tiles)` returns per tile (det [cx, cy, w, h, score,
 class index], masks [(x0, y0, bool array)]) in tile pixels, as app/evaluate/instance.py reads every instance segmenter.
 The trainer's validation reads the network through the same `read`."""

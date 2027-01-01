@@ -32,7 +32,7 @@ ENVS = [
     ("rfdetr-tflite-venv", "3.12", "requirements-rfdetr-tflite.txt", "RF-DETR Nano and RF-DETR-Seg Nano"),
     ("rfdetr-plus-tflite-venv", "3.12", "requirements-rfdetr-plus-tflite.txt",
      "RF-DETR Atto / Femto / Pico: Roboflow licence, evaluation only"),
-    ("rfdetr-train-venv", "3.12", "requirements-rfdetr-train.txt", "Training and scoring RF-DETR-Seg Large (D255)"),
+    ("rfdetr-train-venv", "3.12", "requirements-rfdetr-train.txt", "Training and scoring RF-DETR (D255, D259)"),
     ("mmdet-venv", "3.11", "requirements-mmdet.txt", "RTMDet-Ins-tiny (mmdetection)"),
 ]
 # Files an environment must not hold after its install, relative to its site-packages (Lead call with D72):
@@ -71,9 +71,12 @@ def _sha(path: str, _stamp: int) -> str:
         return hashlib.file_digest(fh, "sha256").hexdigest()
 
 
-def items(tools_dir: Path, data_dir: Path | None = None) -> list[dict]:
-    """Every tool this job makes, and the published weights it downloads into `data_dir`, with ok True / False and a reason when it is not."""
+def items(tools_dir: Path, data_dir: Path | None = None, weights: list[str] | None = None) -> list[dict]:
+    """Every tool this job makes, or the published `weights` it downloads into `data_dir` (D259: a job before a training),
+    with ok True / False and a reason when it is not."""
     tools_dir, out = Path(tools_dir), []
+    if weights is not None:
+        return [_weights_item(Path(data_dir), starting.PUBLISHED[n]) for n in weights]
     for name, python, spec, what in ENVS:
         env = tools_dir / name
         mark = env / MARK
@@ -98,14 +101,16 @@ def items(tools_dir: Path, data_dir: Path | None = None) -> list[dict]:
         out.append({"kind": "checkout", "name": f"third_party/{name}", "repo": repo, "commit": commit,
                     "what": what, "path": str(path), "ok": head == commit,
                     "why": "" if head == commit else ("not there" if not head else f"at {head[:12]}, not {commit[:12]}")})
-    for pub in (p for p in starting.PUBLISHED.values() if data_dir and p.get("setup")):
-        path = Path(data_dir) / "weights" / "published" / pub["file"]
-        there = path.is_file()
-        ok = there and path.stat().st_size == pub["bytes"] and _sha(str(path), path.stat().st_mtime_ns) == pub["sha256"]
-        out.append({"kind": "weights", "name": pub["file"], "what": pub["label"], "path": str(path), "url": pub["url"],
-                    "sha256": pub["sha256"], "ok": ok,
-                    "why": "" if ok else "not the file listed: move it away, then set up the tools again" if there else "not there"})
     return out
+
+
+def _weights_item(data_dir: Path, pub: dict) -> dict:
+    path = starting.folder(data_dir) / pub["file"]
+    there = path.is_file()
+    ok = there and path.stat().st_size == pub["bytes"] and _sha(str(path), path.stat().st_mtime_ns) == pub["sha256"]
+    return {"kind": "weights", "name": pub["file"], "what": pub["label"], "path": str(path), "url": pub["url"],
+            "sha256": pub["sha256"], "ok": ok,
+            "why": "" if ok else "not the file listed: move it away, then train again" if there else "not there"}
 
 
 def outside(fit: dict | None) -> list[dict]:
@@ -136,7 +141,7 @@ def build_job(p: dict) -> dict:
 
 
 def progress(p: dict) -> tuple[int, int]:
-    all_items = items(Path(p["tools_dir"]), p.get("data_dir"))
+    all_items = items(Path(p["tools_dir"]), p.get("data_dir"), p.get("weights"))
     return sum(i["ok"] for i in all_items), len(all_items)
 
 

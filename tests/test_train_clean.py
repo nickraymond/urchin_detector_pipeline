@@ -114,16 +114,16 @@ def test_train_new_and_restart_pass_over_the_model_and_the_page_says_so(page, mo
         **studio_train.train_job.MODEL_TYPES["yoloxproto-nano-conv"], "start_families": ("fakeproto",)})
     parts = dict(valid=[("wall", 3, 2)], test=[("cape", 4, 2)])
     first = dataset(folder, train=[("reef", 1, 6), ("cove", 2, 4)], **parts)
-    ((key, recipe),) = studio_train.plans(folder, first, ["outlines"])
+    ((key, recipe),) = studio_train.plans(folder, first, ["yoloxproto-nano-conv"])
     mid = models.create(folder, key, recipe).name
     (models.root(folder) / mid / "train.jsonl").write_text("".join(json.dumps({"epoch": i}) + "\n" for i in range(2)))
     more = dataset(folder, train=[("reef", 1, 7), ("cove", 2, 4)], **parts)
     new = dataset(folder, train=[("cove", 2, 4)], valid=[("wall", 3, 2)], test=[("reef", 1, 6)])
-    start = lambda n: studio_train.plans(folder, n, ["outlines"], scores={mid: .9})[0][1]["train"]["start"]
+    start = lambda n: studio_train.plans(folder, n, ["yoloxproto-nano-conv"], scores={mid: .9})[0][1]["train"]["start"]
     assert start(more) == {"kind": "pretrained", "model": mid, "licences": [], "sources": []}
     assert start(new)["kind"] == "scratch"
     said = studio_train.starts(folder, [{"value": str(n), "number": n, "outside": False} for n in (more, new)], {mid: .9})
-    assert said[str(more)]["outlines"] == "s-001" and said[str(new)]["outlines"] == "scratch"
+    assert said[str(more)]["yoloxproto-nano-conv"] == "s-001" and said[str(new)]["yoloxproto-nano-conv"] == "scratch"
     stopped = {"train": {**recipe["train"], "dataset": {"version": new, "hash": ""}}}
     assert studio_train.again(folder, stopped, scores={mid: .9})[0][1]["train"]["start"]["kind"] == "scratch"
 
@@ -139,5 +139,5 @@ def test_the_start_lines_do_not_read_again_for_each_type_and_size(page, monkeypa
         real = getattr(owner, name)
         monkeypatch.setattr(owner, name, lambda *a, _real=real, _name=name: calls.append(_name) or _real(*a))
     said = studio_train.starts(folder, [{"value": str(n), "number": n, "outside": False} for n in numbers])
-    assert said["1"]["boxes"] == said["2"]["outlines:nano"] == "scratch"
+    assert said["1"]["yolox-nano-relu6-conv"] == said["2"]["yoloxproto-nano-conv"] == "scratch"
     assert [calls.count(n) for n in ("start_records", "list_versions", "plan")] == [1 + 2, 1, 2]     # plan looks at the models too

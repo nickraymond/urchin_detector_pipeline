@@ -29,7 +29,7 @@ def test_what_is_open_stays_open_while_a_model_trains(page, monkeypatch):  # noq
     frozen(folder)
     monkeypatch.setattr(studio_train, "EPOCHS", 1000)
     monkeypatch.setitem(train_job.TRAINERS, "fake", "tests.fake_trainer:SlowTrainer")
-    client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes", "outlines"]})
+    client.post("/p/p/studio/new", data={"version": 1, "models": ["yolox-nano-relu6-conv", "yoloxproto-nano-conv"]})
     data = folder.parents[1]
     at, servers = [], []
     for app in (phone_server.make_app(data, lambda: None, lambda: client.app), client.app):

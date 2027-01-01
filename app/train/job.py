@@ -7,7 +7,8 @@ import json
 from pathlib import Path
 
 from app.datasets import loaders, outside
-from app.train import models, samples
+from app.modeldefs.rfdetr import TRAINED as rfdetr_sizes
+from app.train import models, samples, starting
 
 # name -> "module:Class". Only names listed here can run: the job file never carries a module
 # path that came from a web form. Tests add their fake trainer here.
@@ -16,7 +17,8 @@ TRAINERS: dict[str, str] = {}
 
 # trainer name -> the tool environment (D51) its worker runs in, for a library the app's own environment does not
 # have (S9 bite 6: RF-DETR needs `transformers`); the runner starts the worker on that environment's python
-TOOL_ENVS: dict[str, str] = {"rfdetr": "rfdetr-tflite-venv", "rfdetr-seg": "rfdetr-train-venv"}
+TOOL_ENVS: dict[str, str] = {"rfdetr": "rfdetr-tflite-venv", "rfdetr-det": "rfdetr-train-venv",
+                             "rfdetr-seg": "rfdetr-train-venv"}
 
 
 def job_params(cfg, model_dir: Path, recipe: dict) -> dict:
@@ -25,6 +27,16 @@ def job_params(cfg, model_dir: Path, recipe: dict) -> dict:
     train = recipe["train"]
     return {"model_dir": str(model_dir), "trainer": train["trainer"], "tools_dir": str(cfg.tools_dir),
             **({"outside_dir": str(cfg.outside_data_dir)} if train.get("data") == "outside" else {})}
+
+
+def submit_weights(jc, cfg, recipes: list[dict]) -> int | None:
+    """D259: the published weights these runs start from that are not in the data folder yet, downloaded by a job of its
+    own; call it before the runs are submitted (jobs run one at a time). None = nothing to download."""
+    names = dict.fromkeys(r["train"]["start"]["name"] for r in recipes if (r["train"].get("start") or {}).get("kind") == "published")
+    need = [n for n in names if starting.PUBLISHED[n].get("auto") and not (starting.folder(cfg.data_dir) / starting.PUBLISHED[n]["file"]).is_file()]
+    if not need:
+        return None
+    return jc.submit("tools_setup", {"tools_dir": str(cfg.tools_dir), "data_dir": str(cfg.data_dir), "weights": need})
 
 
 def tool_python(name: str, tools_dir) -> str | None:
@@ -143,21 +155,26 @@ MODEL_TYPES["rfdetr-nano"] = {
             "val_every": _YOLOX_WHY["val_every"], "augment": _YOLOX_WHY["augment"]}}
 
 
-# RF-DETR-Seg Large (D255; Nick, 2026-12-31): the large instance segmenter for a computer, from Roboflow's published
-# weights, trained by app/train/rfdetr_seg.py in its own tool environment on the Mac's GPU
+# RF-DETR for a computer (D255, D259; Nick, 2026-12-31 and 2027-01-01): every Apache-2.0 size, from Roboflow's published
+# weights, trained in its own tool environment on the Mac's GPU: boxes by app/train/rfdetr_det.py, masks by rfdetr_seg.py
+TRAINERS["rfdetr-det"] = "app.train.rfdetr_det:Trainer"
 TRAINERS["rfdetr-seg"] = "app.train.rfdetr_seg:Trainer"
-MODEL_TYPES["rfdetr-seg-large"] = {
-    "name": "RF-DETR Large + masks (computer only)", "kind": "instance", "trainer": "rfdetr-seg",
-    "modeldef": "app.modeldefs.rfdetr", "family": "rfdetr", "size": "seg-large", "variant": "", "inputs": [504],
-    "presets": ["standard + blur + haze", "standard", "none"],
-    "defaults": {"epochs": 100, "input": 504, "augment": "standard + blur + haze", "seed": 0, "val_every": 5,
-                 "patience": 4},          # 20 epochs without a better score end the run
-    "starts": ("scratch", "pretrained", "published"), "outside": False, "licence": "Apache-2.0",
-    "own_epochs": True, "needs_weights": True,         # Train new: these epochs, and never from scratch
-    "why": {"type": "The most accurate one, for footage processed on a computer. Too large for every camera.",
-            "input": "504 px is the size its published weights were trained at.",
-            "epochs": "RF-DETR's own default.",
-            "val_every": _YOLOX_WHY["val_every"], "augment": _YOLOX_WHY["augment"]}}
+for _size, (_, _px, _, _) in rfdetr_sizes.items():
+    _part, _name = _size.split("-")
+    _name = _name.capitalize() if "x" not in _name else _name.removesuffix("large").upper() + "L"       # XL, 2XL
+    MODEL_TYPES[f"rfdetr-{_size}"] = {
+        "name": f"RF-DETR {_name}{' + masks' if _part == 'seg' else ''} (computer only)",
+        "kind": "instance" if _part == "seg" else "detector", "trainer": f"rfdetr-{_part}",
+        "modeldef": "app.modeldefs.rfdetr", "family": "rfdetr", "size": _size, "variant": "", "inputs": [_px],
+        "presets": ["standard + blur + haze", "standard", "none"],
+        "defaults": {"epochs": 100, "input": _px, "augment": "standard + blur + haze", "seed": 0, "val_every": 5,
+                     "patience": 4},          # 20 epochs without a better score end the run
+        "starts": ("scratch", "pretrained", "published"), "outside": False, "licence": "Apache-2.0",
+        "own_epochs": True, "needs_weights": True,         # Train new: these epochs, and never from scratch
+        "why": {"type": "For footage processed on a computer: runs on no camera.",
+                "input": f"{_px} px is the size its published weights were trained at.",
+                "epochs": "RF-DETR's own default.",
+                "val_every": _YOLOX_WHY["val_every"], "augment": _YOLOX_WHY["augment"]}}
 
 
 # The per-pixel segmenter (S10 bite 1): our plain conv net (app/modeldefs/plainseg.py), the one segmenter that placed on

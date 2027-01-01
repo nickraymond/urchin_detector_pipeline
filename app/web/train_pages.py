@@ -61,8 +61,8 @@ def plan(folder: Path, version: int, form, model_type: str, start_kind: str,
     if began["kind"] == "published":     # D209: YOLOX COCO weights of the run's own size
         if recipe["arch"].get("size") != began["size"]:
             raise ValueError(f"{start_model} are {began['size']} weights; this run is {recipe['arch'].get('size')}.")
-        problem = starting.published_path(Path(folder).parents[1], start_model)[1]
-        if problem:
+        file, problem = starting.published_path(Path(folder).parents[1], start_model)
+        if problem and (file.is_file() or not starting.PUBLISHED[start_model].get("auto")):      # D259: "auto" is downloaded first
             raise ValueError(problem)
     if began["kind"] == "pretrained":    # the weights must fit: same family, size, first layer
         a, b = recipe["arch"], records[start_model]["arch"]
@@ -266,6 +266,7 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
             except (loaders.DatasetError, starting.StartError, models.ModelError,
                     ValueError) as e:
                 return back(str(e))
+            train_job.submit_weights(jc, cfg, [recipe])
             jc.submit("train", train_job.job_params(cfg, mdir, recipe),
                       project=str(folder), start_at=start_at, stop_by=stop_by,
                       keep_awake=bool(keep_awake))
@@ -302,6 +303,7 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
             edir.mkdir(parents=True, exist_ok=True)
             (edir / "estimate.json").unlink(missing_ok=True)   # never show the old one as new
             models.write_json(edir / "recipe.json", recipe)
+            train_job.submit_weights(jc, cfg, [recipe])
             jc.submit("train", {**train_job.job_params(cfg, edir, recipe), "estimate": True},
                       project=str(folder))
             return RedirectResponse(f"/p/{name}/train?" + urlencode({"version": version}),

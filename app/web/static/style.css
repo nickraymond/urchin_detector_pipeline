@@ -828,16 +828,6 @@ table.datasets tr.ds-more details[open] { padding: 8px 0 16px; }
 .cls-chip i, i.swatch { display: inline-block; width: 10px; height: 10px; }
 td.sw { width: 14px; }
 
-/* Nick 2026-12-08: Train new's Advanced fold, models to compare */
-#advanced { margin-top: 18px; }
-#advanced fieldset.compare { border: 0; padding: 0; margin: 10px 0 14px; }
-#advanced legend { font-weight: 600; margin-bottom: 4px; }
-#advanced .cmp-row { display: grid; grid-template-columns: 22px minmax(260px, 340px) 1fr auto; gap: 10px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--rule, #eee); }
-#advanced .tag { font-size: 12px; padding: 1px 8px; border-radius: 10px; justify-self: start; }
-#advanced .tag.ok { background: #e8f5e9; color: #1b5e20; }
-#advanced .tag.warn { background: #fff4e0; color: #8a5300; }
-.type-tiles.dim { opacity: .4; pointer-events: none; }
-
 /* Nick 2026-12-08 6:05 PM: the Dataset page in the Models page's look; the per-class fold set apart from the rows */
 table.datasets th, table.datasets td { padding: 10px 12px; }
 table.datasets td.status { white-space: nowrap; }
@@ -941,17 +931,32 @@ details.station > summary { cursor: pointer; font: 500 11px var(--mono, monospac
 @media (max-width: 1000px) { .an-cu-two { grid-template-columns: minmax(0, 1fr); } }
 
 /* D257: a model's dataset, opened from its cell on Models: what Train, Validate and Test hold */
-details.held { position: relative; }
+/* the table is a row of its own under the model's: it covers nothing, the rows below move down */
 details.held > summary { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; list-style: none; }
 details.held > summary::-webkit-details-marker { display: none; }
-.held-box { position: absolute; right: 0; top: calc(100% + 6px); z-index: 6; background: #fff; border: 1px solid var(--rule, #dcdce1); padding: 10px 14px; }
-table.held { border-collapse: collapse; font-size: 13px; }
-table.studio-models table.held th, table.studio-models table.held td { border: 0; padding: 3px 0 3px 22px; text-align: right; background: none; }
+tr.held-row { display: none; }
+tr:has(details.held[open]) + tr.held-row { display: table-row; }
+table.studio-models tr:has(details.held[open]) > td { border-bottom: 0; }
+table.studio-models tr.held-row > td { padding: 0 8px 18px 8px; }
+table.held { border-collapse: collapse; font-size: 13px; width: auto; }
+table.studio-models table.held th, table.studio-models table.held td { border: 0; padding: 3px 0 3px 32px; text-align: right; background: none; }
 table.studio-models table.held th:first-child { padding-left: 0; text-align: left; }
 table.studio-models table.held tbody th { font: inherit; letter-spacing: 0; text-transform: none; color: inherit; }
 table.studio-models table.held td { font-family: var(--mono, monospace); }
 table.studio-models table.held .sep th { font-weight: 600; padding-top: 10px; }
 .class-pick .est { font: 12px var(--mono, monospace); color: var(--mut, #6b6b70); margin-left: 4px; }
+
+/* D259: Train new, the open tab's architectures: a row each, a check box per size */
+table.arch-pick { border-collapse: collapse; margin-top: 16px; width: 712px; max-width: 100%; }
+table.arch-pick[hidden] { display: none; }
+table.arch-pick th, table.arch-pick td { padding: 12px 0; border-bottom: 1px solid var(--rule, #dcdce1); text-align: left; vertical-align: top; background: none; }
+table.arch-pick tr:first-child > * { border-top: 1px solid var(--rule, #dcdce1); }
+table.arch-pick th { width: 100px; font: 600 15px var(--sans); letter-spacing: 0; text-transform: none; color: inherit; }
+table.arch-pick label { margin-right: 12px; white-space: nowrap; cursor: pointer; }
+table.arch-pick label.off { color: var(--mut, #6b6b70); opacity: .55; cursor: default; }
+table.arch-pick .est { white-space: nowrap; font: 12px var(--mono, monospace); color: var(--mut, #6b6b70); }
+table.arch-pick p.est { margin: 6px 0 0; }
+#train-what { display: block; }
 
 /* D254: a class's number of masks to check opens the review of that class alone */
 .an-cu-classes form { margin: 0; }
