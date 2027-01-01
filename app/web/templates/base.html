@@ -13,7 +13,7 @@
 <div class="shell"><nav class="rail" aria-label="Project steps">
   {# AN (D182, Nick's approved mockup 2026-12-15): Annotate, Train, Deploy; the older pages are under Advanced #}
   <div class="grp">{{ _proj }}</div>
-  {% for n, label, href, keys in [("01", "Annotate", "/annotate", ["/annotate"]), ("02", "Train", "/train", ["/train", "/studio/models", "/studio/new", "/studio/compare"]),
+  {% for n, label, href, keys in [("01", "Annotate", "/annotate", ["/annotate"]), ("02", "Train", "/studio/new", ["/train", "/studio/models", "/studio/new", "/studio/compare"]),
       ("03", "Optimize", "/studio/optimize", ["/studio/optimize"]), ("04", "Deploy", "/studio/deploy", ["/studio/deploy", "/studio/building", "/studio/station"])] %}
   {% set _on = keys | select("in", _p) | list %}
   <a href="/p/{{ _proj }}{{ href }}" {% if _on %}class="on"{% endif %}><b>{{ n }}</b>{{ label }}</a>

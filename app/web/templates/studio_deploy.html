@@ -23,7 +23,7 @@
 <h1>Deploy</h1>
 {% if unit %}<p class="hint mono">Station {{ unit }}</p>{% endif %}
 {% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
-{% if not rows %}<p>No trained model to deploy yet.</p><div class="an-next"><a class="button an-back" id="an-back" href="/p/{{ info.name }}/studio/optimize">← Optimize</a><div><a class="button" href="/p/{{ info.name }}/train">Train →</a></div></div>{% else %}
+{% if not rows %}<p>No trained model to deploy yet.</p><div class="an-next"><a class="button an-back" id="an-back" href="/p/{{ info.name }}/studio/optimize">← Optimize</a><div><a class="button" href="/p/{{ info.name }}/studio/new">Train →</a></div></div>{% else %}
 <div class="walk">
 
 {# 1 Hardware #}

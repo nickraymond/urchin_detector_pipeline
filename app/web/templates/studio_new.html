@@ -45,7 +45,7 @@
 </form>
 {% endif %}
 {% endblock %}
-{% block back %}{% if not sets %}{{ super() }}{% else %}{% import "_back.html" as bk %}<div class="an-next">{{ bk.link(back_to(request, info)) }}<div><button class="primary" type="submit" form="studio-new" id="train-go" disabled>Train</button><span class="est" id="train-est"></span></div></div>
+{% block back %}{% import "_back.html" as bk %}{% if not sets %}<div class="an-next">{{ bk.link(back_to(request, info)) }}<div><a class="button" href="/p/{{ info.name }}/studio/models">Models →</a></div></div>{% else %}<div class="an-next">{{ bk.link(back_to(request, info)) }}<div><a class="button" href="/p/{{ info.name }}/studio/models">Models →</a></div><div><button class="primary" type="submit" form="studio-new" id="train-go" disabled>Train</button><span class="est" id="train-est"></span></div></div>
 <script>
 (function () {
   const f = document.getElementById("studio-new"), b = document.getElementById("train-go"), pick = document.getElementById("set-pick");

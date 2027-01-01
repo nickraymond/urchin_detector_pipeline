@@ -7,8 +7,6 @@ from __future__ import annotations
 import re
 from urllib.parse import quote
 
-from app.web import mobile
-
 OLD = ("classes", "sam-settings", "owl", "labeling", "labels", "export", "datasets", "models", "compare", "ingest", "clips",
        "extract", "review", "overview")          # the older pages, opened from Advanced
 
@@ -25,9 +23,9 @@ def parent(request, info=None) -> dict | None:
             return {"title": "Test cards", "href": "/bench/cards", "still": True}
         return {"title": "Projects", "href": "/", "from": path == "/jobs", "still": path != "/jobs"} if path != "/" else None
     p, page = f"/p/{quote(info['name'])}" if info else f"/p/{m[1]}", m[2]
-    train = ("Train", "/studio/new" if mobile.is_mobile(request) else "/train")      # the phone has one Train page
+    train = ("Train", "/studio/new")
     title, href = {
-        "train": ("Dataset", "/annotate/dataset"),
+        "train": ("Advanced", "/advanced"),
         "studio/new": ("Dataset", "/annotate/dataset"), "studio/models": train, "studio/compare": ("Models", "/studio/models"),
         "studio/optimize": train, "studio/install": ("Deploy", "/studio/deploy"), "flywheel": ("Annotate", "/annotate/media"),
         "advanced": ("Annotate", "/annotate/media"), "owl/boxes": ("Videos + OWL", "/owl"),

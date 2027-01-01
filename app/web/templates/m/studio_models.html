@@ -16,7 +16,10 @@
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
 {% if datasets %}<div class="lbl" style="padding: 10px 16px 6px">Datasets</div>
 {% call(b) datasets_held(datasets, false) %}<summary class="row grp"><span class="tw" style="width: 14px"></span><span class="g" style="font-weight: 600; font-size: 14px">{{ b.name }}</span><span class="m mut" style="font-size: 12px">{{ "{:,}".format(b.stills) }} stills</span></summary>{% endcall %}
-<div class="lbl" style="padding: 18px 16px 2px">Models</div>{% endif %}
+{% endif %}
+<div id="model-plot"{% if not plot %} hidden{% endif %}>{% if plot %}<div class="lbl" style="padding: 18px 16px 8px">Accuracy and speed</div>
+<div style="padding: 0 16px">{% include "_plot.html" %}</div>{% endif %}</div>
+{% if datasets %}<div class="lbl" style="padding: 18px 16px 2px">Models</div>{% endif %}
 <div class="sub">Sort <a href="?sort=date"{% if sort != "score" %} style="font-weight: 700"{% endif %}>Date</a> · <a href="?sort=score"{% if sort == "score" %} style="font-weight: 700"{% endif %}>mAP50</a></div>
 {% if not total %}<p class="sub">No model yet.</p>{% endif %}
 <div class="row h"><span class="lbl" style="width: 66px">ID</span><span class="lbl sc" style="width: 58px">mAP50</span><span class="lbl sc">Prec</span><span class="lbl sc">Recall</span><span class="lbl g r">Status</span></div>
