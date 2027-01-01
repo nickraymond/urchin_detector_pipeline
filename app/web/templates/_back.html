@@ -7,6 +7,7 @@
     if (r.indexOf(location.origin + "/") === 0 && !/\/jobs(\/|\?|$)/.test(r)) sessionStorage.setItem("urchin-before-jobs", r);
     was = sessionStorage.getItem("urchin-before-jobs");
   } catch (e) {}
+  if (/\/log$/.test(location.pathname) && /\/jobs\/?(\?|$)/.test(r)) was = null;      // a log opened from Jobs goes back there
   if (was) { a.href = was; a.textContent = "← Back"; }
 })();
 </script>{% endif %}{% endif %}{% endmacro %}

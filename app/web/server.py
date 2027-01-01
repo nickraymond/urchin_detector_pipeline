@@ -352,15 +352,18 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
         return {"pid": jc.awake.pid(), "error": jc.awake.error, "battery": awake.on_battery()}
 
     @app.get("/jobs/{job_id}/log")
-    def job_log(job_id: int):
-        """The job's log as plain text (reads only)."""
+    def job_log(request: Request, job_id: int):
+        """The job's log (reads only): a page with the menu and the way back for a browser, plain text for anything else."""
         cfg = config.load(config_path)
         if not cfg.ok:
             return PlainTextResponse("Setup problem; open the dashboard.", status_code=503)
         p = jobctl(cfg).root / f"{job_id}.log"
         if not p.is_file():
             return PlainTextResponse(f"No log for job {job_id}.", status_code=404)
-        return PlainTextResponse(p.read_text(errors="replace"))
+        text = p.read_text(errors="replace")
+        if "text/html" in request.headers.get("accept", ""):
+            return templates.TemplateResponse(request, "job_log.html", {"cfg": cfg, "job_id": job_id, "text": text})
+        return PlainTextResponse(text)
 
     # --- Live fragments (bite 6b item 6): pages poll these and swap only what changed ---
     LIVE = {

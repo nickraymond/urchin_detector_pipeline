@@ -19,6 +19,8 @@ def parent(request, info=None) -> dict | None:
     if not m:
         if path == "/jobs" and info:
             return {"title": info["name"], "href": f"/p/{quote(info['name'])}", "from": True}
+        if re.fullmatch(r"/jobs/\d+/log", path):
+            return {"title": "Jobs", "href": "/jobs", "from": True}
         if re.fullmatch(r"/bench/cards/.+", path):
             return {"title": "Test cards", "href": "/bench/cards", "still": True}
         return {"title": "Projects", "href": "/", "from": path == "/jobs", "still": path != "/jobs"} if path != "/" else None
