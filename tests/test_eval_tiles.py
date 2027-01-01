@@ -97,3 +97,21 @@ def test_when_the_overlap_is_capped_no_large_object_is_dropped_in_every_tile(box
 def test_small_boxes_are_still_dropped_when_cut_and_the_overlap_is_capped():
     det = np.array([[1, 50, 4, 100, .9, 0], [1, 50, 4, 124, .9, 0]], np.float32)   # longer sides 100, 124
     assert tiles.cut_by_inner_edge(det, 100, 0, 256, 900, 300, 128).tolist() == [True, False]
+
+
+def test_a_computer_models_scale_goes_by_each_stills_height():
+    """D266: the same animals filmed 960 and 2988 px high (the RF-DETR set of 2027-01-01: large Train stills, small Test stills)."""
+    def still(h, side):
+        return {"file": f"{h}_{side}", "height": h, "width": h * 2, "boxes": [[0, 0, 0, side * h, side * h * 1.2]], "ignore": []}
+    train = [still(2988, k) for k in (.02, .03, .04)] + [still(2160, .03)]
+    scale = tiles.eval_scale_by_height(train, 504)
+    for h in (1080, 2160, 2988):
+        assert tiles.factor_of(scale, {"height": h}, 504) * .03 * h == pytest.approx(44, abs=.1)
+    assert tiles.eval_scale(train)["factor"] * .03 * 960 < 17                                   # what one factor would show
+    assert tiles.factor_of(scale, {"height": 960}, 504) == 1.5                                     # as large as training ever makes it
+    got, capped = tiles.overlap_of(train, scale, 504)
+    assert got == round(.04 * 1.2 * 44 / .03) + 5 and not capped
+    same = [still(1080, k) for k in (.02, .03, .05)]
+    one = tiles.eval_scale(same)["factor"]
+    assert tiles.factor_of(tiles.eval_scale_by_height(same, 504), same[0], 504) == pytest.approx(one, rel=1e-4)
+    assert tiles.eval_scale_by_height([{**same[0], "boxes": []}], 504)["factor"] is None

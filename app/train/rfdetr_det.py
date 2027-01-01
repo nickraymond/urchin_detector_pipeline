@@ -26,7 +26,7 @@ import argparse  # noqa: E402
 import numpy as np  # noqa: E402
 import torch  # noqa: E402
 
-from app.train import rfdetr  # noqa: E402
+from app.train import rfdetr, tiles  # noqa: E402
 
 AT_ONCE = 1                            # pictures in memory at a time; a step still learns from the whole batch
 EMPTY_EVERY = 50                       # steps
@@ -49,6 +49,9 @@ class Trainer(rfdetr.Trainer):
         self.STEP = TRAINED[size][3]           # its backbone takes a canvas that is a multiple of this
         self.NAME = MODEL_TYPES.get(f"rfdetr-{size}", {}).get("name", f"RF-DETR {size}")
         super().__init__(model_dir, recipe, job)
+
+    def _eval_scale(self) -> dict:
+        return tiles.eval_scale_by_height(self.train, self.canvas)          # D266: it runs on a computer only
 
     def load(self) -> tuple[int, int]:
         at = super().load()

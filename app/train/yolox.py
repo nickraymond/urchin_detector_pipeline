@@ -235,13 +235,13 @@ class Trainer:
                 loaders.verify_image(s)
         # D90: validation sees each whole frame at one factor from the training split, in tiles; worked out
         # at the run's first start and kept in recipe.json (the worker writes it), so a resume reuses it
-        self.eval_scale = self.t.get("eval_scale") or tiles.eval_scale(self.train)
+        self.eval_scale = self.t.get("eval_scale") or self._eval_scale()
         factor = self.eval_scale["factor"]
         self.eval_overlap = int(self.t["eval_overlap"]) if "eval_overlap" in self.t else (
-            tiles.overlap(self.train, factor, self.canvas) if factor else 0)
+            tiles.overlap_of(self.train, self.eval_scale, self.canvas)[0] if factor else 0)
         # capped at half a canvas: the largest training objects may then be cut in every tile (QE PR 111)
         self.eval_overlap_capped = self.t.get("eval_overlap_capped", bool(
-            factor and tiles.wanted_overlap(self.train, factor) > self.eval_overlap))
+            factor and tiles.overlap_of(self.train, self.eval_scale, self.canvas)[1]))
         self.steps = max(1, len(self.train) // self.batch) if len(self.train) >= self.batch \
             else 1                                    # a tiny dataset: one short batch per epoch
         self.epochs = int(self.t["epochs"])
@@ -252,6 +252,10 @@ class Trainer:
         self.ema_updates = 0
         self.best = -1.0
         self.partial = None      # loss sums of an epoch paused part-way (kept in the checkpoint)
+
+    def _eval_scale(self) -> dict:
+        """One factor per model (D90): the cameras' tools cut their tiles with it."""
+        return tiles.eval_scale(self.train)
 
     def _outside_samples(self, folder: Path, version: int, outside_dir) -> None:
         """A pre-training run: every outside source of the version, as one class (index 0)."""
@@ -573,7 +577,7 @@ class Trainer:
 
     def _val_frame(self, i: int) -> dict:
         """Validation frame i at the eval factor (D90), its not-fully-checked regions grey, cut into tiles."""
-        got = samples.frame_at(self.valid[i], self.eval_scale["factor"], self.canvas)
+        got = samples.frame_at(self.valid[i], tiles.factor_of(self.eval_scale, self.valid[i], self.canvas), self.canvas)
         img = samples.painted(got)
         th, tw = img.shape[:2]
         cuts = []

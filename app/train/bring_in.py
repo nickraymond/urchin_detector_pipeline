@@ -257,10 +257,9 @@ def scale_of(folder: Path, number: int, ids: list[int], canvas: int, per_height:
     test = loaders.detector_samples(folder, number, "test", ids)["samples"] or got
     heights = [s["height"] for s in test]
     factor = round(canvas * per_height / statistics.median(heights), 6)
-    at = [{"boxes": [[*b[:3], b[3] * k, b[4] * k] for b in s["boxes"]]} for s in got for k in [canvas * per_height / s["height"]]]
-    want, lap = tiles.wanted_overlap(at, 1.0), tiles.overlap(at, 1.0, canvas)
+    lap, capped = tiles.overlap_of(got, {"per_height": per_height}, canvas)
     return {"eval_scale": {**tiles.eval_scale(got), "raw": factor, "factor": factor, "per_height": per_height, "rule": f"tiles of a still's height / {per_height}, as in training"},
-            "eval_overlap": lap, "eval_overlap_capped": want > lap}
+            "eval_overlap": lap, "eval_overlap_capped": capped}
 
 
 def bring_model(folder: Path, got: dict, number: int, tools_dir) -> Path:

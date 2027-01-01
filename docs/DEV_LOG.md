@@ -5,6 +5,11 @@ what broke, what's next.*
 
 ---
 
+## 2027-01-01 — Urchins — RF-DETR in the app: validated and scored by each still's height (D266)
+**Branch:** claude/project-thread-qz8ydk
+**Done:** before the first run on the Mac: a model that runs on a computer no longer has one factor for stills of all sizes. s-007's Train stills are 2988 and 2160 px high, its Test stills 960 px.
+**Next:** PR with D265 live, Results made again; the first run on the Mac's GPU; which earlier scores were made on stills of several sizes.
+
 ## 2027-01-01 — Urchins — After the import: Results at the right size, Models fits its window, the imported model's date
 **Branch:** claude/project-thread-qz8ydk
 **Done:** the run of 2026-12-31 is in the app on the Mac (s-007, m1-rfdetr-seg-large-504-c4). Found there and fixed:
