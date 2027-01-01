@@ -1133,7 +1133,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                 "cfg": cfg, "info": info, **page, "cm": map_view(request, cfg, info) if view == "map" else None, "error": bad or error or why, "nv": nv, "new": new, "videos": split.page_data(v), "start": v["from"], "left": v["left"],
                 "seen": v["seen"], "note": bench, "blank": v["blank"], "next_id": dataset.next_id(cfg.data_dir), "running": progress_text(job) if job else "",
                 "can_run": bool(v["masks"]) and not job and not label_job(cfg, info) and not cleanup_job(cfg, info),
-                "next": {"title": "Train", "href": f"/p/{name}/train"}})
+                "next": {"title": "Train", "href": f"/p/{name}/studio/new"}})
         return with_project(request, name, work)
 
     @app.post("/p/{name}/annotate/dataset/run")

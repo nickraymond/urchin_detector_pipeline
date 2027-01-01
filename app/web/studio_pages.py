@@ -24,6 +24,7 @@ from app.studio import ids as studio_ids
 from app.studio import firmware as studio_firmware
 from app.studio import models as studio_models
 from app.studio import score as studio_score
+from app.studio import plot as studio_plot
 from app.studio import setup as studio_setup
 from app.studio import station as studio_station
 from app.studio import train as studio_train
@@ -66,7 +67,10 @@ def register(app, templates, with_project, jobctl, job_view):
                 if urows:
                     sections.append({"kind": "pretrain", "title": "Urchinbot pre-training", "rows": urows,
                                      "count": len(urows), "hidden": 0, "foreign": True})
+            points = studio_plot.points(folder, rows)
+            size = (358, 300) if mobile.is_mobile(request) else (1004, 340)
             return templates.TemplateResponse(request, "studio_models.html", {
+                "plot": {"legend": studio_plot.legend(points), "chart": studio_plot.chart(points, *size)} if points else None,
                 "cfg": cfg, "info": info, "error": error, "total": len(rows), "sort": sort, "stopped": bool(stopped),
                 "sections": sections, "datasets": studio_models.datasets(folder, rows), "notes": studio_score.notes(jc, folder, rows),
                 "test_frames": next((r["scores"].get("frames") for r in rows if r["scores"].get("frames")), None),

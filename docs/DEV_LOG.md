@@ -5,6 +5,13 @@ what broke, what's next.*
 
 ---
 
+## 2027-01-01 — Urchins — Accuracy and speed plot on Models; Train opens Train new (D262, D263)
+**Branch:** claude/project-thread-qz8ydk
+**Done:** the plot Nick approved, laptop and phone, from the scores and times each evaluation already keeps; it appears by itself when a model is scored.
+**Broke/surprised us:** with all 15 sizes the phone's labels covered each other, so a label takes a free place beside its point, line ends first, or is left out.
+**Also (QC on PR 389):** the laptop's menu opened the old Train page, which led nowhere near Models; Train opens Train new everywhere now (D263).
+**Next:** the review of where the model disagrees; then Compare.
+
 ## 2027-01-01 — Urchins — Train new by type, architecture and size; every Apache RF-DETR size (D259 to D261)
 **Branch:** claude/project-thread-qz8ydk
 **Done:** the layout Nick asked for (laptop and phone), ten RF-DETR sizes with their published weights, the datasets as a summary above the models, and one dataset per training on the phone too (D260). Each size went through one real step with its real file on the CPU.

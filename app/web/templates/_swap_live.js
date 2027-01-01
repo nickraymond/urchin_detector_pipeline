@@ -28,6 +28,8 @@
       clearTimeout(late);
       var now = new DOMParser().parseFromString(t, "text/html").getElementById(box.id);
       if (!now) return again();
+      var plot = document.getElementById("model-plot"), fresh = now.ownerDocument.getElementById("model-plot");      /* D262 */
+      if (plot && fresh && plot.innerHTML !== fresh.innerHTML) { plot.innerHTML = fresh.innerHTML; plot.hidden = fresh.hidden; }
       put(now);
     }).catch(function () { clearTimeout(late); again(); });                                                    /* the app is restarting: try again */
   }

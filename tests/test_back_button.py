@@ -41,7 +41,7 @@ def test_every_page_has_one_way_back_bottom_left(cu):  # noqa: F811
             seen[where][url] = got[0][1]
     p = "/p/p/"
     assert {k: seen["laptop"][p + k] for k in ("annotate/media", "annotate/cleanup/groups", "train", "studio/models", "studio/optimize", "labels")} == {
-        "annotate/media": "Projects", "annotate/cleanup/groups": "Clean up", "train": "Dataset", "studio/models": "Train", "studio/optimize": "Train",
+        "annotate/media": "Projects", "annotate/cleanup/groups": "Clean up", "train": "Advanced", "studio/models": "Train", "studio/optimize": "Train",
         "labels": "Advanced"}
     assert {k: seen["phone"][p + k] for k in ("annotate/media", "annotate/missing", "studio/new", "studio/optimize", "studio/deploy")} == {
         "annotate/media": "Projects", "annotate/missing": "Clean up", "studio/new": "Dataset", "studio/optimize": "Train", "studio/deploy": "Optimize"}

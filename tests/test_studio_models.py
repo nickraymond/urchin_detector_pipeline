@@ -48,7 +48,7 @@ def test_the_page_and_the_rail(tmp_path):
     html = client.get("/p/p/studio/models").text
     body = html.split("<tbody>")[-1].split("</tbody>")[0]
     assert "d-001" in html and ">Deploy</a>" not in body and ">Trained<" in body     # round 4: a Status column
-    assert 'href="/p/p/train" class="on"' in html and "Advanced" in html      # v2: Train lights for these pages
+    assert 'href="/p/p/studio/new" class="on"' in html and "Advanced" in html      # v2: Train lights for these pages
     adv = client.get("/p/p/advanced").text                        # the engineering pages stay reachable
     assert all(f'href="/p/p{h}"' in adv for h in ("/models", "/studio/models", "/studio/new"))
 

@@ -12,6 +12,8 @@
 {% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
 {% if datasets %}<section class="type-block" id="datasets-held"><h2 class="type-head">{{ dataset_icon() }} Datasets</h2>
 {% call(b) datasets_held(datasets, true) %}<summary>{{ b.name }}<span class="est">{{ "{:,}".format(b.stills) }} stills</span></summary>{% endcall %}</section>{% endif %}
+<section class="type-block" id="model-plot"{% if not plot %} hidden{% endif %}>{% if plot %}<h2 class="type-head" style="margin-bottom: 12px">Accuracy and speed</h2>
+{% include "_plot.html" %}{% endif %}</section>
 <div class="band"><div class="hint"><div class="sortby">Sort <a href="?sort=date{{ '&stopped=1' if stopped }}"{% if sort != "score" %} class="on"{% endif %}>Date</a> · <a href="?sort=score{{ '&stopped=1' if stopped }}"{% if sort == "score" %} class="on"{% endif %}>mAP50</a></div></div>
   <div class="run" style="flex-direction: row; gap: 10px; margin-left: auto"><a class="button" href="/p/{{ info.name }}/studio/compare">Compare</a> <a class="button primary" href="/p/{{ info.name }}/studio/new">Train new</a></div></div>
 {% if not total %}<p>No model yet. <a href="/p/{{ info.name }}/studio/new">Train new</a></p>{% endif %}
@@ -47,3 +49,4 @@
 {% if stopped %}<p class="est"><a href="?{{ 'sort=score' if sort == 'score' }}">Hide stopped</a></p>{% endif %}
 <script>{% include "_swap_live.js" %}</script>
 {% endblock %}
+{% block back %}{% import "_back.html" as bk %}<div class="an-next">{{ bk.link(back_to(request, info)) }}<div><a class="button" href="/p/{{ info.name }}/studio/deploy">Deploy →</a></div></div>{% endblock %}
