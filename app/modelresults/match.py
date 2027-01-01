@@ -28,6 +28,7 @@ from app.modelresults import find, store
 from app.sam import classes, results
 
 OVERLAP = store.OVERLAP
+SAME = 0.5      # two masks are on one animal from this IoU up
 
 
 def native(line: dict, k: int, width: int, height: int) -> tuple[list[int], np.ndarray] | None:
@@ -65,15 +66,14 @@ def overlap(a: tuple, b: tuple) -> float:
 
 
 def pairs(finds: list[dict], labels: list[dict], known: set[int], ignore: list[list[int]]) -> list[tuple[dict | None, dict | None]]:
-    """[(label or None, find or None)] of one still. Both are {"class", "box", "mask"}, a find also "score", a label
-    nobody approved also "open"."""
+    """[(label or None, find or None)] of one still. Both are {"class", "box", "mask"}, a find also "score"."""
     table = [[overlap((f["box"], f["mask"]), (x["box"], x["mask"])) for x in labels] for f in finds]
     order = sorted(range(len(finds)), key=lambda i: -finds[i]["score"])
     of, taken = {}, set()
-    for still_open, same in ((False, True), (False, False), (True, True), (True, False)):
+    for same in (True, False):
         for i in order:
             free = [(v, j) for j, v in enumerate(table[i]) if v >= OVERLAP and i not in of and j not in taken
-                    and labels[j]["class"] in known and bool(labels[j].get("open")) == still_open and (labels[j]["class"] == finds[i]["class"] or not same)]
+                    and labels[j]["class"] in known and (labels[j]["class"] == finds[i]["class"] or not same)]
             if free:
                 of[i] = max(free)[1]
                 taken.add(of[i])
@@ -105,8 +105,10 @@ def still_items(line: dict, fin: dict, still_open: list[dict], known: set[int], 
             finds.append({"class": int(c), "box": box, "mask": got[1] if got else None, "score": score, "n": k})
     draws = any(f["mask"] is not None for f in finds)
     labels = [{"class": o["class_id"], "box": [int(v) for v in o["box"]], "id": o["mask_id"],
-               "mask": results.decode_box(raw[o["mask_id"]]["rle"], [int(v) for v in o["box"]]) if draws else None, "open": no}
-              for no, objects in ((False, fin["objects"]), (True, still_open)) for o in objects]
+               "mask": results.decode_box(raw[o["mask_id"]]["rle"], [int(v) for v in o["box"]]) if draws else None}
+              for o in [*fin["objects"], *still_open]]
+    mine = labels[:len(fin["objects"])]             # an open mask on an approved one's animal is that animal
+    labels = mine + [x for x in labels[len(mine):] if all(overlap((x["box"], x["mask"]), (y["box"], y["mask"])) < SAME for y in mine)]
     out = []
     for x, f in pairs(finds, labels, known, ignore):
         a, b = (x or f)["box"], (f or x)["box"]

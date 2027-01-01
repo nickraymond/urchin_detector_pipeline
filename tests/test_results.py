@@ -37,6 +37,7 @@ def start(tmp_path, monkeypatch, kind="instance", **kw):
     monkeypatch.setattr(look, "MODEL_HOOK", "tests.results_fixture:Look")
     monkeypatch.setattr(studio_score, "queue", lambda *a, **k: "")          # the evaluation is not what is tested here
     client, folder = make_project(tmp_path, 1)
+    client.folder = folder
     return client, folder, rf.project(folder, kind, **kw)
 
 
@@ -44,6 +45,8 @@ def made(client, mid):
     r = client.post("/p/p/studio/results/make", data={"model": mid}, follow_redirects=False)
     assert r.status_code == 303 and "error" not in r.headers["location"], r.headers
     assert wait_for(lambda: 'id="rs"' in client.get(f"/p/p/studio/results?model={mid}").text, 60)
+    jobs = jobs_of(client, client.folder)
+    assert wait_for(lambda: not any(j["kind"] == "results_map" and j["state"] in act.OPEN for j in jobs.list()), 20)     # its worker ends after the page is there
 
 
 @pytest.fixture
@@ -290,7 +293,8 @@ def test_one_still_at_a_time_most_differences_first_then_the_next(done):
 def opened_again(folder, conn, stills):
     """These stills as SAM left them: no person answered their masks."""
     for f in stills:
-        conn.execute("UPDATE frame_review SET accepted = 0 WHERE frame = ?", (f,))
+        for table in ("frame_review", "mask_review", "label_review_log"):
+            conn.execute(f"DELETE FROM {table} WHERE frame = ?", (f,))
     conn.commit()
 
 
@@ -340,10 +344,37 @@ def test_results_are_made_of_approved_masks_and_older_ones_again_unless_answered
     conn.close()
 
 
-def test_a_find_goes_to_the_approved_label_before_an_open_mask():
-    a = [0, 0, 100, 100]
-    labels = [{**thing(1, a), "open": True}, thing(1, [10, 0, 110, 100])]
-    assert match.pairs([thing(1, a, .9)], labels, {1}, []) == [(labels[1], thing(1, a, .9)), (labels[0], None)]
+def test_of_an_approved_and_an_open_mask_the_find_takes_its_own_animal():
+    def objects(*boxes):
+        return [{"mask_id": i, "class_id": 1, "box": b} for i, b in enumerate(boxes, 1)]
+    def got(mine, still_open):
+        fin = {"frame": "a", "width": 1000, "height": 1000, "objects": objects(mine),
+               "raw": {"units": {"u": {"masks": [{"mask_id": 1}]}}}}
+        line = {"size": [1000, 1000], "boxes": [[1, 0, 0, 100, 100, .9]], "masks": [None]}
+        return [(x["you"] and x["at"], x["model"]) for x in match.still_items(line, fin, objects(still_open), {1}, [])]
+    assert got([10, 0, 110, 100], [0, 0, 100, 100]) == [([10, 0, 110, 100], 1)]                          # one animal: the approved mask counts
+    assert sorted(got([48, 0, 148, 100], [0, 0, 100, 100]), key=str) == [([0, 0, 100, 100], 1), ([48, 0, 148, 100], None)]   # its neighbor is missed
+
+
+def test_partly_covered_hides_nothing_and_an_open_mask_said_to_be_several_hides_the_finds_in_it(done):
+    client, folder, mid, rdir, conn = done
+    got = store.now(folder, conn, rdir)
+    x = next(x for x in got if x["kind"] == "missed")
+    post(client, mid, at=0, what=f"partial:{x['you']}", m=[x["id"]])
+    assert not state.frame_state(conn, x["still"])["accepted"]                 # its still waits for the fix
+    assert [(y["id"], y["kind"]) for y in store.now(folder, conn, rdir)] == [(y["id"], y["kind"]) for y in got]
+    extra = next(y for y in got if y["kind"] == "extra")
+    conn.execute("DELETE FROM mask_review WHERE frame = ?", (extra["still"],))
+    path = next((folder / "sam_raw").glob(extra["still"] + "*"))
+    raw = json.loads(path.read_text())
+    x0, y0, x1, y1 = extra["box"]
+    big = {"box": [x0, y0, x1 + 200, y1], "mask": np.ones((y1 - y0, x1 + 200 - x0), bool)}
+    next(iter(raw["units"].values()))["masks"].append({"mask_id": 99, "class_id": 1, "score": .9, "box": big["box"], "area": 1,
+                                                       "rle": results.encode(big, 1000, 480)})
+    path.write_text(json.dumps(raw))
+    for what, there in (("merged", False), ("cant", False), ("no", True)):
+        phone.edit(conn, folder, extra["still"], 99, what)
+        assert (extra["id"] in {y["id"] for y in store.now(folder, conn, rdir)}) == there, what
 
 
 def test_the_box_of_a_dot(done):

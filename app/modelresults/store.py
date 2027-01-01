@@ -19,7 +19,7 @@ from pathlib import Path
 
 import numpy as np
 
-from app.annotate import phone, spotcheck
+from app.annotate import missing, phone, spotcheck
 from app.review import state
 from app.sam import classes, results
 from app.train import models, tiles
@@ -47,12 +47,12 @@ def write(p: Path, data) -> None:
 
 def ready(rdir: Path) -> bool:
     """The results are there. Ones of an older format are made again (the finds are kept), unless the person has answered in
-    them: answers go by an item's number, and `settle` keeps what such results say right."""
+    them, also when that was undone: answers go by an item's number, and `settle` keeps what such results say right."""
     try:
         done = json.loads((Path(rdir) / "done.json").read_text())
     except FileNotFoundError:
         return False
-    return done.get("format") == FORMAT or bool(lines(rdir))
+    return done.get("format") == FORMAT or (Path(rdir) / "answers.jsonl").exists()
 
 
 def read(rdir: Path) -> dict:
@@ -124,8 +124,9 @@ def now(project: Path, conn, rdir: Path) -> list[dict]:
 
 def settle(project: Path, conn, items: list[dict], said: dict[int, dict]) -> list[dict]:
     """`now`'s work; `said`: {item number: its answer}. A mask no person approved is no label (D216), so nothing can be said
-    of it or of a find on it until somebody answers it, here or anywhere in the app (D267)."""
-    gone = phone.removed(project)
+    of it or of a find on it until somebody answers it, here or anywhere in the app (D267). Nor of
+    a find on a place training learns nothing from."""
+    gone, away = phone.removed(project), missing.unlabeled(project, conn)
     stills = sorted({it["still"] for it in items})
     mine = spotcheck.approved(project, conn, stills, (classes.read(project)["data"] or {"classes": []})["classes"])
     rows: dict[str, dict] = {}
@@ -135,7 +136,7 @@ def settle(project: Path, conn, items: list[dict], said: dict[int, dict]) -> lis
         f, a = it["still"], said.get(it["id"])
         if f not in rows:
             rows[f] = state.mask_rows(conn, f)
-            still_open[f] = [m["box"] for u in (results.light(project, f) or {}).get("units", {}).values() if u.get("kind") == "object"
+            still_open[f] = away.get(f, []) + [m["box"] for u in (results.light(project, f) or {}).get("units", {}).values() if u.get("kind") == "object"
                              for m in u["masks"] if m["mask_id"] not in mine.get(f, ()) and not (rows[f].get(m["mask_id"]) or {}).get("deleted")]
         mask = it["mask"] if it["mask"] is not None else (a or {}).get("mask")
         you = it["you"]
