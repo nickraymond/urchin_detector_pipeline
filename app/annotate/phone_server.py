@@ -123,7 +123,7 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
             stills = review_view.label_stills(folder, conn, every_s(info))
             names = {s["file"]: s["name"] for s in stills}
             cls = classes.read(folder)["data"]
-            r = phone.review(folder, conn, list(names), cls["classes"] if cls else [], c)
+            r = phone.review(folder, conn, list(names), cls["classes"] if cls else [], c, of)
             cams = {} if r["left"] or r["others"] else crops.cameras(folder, list(names))
             fix = 0 if r["left"] or r["others"] else sum(len(v) for v in phone.to_fix(folder, conn).values())
         finally:

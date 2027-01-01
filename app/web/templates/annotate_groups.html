@@ -9,7 +9,8 @@
 {% if not only %}<div class="an-rv-bar"><span style="width: {{ pct }}%"></span></div>{% endif %}
 <form method="post" action="{{ p }}/groups" id="card" class="an-rv"><input type="hidden" name="c" value="{{ only }}">
 <div><div class="an-rv-q"><i style="background: {{ ask.colour }}"></i><b>{{ ask.name }}?</b><span class="est">{% if n > 1 %}{{ n }} {{ "left" if card.again else "inside another" if card.inside else "same place" if card.kind == "place" else "alike" }} · tap the odd ones{% elif x.score is not none %}SAM {{ "%.2f" | format(x.score) }}{% endif %}</span></div>
-{{ rv.squares(card, p ~ "/crop", ask.colour) }}</div>
+{{ rv.squares(card, p ~ "/crop", ask.colour) }}
+<div class="an-next"><a class="button an-back" id="an-back" href="{{ p }}">← Clean up</a></div></div>
 <div class="an-rv-side">
 {% set src = p ~ "/crop/" ~ (x.file | urlencode) ~ "/" ~ x.mask ~ ".jpg?c=" ~ (ask.colour | urlencode) ~ "&o=1&s=480" %}
 <div class="an-rv-pic"><img id="near" src="{{ src }}" alt="The square tapped last"><img id="wide" src="{{ src }}&amp;wide=1" alt="The same mask in its still"></div>
@@ -36,3 +37,4 @@
 })();
 </script>
 {% endblock %}
+{% block bar %}{% endblock %}{# in the squares' column: across the page it covered the answers on a small laptop (QC, PR 387) #}

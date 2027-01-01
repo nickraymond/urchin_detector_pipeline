@@ -3,6 +3,7 @@
    pan. Next still sends the boxes to SAM; the page goes on meanwhile. The masks that are there never take a touch. #}
 {% block css2 %}
 .strip{display:none}main{height:100vh;height:100dvh;min-height:0;overflow:hidden}
+.next:has(.back):not(.still){position:static;margin-top:0;padding:8px 0}
 .lk{padding-bottom:6px}
 .board{flex:1 1 auto;min-height:180px;margin:0 16px;position:relative;background:#35514f}
 .board svg{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}

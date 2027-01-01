@@ -35,6 +35,9 @@ const { chromium, devices } = require('playwright');
   out.selected = await pg.textContent('#undo');
   await pg.tap('#undo'); await pg.waitForTimeout(400); out.removed = await mine();
   out.fits = await pg.evaluate(() => document.querySelector('.go').getBoundingClientRect().bottom <= document.querySelector('.tabs').getBoundingClientRect().top + 1);
+  out.covered = await pg.evaluate(() => [...document.querySelectorAll('.go button:enabled, .pickc button, #back')].filter((e) => {
+    const r = e.getBoundingClientRect(), x = document.elementFromPoint(r.x + r.width / 2, r.bottom - 2); return !(x && (x === e || e.contains(x))); }).map((e) => e.textContent));
+  if (process.env.SHOT) await pg.screenshot({ path: process.env.SHOT });
   await pg.tap('#next'); await pg.waitForFunction(() => document.getElementById('told').textContent.startsWith('2'));
   out.next = (await pg.textContent('#told')).trim();
   console.log(JSON.stringify(out));

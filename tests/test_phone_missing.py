@@ -191,4 +191,4 @@ def test_fingers_draw_and_zoom(ph, cu):   # noqa: F811
     assert r["zoomed"] < r["whole"] / 1.5 and r["after_pinch"] == 0                            # two fingers draw nothing
     assert all(abs(a - b) <= 2 for a, b in zip(r["box"], TINY)), r["box"]                       # drawn while zoomed in
     assert r["quick"] == 3 and r["undone"] == 2 and r["selected"] == "Remove" and r["removed"] == 1
-    assert r["next"] == "2 / 2" and r["sent"] and r["fits"]
+    assert r["next"] == "2 / 2" and r["sent"] and r["fits"] and r["covered"] == [], r

@@ -177,8 +177,9 @@ def set_class(conn, folder: Path, frame: str, mask_ids: list[int], class_id: int
     if class_id not in by_id:
         raise ReviewError(f"No class with id {class_id} in classes.yaml.")
     kinds = {u["key"]: u["kind"] for u in overlap.classes_mod.run_units(class_list)}
-    for mid, unit in _unit_of(_read(folder, frame), mask_ids).items():
-        kind = "object" if unit == overlap.ADDED else kinds.get(unit)
+    raw = _read(folder, frame)
+    for mid, unit in _unit_of(raw, mask_ids).items():           # a renamed or removed class: the kind SAM ran it as
+        kind = "object" if unit == overlap.ADDED else kinds.get(unit) or raw["units"][unit].get("kind")
         if kind != by_id[class_id]["kind"]:
             raise ReviewError(f"Mask {mid} is {'an ' + kind if kind else 'of a removed class'}"
                               f"; {by_id[class_id]['name']} is an {by_id[class_id]['kind']} "

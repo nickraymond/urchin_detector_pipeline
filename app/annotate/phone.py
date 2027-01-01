@@ -371,19 +371,22 @@ def cards(q: list[dict], out: set[tuple[str, int]] = frozenset()) -> list[dict]:
             for kind, g in made]
 
 
-def next_cards(folder: Path, q: list[dict], class_list: list[dict], conn=None, files: list[str] = (), only: str = "") -> list[dict]:
+def next_cards(folder: Path, q: list[dict], class_list: list[dict], conn=None, files: list[str] = (), only: str = "", of: str = "") -> list[dict]:
     """The queue as cards: groups that look alike when the masks have vectors (D250; needs `conn` and the stills `files`),
-    by guessed answer when the project has fingerprints (D206), else by place (D193). `only`: one class's masks (D254)."""
+    by guessed answer when the project has fingerprints (D206), else by place (D193). `only`: one class's masks (D254).
+    `of`: the mask an Undo brought back ("id:still"); its card comes first."""
     from app.annotate import guess, look
     out = taken_out(folder)
-    made = look.cards(folder, conn, list(files), q, class_list, only) if conn is not None else None
+    m, _, f = of.partition(":")
+    top = (f, int(m)) if m.isdigit() and f else None
+    made = look.cards(folder, conn, list(files), q, class_list, only, top) if conn is not None else None
     q = of_class(q, only, class_list)
     if made is None:
         made = guess.cards(folder, q, out, _lines(folder), class_list, CARD)
-    if made is None:
-        return cards(q, out)
+    made = made or []
     have = {(x["file"], x["mask"]) for c in made for x in c["masks"]}
-    return made + cards([x for x in q if (x["file"], x["mask"]) not in have], out)
+    made += cards([x for x in q if (x["file"], x["mask"]) not in have], out)
+    return sorted(made, key=lambda c: all((x["file"], x["mask"]) != top for x in c["masks"])) if top else made
 
 
 def of_class(q: list[dict], only: str, class_list: list[dict]) -> list[dict]:
@@ -400,13 +403,13 @@ def still_only(folder: Path, only: str, of: str, class_list: list[dict]) -> str:
                              if str(x["mask_id"]) == m], only, class_list) else ""
 
 
-def review(folder: Path, conn, files: list[str], class_list: list[dict], only: str = "") -> dict:
+def review(folder: Path, conn, files: list[str], class_list: list[dict], only: str = "", of: str = "") -> dict:
     """What a review screen shows, on the phone and the laptop: {"left": the queue, "coming": its cards, "card": the first
     one or None, "ask": its buttons, "done", "total"}: in groups when the cards are, else in masks. `only`: the review of
     one class (D254; Nick, 2027-01-01: "to target a specific class for my review"): "left" is its masks, "others" the rest."""
     from app.annotate import look
     left = queue(folder, conn, files)
-    coming = next_cards(folder, left, class_list, conn, files, only)
+    coming = next_cards(folder, left, class_list, conn, files, only, of)
     done = answered(folder)
     total = done + len(left)
     if coming and coming[0].get("look"):

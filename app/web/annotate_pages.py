@@ -880,7 +880,7 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
     def annotate_groups(request: Request, name: str, was: str = "", of: str = "", c: str = ""):
         """Review on the laptop (D250): the same cards and answers as on the phone."""
         def work(cfg, info, conn):
-            r = phone.review(info["folder"], conn, cleanup_files(info, conn), class_list_of(info), c)
+            r = phone.review(info["folder"], conn, cleanup_files(info, conn), class_list_of(info), c, of)
             if not r["card"]:
                 return RedirectResponse(url(name, "cleanup"), status_code=303)
             phone_server.warm(info["folder"], [x["file"] for c in r["coming"][1:3] for x in c["masks"]])

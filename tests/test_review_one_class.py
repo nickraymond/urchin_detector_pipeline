@@ -1,5 +1,6 @@
 """D254 (Nick, 2027-01-01: "a way to target a specific class for my review"): Review of one class, from its row on Clean up."""
 
+import json
 import shutil
 
 import pytest
@@ -14,10 +15,10 @@ from tests.test_look import CL, ids, project
 STILLS = [[("urchin", "urchin"), ("fish", "fish")]] * 6          # mask 1 = urchin, mask 2 = fish
 
 
-def fill(folder):
+def fill(folder, n=6):
     """The fixture's project with these stills in it, in groups; its database, open."""
     made = folder.parent / "made"
-    project(made, STILLS)
+    project(made, STILLS[:1] * n)
     for sub in ("sam_raw", "frames", "look"):
         shutil.rmtree(folder / sub, ignore_errors=True)
         shutil.copytree(made / sub, folder / sub)
@@ -25,7 +26,7 @@ def fill(folder):
     shutil.rmtree(made)
     conn = database(folder)
     conn.execute("DELETE FROM frames")
-    conn.executemany("INSERT INTO frames (file, video, status) VALUES (?, '', 'kept')", [(f"s{i:03d}.jpg",) for i in range(6)])
+    conn.executemany("INSERT INTO frames (file, video, status) VALUES (?, '', 'kept')", [(f"s{i:03d}.jpg",) for i in range(n)])
     conn.commit()
     return conn
 
@@ -73,7 +74,34 @@ def test_answers_and_undo_stay_in_the_class_until_it_is_done(cu, where):  # noqa
         assert done.url.path == "/p/p/annotate/cleanup"
     back = web.post(undo, data={"c": "fish"})
     assert back.url.params["c"] == "fish" and back.text.count('name="m"') == 1 and 'value="yes:1" class="cls on"' in back.text
+    web.post(card, data={"what": "yes:1", "every": fish[:1], "m": fish[:1], "again": "1", "c": "fish"})
+    shown = web.post(undo).text                    # All classes pressed first: the fish that came back is on the screen (QC, PR 387)
+    assert 'value="2:s000.jpg"' in shown and 'value="yes:1" class="cls on"' in shown
     other = ["1:s000.jpg"]
     web.post(card, data={"what": "yes:1", "every": other, "m": other})
     assert "c" not in web.post(undo, data={"c": "fish"}).url.params           # another class's mask came back: all of them
+    conn.close()
+
+
+@pytest.mark.parametrize("vectors", [True, False])
+def test_undo_shows_the_mask_that_came_back_first(tmp_path, vectors):
+    folder = tmp_path / "p"
+    fs = project(folder, STILLS, vectors)
+    conn = database(folder)
+    for m in (1, 2):
+        assert (fs[3], m) in ids(phone.review(folder, conn, fs, CL, of=f"{m}:{fs[3]}")["card"]["masks"])
+    conn.close()
+
+
+def test_a_mask_of_a_renamed_class_takes_an_answer(tmp_path):
+    """QC, PR 387: it refused every class without saying so, and came back for ever."""
+    folder = tmp_path / "p"
+    fs = project(folder, [[("fish", "fish")]])
+    conn = database(folder)
+    data = json.loads((folder / classes.FILE_NAME).read_text())
+    data["classes"] = [{**c, "name": "rockfish", "prompts": ["rockfish"]} if c["name"] == "fish" else c for c in data["classes"]]
+    (folder / classes.FILE_NAME).write_text(json.dumps(data))
+    q = phone.queue(folder, conn, fs)
+    phone.act(conn, folder, q, "yes:3", ids(q), ids(q))
+    assert phone.queue(folder, conn, fs) == [] and phone.undo(conn, folder) and len(phone.queue(folder, conn, fs)) == 1
     conn.close()
