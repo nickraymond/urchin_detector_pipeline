@@ -40,7 +40,7 @@
 {% endif %}
 <div class="next">{{ bk.link(back_to(request, info), base) }}<a class="btn" href="{{ base }}/p/{{ info.name }}/studio/models">Models →</a></div>
 {% endblock %}
-{% block js %}{% if sets %}<script>
+{% block js %}{% if sets %}{% set f = "f" %}{% include "_train_keep.html" %}<script>
 (function () {
   var f = document.getElementById("f"), go = document.getElementById("go");
   var pick = { get value() { var t = f.querySelector('input[name="sets"]:checked'); return t ? t.value : ""; } };

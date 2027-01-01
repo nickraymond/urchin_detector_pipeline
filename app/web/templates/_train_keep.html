@@ -1,0 +1,23 @@
+{# Train new refused (a model is still training, say): what was picked is there again. `f`: the form's id, `error`: why. #}
+<script>
+(function () {
+  var f = document.getElementById("{{ f }}"), key = "urchin-train-new:" + location.pathname;
+  function all() { return [].slice.call(f.elements).filter(function (e) { return e.name && (e.type === "checkbox" || e.type === "radio" || e.tagName === "SELECT"); }); }
+  function id(e) { var s = e.closest("fieldset"); return [e.name, e.tagName === "SELECT" ? "" : e.value, s ? s.dataset.version : ""].join("|"); }
+  f.addEventListener("submit", function () {
+    var was = {};
+    all().forEach(function (e) { was[id(e)] = e.tagName === "SELECT" ? e.value : e.checked; });
+    try { sessionStorage.setItem(key, JSON.stringify(was)); } catch (x) {}
+  });
+  try {
+    var was = {{ "JSON.parse(sessionStorage.getItem(key))" if error else "null" }};
+    sessionStorage.removeItem(key);
+    if (was) all().forEach(function (e) {
+      var v = was[id(e)];
+      if (v === undefined) return;
+      if (e.tagName !== "SELECT") e.checked = v;
+      else if ([].some.call(e.options, function (o) { return o.value === v; })) e.value = v;
+    });
+  } catch (x) {}
+})();
+</script>

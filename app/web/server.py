@@ -26,10 +26,13 @@ import jinja2
 import markupsafe
 import uvicorn
 from fastapi import FastAPI, Form, Query, Request
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import Response, FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.exceptions import HTTPException
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.routing import Match
 
 from app import config, db, project, sidecars
 from app.annotate import class_map, look, owl_stills, phone, review_view
@@ -165,6 +168,18 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
                     return templates.TemplateResponse(request, "ssd.html", {"kind": "ssd", **gone}, status_code=503)
                 return PlainTextResponse(f"SSD not connected: plug in {gone['volume']}.", status_code=503)
         return await call_next(request)
+
+    @app.exception_handler(HTTPException)
+    async def no_page(request: Request, e: HTTPException):
+        """The address of a button, opened or reloaded (after a lost connection, say), goes to the nearest page above it,
+        as on the phone (D252), which does its own."""
+        if e.status_code == 405 and request.method == "GET" and not mobile.is_mobile(request):
+            up = request.url.path.rstrip("/")
+            while up:
+                up = up.rpartition("/")[0]
+                if any(r.matches({"type": "http", "method": "GET", "path": up or "/", "headers": [], "root_path": ""})[0] == Match.FULL for r in app.routes):
+                    return RedirectResponse(up or "/", status_code=303)
+        return await http_exception_handler(request, e)
 
     @app.exception_handler(Exception)
     async def any_error(request: Request, exc: Exception):
