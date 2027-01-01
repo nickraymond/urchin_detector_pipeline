@@ -116,6 +116,7 @@ def test_it_trains_pauses_resumes_validates_masks_and_predicts():
     assert out["predicted"][0] == out["predicted"][1] and out["predicted"][2] == [6]
     assert out["cut_out"] == [[3, 2], [3, 5], [0, 0]]
     assert out["pretrained"]["tensors_fresh"] == 0 and out["pretrained"]["model"].startswith("m1-")
+    assert out["by_name"][0] > 2 and out["by_name"][1] and not out["new_class"]          # D268: each class kept its scores; the new one starts fresh
     b = out["boxes"]
     assert b["takes"] == [v[1] for v in rdef.TRAINED.values()]
     assert all(b["row"][k] > 0 for k in ("loss_ce", "loss_bbox", "loss_giou", "val_objects")) and b["predicted"] == [6]

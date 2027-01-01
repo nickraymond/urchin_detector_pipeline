@@ -45,7 +45,7 @@ from datetime import datetime
 from pathlib import Path
 
 from app.jobctl import worker as jw
-from app.train import models
+from app.train import models, times
 from app.train.job import ESTIMATE_STEPS
 
 REPO = Path(__file__).resolve().parents[2]
@@ -161,8 +161,16 @@ def main() -> None:
         jw.emit("warning", message=recipe["train"]["recorded"][-1]["warning"])
     if recipe["train"]["recorded"][-1].get("note"):        # log only: the GPU kept although its first test batch differed (D246)
         jw.emit("note", message=recipe["train"]["recorded"][-1]["note"])
+    val_every = int(recipe["train"].get("val_every") or 1)
+    before = times.newest(mdir.parents[1], recipe["train"].get("model_type"), but=mdir.name)
+
+    def left(rows: list[dict], done: int) -> float | None:         # D268: epochs that validate take longer
+        plain, val = times.of_epochs(rows, epochs, val_every)
+        if val is None and plain and before and before[0]:         # not validated yet: as much longer as in the run before
+            val = plain * before[1] / before[0]
+        return times.total((plain, val), done, epochs, val_every)
     for done in range(1, epoch + 1):           # epochs an earlier worker finished
-        jw.emit("item", i=done, n=epochs, name=f"epoch {done}", skipped=True)
+        jw.emit("item", i=done, n=epochs, name=f"epoch {done}", skipped=True, left_s=left(rows, done) if done == epoch else None)
     patience = int(recipe["train"].get("patience") or 0)
     try:
         while epoch < epochs and not stalled(rows, patience):
@@ -182,7 +190,7 @@ def main() -> None:
             epoch, step = epoch + 1, 0
             shown = {k: v for k, v in res["metrics"].items() if isinstance(v, (int, float))}
             jw.emit("item", i=epoch, n=epochs, name=f"epoch {epoch}",
-                    seconds=rows[-1]["seconds"], metrics=shown)
+                    seconds=rows[-1]["seconds"], metrics=shown, left_s=left(rows, epoch))
             if jw.rest(ctl, job) and epoch < epochs:
                 jw.emit("paused")
                 return

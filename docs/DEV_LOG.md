@@ -5,6 +5,11 @@ what broke, what's next.*
 
 ---
 
+## 2027-01-01 — Urchins — First Large run in the app: the time it takes, and its start by class name (D268)
+**Branch:** claude/project-thread-qz8ydk
+**Done:** the short run on the Mac worked (2.3 s a step, 8.2 GB, Pause and Resume at the same step, no errors). Fixed: Train new's 46 h (it is about 10), the time left that did not spread the validations, and the score layers lost when a run starts from a model with the same classes in another order.
+**Next:** whether to do a full run (Nick). The short run began without m1's score layers, so a full one starts new, not by Resume.
+
 ## 2027-01-01 — Urchins — Results: only approved masks are the person's labels (D267)
 **Branch:** claude/project-thread-qz8ydk
 **Done:** masks nobody answered were counted as labels, in agreed, missed and other class. They are left out now with the finds on them, until somebody answers them. Results without answers are made again with the finds kept; answered ones stay.
