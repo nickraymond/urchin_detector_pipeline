@@ -5,6 +5,11 @@ what broke, what's next.*
 
 ---
 
+## 2027-01-01 — Urchins — Results: only approved masks are the person's labels (D267)
+**Branch:** claude/project-thread-qz8ydk
+**Done:** masks nobody answered were counted as labels, in agreed, missed and other class. They are left out now with the finds on them, until somebody answers them. Results without answers are made again with the finds kept; answered ones stay.
+**Next:** live with D266, Results made again on the Mac and compared with the run's own list (342 agreed, 98 missed, 111 extra, 5 other class, 41 on open places); the first run on the Mac's GPU.
+
 ## 2027-01-01 — Urchins — RF-DETR in the app: validated and scored by each still's height (D266)
 **Branch:** claude/project-thread-qz8ydk
 **Done:** before the first run on the Mac: a model that runs on a computer no longer has one factor for stills of all sizes. s-007's Train stills are 2988 and 2160 px high, its Test stills 960 px.

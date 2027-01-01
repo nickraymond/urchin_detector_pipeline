@@ -167,11 +167,13 @@ def register(app, templates, with_project, jobctl, job_view, model_rows):
             samples = find.still_samples(info["folder"], recipe["train"], row["kind"] == "instance")
         except (loaders.DatasetError, ValueError, KeyError):
             return None
-        stills = len(samples) * at["s"]
+        seen = set(eval_runs.done_files(rdir))          # the job goes on after these
+        left = [s for s in samples if s["file"] not in seen]
+        stills = len(left) * at["s"]
         if at["per_tile"]:
             scale, canvas = eval_runs.scale_for(info["folder"], recipe["train"]), int(recipe["train"]["tile"])
             stills = at["per_tile"] * sum(len(tiles.plan(round(s["width"] * f), round(s["height"] * f), canvas, scale["eval_overlap"]))
-                                          for s in samples for f in [tiles.factor_of(scale["eval_scale"], s, canvas) or 1.0])
+                                          for s in left for f in [tiles.factor_of(scale["eval_scale"], s, canvas) or 1.0])
         return stills + 2 * VECTOR_S * sum(len(s["boxes"]) for s in samples) + 15
 
     def page(request, name: str, template: str, cfg, info, row, **more):

@@ -287,6 +287,65 @@ def test_one_still_at_a_time_most_differences_first_then_the_next(done):
     assert "Still 1 of 4" in client.get(f"/p/p/studio/results/review?model={mid}&view=stills&s=0").text
 
 
+def opened_again(folder, conn, stills):
+    """These stills as SAM left them: no person answered their masks."""
+    for f in stills:
+        conn.execute("UPDATE frame_review SET accepted = 0 WHERE frame = ?", (f,))
+    conn.commit()
+
+
+def test_a_mask_nobody_answered_is_no_label_until_it_is(done):
+    client, folder, mid, rdir, conn = done
+    every = store.now(folder, conn, rdir)
+    f = every[0]["still"]
+    mine = [x for x in every if x["still"] == f]
+    assert {"agreed", "missed", "extra"} <= {x["kind"] for x in mine}
+    opened_again(folder, conn, [f])
+    got = store.now(folder, conn, rdir)
+    assert [x["id"] for x in got if x["still"] == f] == [x["id"] for x in mine if x["kind"] == "extra"]       # nothing agreed, missed or other
+    assert [x for x in got if x["still"] != f] == [x for x in every if x["still"] != f]
+    agreed, missed = (next(x for x in mine if x["kind"] == k) for k in ("agreed", "missed"))
+    phone.edit(conn, folder, f, agreed["mask"], f"yes:{agreed['you']}")        # answered in Clean up
+    phone.edit(conn, folder, f, missed["mask"], "no")
+    assert {x["id"]: x["kind"] for x in store.now(folder, conn, rdir) if x["still"] == f and x["kind"] != "extra"} == {agreed["id"]: "agreed"}
+    row = next(iter((folder / "sam_raw").glob(f + "*")))                       # a find mostly on an open mask is no extra one
+    extra = next(x for x in mine if x["kind"] == "extra")
+    raw = json.loads(row.read_text())
+    x0, y0, x1, y1 = extra["box"]
+    unit = next(u for u in raw["units"].values() if any(m["mask_id"] == missed["mask"] for m in u["masks"]))
+    big = {"box": [x0, y0, x1 + 200, y1], "mask": np.ones((y1 - y0, x1 + 200 - x0), bool)}
+    unit["masks"].append({"mask_id": 99, "class_id": 1, "score": .9, "box": big["box"], "area": 1, "rle": results.encode(big, 1000, 480)})
+    row.write_text(json.dumps(raw))
+    assert extra["id"] not in {x["id"] for x in store.now(folder, conn, rdir)}
+
+
+def test_results_are_made_of_approved_masks_and_older_ones_again_unless_answered(tmp_path, monkeypatch):
+    client, folder, mid = start(tmp_path, monkeypatch)
+    conn = db.connect(folder / "state.sqlite")
+    stills = [s["file"] for s in find.still_samples(folder, models.read_recipe(folder / "models" / mid)["train"], True)]
+    opened_again(folder, conn, stills[:1])
+    made(client, mid)
+    rdir = next((folder / "models" / mid / "results").iterdir())
+    saved, got = store.read(rdir), store.now(folder, conn, rdir)
+    assert not any(x["mask"] is not None and x["still"] == stills[0] for x in got)
+    assert sorted(i for g in saved["groups"] for i in g["ids"]) == sorted(x["id"] for x in got if x["kind"] != "agreed")
+    finds = (rdir / "predictions.jsonl").read_bytes()
+    store.write(rdir / "done.json", {"items": 1})                              # as made before D267
+    assert not store.ready(rdir) and "Make results" in client.get(f"/p/p/studio/results?model={mid}").text
+    made(client, mid)
+    assert (rdir / "predictions.jsonl").read_bytes() == finds and store.ready(rdir)
+    post(client, mid, at=0, what="no", m=[next(x["id"] for x in got if x["kind"] == "extra")])
+    store.write(rdir / "done.json", {"items": 1})                              # answers in it: kept, and shown by the same rule
+    assert store.ready(rdir) and [x["id"] for x in store.now(folder, conn, rdir)] == [x["id"] for x in got]
+    conn.close()
+
+
+def test_a_find_goes_to_the_approved_label_before_an_open_mask():
+    a = [0, 0, 100, 100]
+    labels = [{**thing(1, a), "open": True}, thing(1, [10, 0, 110, 100])]
+    assert match.pairs([thing(1, a, .9)], labels, {1}, []) == [(labels[1], thing(1, a, .9)), (labels[0], None)]
+
+
 def test_the_box_of_a_dot(done):
     client, folder, mid, rdir, conn = done
     x = next(x for x in store.now(folder, conn, rdir) if x["kind"] == "other")

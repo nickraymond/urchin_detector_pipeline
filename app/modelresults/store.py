@@ -19,12 +19,15 @@ from pathlib import Path
 
 import numpy as np
 
-from app.annotate import phone
+from app.annotate import phone, spotcheck
 from app.review import state
+from app.sam import classes, results
 from app.train import models, tiles
 
 KINDS = ("agreed", "other", "missed", "extra")
 DIFFER = KINDS[1:]
+FORMAT = 2      # 1 took every mask for the person's label (D267)
+OVERLAP = 0.3   # a find and a label, or a place nothing can be said of, are one from this IoU up
 _items: dict[str, tuple] = {}
 
 
@@ -43,7 +46,13 @@ def write(p: Path, data) -> None:
 
 
 def ready(rdir: Path) -> bool:
-    return (Path(rdir) / "done.json").is_file()
+    """The results are there. Ones of an older format are made again (the finds are kept), unless the person has answered in
+    them: answers go by an item's number, and `settle` keeps what such results say right."""
+    try:
+        done = json.loads((Path(rdir) / "done.json").read_text())
+    except FileNotFoundError:
+        return False
+    return done.get("format") == FORMAT or bool(lines(rdir))
 
 
 def read(rdir: Path) -> dict:
@@ -92,6 +101,17 @@ def append(rdir: Path, row: dict) -> None:
         fh.write(json.dumps(row) + "\n")
 
 
+def within(box: list, places: list) -> bool:
+    """Whether a find's box is half or more inside one of these boxes, or overlaps one from OVERLAP up."""
+    x0, y0, x1, y1 = box
+    size = max(1, (x1 - x0) * (y1 - y0))
+    for a, b, c, d in places:
+        both = max(0, min(x1, c) - max(x0, a)) * max(0, min(y1, d) - max(y0, b))
+        if both >= size / 2 or both >= OVERLAP * (size + (c - a) * (d - b) - both):
+            return True
+    return False
+
+
 def now(project: Path, conn, rdir: Path) -> list[dict]:
     """Every item as it stands: {**item, "you": the class of the person's label now or None, "kind", "seen": answered here,
     "mask": its label's id, also one added here}. Without what nobody can tell, and what neither side says any more."""
@@ -99,17 +119,30 @@ def now(project: Path, conn, rdir: Path) -> list[dict]:
     for a in lines(rdir):
         for x in a["items"]:
             said[x["i"]] = {**x, "what": a["what"]}
+    return settle(project, conn, read(rdir)["items"], said)
+
+
+def settle(project: Path, conn, items: list[dict], said: dict[int, dict]) -> list[dict]:
+    """`now`'s work; `said`: {item number: its answer}. A mask no person approved is no label (D216), so nothing can be said
+    of it or of a find on it until somebody answers it, here or anywhere in the app (D267)."""
     gone = phone.removed(project)
+    stills = sorted({it["still"] for it in items})
+    mine = spotcheck.approved(project, conn, stills, (classes.read(project)["data"] or {"classes": []})["classes"])
     rows: dict[str, dict] = {}
+    still_open: dict[str, list] = {}
     out = []
-    for it in read(rdir)["items"]:
+    for it in items:
         f, a = it["still"], said.get(it["id"])
         if f not in rows:
             rows[f] = state.mask_rows(conn, f)
+            still_open[f] = [m["box"] for u in (results.light(project, f) or {}).get("units", {}).values() if u.get("kind") == "object"
+                             for m in u["masks"] if m["mask_id"] not in mine.get(f, ()) and not (rows[f].get(m["mask_id"]) or {}).get("deleted")]
         mask = it["mask"] if it["mask"] is not None else (a or {}).get("mask")
         you = it["you"]
         if mask is not None:
             r = rows[f].get(mask)
+            if it["mask"] is not None and mask not in mine.get(f, ()) and not (r and r["deleted"]):
+                continue
             if r is None:
                 you = it["you"] if it["mask"] is not None else None
             elif r["deleted"]:
@@ -123,7 +156,7 @@ def now(project: Path, conn, rdir: Path) -> list[dict]:
             if what in ("cant", "merged"):
                 continue
             you = int(cid) if cid.isdigit() else None
-        if you is None and it["model"] is None:
+        if you is None and (it["model"] is None or a is None and within(it["box"], still_open[f])):
             continue
         kind = "missed" if it["model"] is None else "extra" if you is None else "agreed" if you == it["model"] else "other"
         out.append({**it, "mask": mask, "you": you, "kind": kind, "seen": a is not None})
