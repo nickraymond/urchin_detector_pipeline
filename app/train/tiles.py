@@ -37,9 +37,29 @@ def eval_scale(train: list[dict]) -> dict:
             "median_side_px": round(median, 3), "boxes": len(sides)}
 
 
+def eval_scale_by_height(train: list[dict], canvas: int) -> dict:
+    """eval_scale for a model that runs on a computer (D266): EVAL_BOX over the median shorter box side as a share of its
+    still's height, so each still gets its own factor. Cameras film the same scene at 960 px and at 2988 px high; one factor
+    from the large ones would show the model animals a third of their size on the small ones. With stills of one height it is
+    eval_scale's factor. "factor" is the middle training still's, for a reader."""
+    one = eval_scale(train)
+    if not one["factor"]:
+        return one
+    share = float(np.median([min(b[3], b[4]) / s["height"] for s in train for b in s["boxes"]]))
+    out = {**one, "per_height": round(EVAL_BOX / max(share, 1e-6) / canvas, 6), "rule": "by each still's height"}
+    middle = float(np.median([s["height"] for s in train if s["boxes"]]))
+    return {**out, "factor": factor_of(out, {"height": middle}, canvas)}
+
+
+def overlap_of(train: list[dict], scale: dict, canvas: int) -> tuple[int, bool]:
+    """(the tiles' overlap, whether it was capped) with each still at its own factor."""
+    at = [{"boxes": [[*b[:3], b[3] * k, b[4] * k] for b in s["boxes"]]} for s in train for k in [factor_of(scale, s, canvas)]]
+    return overlap(at, 1.0, canvas), wanted_overlap(at, 1.0) > overlap(at, 1.0, canvas)
+
+
 def per_height(scale: dict) -> float | None:
-    """A run brought in (D258) cut every still into tiles of its own height / this number, whatever the still's size; None
-    for a model trained here, which has one factor. The first model brought in says it in its rule only."""
+    """Every still is cut into tiles of its own height / this number, whatever its size: a run brought in (D265), and an
+    RF-DETR model trained here (D266); None for a model with one factor. The first model brought in says it in its rule only."""
     got = scale.get("per_height") or (re.match(r"tiles of a still's height / ([\d.]+)", scale.get("rule") or "") or [None, None])[1]
     return float(got) if got else None
 
@@ -47,7 +67,7 @@ def per_height(scale: dict) -> float | None:
 def factor_of(scale: dict, still: dict, canvas: int) -> float | None:
     """The eval factor of one still: `train.eval_scale`'s, or the one that gives this still its tiles by height."""
     by = per_height(scale)
-    return round(canvas * by / still["height"], 6) if by else scale.get("factor")
+    return round(min(max(canvas * by / still["height"], SCALE_LIMITS[0]), SCALE_LIMITS[1]), 6) if by else scale.get("factor")
 
 
 def factors(scale: dict, stills: list[dict], canvas: int) -> float | dict[str, float] | None:

@@ -33,7 +33,7 @@ from PIL import Image, ImageDraw
 
 from app.datasets import loaders
 from app.modeldefs import yoloxproto
-from app.train import yolox
+from app.train import tiles, yolox
 
 MASK_WEIGHT = 1.0        # the mask loss against YOLOX's total: a first guess, not measured
 MASK_STRIDE = 4          # the prototypes are at 1/4 of the input (D58)
@@ -235,7 +235,7 @@ class Trainer(yolox.Trainer):
         try:
             lines = {}
             for s in self.valid:
-                boxes, ious, _ = ev.frame(s, self.eval_scale["factor"], self.canvas, self.eval_overlap, Live(),
+                boxes, ious, _ = ev.frame(s, tiles.factor_of(self.eval_scale, s, self.canvas), self.canvas, self.eval_overlap, Live(),
                                           yolox.NMS_IOU)
                 lines[s["file"]] = {"boxes": [[self.ids[b[0]], *b[1:]] for b in boxes], "mask_iou": ious}
         finally:

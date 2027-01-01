@@ -957,7 +957,7 @@ details.station > summary { cursor: pointer; font: 500 11px var(--mono, monospac
 .held-t { overflow-x: auto; margin: 0 0 14px 20px; }
 .held table { border-collapse: collapse; }
 .held th, .held td { min-width: 92px; padding: 9px 10px; border: 0; border-bottom: 1px solid var(--rule); background: none; text-align: right; font: 13px var(--mono); letter-spacing: 0; text-transform: none; color: inherit; }
-.held thead th { font: 500 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--mut); white-space: nowrap; }
+.held thead th { font: 500 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--mut); }
 .held th.l { min-width: 150px; padding-left: 0; text-align: left; } .held tbody th.l { font: 14px var(--sans); }
 @media (max-width: 1279px) { .held-t th, .held-t td { min-width: 60px; } .held-t th.l { min-width: 90px; } }      /* four classes fit beside the rail; more scroll in their own box */
 

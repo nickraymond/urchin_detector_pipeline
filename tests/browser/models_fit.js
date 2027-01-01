@@ -15,7 +15,7 @@ const LONG = {arch: "RF-DETR", size: "2XLarge", date: "2027-01-01", score: '<spa
     [[2, v.arch], [3, v.size], [4, v.date], [5, v.score], [6, v.part], [7, v.part], [8, v.set], [9, v.devices], [10, v.status], [11, v.actions]].forEach(([i, t]) => c[i].innerHTML = t);
     for (const r of document.querySelector(".held-t table").rows) {
       while (r.cells.length > 4) r.deleteCell(-1);
-      for (const n of ["urchin", "sea star", "anemone", "fish"]) { const d = r.cells[1].cloneNode(); d.innerHTML = r.rowIndex ? "5,998" : n + "<br>masks"; r.append(d); }
+      for (const n of ["purple urchin", "sea star", "strawberry anemone", "fish"]) { const d = r.cells[1].cloneNode(); d.innerHTML = r.rowIndex ? "5,998" : n + "<br>masks"; r.append(d); }
     }
   }, LONG);
   for (const width of [1024, 1152, 1280, 1440]) {

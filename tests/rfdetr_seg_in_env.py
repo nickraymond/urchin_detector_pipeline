@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
+from PIL import Image
 
 from app import modeldefs
 from app.datasets import loaders
@@ -80,6 +81,11 @@ def boxes_run(tmp: Path) -> dict:
 
 def run(tmp: Path) -> dict:
     data = {"train": outlined(frames(tmp, 5, "train"), bare=(1,)), "valid": outlined(frames(tmp, 2, "valid"))}
+    small = data["valid"][0]                                  # the same picture from a camera with twice the pixels (D266)
+    Image.open(small["image"]).resize((640, 480), Image.NEAREST).save(tmp / "large.png")
+    data["valid"].append({**small, "file": "large.png", "image": str(tmp / "large.png"), "width": 640, "height": 480,
+                          "boxes": [[c, *(2 * v for v in b)] for c, *b in small["boxes"]], "ignore": [[2 * v for v in b] for b in small["ignore"]],
+                          "polygons": [[[2 * v for v in p] for p in ps] for ps in small["polygons"]]})
     data["train"].append({**data["train"][-1], "file": "partly.png", "checked": [1]})       # left out (D94a)
     loaders.detector_samples = lambda folder, version, split, ids=None, outlines=False: {"samples": data[split]}
     loaders.verify_image = lambda s: None
@@ -93,6 +99,8 @@ def run(tmp: Path) -> dict:
     out = {"load": list(t.load()), "steps": t.steps, "at_once": t.describe()["pictures_at_once"], "start": t.describe()["start_loaded"],
            "left_out": t.describe()["frames_left_out_partly_checked"],
            "query": float(t.model.query_feat.weight.detach().mean())}
+    out["seen"] = [list(t._val_frame(i)["image"].shape[:2]) for i in (0, 2)]
+    out["scale"] = t.describe()["eval_scale"]
     grads = t._backbone_gradients("cpu"), t._backbone_gradients("cpu")       # the GPU check, this device against itself
     out["same_device"] = [len(grads[0]), max(float((a - b).abs().max()) for a, b in zip(*grads))]
     with __import__("concurrent.futures").futures.ThreadPoolExecutor(2) as pool:

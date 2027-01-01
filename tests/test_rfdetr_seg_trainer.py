@@ -102,6 +102,7 @@ def test_it_trains_pauses_resumes_validates_masks_and_predicts():
     start = out["start"]
     assert start["kind"] == "published" and start["tensors_fresh"] == 0 and start["first_rows_only"] == 30
     assert out["query"] == 0.25 and out["left_out"] == 1 and out["at_once"] == 1           # the file's rows; the partly checked frame sat out
+    assert out["seen"][0] == out["seen"][1] and out["scale"]["per_height"] > 0           # D266: a larger picture of the same is shown the same
     assert out["same_device"][0] > 200 and out["same_device"][1] == 0
     t = out["targets"]
     assert 0 < t["outlined"] < t["objects"] and t["empty"] == 0 and t["grid"] == [48, 48]
