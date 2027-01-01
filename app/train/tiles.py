@@ -13,6 +13,8 @@ trainer does that part).
 
 from __future__ import annotations
 
+import re
+
 import numpy as np
 
 from app.train import samples
@@ -33,6 +35,24 @@ def eval_scale(train: list[dict]) -> dict:
     raw = EVAL_BOX / max(median, 1e-6)
     return {"raw": round(raw, 6), "factor": round(min(max(raw, SCALE_LIMITS[0]), SCALE_LIMITS[1]), 6),
             "median_side_px": round(median, 3), "boxes": len(sides)}
+
+
+def per_height(scale: dict) -> float | None:
+    """A run brought in (D258) cut every still into tiles of its own height / this number, whatever the still's size; None
+    for a model trained here, which has one factor. The first model brought in says it in its rule only."""
+    got = scale.get("per_height") or (re.match(r"tiles of a still's height / ([\d.]+)", scale.get("rule") or "") or [None, None])[1]
+    return float(got) if got else None
+
+
+def factor_of(scale: dict, still: dict, canvas: int) -> float | None:
+    """The eval factor of one still: `train.eval_scale`'s, or the one that gives this still its tiles by height."""
+    by = per_height(scale)
+    return round(canvas * by / still["height"], 6) if by else scale.get("factor")
+
+
+def factors(scale: dict, stills: list[dict], canvas: int) -> float | dict[str, float] | None:
+    """As the figures take it (metrics.py): one number, or file -> factor where it differs by still."""
+    return {s["file"]: factor_of(scale, s, canvas) for s in stills} if per_height(scale) else scale.get("factor")
 
 
 def wanted_overlap(train: list[dict], factor: float) -> int:

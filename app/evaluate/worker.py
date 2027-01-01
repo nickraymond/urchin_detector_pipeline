@@ -104,7 +104,7 @@ def main() -> None:
     started, t0 = _now(), time.perf_counter()
     predictor = load_predictor(job["predictor"], mdir, recipe, job)
     jw.emit("loaded", seconds=round(time.perf_counter() - t0, 2))
-    factor, canvas = job["eval_scale"]["factor"], int(recipe["train"]["tile"])
+    canvas = int(recipe["train"]["tile"])
     dropped = runs.trim(out)                   # QE PR 121: a cut last line never gets the next one glued on
     if dropped:
         jw.emit("warning", message=f"predictions.jsonl: {dropped} cut or repeated line(s) dropped; those frames "
@@ -124,7 +124,7 @@ def main() -> None:
             jw.emit("paused")
             return
         t = time.perf_counter()
-        f = runs.sensor_factor(s, job["sensor_width"]) if job.get("sensor_width") else factor
+        f = runs.sensor_factor(s, job["sensor_width"]) if job.get("sensor_width") else tiles.factor_of(job["eval_scale"], s, canvas)
         if instance:
             from app.evaluate import instance as inst
             boxes, ious, k = inst.frame(s, f, canvas, int(job["eval_overlap"]), predictor, runs.NMS_IOU)
@@ -137,7 +137,7 @@ def main() -> None:
             f.write(json.dumps(line) + "\n")
         jw.emit("item", i=i, n=n, name=s["file"], seconds=line["seconds"])
     preds = runs.read_predictions(out, [f["file"] for f in frames])    # every test frame once, or no eval.json
-    scale = {f["file"]: runs.sensor_factor(f, width) for f in frames} if width else factor
+    scale = {f["file"]: runs.sensor_factor(f, width) for f in frames} if width else tiles.factors(job["eval_scale"], frames, canvas)
     figs = metrics.figures(frames, preds, scored, scale, runs.THRESHOLD,
                            None if outside else runs.test_groups(folder, version))  # D91, D92
     if instance:                               # S10: mask AP50 and mask IoU per object, D92's intervals

@@ -251,16 +251,15 @@ def won_plain(got: dict, kind: str) -> set[int]:
 
 
 def scale_of(folder: Path, number: int, ids: list[int], canvas: int, per_height: float) -> dict:
-    """The run cut every still into tiles of its height / `per_height`: the same size for the app's scoring."""
+    """The run cut every still into tiles of its height / `per_height`: the app cuts them so too
+    (tiles.factor_of); "factor" is the middle Test still's, for a reader."""
     got = loaders.detector_samples(folder, number, "train", ids)["samples"]
     test = loaders.detector_samples(folder, number, "test", ids)["samples"] or got
     heights = [s["height"] for s in test]
     factor = round(canvas * per_height / statistics.median(heights), 6)
-    if len(set(heights)) > 1:
-        print(f"note: the test stills are {min(heights)} to {max(heights)} px high; they are scored at the middle one's scale")
-    want = tiles.wanted_overlap(got, factor)
-    lap = tiles.overlap(got, factor, canvas)
-    return {"eval_scale": {**tiles.eval_scale(got), "raw": factor, "factor": factor, "rule": f"tiles of a still's height / {per_height}, as in training"},
+    at = [{"boxes": [[*b[:3], b[3] * k, b[4] * k] for b in s["boxes"]]} for s in got for k in [canvas * per_height / s["height"]]]
+    want, lap = tiles.wanted_overlap(at, 1.0), tiles.overlap(at, 1.0, canvas)
+    return {"eval_scale": {**tiles.eval_scale(got), "raw": factor, "factor": factor, "per_height": per_height, "rule": f"tiles of a still's height / {per_height}, as in training"},
             "eval_overlap": lap, "eval_overlap_capped": want > lap}
 
 

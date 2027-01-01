@@ -91,8 +91,8 @@ def test_models_is_never_wider_than_its_window(page):  # noqa: F811
     with served(client, folder.parents[1]) as (_, laptop):
         out = subprocess.run(["node", str(JS.with_name("models_fit.js")), f"{laptop}/p/p/studio/models"], capture_output=True, text=True, timeout=150)
     got = [json.loads(x) for x in out.stdout.splitlines() if x.startswith("{")]
-    assert [r["width"] for r in got] == [1024, 1152, 1280, 1440], out.stderr
-    assert all(r["over"] <= 0 and r["set"] for r in got), got
+    assert [r["width"] for r in got] == [1024, 1152, 1280, 1440] * 2, out.stderr
+    assert all(r["over"] <= 0 and r["held"] <= 0 for r in got), got
 
 
 @pytest.mark.skipif(not _have_playwright(), reason="needs node + Playwright")

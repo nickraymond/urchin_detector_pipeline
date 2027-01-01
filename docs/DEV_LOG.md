@@ -5,11 +5,14 @@ what broke, what's next.*
 
 ---
 
-## 2027-01-01 — Urchins — After the import: Models fits its window, the imported model's date
+## 2027-01-01 — Urchins — After the import: Results at the right size, Models fits its window, the imported model's date
 **Branch:** claude/project-thread-qz8ydk
-**Done:** the run of 2026-12-31 is in the app on the Mac (s-007, m1-rfdetr-seg-large-504-c4). Three finds from there: Models was 1240 px wide in a 1024 px window, because every cell stood on one line; dataset, devices, status and, below 1280 px, the score's ± now fold when the row does not fit. The imported model shows the day its last round ended, read from its own rounds, so no second import. A browser test is skipped without node like its neighbors.
-**Broke/surprised us:** the 1024 px check had short sample texts only; the test now fills a row with the longest texts a cell can have.
-**Next:** the app's own scores and Results of the imported model; a first run on the Mac's GPU.
+**Done:** the run of 2026-12-31 is in the app on the Mac (s-007, m1-rfdetr-seg-large-504-c4). Found there and fixed:
+- Results looked at every Validate still with the one factor worked out from the Test stills (960 px high), so the stills of 2160 and 2988 px were shown to the model 2.25 and 3.1 times larger than it learned (D265). Each still has its own factor now, also for the model already imported; what was made before is not shown. The time beside Make results counts the real tiles.
+- Models was 1240 px wide in a 1024 px window: the dataset table's columns have a least width, and with four classes they do not fit beside the rail. They are narrower there now, and the models' tables fold long words instead of widening the page.
+- The imported model shows the day its last round ended, from its own rounds. One browser test is skipped without node like its neighbors. Groups / One at a time stay on one line beside a long still name.
+**Broke/surprised us:** the Test score was right (all its stills have one size), so the score could not show the fault. The 1024 px check had two classes and short texts only.
+**Next:** Results made again on the Mac and compared with the run's own list (342 agreed, 98 missed, 111 extra, 5 other class); the one factor of models trained here on stills of several sizes; a first run on the Mac's GPU.
 
 ## 2027-01-01 — Urchins — Import: plain weights with their own scores (D258)
 **Branch:** claude/project-thread-qz8ydk

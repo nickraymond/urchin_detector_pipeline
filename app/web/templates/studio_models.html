@@ -22,8 +22,8 @@
 <section class="type-block" id="type-{{ s.kind }}">
   <h2 class="type-head">{{ type_icon(s.kind) }} {{ s.title }}</h2>
   <table class="data studio-models" id="studio-models-{{ s.kind }}">
-    <thead><tr><th>ID</th><th>Name</th><th>Architecture</th><th>Size</th><th>Date</th>
-    <th class="num" title="{{ 'Masks: the outline matches at IoU 0.5' if s.kind == 'instance' else 'Boxes at IoU 0.5' }}">{{ "Mask mAP50" if s.kind == "instance" else "mAP50" }}</th><th class="num">Precision</th><th class="num">Recall</th>
+    <thead><tr><th>ID</th><th>Name</th><th>Archi&shy;tecture</th><th>Size</th><th>Date</th>
+    <th class="num" title="{{ 'Masks: the outline matches at IoU 0.5' if s.kind == 'instance' else 'Boxes at IoU 0.5' }}">{{ "Mask mAP50" if s.kind == "instance" else "mAP50" }}</th><th class="num">Preci&shy;sion</th><th class="num">Recall</th>
     <th>Dataset</th><th>Devices</th><th>Status</th><th></th></tr></thead><tbody>
   {% for m in s.rows %}<tr id="{{ m.id }}">
     <td class="mono"><strong>{{ m.code }}</strong></td>

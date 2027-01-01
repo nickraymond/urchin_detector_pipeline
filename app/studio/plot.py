@@ -31,6 +31,13 @@ def _seconds(path: Path, stamp: tuple) -> float | None:
     return statistics.median(got) if got else None
 
 
+@lru_cache(maxsize=64)
+def _per_tile(path: Path, stamp: tuple) -> float | None:
+    """Seconds per tile: what a set of stills of another size costs."""
+    got = [line for _, line in runs._lines(path) if line.get("seconds") and line.get("tiles")]
+    return sum(line["seconds"] for line in got) / sum(line["tiles"] for line in got) if got else None
+
+
 def _timed(folder, row: dict) -> dict | None:
     """One model's point, or None when it has no score or no times."""
     sc = row.get("scores") or {}
@@ -44,7 +51,7 @@ def _timed(folder, row: dict) -> dict | None:
         return None
     s = _seconds(at, (st.st_mtime_ns, st.st_size))
     return s and {"code": row["code"], "arch": row["arch"], "size": row["arch_size"], "kind": row["kind"], "map50": sc["map50"],
-                  "s": s, "test": (re.sub(r"-b[0-9a-f]{8}$", "", sc["key"]), device)}
+                  "s": s, "per_tile": _per_tile(at, (st.st_mtime_ns, st.st_size)), "test": (re.sub(r"-b[0-9a-f]{8}$", "", sc["key"]), device)}
 
 
 def points(folder, rows: list[dict]) -> list[dict]:

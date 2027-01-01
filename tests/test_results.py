@@ -4,6 +4,7 @@ trained model's finds on its Validate stills next to the labels, the map, the re
 import json
 import re
 import subprocess
+from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -17,7 +18,9 @@ from app.modelresults import act, find, match, store
 from app.review import state
 from app.sam import results
 from app.stages import label
+from app.studio import plot
 from app.studio import score as studio_score
+from app.train import models
 from app.web import mobile
 from tests import results_fixture as rf
 from tests.test_clips import wait_for
@@ -121,6 +124,45 @@ def test_from_models_to_the_map_and_back(tmp_path, monkeypatch):
 
 def jobs_of(client, folder):
     return client.app.state.jobctl(SimpleNamespace(data_dir=folder.parents[1]))
+
+
+@pytest.mark.parametrize("kind", ["instance", "detector"])
+def test_stills_of_two_sizes_are_seen_at_the_size_the_model_learned(tmp_path, monkeypatch, kind):
+    """The run brought in (D258) cut every still by its own height; one factor for all showed it large stills too large."""
+    client, folder, mid = start(tmp_path, monkeypatch, kind, mixed=True)
+    made(client, mid)
+    rdir, = (folder / "models" / mid / "results").iterdir()
+    assert rdir.name.endswith("-by-height")
+    sizes = {(x["width"], x["height"]) for x in find.still_samples(folder, models.read_recipe(folder / "models" / mid)["train"], True)}
+    assert sizes == {(640, 480), (1280, 960)}
+    conn = db.connect(folder / "state.sqlite")
+    n = Counter(x["kind"] for x in store.now(folder, conn, rdir))
+    conn.close()
+    assert n == {"agreed": 24, "other": 4, "missed": 4, "extra": 4}, n          # the same as with stills of one size
+    if kind == "instance":
+        assert {tuple(json.loads(x)["size"]) for x in (rdir / "predictions.jsonl").read_text().splitlines()} == {(640, 480)}
+
+
+def test_the_time_to_make_results_counts_the_tiles_of_every_still(tmp_path, monkeypatch):
+    client, folder, mid = start(tmp_path, monkeypatch, mixed=True)
+    got = []
+    monkeypatch.setattr(plot, "_timed", lambda *a: {"s": 999.0, "per_tile": 100.0})
+    for scale in ({"factor": 1.0, "per_height": .75}, {"factor": 1.0}):            # every still one tile; else the large ones four
+        p = folder / "models" / mid / "recipe.json"
+        rec = json.loads(p.read_text())
+        rec["train"]["eval_scale"] = scale
+        p.write_text(json.dumps(rec))
+        got.append(re.search(r"~\s*(\d+) min", client.get(f"/p/p/studio/results?model={mid}").text)[1])
+    assert got == ["7", "17"]
+
+
+def test_results_made_with_one_factor_are_not_shown_for_such_a_model(tmp_path, monkeypatch):
+    client, folder, mid = start(tmp_path, monkeypatch, mixed=True)
+    made(client, mid)
+    new, = (folder / "models" / mid / "results").iterdir()
+    new.rename(new.with_name(new.name[:8]))                     # where they were made before
+    page = client.get(f"/p/p/studio/results?model={mid}").text
+    assert "Make results" in page and 'id="rs"' not in page
 
 
 def test_a_model_without_results_to_show_goes_back_to_models(tmp_path, monkeypatch):

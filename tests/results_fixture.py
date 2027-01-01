@@ -83,8 +83,9 @@ class Look:
         return out
 
 
-def project(folder, kind: str = "instance", stills: int = 4, many: int = 1) -> str:
-    """Fills an app project's folder; returns the model's id. `stills` of the dataset are Validate stills."""
+def project(folder, kind: str = "instance", stills: int = 4, many: int = 1, mixed: bool = False) -> str:
+    """Fills an app project's folder; returns the model's id. `stills` of the dataset are Validate stills. `mixed`: every second
+    still is twice as large, as from another camera."""
     frames = dive("reef", 1, stills * 2) + dive("cove", 2, stills) + dive("wall", 3, 2)
     out = fake_export(folder, frames)
     coco = json.loads((out / "detector_coco.json").read_text())
@@ -96,37 +97,40 @@ def project(folder, kind: str = "instance", stills: int = 4, many: int = 1) -> s
     coco["annotations"] = []
     for n, im in enumerate(coco["images"]):
         f, discs, units = im["file_name"], layout(n, many), {}
-        im.update(width=W, height=H)
-        picture(discs).save(out / "images" / f)
-        picture(discs).save(folder / "frames" / f)
+        z = 2 if mixed and n % 2 else 1
+        w, h, disc = W * z, H * z, DISC.repeat(z, 0).repeat(z, 1)
+        im.update(width=w, height=h)
+        pic = picture(discs).resize((w, h), Image.NEAREST)
+        pic.save(out / "images" / f)
+        pic.save(folder / "frames" / f)
         k = 0
         for colour, c, r in discs:
             if colour not in TRUTH:
                 continue
             k += 1
-            cid, box = TRUTH[colour], [c * CELL + 20, r * CELL + 20, c * CELL + 60, r * CELL + 60]
+            cid, box = TRUTH[colour], [z * v for v in (c * CELL + 20, r * CELL + 20, c * CELL + 60, r * CELL + 60)]
             units.setdefault(by[cid]["name"], {"kind": "object", "settings": {}, "classes": {}, "masks": []})["masks"].append(
-                {"mask_id": k, "class_id": cid, "score": .9, "box": box, "area": int(DISC.sum()), "rle": results.encode({"box": box, "mask": DISC}, W, H)})
-            x, y = box[:2]
-            coco["annotations"].append({"id": len(coco["annotations"]) + 1, "image_id": im["id"], "category_id": cid, "bbox": [x, y, 40, 40],
-                                        "area": 1250, "iscrowd": 0, "score": .9, "segmentation": [[x, y + 20, x + 20, y, x + 40, y + 20, x + 20, y + 40]],
+                {"mask_id": k, "class_id": cid, "score": .9, "box": box, "area": int(disc.sum()), "rle": results.encode({"box": box, "mask": disc}, w, h)})
+            (x, y), a = box[:2], 20 * z
+            coco["annotations"].append({"id": len(coco["annotations"]) + 1, "image_id": im["id"], "category_id": cid, "bbox": [x, y, 2 * a, 2 * a],
+                                        "area": 1250 * z * z, "iscrowd": 0, "score": .9, "segmentation": [[x, y + a, x + a, y, x + 2 * a, y + a, x + a, y + 2 * a]],
                                         "added_by_hand": False})
-        results.raw_path(folder, f).write_text(json.dumps({"format": 1, "frame": f, "width": W, "height": H, "units": units, "next_mask_id": k + 1}))
+        results.raw_path(folder, f).write_text(json.dumps({"format": 1, "frame": f, "width": w, "height": h, "units": units, "next_mask_id": k + 1}))
         conn.execute("INSERT OR REPLACE INTO frames (file, video, timestamp_ms, status) VALUES (?, 'abc123', ?, 'kept')", (f, n * 2000))
         conn.execute("INSERT INTO frame_review (frame, accepted, checked) VALUES (?, 1, '[1, 3]')", (f,))
     conn.commit()
     conn.close()
     (out / "detector_coco.json").write_text(json.dumps(coco))
     versions.freeze(folder)
-    return model(folder, kind)
+    return model(folder, kind, {"factor": 1.0, "rule": "tiles of a still's height / 0.75, as in training"} if mixed else {"factor": 1.0})
 
 
-def model(folder, kind: str = "instance") -> str:
+def model(folder, kind: str = "instance", scale: dict | None = None) -> str:
     trainer = "yoloxproto" if kind == "instance" else "yolox"
     mdir = models.create(folder, f"{trainer}-nano-conv-640-c2", {
         "arch": {"kind": kind, "family": trainer, "classes": ["purple urchin", "sea star"], "size": "nano"},
         "train": {"trainer": trainer, "model_type": f"{trainer}-nano-conv", "dataset": {"version": 1, "hash": "h"}, "class_ids": [1, 3],
-                  "tile": 640, "epochs": 2, "val_every": 1, "eval_scale": {"factor": 1.0}, "eval_overlap": 0}})
+                  "tile": 640, "epochs": 2, "val_every": 1, "eval_scale": scale or {"factor": 1.0}, "eval_overlap": 0}})
     (mdir / "checkpoints").mkdir(exist_ok=True)
     (mdir / "checkpoints" / "best.pt").write_bytes(b"weights")
     return mdir.name

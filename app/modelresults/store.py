@@ -1,6 +1,6 @@
 """The files of a model's results, and what they say now (D264).
 
-<project>/models/<id>/results/<first 8 of best.pt's sha256>/:
+<project>/models/<id>/results/<first 8 of best.pt's sha256>/ (with -by-height, see folder_of):
     predictions.jsonl  the model's finds per Validate still (find.py), each with its outline in the resized picture
     items.json         the finds next to the labels (match.py), once; written last but one
     vectors.f32        a look-alike vector per item, and map.f32 its place on the map (worker.py); absent without DINOv2
@@ -21,7 +21,7 @@ import numpy as np
 
 from app.annotate import phone
 from app.review import state
-from app.train import models
+from app.train import models, tiles
 
 KINDS = ("agreed", "other", "missed", "extra")
 DIFFER = KINDS[1:]
@@ -29,7 +29,11 @@ _items: dict[str, tuple] = {}
 
 
 def folder_of(project: Path, model_id: str, sha: str) -> Path:
-    return models.root(project) / model_id / "results" / sha[:8]
+    """Results of a model whose tiles go by each still's height (tiles.per_height) have a folder of their own: the first ones,
+    of 2027-01-01, looked at every still with one factor, which was wrong for the large ones, and are never shown."""
+    mdir = models.root(project) / model_id
+    by = tiles.per_height(models.read_recipe(mdir)["train"].get("eval_scale") or {})
+    return mdir / "results" / (sha[:8] + ("-by-height" if by else ""))
 
 
 def write(p: Path, data) -> None:
