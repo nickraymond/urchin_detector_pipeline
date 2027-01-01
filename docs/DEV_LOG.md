@@ -5,6 +5,14 @@ what broke, what's next.*
 
 ---
 
+## 2027-01-01: Tracking prototype: Tiny against RF-DETR Large on one Validate clip
+
+**Did:** `prototypes/tracking/two_models.py` and `two_draw.py`; a comparison video with masks and IDs, outline scores on the
+119 Validate stills of s-007, and times on the Mac's GPU. Numbers and limits in `prototypes/tracking/README.md`.
+`track.py` is unchanged. Nothing in the app or its data changed.
+**Not done:** no unit tests, no suite run. IDs last under 2 s on average in this clip, so ID counts are far from true counts.
+**Next:** two website videos, once Nick has settled whether the footage may be shown.
+
 ## 2026-12-29 — Prototype — tracked masks with the small segmenter (m3), and a baseline next to the nano
 **Branch:** claude/project-thread-1d559v
 **Done:** `detect.py` reads the yoloxproto segmenter, `render.py --clean` fills tracked masks, `cutoffs.py` sets another model's score cut-offs on dive validation frames. IMG_8811 at 5 and 3 looks a second; numbers in the README. `track.py` unchanged; the nano's boxes and tracks are identical.

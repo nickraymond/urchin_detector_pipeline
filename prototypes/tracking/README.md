@@ -95,3 +95,27 @@ m3's 234 to 279 ms plus the 83 ms a look that the nano leaves for everything els
 
     python detect.py IMG_8811.mov boxes.json --model model_int8.tflite --seconds 18.6 --pre 1280 --every 6
     python render.py boxes.json demo.mp4 --clean --start 0.32 --keep 0.10 --dump tracks.json
+
+## Tiny against RF-DETR Large (2027-01-01)
+
+`two_models.py` runs both segmenters on one clip and on the same labeled stills, with the app's own tiling and predictors;
+`two_draw.py` tracks and draws them (`track.py` unchanged, one tracker per class). Clip: FullersResto-2022-10-15 leadline2,
+143 to 168 s, a Validate video of s-007 that neither model trained on. Files: `<data_dir>/tracking_tiny_vs_rfdetr_2027-01-01/`.
+
+| | Tiny (Urchin-Detector m18) | RF-DETR Seg Large (RF-DETR-Reef-Check m1) |
+|---|---|---|
+| outline AP50, urchins, 119 Validate stills | 0.634 | 0.874 |
+| found / wrong of 185 at the video's cut-off | 136 / 238 (0.53) | 116 / 13 (0.59) |
+| found / wrong of 185 at the app's 0.30 | 157 / 491 | 161 / 59 |
+| a 4K frame on the M1 Max GPU, tiles overlapping by half | 208 ms (153 tiles) | 918 ms (18 tiles) |
+| the same, overlapping by a fifth; outline AP50 | 110 ms (66 tiles); 0.608 | 425 ms (8 tiles); 0.865 |
+| urchin IDs in the clip; average time on screen | 188; 1.74 s | 85; 1.80 s |
+
+Times leave out reading the video. The tracker adds 2 ms a frame for motion and 1 to 3 ms a look for matching. 163 of the 185
+urchins are in the clip's own video, some inside the clip, and both models chose their best round on stills of that dive.
+Cut-offs come from saved results on the Test dive (rule in `CUTS`). ID counts are not true counts.
+
+    PYTHONPATH=<app checkout at bd47520> <python> two_models.py look tiny clip.json look_tiny.json     # also speed, score
+    python two_draw.py pair look_tiny.json look_rfdetr.json compare.mp4 --labels Tiny "RF-DETR Large" --dump tracks.json
+
+Tiny runs in the app's own environment, RF-DETR in `<tools_dir>/rfdetr-train-venv`, drawing in `convert-venv`.
