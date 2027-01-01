@@ -1,6 +1,7 @@
 """Browser check: the Models list follows a training without closing what is open, on the phone and on the laptop. Runs only
 where node and Playwright are installed; skipped elsewhere."""
 
+import contextlib
 import json
 import os
 import socket
@@ -22,15 +23,10 @@ from tests.test_studio_train import page  # noqa: F401  (the fixture: fake model
 JS = Path(__file__).parent / "browser" / "models_live.js"
 
 
-@pytest.mark.skipif(not _have_playwright(), reason="needs node + Playwright")
-def test_what_is_open_stays_open_while_a_model_trains(page, monkeypatch):  # noqa: F811
+@contextlib.contextmanager
+def served(client, data):
+    """The phone's and the laptop's address of this app's pages."""
     import uvicorn
-    client, folder = page
-    frozen(folder)
-    monkeypatch.setattr(studio_train, "EPOCHS", 1000)
-    monkeypatch.setitem(train_job.TRAINERS, "fake", "tests.fake_trainer:SlowTrainer")
-    client.post("/p/p/studio/new", data={"version": 1, "models": ["yolox-nano-relu6-conv", "yoloxproto-nano-conv"]})
-    data = folder.parents[1]
     at, servers = [], []
     for app in (phone_server.make_app(data, lambda: None, lambda: client.app), client.app):
         with socket.socket() as s:
@@ -43,12 +39,37 @@ def test_what_is_open_stays_open_while_a_model_trains(page, monkeypatch):  # noq
             if all(s.started for s in servers):
                 break
             time.sleep(0.1)
-        out = subprocess.run(["node", str(JS), f"http://127.0.0.1:{at[0]}/a/{mobile.app_token(data)}/p/p/studio/models",
-                              f"http://127.0.0.1:{at[1]}/p/p/studio/models", os.environ.get("SHOTS", "")],
-                             capture_output=True, text=True, timeout=150)
+        yield f"http://127.0.0.1:{at[0]}/a/{mobile.app_token(data)}", f"http://127.0.0.1:{at[1]}"
     finally:
         for s in servers:
             s.should_exit = True
+
+
+@pytest.mark.skipif(not _have_playwright(), reason="needs node + Playwright")
+def test_train_new_is_as_it_was_left_after_back(page):  # noqa: F811
+    client, folder = page
+    frozen(folder)
+    with served(client, folder.parents[1]) as (phone, laptop):
+        out = subprocess.run(["node", str(JS.with_name("train_back.js")), f"{phone}/p/p/studio/", f"{laptop}/p/p/studio/"],
+                             capture_output=True, text=True, timeout=150)
+    got = {r["name"]: r for r in (json.loads(x) for x in out.stdout.splitlines() if x.startswith("{"))}
+    assert set(got) == {"phone", "laptop"}, out.stderr
+    for r in got.values():
+        assert r["after"] == r["before"] and r["before"]["tab"] == r["before"]["shown"] == "outlines" and r["before"]["go"] == "Train 1 model", r
+
+
+@pytest.mark.skipif(not _have_playwright(), reason="needs node + Playwright")
+def test_what_is_open_stays_open_while_a_model_trains(page, monkeypatch):  # noqa: F811
+    client, folder = page
+    frozen(folder)
+    monkeypatch.setattr(studio_train, "EPOCHS", 1000)
+    monkeypatch.setitem(train_job.TRAINERS, "fake", "tests.fake_trainer:SlowTrainer")
+    client.post("/p/p/studio/new", data={"version": 1, "models": ["yolox-nano-relu6-conv", "yoloxproto-nano-conv"]})
+    try:
+        with served(client, folder.parents[1]) as (phone, laptop):
+            out = subprocess.run(["node", str(JS), f"{phone}/p/p/studio/models", f"{laptop}/p/p/studio/models", os.environ.get("SHOTS", "")],
+                                 capture_output=True, text=True, timeout=150)
+    finally:
         for part in client.get("/p/p/studio/models").text.split('action="/jobs/')[1:]:
             if part.split('"')[0].endswith("/cancel"):
                 client.post(f"/jobs/{part.split('/')[0]}/cancel", data={"back": "/p/p/studio/models"})

@@ -945,7 +945,7 @@ details.station > summary { cursor: pointer; font: 500 11px var(--mono, monospac
 
 /* D259: Train new, the open tab's table: a row per architecture, a column per size (style guide: tables, check boxes) */
 #studio-new input[type=checkbox] { appearance: none; padding: 0; box-sizing: border-box; width: 14px; height: 14px; border: 1px solid var(--ink); border-radius: 0; background: var(--work); vertical-align: -2px; }
-#studio-new input[type=checkbox]:checked { background: var(--ink) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3 7.2l2.8 2.8L11 4.4' fill='none' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E") center / 12px no-repeat; }
+#studio-new input[type=checkbox]:checked { background: var(--ink) url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3 7.2l2.8 2.8L11 4.4' fill='none' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E") center / 12px no-repeat; }
 table.arch-pick { border-collapse: collapse; table-layout: fixed; margin-top: 20px; width: 712px; max-width: 100%; }
 table.arch-pick[hidden] { display: none; }
 table.arch-pick th, table.arch-pick td { padding: 0; border: 0; border-bottom: 1px solid var(--rule, #dcdce1); background: none; text-align: center; vertical-align: middle; }

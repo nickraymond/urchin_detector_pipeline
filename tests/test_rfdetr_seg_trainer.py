@@ -57,10 +57,10 @@ def test_train_new_never_starts_it_from_scratch_and_missing_weights_say_what_to_
     folder = tmp_path / "projects" / "p"
     folder.mkdir(parents=True)
     _, recipe = train_job.build_recipe("rfdetr-seg-large", {}, MANIFEST, [1], {"kind": "scratch"})
-    assert studio_train._start(folder, recipe, "rfdetr-seg-large", records={}) == WEIGHTS
+    assert studio_train._start(folder, recipe, "rfdetr-seg-large") == WEIGHTS
     assert "downloads them first" in starting.published_path(tmp_path, WEIGHTS)[1]
     _, small = train_job.build_recipe("yolox-nano-conv", {}, MANIFEST, [1], {"kind": "scratch"})
-    assert studio_train._start(folder, small, "yolox-nano-conv", records={}) == ""          # its file is not there either
+    assert studio_train._start(folder, small, "yolox-nano-conv") == ""          # its file is not there either
     assert studio_train.epochs_of("rfdetr-seg-large") == 100 and studio_train.epochs_of("yolox-nano-conv") == studio_train.EPOCHS
 
 

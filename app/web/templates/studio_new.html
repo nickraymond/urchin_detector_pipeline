@@ -50,7 +50,7 @@
 (function () {
   const f = document.getElementById("studio-new"), b = document.getElementById("train-go"), pick = document.getElementById("set-pick");
   const tab = () => f.querySelector('input[name="tab"]:checked').value, outside = () => pick.value.startsWith("outside:");
-  function show() {   // the open tab's architectures; the picked set's classes (also on load: Back may restore another tab or set)
+  function show() {   // the open tab's architectures; the picked set's classes (also on load and after Back)
     f.querySelectorAll(".arch-pick").forEach(t => { t.hidden = t.dataset.tab !== tab(); });
     f.querySelectorAll(".class-pick").forEach(s => { const on = s.dataset.version === pick.value; s.hidden = !on; s.disabled = !on; });
     f.querySelectorAll('input[name="models"]').forEach(i => {         // Urchinbot has boxes only: what can't learn from it is not sent
@@ -68,6 +68,7 @@
   }
   f.addEventListener("change", () => { show(); sum(); });
   show(); sum();
+  window.addEventListener("pageshow", () => { show(); sum(); });      // after Back the browser fills the form in again, later than this script
 })();
 </script>
 {% endif %}{% endblock %}

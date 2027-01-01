@@ -209,7 +209,10 @@ def test_starting_weights_are_a_checked_recorded_choice():
             starting.record({"kind": "pretrained", "model": mid}, models)
     with pytest.raises(starting.StartError, match="Unknown starting weights"):
         starting.record({"kind": "magic"})
-    assert set(starting.PUBLISHED) == {"yolox-nano-coco", "yolox-tiny-coco", "yolox-s-coco", "rfdetr-seg-large-coco"} and len(starting.NOT_OFFERED) == 1   # D209
+    assert set(starting.PUBLISHED) == {
+        "yolox-nano-coco", "yolox-tiny-coco", "yolox-s-coco",
+        *(f"rfdetr-det-{s}-coco" for s in ("nano", "small", "medium", "large")),          # D259: no XL or 2XL detector
+        *(f"rfdetr-seg-{s}-coco" for s in ("nano", "small", "medium", "large", "xlarge", "2xlarge"))} and len(starting.NOT_OFFERED) == 1   # D209
 
 
 def test_d122_a_pretrained_start_may_name_a_model_of_another_project():

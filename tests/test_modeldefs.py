@@ -72,8 +72,8 @@ def test_instance_candidate_checks():
     seg = rfdetr.seg_arch(312, ["x"])
     assert seg["outputs"]["names"] == ["dets", "labels", "masks"]
     assert any("multiple of 12" in p for p in modeldefs.check({**seg, "input": [320, 320]}))
-    assert any("only RF-DETR Nano" in p for p in modeldefs.check({**seg, "kind": "detector"}))
-    assert any("only RF-DETR Nano" in p for p in modeldefs.check({**rfdetr.arch(384, ["x"]), "kind": "instance"}))
+    assert any("only RF-DETR's Apache-2.0 sizes" in p for p in modeldefs.check({**seg, "kind": "detector"}))
+    assert any("only RF-DETR's Apache-2.0 sizes" in p for p in modeldefs.check({**rfdetr.arch(384, ["x"]), "kind": "instance"}))
     proto = yoloxproto.arch("nano", 256, ["x"])
     assert proto["outputs"]["names"][-1] == "protos" and proto["licence"] == "Apache-2.0 (YOLOX) + own code"
     assert "not trained anywhere yet" in proto["note"] and "note" not in seg
