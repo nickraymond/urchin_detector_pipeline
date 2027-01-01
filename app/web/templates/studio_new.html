@@ -4,8 +4,8 @@
 {# S12 bite 2 (D134); UI review 1 (Nick, 2026-12-08): the model type is a picture tile, not a check box.
    UI review 2, round 4 (Nick): 1 model type, 2 training set, 3 the classes to train on (only those with labels in the
    set); no facts block under the tiles; the button adds up the time of the picked types.
-   D259 (Nick, 2027-01-01): the picture tiles are tabs; under the open one, a row per architecture with a check box per
-   size. Ticks on both tabs count; the line by the button names every model that will be trained. #}
+   D259 (Nick, 2027-01-01): the picture tiles are tabs; under the open one a table, a row per architecture, a column per size.
+   Ticks on both tabs count. Under Train only the time of everything ticked, when it is known (Nick). #}
 <h1>Train new</h1>
 {% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
 {% if not sets %}<p>No training set yet. <a href="/p/{{ info.name }}/datasets">Dataset</a></p>{% else %}
@@ -26,13 +26,11 @@
         {% endfor %}
       </svg>{% endif %}
       <span class="type-name">{{ title }}</span>
-      <span class="est">{{ "boxes · fastest" if key == "boxes" else "outlines" }}</span>
     </label>{% endfor %}
     </div>
-    {% for key, archs in picker.items() %}<table class="arch-pick" data-tab="{{ key }}"{% if not loop.first %} hidden{% endif %}><tbody>
-      {% for a in archs %}<tr><th>{{ a.name }}</th><td>{% for z in a.sizes %}{% if z.type %}<label><input type="checkbox" name="models" value="{{ z.type }}" data-tab="{{ key }}" data-secs="{{ z.secs | round | int }}" data-title="{{ a.name }} {{ z.name }}"{% if z.outside %} data-outside{% endif %}> {{ z.name }}</label>
-        {% else %}<label class="off"><input type="checkbox" disabled> {{ z.name }}</label>
-        {% endif %}{% endfor %}{% if a.sizes | selectattr("type", "none") | list %}<span class="est">not Apache 2.0</span>{% endif %}{% if a.note %}<p class="est">{{ a.note }}</p>{% endif %}</td></tr>
+    {% for key, t in picker.items() %}<table class="arch-pick" data-tab="{{ key }}"{% if not loop.first %} hidden{% endif %}>
+      <thead><tr><th scope="col" class="arch">Architecture</th>{% for n in t.sizes %}<th scope="col">{{ n }}</th>{% endfor %}<th class="rest"></th></tr></thead><tbody>
+      {% for a in t.rows %}<tr><th scope="row">{{ a.name }}{% if a.note %}<span class="est">{{ a.note }}</span>{% endif %}</th>{% for n in t.sizes %}{% set z = a.sizes.get(n) %}<td>{% if z %}<label><input type="checkbox" name="models" value="{{ z.type }}" aria-label="{{ a.name }} {{ n }}" data-secs="{{ z.secs | round | int }}"{% if z.outside %} data-outside{% endif %}></label>{% endif %}</td>{% endfor %}<td></td></tr>
       {% endfor %}</tbody></table>{% endfor %}
   </section>
   <section><h2>2 · Training set</h2>
@@ -44,37 +42,32 @@
       {% else %}<p class="est">No labelled class in this set.</p>{% endfor %}
     </fieldset>{% endfor %}
   </section>
-  <div class="band"><div class="hint"></div>
-    <div class="run"><button class="primary" type="submit" id="train-go" disabled>Train</button><span class="est" id="train-what"></span><span class="est" id="train-est">on this computer</span><span class="est" id="train-start"></span></div></div>
 </form>
+{% endif %}
+{% endblock %}
+{% block back %}{% if not sets %}{{ super() }}{% else %}{% import "_back.html" as bk %}<div class="an-next">{{ bk.link(back_to(request, info)) }}<div><button class="primary" type="submit" form="studio-new" id="train-go" disabled>Train</button><span class="est" id="train-est"></span></div></div>
 <script>
 (function () {
   const f = document.getElementById("studio-new"), b = document.getElementById("train-go"), pick = document.getElementById("set-pick");
-  const starts = {{ starts | tojson }}, say = (id, t) => { document.getElementById(id).textContent = t; };
   const tab = () => f.querySelector('input[name="tab"]:checked').value, outside = () => pick.value.startsWith("outside:");
   function show() {   // the open tab's architectures; the picked set's classes (also on load: Back may restore another tab or set)
     f.querySelectorAll(".arch-pick").forEach(t => { t.hidden = t.dataset.tab !== tab(); });
     f.querySelectorAll(".class-pick").forEach(s => { const on = s.dataset.version === pick.value; s.hidden = !on; s.disabled = !on; });
     f.querySelectorAll('input[name="models"]').forEach(i => {         // Urchinbot has boxes only: what can't learn from it is not sent
-      i.disabled = outside() && !("outside" in i.dataset); i.closest("label").classList.toggle("off", i.disabled); });
+      i.disabled = outside() && !("outside" in i.dataset); });
     f.querySelectorAll(".class-pick .n").forEach(e => {               // boxes for object detection, outlines for instance segmentation
       e.textContent = (+(tab() === "outlines" ? e.dataset.outlines : e.dataset.boxes)).toLocaleString("en-US"); });
   }
-  function sum() {    // what the button trains, its time here and where each run starts
-    const on = [...f.querySelectorAll('input[name="models"]:checked:enabled')], titles = {{ choices | tojson }};
-    b.disabled = !on.length;
-    b.textContent = !on.length ? "Train" : on.length === 1 ? "Train 1 model" : "Train " + on.length + " models";
-    say("train-what", Object.keys(titles).map(t => [titles[t], on.filter(i => i.dataset.tab === t).map(i => i.dataset.title).join(", ")])
-      .filter(x => x[1]).map(x => x[0] + ": " + x[1]).join(" · "));
-    const s = on.reduce((n, i) => n + +i.dataset.secs, 0), known = on.length && on.every(i => +i.dataset.secs) && !outside();
-    say("train-est", !known ? "on this computer" :                     // server.py's minutes()
-      (s < 5400 ? "~" + Math.max(1, Math.ceil(s / 60)) + " min" : "~" + (s / 3600).toFixed(1) + " h") + (on.length > 1 ? " · one after the other" : ""));
-    const from = on.map(i => (starts[pick.value] || {})[i.value] || "scratch").map(w => w === "scratch" ? "from scratch" : "from " + w);
-    say("train-start", from.length ? "starts " + [...new Set(from)].join(", ") : "");
+  function sum() {
+    const on = [...f.querySelectorAll('input[name="models"]:checked:enabled')], n = on.length;
+    b.disabled = !n;
+    b.textContent = !n ? "Train" : n === 1 ? "Train 1 model" : "Train " + n + " models";
+    const s = on.reduce((t, i) => t + +i.dataset.secs, 0), known = n && on.every(i => +i.dataset.secs) && !outside();
+    document.getElementById("train-est").textContent = !known ? "" :          // server.py's minutes()
+      s < 5400 ? "~" + Math.max(1, Math.ceil(s / 60)) + " min" : "~" + (s / 3600).toFixed(1) + " h";
   }
   f.addEventListener("change", () => { show(); sum(); });
   show(); sum();
 })();
 </script>
-{% endif %}
-{% endblock %}
+{% endif %}{% endblock %}

@@ -36,9 +36,15 @@
 {% macro delta(d) -%}
 {% if d is not none and (d >= 0.005 or d <= -0.005) %}<span class="delta {{ 'up' if d > 0 else 'down' }}">{{ "%+.2f" | format(d) }}</span>{% endif %}
 {%- endmacro %}
-{# D257 (Nick, 2026-12-31: "capture the training split so we document the data set and its breakdown"): what a model's dataset holds #}
-{% macro held_table(b) %}<table class="held"><thead><tr><th></th><th>Train</th><th>Validate</th><th>Test</th></tr></thead><tbody>
-{% for key, name in (("videos", "Videos"), ("dives", "Dives"), ("stills", "Stills")) %}<tr><th>{{ name }}</th>{% for s in ("train", "valid", "test") %}<td>{{ "{:,}".format(b.splits[s][key]) }}</td>{% endfor %}</tr>
-{% endfor %}<tr class="sep"><th>{{ b.count | capitalize }}</th><td></td><td></td><td></td></tr>
-{% for c in b.classes %}<tr><th>{{ c.name }}</th>{% for s in ("train", "valid", "test") %}<td>{{ "{:,}".format(c[s][b.count]) }}</td>{% endfor %}</tr>
-{% endfor %}</tbody></table>{% endmacro %}
+{# D257, D261 (Nick, 2027-01-01: "that info should be at the top in a summary table"): what each dataset the models learned
+   from holds, a fold each, the newest open. `wide`: a row per split (laptop), else a column per split (phone). #}
+{% macro datasets_held(sets, wide) %}{% set splits = (("train", "Train"), ("valid", "Validate"), ("test", "Test")) %}{% set parts = (("videos", "Videos"), ("dives", "Dives"), ("stills", "Stills")) %}
+{% for b in sets %}<details class="fold held" data-k="set-{{ b.name }}"{% if loop.first %} open{% endif %}>{{ caller(b) }}
+{% if wide %}<div class="held-t"><table><thead><tr><th class="l">Split</th>{% for _, name in parts %}<th>{{ name }}</th>{% endfor %}{% for c in b.classes %}<th>{{ c.name }}<br>{{ b.count }}</th>{% endfor %}</tr></thead><tbody>
+{% for s, title in splits %}<tr><th class="l">{{ title }}</th>{% for key, _ in parts %}<td>{{ "{:,}".format(b.splits[s][key]) }}</td>{% endfor %}{% for c in b.classes %}<td>{{ "{:,}".format(c[s][b.count]) }}</td>{% endfor %}</tr>
+{% endfor %}</tbody></table></div>
+{% else %}<table><thead><tr><th class="l"></th>{% for _, title in splits %}<th>{{ title }}</th>{% endfor %}</tr></thead><tbody>
+{% for key, name in parts %}<tr><th class="l">{{ name }}</th>{% for s, _ in splits %}<td>{{ "{:,}".format(b.splits[s][key]) }}</td>{% endfor %}</tr>
+{% endfor %}{% for c in b.classes %}<tr><th class="l">{{ c.name }} {{ b.count }}</th>{% for s, _ in splits %}<td>{{ "{:,}".format(c[s][b.count]) }}</td>{% endfor %}</tr>
+{% endfor %}</tbody></table>{% endif %}</details>
+{% endfor %}{% endmacro %}

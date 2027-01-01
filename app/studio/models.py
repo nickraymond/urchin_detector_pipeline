@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 
 from app.datasets import breakdown
+from app.datasets.splits import SPLITS
 from app.evaluate import listing
 from app.studio import ids
 from app.train import models
@@ -96,17 +97,34 @@ def start(folder, mid: str) -> str:
     return str(src).replace("_", " ").capitalize()
 
 
-def held(folder, r: dict) -> dict | None:
-    """D257: the breakdown of the model's dataset for the classes it learned: {"splits", "classes", "count": what it
-    learned from, masks or objects}. The one its run kept, else
-    (a model from before D256) counted from the frozen version; None when neither can be read."""
-    if r.get("error") or r.get("data") == "outside" or r.get("version") is None:
-        return None
+def datasets(folder, rows_: list[dict]) -> list[dict]:
+    """D257, D261: what each dataset the listed models learned from holds, newest first: {"name", "splits", "count": "masks" or
+    "objects", "classes": the ones a model learned}. The breakdown a run kept, else (models from before D256) counted from
+    the frozen version; a dataset that can't be read, and outside data, are left out."""
+    used: dict[int, list[dict]] = {}
+    for r in rows_:
+        if r.get("version") is not None and not r.get("outside"):
+            used.setdefault(r["version"], []).append(r)
+    out = []
+    for version in sorted(used, reverse=True):
+        mine = used[version]
+        b = next((r["breakdown"] for r in mine if r["breakdown"]), None)
+        try:
+            b = b or breakdown.of(folder, version)
+            classes = [c for c in b["classes"] if any(c["name"] in r["classes"] for r in mine)]
+            masks = any(c[s]["masks"] for c in classes for s in SPLITS)
+            out.append({"name": mine[0]["dataset_name"] or mine[0]["dataset"], "splits": b["splits"],
+                        "stills": sum(b["splits"][s]["stills"] for s in SPLITS), "count": "masks" if masks else "objects", "classes": classes})
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return out
+
+
+def _kept(folder, mid: str) -> dict | None:
+    """The dataset's breakdown in the model's recipe (D256)."""
     try:
-        d = models.read_recipe(models.root(folder) / r["id"])["train"]["dataset"]
-        b = d.get("breakdown") or breakdown.of(folder, r["version"])
-        return {"splits": b["splits"], "count": "masks" if r.get("kind") == "instance" else "objects", "classes": [c for c in b["classes"] if c["name"] in (r.get("classes") or [])]}
-    except (models.ModelError, OSError, ValueError, KeyError, TypeError):
+        return models.read_recipe(models.root(folder) / mid)["train"]["dataset"].get("breakdown")
+    except (models.ModelError, OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 
 
@@ -136,7 +154,8 @@ def rows(folder, data_dir=None) -> list[dict]:
             "type": TYPES.get(r.get("kind", ""), r.get("kind") or "—"),
             "arch": ARCH_NAMES.get(family(r).split("-")[0], family(r).split("-")[0].upper() or "—"),
             "arch_size": size_name(str(r.get("size") or "")) or "—", "model_type": r.get("type") or "",
-            "held": held(folder, r),
+            "version": r.get("version"), "outside": r.get("data") == "outside", "classes": r.get("classes") or [],
+            "breakdown": _kept(folder, r["id"]),
             "set": ("Outside data" if r.get("data") == "outside" else
                     f"Version {r['version']}" if r.get("version") is not None else "—"),
             "date": (r.get("date") or "")[:10], "status": label, "css": css, "built": built,

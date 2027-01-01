@@ -13,19 +13,20 @@ from app.web import train_pages
 
 # what the user picks -> its plain name
 CHOICES = {"boxes": "Object detection", "outlines": "Instance segmentation"}
-# D259 (Nick, 2027-01-01): under the picked type, one row per architecture with a check box per size. A size without a
-# model type is not Apache 2.0: shown grey, never trained. {choice: [(architecture, note, [(size, model type or None)])]}
-_COMPUTER = "larger models, good for labeling on a computer"
+# D259 (Nick, 2027-01-01): under the picked type, one row per architecture with a check box per size. RF-DETR's XL and 2XL
+# detectors are not Apache 2.0, so they are not here. {choice: [(architecture, note, [(size, model type)])]}
+_COMPUTER = "Larger models, good for labeling"
+SIZES = ("Nano", "Tiny", "Small", "Medium", "Large", "XL", "2XL")           # the columns
 ARCHITECTURES = {
     "boxes": [
         ("YOLOX", "", [("Nano", "yolox-nano-relu6-conv"), ("Tiny", "yolox-tiny-conv"), ("Small", "yolox-s-conv")]),
         ("RF-DETR", _COMPUTER, [("Nano", "rfdetr-det-nano"), ("Small", "rfdetr-det-small"), ("Medium", "rfdetr-det-medium"),
-                                ("Large", "rfdetr-det-large"), ("XL", None), ("2XL", None)])],
+                                ("Large", "rfdetr-det-large")])],
     "outlines": [
         ("YOLOX", "", [("Nano", "yoloxproto-nano-conv"), ("Tiny", "yoloxproto-tiny-conv"), ("Small", "yoloxproto-s-conv")]),
         ("RF-DETR", _COMPUTER, [("Nano", "rfdetr-seg-nano"), ("Small", "rfdetr-seg-small"), ("Medium", "rfdetr-seg-medium"),
                                 ("Large", "rfdetr-seg-large"), ("XL", "rfdetr-seg-xlarge"), ("2XL", "rfdetr-seg-2xlarge")])]}
-OFFERED = {t: c for c, archs in ARCHITECTURES.items() for _, _, sizes in archs for _, t in sizes if t}     # in the page's order
+OFFERED = {t: c for c, archs in ARCHITECTURES.items() for _, _, sizes in archs for _, t in sizes}     # in the page's order
 EPOCHS = 300                   # m2's and m3's runs (D134)
 
 
@@ -105,7 +106,7 @@ def _fits(a: dict, b: dict, families) -> bool:
     return b.get("family") in families and all(a.get(k) == b.get(k) for k in ("size", "variant"))
 
 
-def _start(folder: Path, recipe: dict, model_type: str, scores: dict | None = None, records: dict | None = None) -> str:
+def _start(folder: Path, recipe: dict, model_type: str, scores: dict | None = None) -> str:
     """Nick, 2026-12-08: the start is automatic, the best valid weights of the type: this project's best scored
     model of the same type whose weights fit (`scores`: model id -> headline score, trained and not archived
     models only), else the newest finished model trained on outside data that fits (Urchinbot), else the size's
@@ -116,7 +117,7 @@ def _start(folder: Path, recipe: dict, model_type: str, scores: dict | None = No
     families = train_job.MODEL_TYPES[model_type].get("start_families") or (a.get("family"),)
     if "pretrained" not in train_job.MODEL_TYPES[model_type].get("starts", ()):
         return ""
-    records = train_pages.start_records(folder) if records is None else records
+    records = train_pages.start_records(folder)
     version = recipe["train"]["dataset"]["version"]
     own = [(sc, mid) for mid, sc in (scores or {}).items()
            if sc is not None and mid in records and (records[mid]["arch"] or {}).get("family") == a.get("family")
@@ -157,15 +158,18 @@ def _newest(mid: str) -> tuple:
     return (int(head) if head.isdigit() else -1, "/" not in mid)
 
 
-def picker(folder: Path) -> dict[str, list[dict]]:
-    """The architecture rows per choice: {"name", "note", "sizes": [{"name", "type" (None: not Apache 2.0), "secs" (its
-    time here, 0 = not known yet), "outside" (it can learn from Urchinbot)}]}."""
-    def size(name: str, t: str | None) -> dict:
-        return {"name": name, "type": t, "secs": estimate_one(folder, t) if t else 0,
-                "outside": bool(t and train_job.MODEL_TYPES[t].get("outside"))}
-    return {c: [{"name": name, "note": note, "sizes": [size(n, t) for n, t in sizes if t is None or t in train_job.MODEL_TYPES]}
-                for name, note, sizes in archs if any(t in train_job.MODEL_TYPES for _, t in sizes)]
-            for c, archs in ARCHITECTURES.items()}
+def picker(folder: Path) -> dict[str, dict]:
+    """The table per choice: {"sizes": [the columns it needs], "rows": [{"name", "note", "sizes": {size: {"type", "secs" (its
+    time here, 0 = not known yet), "outside" (it can learn from Urchinbot)}}}]}."""
+    out = {}
+    for c, archs in ARCHITECTURES.items():
+        rows = [{"name": name, "note": note,
+                 "sizes": {n: {"type": t, "secs": estimate_one(folder, t), "outside": bool(train_job.MODEL_TYPES[t].get("outside"))} 
+                           for n, t in sizes if t in train_job.MODEL_TYPES}}
+                for name, note, sizes in archs]
+        rows = [x for x in rows if x["sizes"]]
+        out[c] = {"sizes": [n for n in SIZES if any(n in x["sizes"] for x in rows)], "rows": rows}
+    return out
 
 
 def check_types(model_types: list[str]) -> list[str]:
@@ -256,46 +260,6 @@ def again(folder: Path, rec: dict, cfg_outside=lambda: None, scores: dict | None
     ids = loaders.check_classes(manifest, t.get("class_ids") or [])
     _, recipe = _planned(folder, version, ids, mtype, "", cfg_outside, _own(t))
     return [_planned(folder, version, ids, mtype, _start(folder, recipe, mtype, scores), cfg_outside, _own(t))]
-
-
-def starts(folder: Path, sets_: list[dict], scores: dict | None = None) -> dict[str, dict[str, str]]:
-    """For the grey line under Train: per set value and model type, what the run starts from: a model's ID ("d-001"),
-    "Urchinbot", "COCO", or "scratch". D235: each dataset is checked once for all types
-    (whether it can train boxes or outlines does not depend on the size), as this is worked out at every page load."""
-    from app.studio import ids as studio_ids
-    records = train_pages.start_records(folder)
-    manifests = {m["number"]: m for m in versions.list_versions(folder)}
-
-    def label(mid: str) -> str:
-        if mid in starting.PUBLISHED:
-            return "COCO"
-        if mid and "/" not in mid:
-            return studio_ids.code(folder, mid)
-        if mid:
-            rec = records.get(mid) or {}
-            return ((rec.get("outside") or [{}])[0].get("key") or mid.split("/")[0]).replace("_", " ").capitalize()
-        return "scratch"
-
-    out = {}
-    for st in sets_:
-        said: dict[str, str] = {}           # model type -> label
-        types = [t for t in OFFERED if t in train_job.MODEL_TYPES] if not st["outside"] else []
-        try:
-            if types:                       # reads the labels, once: a set that can't train has no start
-                manifest = manifests[st["number"]]
-                ids = loaders.default_class_ids(manifest)
-                form = _Form(data="project", epochs=str(EPOCHS), classes=[str(i) for i in ids])
-                train_pages.plan(folder, st["number"], form, types[0], "scratch", "", lambda: None)
-        except Exception:                   # noqa: BLE001 - the line then says scratch; Train gives the real error
-            types = []
-        for mtype in types:
-            try:
-                _, recipe = train_job.build_recipe(mtype, dict(form), manifest, ids, {"kind": "scratch"})
-                said[mtype] = label(_start(folder, recipe, mtype, scores, records))
-            except Exception:               # noqa: BLE001 - as above
-                continue
-        out[st["value"]] = {t: said.get(t, "scratch") for t in OFFERED}
-    return out
 
 
 def _seconds(mdir: Path) -> float:

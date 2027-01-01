@@ -9,12 +9,12 @@ const { chromium } = require('playwright');
     await p.goto(at);
     await p.evaluate(() => { window.same = true; });
     const list = () => p.evaluate(() => document.querySelector('.st.run, .st.runn').textContent.trim());
-    const open = () => p.evaluate(() => Array.from(document.querySelectorAll('details.fold'), d => d.open));
+    const open = () => p.evaluate(() => Array.from(document.querySelectorAll('#models details.fold'), d => d.open));
     const first = await list(), seen = [];
     if (name === 'phone') {
-      await p.locator('details.fold > summary', { hasText: 'Instance' }).tap();                  // the type that starts closed
+      await p.locator('#models details.fold > summary', { hasText: 'Instance' }).tap();                  // the type that starts closed
       await p.waitForTimeout(6500); seen.push(await open());
-      if ((await open())[2]) await p.locator('details.fold details.fold > summary').last().tap();
+      if ((await open())[2]) await p.locator('#models details.fold details.fold > summary').last().tap();
     }
     await p.waitForTimeout(6500); seen.push(await open());
     await p.waitForFunction(was => document.querySelector('.st.run, .st.runn').textContent.trim() !== was, first, { timeout: 30000 }).catch(() => {});

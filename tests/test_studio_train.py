@@ -324,11 +324,11 @@ def test_step_3_counts_outlines_for_instance_segmentation(monkeypatch):
     assert studio_train.trainable("f", m) == [{"id": 1, "name": "urchin", "objects": 3, "outlines": 2}]
 
 
-def test_the_page_syncs_step_3_on_load_and_says_from_scratch(page):
+def test_the_page_syncs_step_3_on_load(page):
     client, folder = page
     frozen(folder)
     html = client.get("/p/p/studio/new").text
-    assert "show(); sum();" in html and '"from scratch"' in html
+    assert "show(); sum();" in html
     assert 'data-boxes="22" data-outlines="22"' in html
 
 
@@ -363,15 +363,19 @@ def test_a_model_shows_what_its_dataset_holds(page):
     client.post("/p/p/studio/new", data={"version": 1, "models": ["yolox-nano-relu6-conv", "yoloxproto-nano-conv"]})
     assert wait_for(lambda: ">Cancel<" not in client.get("/p/p/studio/models").text, 60)
     want = breakdown.of(folder, 1)
-    for head in ({}, PHONE):
+    for head in ({}, PHONE):                        # D261: once above the models, not once per model
         html = client.get("/p/p/studio/models", headers=head).text
-        tables = html.split('<table class="held">')[1:]
-        assert len(tables) == 2 and sum("Masks" in t.split("</table>")[0] for t in tables) == 1
+        assert html.count('class="fold held"') == 1 and html.index('class="fold held" data-k="set-Dataset 001" open') < html.index('id="models"')
+        part = html.split('class="fold held"')[1].split("</table>")[0]
         for s in ("train", "valid", "test"):
-            assert f"<td>{want['splits'][s]['stills']}</td>" in tables[0]
-    row = {"id": models.list_ids(folder)[0], "version": 1, "classes": ["purple urchin"], "kind": "detector"}
-    assert [c["name"] for c in studio_models.held(folder, row)["classes"]] == ["purple urchin"]
-    assert studio_models.held(folder, {**row, "data": "outside"}) is None and studio_models.held(folder, {**row, "id": "m99"}) is None
+            assert f"<td>{want['splits'][s]['stills']}</td>" in part and f"<td>{want['classes'][0][s]['masks']}</td>" in part
+    row = {"version": 1, "outside": False, "classes": ["purple urchin"], "breakdown": None, "dataset": "Dataset 001", "dataset_name": ""}
+    sets = lambda *rows: studio_models.datasets(folder, [{**row, **x} for x in rows])
+    (one,) = sets({}, {"classes": ["no such class"]})
+    assert [c["name"] for c in one["classes"]] == ["purple urchin"] and one["count"] == "masks"
+    assert sets({"outside": True}) == sets({"version": None}) == sets({"version": 9}) == []
+    kept = {**want, "splits": {k: {**v, "stills": 7} for k, v in want["splits"].items()}}       # a run's own record, newest set first
+    assert [d["stills"] for d in sets({}, {"version": 9, "breakdown": kept})] == [21, one["stills"]]
 
 
 def _all_types(monkeypatch):
@@ -388,18 +392,17 @@ def test_the_page_offers_the_types_the_trainer_has():
 
 
 def test_a_tab_per_type_and_a_row_per_architecture(page, monkeypatch):
-    """D259 (Nick, 2027-01-01): each tab lists its architectures, sizes on the same row; not Apache 2.0 = grey."""
+    """D259 (Nick, 2027-01-01): each tab lists its architectures, a column per size; the sizes that are not Apache 2.0 are not there."""
     client, folder = page
     _all_types(monkeypatch)
     frozen(folder)
     for head in ({}, PHONE):
         html = client.get("/p/p/studio/new", headers=head).text
         boxes, outlines = html.split('class="arch-pick"')[1:3]
-        outlines = outlines.split("atasets</div>" if head else "</table>")[0]
-        for part, prefix, off in ((boxes, "rfdetr-det", 2), (outlines, "rfdetr-seg", 0)):
-            assert part.count('class="ar"' if head else "<tr>") == 2 and part.count("larger models, good for labeling on a computer") == 1
-            assert part.count(f'value="{prefix}-') == 6 - off and part.count('class="off"') == off
-            assert part.count("not Apache 2.0") == (1 if off else 0)
+        outlines = outlines.split("Dataset</div>" if head else "</table>")[0]
+        for part, prefix, n in ((boxes, "rfdetr-det", 4), (outlines, "rfdetr-seg", 6)):
+            assert part.count('<th scope="row">') == 2 and part.count("Larger models, good for labeling") == 1
+            assert part.count(f'value="{prefix}-') == n and part.count(">XL<") == part.count(">2XL<") == (n == 6)
         assert 'data-tab="outlines" hidden' in html and " checked" not in boxes + outlines
         assert html.count('value="boxes"') == html.count('value="outlines"') == 1
 
@@ -416,7 +419,6 @@ def test_ticks_of_both_tabs_train_in_the_pages_order(page, monkeypatch):
     assert r.headers["location"] == "/p/p/studio/models"
     made = [json.loads((models.root(folder) / m / "recipe.json").read_text())["train"]["model_type"] for m in models.list_ids(folder)]
     assert made == ["yolox-s-conv", "rfdetr-det-medium", "yoloxproto-tiny-conv", "rfdetr-seg-large"]
-    assert set(studio_train.starts(folder, [{"value": "1", "number": 1, "outside": False}])["1"]) == set(studio_train.OFFERED)
     assert wait_for(lambda: ">Cancel<" not in client.get("/p/p/studio/models").text, 60)
 
 
@@ -436,3 +438,15 @@ def test_missing_published_weights_are_downloaded_by_a_job_before_the_runs(tmp_p
     ((kind, params),) = sent
     assert kind == "tools_setup" and params["weights"] == ["rfdetr-det-nano-coco"] and params["data_dir"] == str(tmp_path)
     assert train_job.submit_weights(jc, cfg, runs[1:2] + runs[3:]) is None and len(sent) == 1
+
+
+def test_only_the_time_is_under_train_and_only_when_it_is_known(page, monkeypatch):
+    """Nick, 2027-01-01: "Keep the time estimate for how long everything will take to train, keep that below the button. Nothing else"."""
+    client, folder = page
+    _all_types(monkeypatch)
+    monkeypatch.setattr(studio_train, "estimate_one", lambda f, t: 3600 if t == "yolox-tiny-conv" else 0)
+    frozen(folder)
+    for head, est in (({}, 'id="train-est"></span></div>'), (PHONE, 'id="est"></span></div>')):
+        html = client.get("/p/p/studio/new", headers=head).text
+        assert 'aria-label="YOLOX Tiny" data-secs="3600"' in html and 'aria-label="RF-DETR Large" data-secs="0"' in html
+        assert "disabled>Train</button>" in html and est in html and "on this computer" not in html and "scratch" not in html

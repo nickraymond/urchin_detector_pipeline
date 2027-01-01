@@ -68,7 +68,7 @@ def register(app, templates, with_project, jobctl, job_view):
                                      "count": len(urows), "hidden": 0, "foreign": True})
             return templates.TemplateResponse(request, "studio_models.html", {
                 "cfg": cfg, "info": info, "error": error, "total": len(rows), "sort": sort, "stopped": bool(stopped),
-                "sections": sections, "notes": studio_score.notes(jc, folder, rows),
+                "sections": sections, "datasets": studio_models.datasets(folder, rows), "notes": studio_score.notes(jc, folder, rows),
                 "test_frames": next((r["scores"].get("frames") for r in rows if r["scores"].get("frames")), None),
                 "active": any(j["state"] in BUSY for j in busy.values()) or any(r.get("scoring") for r in rows),
                 # Nick, 2026-12-08: an action in a table never changes the view (sort, stopped shown): it comes back here
@@ -211,14 +211,10 @@ def register(app, templates, with_project, jobctl, job_view):
             folder = info["folder"]
             ex = example(folder)
             sets = studio_train.sets(folder)
-            if mobile.is_mobile(request):     # D203: the phone lists every dataset of the data folder, to tick one or more
+            if mobile.is_mobile(request):     # D203: the phone lists every dataset of the data folder, to pick one (D260)
                 sets = all_sets(cfg, name)
-            by: dict[Path, list[dict]] = {}      # a run starts from the models of its dataset's own project
-            for st in sets:
-                by.setdefault(folder.parent / st.get("project", folder.name), []).append(st)
             return templates.TemplateResponse(request, "studio_new.html", {
                 "cfg": cfg, "info": info, "error": error, "sets": sets,
-                "starts": {k: v for f, some in by.items() for k, v in studio_train.starts(f, some, best_scores(cfg, f)).items()},
                 "choices": studio_train.CHOICES, "example": bool(ex), "picker": studio_train.picker(folder)})
         return with_project(request, name, work)
 
@@ -255,14 +251,15 @@ def register(app, templates, with_project, jobctl, job_view):
         return out
 
     def picked_sets(cfg, name: str, values: list[str]) -> tuple[Path, int, int]:
-        """(project folder, version to train on, stills seen twice) for the datasets ticked on the phone: one is
-        used as it is; several are combined into a new version of the project holding the newest (D203)."""
+        """(project folder, version to train on, stills seen twice) for the datasets sent by the phone: one is
+        used as it is; several are combined into a new version of the project holding the newest (D203). The page sends
+        one only since D260; combining is kept for later."""
         from app import project as app_project
         from app.annotate import dataset as annotate_dataset
         known = {f"{d['project']}:{d['number']}": d for d in annotate_dataset.made(cfg.data_dir, every=name)}
         ticked = [known[v] for v in dict.fromkeys(values) if v in known]
         if not ticked:
-            raise ValueError("Tick a dataset to train on.")
+            raise ValueError("Pick a dataset to train on.")
         rank = list(known).index      # same second: by ID
         order = sorted(ticked, key=lambda d: (d["created"], -rank(f"{d['project']}:{d['number']}")))     # oldest first
         newest = order[-1]
@@ -280,7 +277,7 @@ def register(app, templates, with_project, jobctl, job_view):
     async def studio_new_run(request: Request, name: str, version: str = Form("")):
         form_ = await request.form()
         mtypes = form_.getlist("models")             # D259: the ticked sizes of every architecture, as model types
-        ticked_sets = form_.getlist("sets")          # D203, the phone: one or more datasets of the data folder
+        ticked_sets = form_.getlist("sets")          # D203, the phone: a dataset of the data folder (D260: one)
         classes = form_.getlist("classes") if "classes_shown" in form_ else None
 
         def work(cfg, info, conn):

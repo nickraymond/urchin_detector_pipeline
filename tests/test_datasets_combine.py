@@ -78,9 +78,10 @@ def test_train_on_the_phone_lists_every_dataset_and_combines(tmp_path, monkeypat
     html = m.get(f"/a/{tok}/p/p/studio/new").text
     # D225: the open project's own is ticked, as on the laptop, though q's is newer; q's is offered, not ticked
     assert 'value="p:1" checked' in html and 'value="q:1">' in html and "No dataset yet" not in html
+    assert html.count('type="radio" name="sets"') == 2 and 'type="checkbox" name="sets"' not in html      # D260: one per training
     assert html.index('value="p:1"') < html.index("Other projects") < html.index('value="q:1"')
     assert "No dataset yet" not in client.get("/p/q/studio/new").text          # the laptop: q's own, as before
-    seen = []
+    seen = []                                       # the page sends one; combining several is kept for later
     monkeypatch.setattr(studio_pages.studio_train, "plans",
                         lambda folder, number, *a, **k: seen.append((folder.name, number)) or [])
     r = m.post(f"/a/{tok}/p/p/studio/new", data={"models": "yolox-nano-relu6-conv", "sets": ["p:1", "q:1"], "classes_shown": "1",
@@ -92,21 +93,7 @@ def test_train_on_the_phone_lists_every_dataset_and_combines(tmp_path, monkeypat
     assert seen[-1] == ("p", 1) and r.headers["location"] == f"/a/{tok}/p/p/studio/models"
     r = m.post(f"/a/{tok}/p/p/studio/new", data={"models": "yolox-nano-relu6-conv", "classes_shown": "1", "classes": "1",
                                                   "sets": ["x:9"]}, follow_redirects=False)
-    assert "Tick+a+dataset" in r.headers["location"]
-
-
-def test_the_phones_start_line_is_of_the_datasets_own_project(tmp_path, monkeypatch):
-    """QC on PR 365: another project's dataset was read with the open project's models."""
-    from app.annotate import phone_server
-    from app.web import studio_pages
-    from fastapi.testclient import TestClient
-    client, a, _ = two_projects(tmp_path)
-    monkeypatch.setattr(studio_pages.studio_train, "starts",
-                        lambda folder, sets, scores: {s["value"]: {"yolox-nano-relu6-conv": f"from-{folder.name}"} for s in sets})
-    m = TestClient(phone_server.make_app(a.parents[1], lambda: None, lambda: client.app))
-    html = m.get(f"/a/{mobile.app_token(a.parents[1])}/p/p/studio/new").text
-    assert '"p:1": {"yolox-nano-relu6-conv": "from-p"}' in html and '"q:1": {"yolox-nano-relu6-conv": "from-q"}' in html
-    assert '"1": {"yolox-nano-relu6-conv": "from-p"}' in client.get("/p/p/studio/new").text
+    assert "Pick+a+dataset" in r.headers["location"]
 
 
 def test_the_phone_ticks_the_laptops_dataset_also_without_an_id(tmp_path, monkeypatch):
