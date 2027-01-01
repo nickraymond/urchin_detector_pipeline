@@ -191,6 +191,7 @@ def main() -> None:
     if epoch < epochs:
         recipe["train"].update(epochs=epoch, stopped_early={"asked": epochs, "patience": patience})
         models.write_json(mdir / "recipe.json", recipe)
+        jw.emit("item", i=epoch, n=epoch, name=f"epoch {epoch}", skipped=True)      # the job's row: 30 / 30, not 30 / 100
         jw.emit("done", message=f"stopped after {epoch} of {epochs} epochs: no better score in {patience} checks; model in {mdir}")
         return
     jw.emit("done", message=f"trained {epochs} epochs; model in {mdir}")

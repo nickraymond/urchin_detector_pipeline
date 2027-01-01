@@ -30,7 +30,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from app import config
+from app import ORT_OFF, config
 from app.annotate import dataset
 from app.datasets import breakdown, loaders, versions
 from app.export import checks, splits, writers
@@ -216,7 +216,7 @@ def bring_model(folder: Path, got: dict, number: int, tools_dir) -> Path:
     tmp.parent.mkdir(exist_ok=True)
     try:
         r = subprocess.run([python, "-m", "app.train.bring_in_weights", str(got["best"]), str(tmp), json.dumps(recipe["arch"])],
-                           cwd=REPO, capture_output=True, text=True, env={**os.environ, "URCHIN_TOOLS_DIR": str(tools_dir)})
+                           cwd=REPO, capture_output=True, text=True, env={**os.environ, **ORT_OFF, "URCHIN_TOOLS_DIR": str(tools_dir)})
         if r.returncode:
             raise BringInError("The weights could not be read: " + (r.stderr.strip().splitlines() or ["no message"])[-1])
         mdir = models.create(folder, key, recipe)

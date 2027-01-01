@@ -13,6 +13,7 @@ import hashlib
 import shutil
 import subprocess
 import time
+from functools import lru_cache
 from pathlib import Path
 
 from app.fit import convert
@@ -63,6 +64,13 @@ def leftovers(env: Path, name: str) -> list[Path]:
     return [p for rel in REMOVE.get(name, []) for p in Path(env).glob(f"lib/python*/site-packages/{rel}")]
 
 
+@lru_cache(maxsize=8)
+def _sha(path: str, _stamp: int) -> str:
+    """A file is read once; the page then only looks at its time."""
+    with open(path, "rb") as fh:
+        return hashlib.file_digest(fh, "sha256").hexdigest()
+
+
 def items(tools_dir: Path, data_dir: Path | None = None) -> list[dict]:
     """Every tool this job makes, and the published weights it downloads into `data_dir`, with ok True / False and a reason when it is not."""
     tools_dir, out = Path(tools_dir), []
@@ -92,10 +100,11 @@ def items(tools_dir: Path, data_dir: Path | None = None) -> list[dict]:
                     "why": "" if head == commit else ("not there" if not head else f"at {head[:12]}, not {commit[:12]}")})
     for pub in (p for p in starting.PUBLISHED.values() if data_dir and p.get("setup")):
         path = Path(data_dir) / "weights" / "published" / pub["file"]
-        size = path.stat().st_size if path.is_file() else None      # the sha256 is checked at download and before a run
+        there = path.is_file()
+        ok = there and path.stat().st_size == pub["bytes"] and _sha(str(path), path.stat().st_mtime_ns) == pub["sha256"]
         out.append({"kind": "weights", "name": pub["file"], "what": pub["label"], "path": str(path), "url": pub["url"],
-                    "sha256": pub["sha256"], "ok": size == pub["bytes"],
-                    "why": "" if size == pub["bytes"] else "not there" if size is None else "not the file listed"})
+                    "sha256": pub["sha256"], "ok": ok,
+                    "why": "" if ok else "not the file listed: move it away, then set up the tools again" if there else "not there"})
     return out
 
 

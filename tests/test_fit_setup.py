@@ -1,6 +1,7 @@
 """S6 bite 3d: the tools set-up job, with stand-ins for `uv` and `git` (shell scripts that make the
 folders the real ones would). Nothing is downloaded or installed."""
 
+import os
 import time
 from pathlib import Path
 
@@ -188,8 +189,10 @@ def test_published_weights_are_downloaded_once_checked_and_never_replaced(box, m
     assert list((data / "weights" / "published").iterdir()) == []
     setup_worker.get_weights(item)
     assert setup.items(tmp_path / "tools", data)[-1]["ok"] and starting.published_path(data, "w")[1] == ""
-    Path(item["path"]).write_bytes(b"someone else's file")
-    assert setup.items(tmp_path / "tools", data)[-1]["why"] == "not the file listed"
+    for other in (b"WEIGHTS" * 100, b"someone else's file"):       # the right size is not enough
+        Path(item["path"]).write_bytes(other)
+        os.utime(item["path"], ns=(1, len(other)))
+        assert setup.items(tmp_path / "tools", data)[-1]["why"].startswith("not the file listed")
     with pytest.raises(RuntimeError, match="not replaced"):
         setup_worker.get_weights(item)
     assert Path(item["path"]).read_bytes() == b"someone else's file"
