@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from app.datasets import breakdown
+from app.studio import models as studio_models
 from app.studio import train as studio_train
 from app.train import job as train_job
 from app.train import models
@@ -17,6 +19,8 @@ from tests.test_train_page import FAKE_TYPE
 BOXES = {**FAKE_TYPE, "name": "Fake boxes", "inputs": [256], "defaults": {**FAKE_TYPE["defaults"], "input": 256}}
 OUTLINES = {**BOXES, "name": "Fake outlines", "kind": "instance", "family": "fakeproto", "start_families": ("fake", "fakeproto"),
             "starts": ("scratch", "pretrained")}
+
+PHONE = {"x-urchin-mobile": "1", "x-urchin-base": "/a/testtoken1234"}
 
 
 @pytest.fixture
@@ -427,3 +431,38 @@ def test_three_sizes_of_instance_segmentation(page, monkeypatch):
     made = [json.loads((models.root(folder) / m / "recipe.json").read_text())["train"]["model_type"] for m in models.list_ids(folder)]
     assert made == ["yoloxproto-tiny-conv", "yoloxproto-s-conv"]
     assert wait_for(lambda: ">Cancel<" not in client.get("/p/p/studio/models").text, 60)
+
+
+def test_large_is_a_size_of_instance_segmentation_only(page, monkeypatch):
+    """D257 (Nick, 2026-12-31: "make sure the app supports training this model"): Large sits with the other sizes, for masks
+    only and a computer only; object detection trains in the other ticked sizes."""
+    client, folder = page
+    monkeypatch.setattr(train_job, "MODEL_TYPES", {**train_job.MODEL_TYPES, "rfdetr-seg-large": {**OUTLINES, "name": "Fake large"}})
+    frozen(folder)
+    line = client.get("/p/p/studio/new").text.split('id="sizes"', 1)[1].split("</fieldset>", 1)[0]
+    large = line[line.rindex("<label"):]
+    assert 'value="l">' in large and "computer only" in large and "data-outlines=" in large and "data-boxes=" not in large
+    phone = client.get("/p/p/studio/new", headers=PHONE).text
+    assert 'class="tiles"' in phone and 'value="l">' in phone and "computer only" in phone
+    r = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"], "sizes_shown": "1", "sizes": ["l"]}, follow_redirects=False)
+    assert "Large+finds+masks+only" in r.headers["location"] and models.list_ids(folder) == []
+    _, got = studio_train.plan_set(folder, "1", ["boxes", "outlines"], sizes=["nano", "l"])
+    assert [r["train"]["model_type"] for _, r in got] == ["yolox-nano-relu6-conv", "yoloxproto-nano-conv", "rfdetr-seg-large"]
+
+
+def test_a_model_shows_what_its_dataset_holds(page):
+    """D257 (Nick, 2026-12-31: "capture the training split so we document the data set and its breakdown")."""
+    client, folder = page
+    frozen(folder)
+    client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes", "outlines"]})
+    assert wait_for(lambda: ">Cancel<" not in client.get("/p/p/studio/models").text, 60)
+    want = breakdown.of(folder, 1)
+    for head in ({}, PHONE):
+        html = client.get("/p/p/studio/models", headers=head).text
+        tables = html.split('<table class="held">')[1:]
+        assert len(tables) == 2 and sum("Masks" in t.split("</table>")[0] for t in tables) == 1
+        for s in ("train", "valid", "test"):
+            assert f"<td>{want['splits'][s]['stills']}</td>" in tables[0]
+    row = {"id": models.list_ids(folder)[0], "version": 1, "classes": ["purple urchin"], "kind": "detector"}
+    assert [c["name"] for c in studio_models.held(folder, row)["classes"]] == ["purple urchin"]
+    assert studio_models.held(folder, {**row, "data": "outside"}) is None and studio_models.held(folder, {**row, "id": "m99"}) is None

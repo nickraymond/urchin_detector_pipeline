@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import json
+from functools import lru_cache
 from pathlib import Path
 
 from app.datasets import versions
@@ -26,6 +27,13 @@ def of(folder: Path, number: int) -> dict:
     """{"dataset_id", "name", "created", "grouped_by", "split_warning", "splits": {split: {"videos", "dives", "stills",
     "left_out", "no_answer"}}, "classes": [{"id", "name", split: {"stills", "objects", "masks"}}]}"""
     vdir = versions.root(folder) / f"v{int(number)}"
+    return json.loads(_count(str(vdir), (vdir / "detector_coco.json").stat().st_mtime_ns))
+
+
+@lru_cache(maxsize=64)
+def _count(where: str, _stamp: int) -> str:
+    """A frozen version is counted once; as text, so no caller can change what the next one gets."""
+    vdir = Path(where)
     m = json.loads((vdir / "manifest.json").read_text())
     coco = json.loads((vdir / "detector_coco.json").read_text())
     with (vdir / "frame_metrics.csv").open(newline="") as fh:
@@ -51,6 +59,6 @@ def of(folder: Path, number: int) -> dict:
     for c in classes.values():
         for s in SPLITS:
             c[s]["stills"] = len(c[s]["stills"])
-    return {"dataset_id": m.get("dataset_id", ""), "name": m.get("name", ""), "created": m.get("created"),
+    return json.dumps({"dataset_id": m.get("dataset_id", ""), "name": m.get("name", ""), "created": m.get("created"),
             "grouped_by": m.get("grouped_by"), "split_warning": m.get("split_warning"), "splits": splits,
-            "classes": [c for c in classes.values() if any(c[s]["objects"] for s in SPLITS)]}
+            "classes": [c for c in classes.values() if any(c[s]["objects"] for s in SPLITS)]})

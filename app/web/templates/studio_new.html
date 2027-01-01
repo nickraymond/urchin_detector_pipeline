@@ -29,7 +29,7 @@
     </div>
     {# D211, D219 (Nick, 2026-12-29): three sizes for both types; each ticked type is trained in each ticked size #}
     <fieldset class="class-pick" id="sizes" style="margin-top: 16px"><legend>Size</legend><input type="hidden" name="sizes_shown" value="1">
-      {% for z in sizes %}<label data-boxes="{{ z.secs.boxes | round | int }}" data-outlines="{{ z.secs.outlines | round | int }}"><input type="checkbox" name="sizes" value="{{ z.key }}"{% if z.ticked %} checked{% endif %}> {{ z.name }}</label>
+      {% for z in sizes %}<label{% for t in z.for %} data-{{ t }}="{{ z.secs[t] | round | int }}"{% endfor %}><input type="checkbox" name="sizes" value="{{ z.key }}"{% if z.ticked %} checked{% endif %}> {{ z.name }}{% if z.note %} <span class="est">{{ z.note }}</span>{% endif %}</label>
       {% endfor %}</fieldset>
   </section>
   <section><h2>2 · Training set</h2>
@@ -69,9 +69,14 @@
   }
   pick.addEventListener("change", () => { sync(); est(); start(); counts(); });
   const sizes = document.getElementById("sizes");
-  function typesPicked() {   // D211, D219: each ticked type once per ticked size
-    return [...f.querySelectorAll('input[name="types"]:checked')].flatMap(i => [...sizes.querySelectorAll('input[name="sizes"]:checked')].map(z =>
-      ({key: i.value + ":" + z.value, secs: +z.closest("label").dataset[i.value]})));
+  function offer() {   // D257: a size shows when a ticked type has it (Large: masks only); a hidden one is not sent
+    const t = [...f.querySelectorAll('input[name="types"]:checked')].map(i => i.value);
+    sizes.querySelectorAll("label").forEach(l => { l.hidden = t.length > 0 && !t.some(v => v in l.dataset); l.querySelector("input").disabled = l.hidden; });
+  }
+  function typesPicked() {   // D211, D219: each ticked type once per ticked size it has
+    offer();
+    return [...f.querySelectorAll('input[name="types"]:checked')].flatMap(i => [...sizes.querySelectorAll('input[name="sizes"]:checked:enabled')]
+      .filter(z => i.value in z.closest("label").dataset).map(z => ({key: i.value + ":" + z.value, secs: +z.closest("label").dataset[i.value]})));
   }
   function start() {  // Nick, 2026-12-08: one grey line, where each picked type starts
     if (adv.open) { document.getElementById("train-start").textContent = "each from its best fitting model, else COCO, else scratch"; return; }

@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2027-01-01 — Urchins — Large on the Train page, datasets on Models, and the script run brought in (D257, D258)
+**Branch:** claude/project-thread-qz8ydk
+**Done:** the size on Train new, the dataset table on Models (laptop and phone), and the command that makes the run of 2026-12-31 a dataset and a model. A real Large run went through a test copy of the app: trained from the published weights, scored by itself, listed.
+**Broke/surprised us:** a page asked for with only one of the two phone headers is the laptop's page, so a phone test needs both.
+**Next:** run the command on the Mac when the training is over; the app's own Large run on the Mac's GPU.
+
 ## 2027-01-01 — Urchins — RF-DETR Large trains as a normal model type (D255, D256)
 **Branch:** claude/project-thread-qz8ydk
 **Done:** its trainer, tool environment, published weights, scoring, early end, and the dataset's breakdown in every model's recipe. One short run with the real weights on the CPU learned.

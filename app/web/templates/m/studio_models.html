@@ -5,8 +5,11 @@
 {% block tab %}train{% endblock %}
 {% block css %}.sc{width:52px;text-align:right;font-family:"JetBrains Mono",ui-monospace,monospace;font-size:14px}
 .md{padding:6px 16px 12px;border-bottom:1px solid #dcdce1;display:flex;flex-direction:column;gap:8px;font-size:14px}
+.held{border-collapse:collapse;font-size:13px;width:100%}.held th{font-weight:400;text-align:left;padding:3px 0}.held thead th,.held td{text-align:right;font-family:"JetBrains Mono",ui-monospace,monospace;padding:3px 0}
+.held thead th{color:#6b6b70;font-size:12px}.held .sep th{font-weight:600;padding-top:8px}
 .next .btn{flex:1;min-width:0;padding:11px 8px;white-space:nowrap}{% endblock %}
 {% block body %}
+{% from "_studio.html" import held_table %}
 {% macro sc(v) %}{% if v is none or v is undefined %}<span class="mut">–</span>{% else %}{{ "%.2f" | format(v) }}{% endif %}{% endmacro %}
 <h1>Models</h1>
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
@@ -21,6 +24,7 @@
 <div class="md">
 {% if not s.foreign %}<form method="post" action="{{ base }}/p/{{ info.name }}/studio/name" style="display: flex; gap: 8px"><input type="hidden" name="model" value="{{ m.id }}"><input type="hidden" name="back" value="{{ back }}"><input name="name" value="{{ m.label }}" maxlength="40" aria-label="Name of {{ m.code }}" placeholder="add a name"><button class="sm">Save</button></form>{% endif %}
 <div class="m mut" style="font-size: 12px">{{ m.arch }} {{ m.arch_size }} · {{ m.date }} · {{ m.dataset_name or m.dataset }}{% for d in m.devices %} · {{ d.name }}{% endfor %}</div>
+{% if m.held %}{{ held_table(m.held) }}{% endif %}
 {% if m.job and m.job.state not in ("done", "cancelled", "error", "missed") %}<div style="display: flex; gap: 8px; justify-content: flex-end">
 {% if m.job.state in ("queued", "running") and m.job.pausable is not false %}<form method="post" action="{{ base }}/jobs/{{ m.job.id }}/pause"><input type="hidden" name="back" value="{{ back }}"><button class="sm">Pause</button></form>{% endif %}
 {% if m.job.state in ("paused", "interrupted") %}<form method="post" action="{{ base }}/jobs/{{ m.job.id }}/resume"><input type="hidden" name="back" value="{{ back }}"><button class="sm">Resume</button></form>{% endif %}

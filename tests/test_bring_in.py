@@ -1,0 +1,95 @@
+"""D258: the RF-DETR run trained outside the app becomes a frozen dataset and a model of the project."""
+
+import json
+import pickle
+import sqlite3
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from PIL import Image, ImageDraw
+
+from app.datasets import breakdown, loaders, versions
+from app.evaluate import run as eval_runs
+from app.train import bring_in, models, starting
+from tests.test_preview import make_project
+
+DIVES = {"Reef-24-07-14": "train", "Wall-25-08-29": "train", "Cove-22-10-15": "valid", "Point-21-07-30": "test"}
+CLASSES = [{"model_output": 1, "name": "sea star", "app_class_id": 3}, {"model_output": 2, "name": "fish", "app_class_id": 6}]
+ROUND = {"round": 1, "seconds": 9, "at": "x", "val/ema_segm_mAP_50": 0.4, "val/ema_segm_mAP_50_95": 0.2, "train/loss": 3.0}
+
+
+@pytest.fixture
+def brought(tmp_path, monkeypatch):
+    _, folder = make_project(tmp_path, 1)
+    conn, stills, rows = sqlite3.connect(folder / "state.sqlite"), [], []
+    for n, (dive, split) in enumerate(DIVES.items()):
+        for j in range(2):
+            f = f"{dive}-0900-GX01_abc{n}_{j}.jpg"
+            im = Image.new("RGB", (360, 180), (30, 80, 95))
+            ImageDraw.Draw(im).rectangle([20, 20, 59, 59], fill=(220, 120, 50))
+            im.save(folder / "frames" / f)
+            conn.execute("INSERT INTO frames (file, video, timestamp_ms, status) VALUES (?, ?, ?, 'kept')", (f, f"/v/{dive}-0900-GX01.MP4", j))
+            box = lambda x: [[x, 20, x + 40, 20, x + 40, 60, x, 60]]
+            animals = [{"name": "sea star", "box": [20, 20, 60, 60], "poly": box(20)}, {"name": "fish", "box": [100, 20, 140, 60], "poly": box(100)},
+                       {"name": "kelp", "box": [200, 20, 240, 60], "poly": box(200)}]
+            stills.append({"file": f, "dive": dive, "animals": animals, "paint": [[300, 100, 400, 170]], "wh": [360, 180]})
+            rows.append({"file": f, "sha256": versions.sha256_file(folder / "frames" / f), "dive": dive, "split": split, "used": not (n == 0 and j),
+                         "approved": {"sea star": 1, "fish": 1, "kelp": 1}})
+    conn.commit()
+    run = tmp_path / "run1"
+    (run / "dataset").mkdir(parents=True)
+    (run / "run").mkdir()
+    (run / "run" / "checkpoint_best_ema.pth").write_bytes(b"ema")
+    (run / "dataset" / "gathered.pkl").write_bytes(pickle.dumps(stills))
+    (run / "dataset" / "manifest.json").write_text(json.dumps({
+        "name": "first set", "frozen_at": "2026-12-31T23:00:00", "hash": "h1", "classes": CLASSES, "stills": rows,
+        "tiling": {"tile": "still height / 1.8", "overlap": 0.2}}))
+    (run / "rounds.jsonl").write_text(json.dumps(ROUND) + "\n")
+    (run / "settings.json").write_text(json.dumps({"input": 504, "train": {"seed": 1, "early_stopping_patience": 10}}))
+    (run / "run_info.json").write_text(json.dumps({"weights_sha256": starting.PUBLISHED["rfdetr-seg-large-coco"]["sha256"]}))
+    monkeypatch.setattr(bring_in.train_job, "tool_python", lambda *a: "python")
+    asked = []
+
+    def convert(cmd, **kw):
+        asked.append(cmd)
+        open(cmd[4], "wb").write(b"weights")
+        return SimpleNamespace(returncode=0, stderr="")
+    monkeypatch.setattr(bring_in.subprocess, "run", convert)
+    return folder, run, asked
+
+
+def test_the_run_becomes_a_dataset_with_its_own_split_and_a_model(brought):
+    folder, run, asked = brought
+    (folder / "export").mkdir()
+    (folder / "export" / "mine.txt").write_text("keep")
+    before = {p: p.read_bytes() for p in run.rglob("*") if p.is_file()}
+    made, mdir = bring_in.bring(run, folder, folder)
+    b = breakdown.of(folder, made["number"])
+    assert {s: v["stills"] for s, v in b["splits"].items()} == {"train": 3, "valid": 2, "test": 2}
+    assert [v["dives"] for v in b["splits"].values()] == [2, 1, 1] and b["splits"]["train"]["no_answer"] == 3
+    assert {c["name"]: c["train"]["masks"] for c in b["classes"]} == {"sea star": 3, "fish": 3}       # kelp was not trained
+    got = loaders.detector_samples(folder, made["number"], "valid", [3, 6], outlines=True)["samples"]
+    assert len(got) == 2 and got[0]["ignore"] == [[300, 100, 60, 70]] and len(got[0]["polygons"]) == 2
+    rec = models.read_recipe(mdir)
+    assert rec["arch"]["classes"] == ["sea star", "fish"] and rec["train"]["class_ids"] == [3, 6]
+    assert rec["train"]["dataset"]["breakdown"] == b and rec["train"]["brought_in"]["finished"] is False
+    assert eval_runs.scale_for(folder, rec["train"])["eval_scale"]["factor"] == pytest.approx(504 * 1.8 / 180)
+    assert models.read_metrics(mdir)[0] == {"epoch": 0, "seconds": 9, "val_mask_ap50": 0.4, "val_mask_ap50_95": 0.2, "loss": 3.0}
+    assert (mdir / "checkpoints" / "best.pt").read_bytes() == b"weights" and asked[0][3].endswith("checkpoint_best_ema.pth")
+    assert {p: p.read_bytes() for p in run.rglob("*") if p.is_file()} == before
+    assert [p.name for p in (folder / "export").iterdir()] == ["mine.txt"] and not list(folder.glob("export.*"))
+    with pytest.raises(bring_in.BringInError, match="in the project already: " + mdir.name):
+        bring_in.bring(run, folder, folder)
+
+
+def test_a_changed_still_or_a_pickle_with_code_makes_nothing(brought):
+    folder, run, _ = brought
+    f = next((folder / "frames").glob("Cove*"))
+    Image.fromarray(np.zeros((180, 360, 3), np.uint8)).save(f)
+    with pytest.raises(bring_in.BringInError, match="is not the picture this run learned from"):
+        bring_in.bring(run, folder, folder)
+    assert not versions.list_versions(folder) and not models.list_ids(folder) and not list(folder.glob("export*"))
+    (run / "dataset" / "gathered.pkl").write_bytes(pickle.dumps([print]))
+    with pytest.raises(bring_in.BringInError, match="not plain data"):
+        bring_in.bring(run, folder, folder)

@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from app.datasets import breakdown
 from app.evaluate import listing
 from app.studio import ids
 from app.train import models
@@ -89,6 +90,20 @@ def start(folder, mid: str) -> str:
     return str(src).replace("_", " ").capitalize()
 
 
+def held(folder, r: dict) -> dict | None:
+    """D257: the breakdown of the model's dataset for the classes it learned: {"splits", "classes", "count": what it
+    learned from, masks or objects}. The one its run kept, else
+    (a model from before D256) counted from the frozen version; None when neither can be read."""
+    if r.get("error") or r.get("data") == "outside" or r.get("version") is None:
+        return None
+    try:
+        d = models.read_recipe(models.root(folder) / r["id"])["train"]["dataset"]
+        b = d.get("breakdown") or breakdown.of(folder, r["version"])
+        return {"splits": b["splits"], "count": "masks" if r.get("kind") == "instance" else "objects", "classes": [c for c in b["classes"] if c["name"] in (r.get("classes") or [])]}
+    except (models.ModelError, OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def names(folder) -> dict[str, str]:
     """model id -> its ID ("d-005"), from app/studio/ids.py: given once, oldest first, never changed (Nick,
     2026-12-08: tables track by the ID; a person may add a name of their own)."""
@@ -115,6 +130,7 @@ def rows(folder, data_dir=None) -> list[dict]:
             "type": TYPES.get(r.get("kind", ""), r.get("kind") or "—"),
             "arch": ARCH_NAMES.get(family(r).split("-")[0], family(r).split("-")[0].upper() or "—"),
             "arch_size": SIZE_NAMES.get(str(r.get("size") or ""), str(r.get("size") or "").capitalize()) or "—", "model_type": r.get("type") or "",
+            "held": held(folder, r),
             "set": ("Outside data" if r.get("data") == "outside" else
                     f"Version {r['version']}" if r.get("version") is not None else "—"),
             "date": (r.get("date") or "")[:10], "status": label, "css": css, "built": built,

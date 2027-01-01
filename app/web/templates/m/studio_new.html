@@ -16,7 +16,7 @@
 <div class="lbl" style="padding: 10px 16px 0">Type</div>
 <div class="tiles">{% for key, c in choices.items() %}<label class="tile ty" data-secs="{{ pre[key].secs | round | int }}"><input type="checkbox" name="types" value="{{ key }}" checked><div class="tt">{{ c[1] }}</div><div class="d">{{ "boxes" if key == "boxes" else "masks" }}</div></label>{% endfor %}</div>
 <div id="sizes"><div class="lbl" style="padding: 14px 16px 2px">Size</div><input type="hidden" name="sizes_shown" value="1">
-{% for z in sizes %}<label class="row" data-boxes="{{ z.secs.boxes | round | int }}" data-outlines="{{ z.secs.outlines | round | int }}"><span class="g" style="display: flex; align-items: center; gap: 10px"><input type="checkbox" name="sizes" value="{{ z.key }}"{% if z.ticked %} checked{% endif %}>{{ z.name }}</span></label>{% endfor %}</div>
+{% for z in sizes %}<label class="row"{% for t in z.for %} data-{{ t }}="{{ z.secs[t] | round | int }}"{% endfor %}><span class="g" style="display: flex; align-items: center; gap: 10px"><input type="checkbox" name="sizes" value="{{ z.key }}"{% if z.ticked %} checked{% endif %}>{{ z.name }}</span>{% if z.note %}<span class="m mut" style="font-size: 13px">{{ z.note }}</span>{% endif %}</label>{% endfor %}</div>
 <div class="lbl" style="padding: 14px 16px 2px">Datasets</div>
 {% for s in sets %}{% if not s.mine and (loop.first or loop.previtem.mine) %}<div class="lbl" style="padding: 14px 16px 2px">Other projects</div>
 {% endif %}<label class="row ds"><span class="g" style="display: flex; align-items: center; gap: 10px"><input type="checkbox" name="sets" value="{{ s.value }}"{% if loop.first and s.mine %} checked{% endif %}><span class="m" style="font-weight: 600">{{ s.id }}</span>{{ s.name }}</span><span class="m mut" style="font-size: 13px">{{ "{:,}".format(s.stills) }}</span></label>{% endfor %}
@@ -43,7 +43,11 @@
     var s = 0, known = true, picked = [], from = [];
     // D211, D219: each ticked type counts once per ticked size
     var types = f.querySelectorAll('input[name="types"]:checked');
-    types.forEach(function (i) { f.querySelectorAll('input[name="sizes"]:checked').forEach(function (z) {
+    // D257: a size shows when a ticked type has it (Large: masks only); a hidden one is not sent
+    f.querySelectorAll("#sizes label").forEach(function (l) { var has = false; types.forEach(function (i) { has = has || i.value in l.dataset; });
+      l.hidden = types.length > 0 && !has; l.style.display = l.hidden ? "none" : ""; l.querySelector("input").disabled = l.hidden; });
+    types.forEach(function (i) { f.querySelectorAll('input[name="sizes"]:checked:enabled').forEach(function (z) {
+      if (!(i.value in z.closest("label").dataset)) return;
       picked.push({key: i.value + ":" + z.value, secs: +z.closest("label").dataset[i.value]}); }); });
     document.getElementById("sizes").hidden = !types.length;
     // several datasets: what they start from is only known once they are combined, so no line

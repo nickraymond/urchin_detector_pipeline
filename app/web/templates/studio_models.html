@@ -7,7 +7,7 @@
    item in its own column, the action buttons in one fixed column starting at its left edge so they never shift
    between rows, no Deploy button (the Deploy tab does that). #}
 {% from "_job.html" import job_buttons %}
-{% from "_studio.html" import type_icon, score %}
+{% from "_studio.html" import type_icon, score, held_table %}
 <h1>Models</h1>
 {% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
 <div class="band"><div class="hint"><div class="sortby">Sort <a href="?sort=date{{ '&stopped=1' if stopped }}"{% if sort != "score" %} class="on"{% endif %}>Date</a> · <a href="?sort=score{{ '&stopped=1' if stopped }}"{% if sort == "score" %} class="on"{% endif %}>mAP50</a></div></div>
@@ -29,7 +29,7 @@
     {% set sc = m.scores %}
     <td class="num">{% if s.kind == "instance" %}{{ score(sc.mask_map50, sc.mask_map50_ci, why=notes.get(m.id, "")) }}{% else %}{{ score(sc.map50, sc.map50_ci, why=notes.get(m.id, "")) }}{% endif %}</td>
     <td class="num">{{ score(sc.precision, whisker=false) }}</td><td class="num">{{ score(sc.recall, whisker=false) }}</td>
-    <td>{{ m.dataset_name or m.dataset }}</td>
+    <td>{% if m.held %}<details class="held" data-k="held-{{ m.id }}"><summary>{{ m.dataset_name or m.dataset }}</summary><div class="held-box">{{ held_table(m.held) }}</div></details>{% else %}{{ m.dataset_name or m.dataset }}{% endif %}</td>
     <td class="devices">{% for d in m.devices %}<span class="dev on">{{ d.name }}</span>{% endfor %}</td>
     <td class="status">{% if m.scoring %}<span class="st runn">Scoring</span>{% else %}<span class="st {{ m.css }}">{{ m.status }}</span>{% endif %}</td>
     <td class="actions">{% if m.job %}{{ job_buttons(m.job, back) }}

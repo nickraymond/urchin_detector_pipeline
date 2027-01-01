@@ -19,7 +19,9 @@ CHOICES = {"boxes": ("yolox-nano-relu6-conv", "Object detection"), "outlines": (
 # is the one verified on both cameras, so it is ticked by default
 SIZES = [("nano", "Nano", {k: t for k, (t, _) in CHOICES.items()}),
          ("tiny", "Tiny", {"boxes": "yolox-tiny-conv", "outlines": "yoloxproto-tiny-conv"}),
-         ("s", "Small", {"boxes": "yolox-s-conv", "outlines": "yoloxproto-s-conv"})]
+         ("s", "Small", {"boxes": "yolox-s-conv", "outlines": "yoloxproto-s-conv"}),
+         ("l", "Large", {"outlines": "rfdetr-seg-large"})]         # D257: RF-DETR, masks only, for a computer only
+MASKS_ONLY = "Large finds masks only: tick Instance segmentation, or another size."
 EPOCHS = 300                   # m2's and m3's runs (D134)
 
 # Nick, 2026-12-08 6:02 PM: Train new's Advanced fold (closed by default) trains several models on the same set to
@@ -33,6 +35,7 @@ COMPARE = [
     ("yoloxproto-nano-conv", "instance", "verified on the N6 and AE3 (m3)"),
     ("yoloxproto-tiny-conv", "instance", "not verified on hardware; too big for the AE3"),
     ("yoloxproto-s-conv", "instance", "not verified on hardware; too big for the AE3"),
+    ("rfdetr-seg-large", "instance", "computer only"),
 ]
 VERIFIED = [CHOICES["boxes"][0], CHOICES["outlines"][0]]
 
@@ -174,12 +177,13 @@ def size_types(choice: str, sizes: list[str] | None) -> list[str]:
         raise ValueError(f"Not a size this page trains: {', '.join(bad)}.")
     if not sizes:
         raise ValueError("Pick at least one size.")
-    return [t[choice] for k, _, t in SIZES if k in sizes]
+    return [t[choice] for k, _, t in SIZES if k in sizes and choice in t]
 
 
 def size_list(folder: Path) -> list[dict]:
     """The sizes, each with its time here per choice (0 = not known yet): Nano ticked."""
-    return [{"key": k, "name": name, "ticked": t["boxes"] in VERIFIED, "secs": {c: estimate_one(folder, x) for c, x in t.items()}}
+    return [{"key": k, "name": name, "ticked": k == SIZES[0][0], "note": "computer only" if k == "l" else "",
+             "for": list(t), "secs": {c: estimate_one(folder, x) for c, x in t.items()}}
             for k, name, t in SIZES if any(x in train_job.MODEL_TYPES for x in t.values())]
 
 
@@ -209,6 +213,8 @@ def plans(folder: Path, version: int, picked: list[str], cfg_outside=lambda: Non
         if not picked:
             raise ValueError("Pick object detection, instance segmentation or both.")
         types = [t for p in picked for t in size_types(p, sizes)]
+        if not types:
+            raise ValueError(MASKS_ONLY)
     manifest = next((m for m in versions.list_versions(folder) if m["number"] == version), None)
     if manifest is None:
         raise ValueError(f"Training set {version} cannot be read.")
@@ -253,6 +259,8 @@ def plan_set(folder: Path, value: str, picked: list[str], cfg_outside=lambda: No
         raise ValueError("Instance segmentation cannot learn from Urchinbot: it has boxes only. Train object "
                          "detection on it; instance segmentation then starts from that model.")
     types = size_types("boxes", sizes)
+    if not types:
+        raise ValueError(MASKS_ONLY)
     for mtype in types:
         if mtype not in train_job.MODEL_TYPES:
             raise ValueError(f"{CHOICES['boxes'][1]} cannot be trained here: model type {mtype} is missing.")

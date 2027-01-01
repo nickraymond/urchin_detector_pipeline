@@ -934,3 +934,16 @@ details.station > summary { cursor: pointer; font: 500 11px var(--mono, monospac
 .an-cu-two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); gap: 28px; align-items: start; }
 .an .cm-wide { max-width: 760px; }
 @media (max-width: 1000px) { .an-cu-two { grid-template-columns: minmax(0, 1fr); } }
+
+/* D257: a model's dataset, opened from its cell on Models: what Train, Validate and Test hold */
+details.held { position: relative; }
+details.held > summary { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; list-style: none; }
+details.held > summary::-webkit-details-marker { display: none; }
+.held-box { position: absolute; right: 0; top: calc(100% + 6px); z-index: 6; background: #fff; border: 1px solid var(--rule, #dcdce1); padding: 10px 14px; }
+table.held { border-collapse: collapse; font-size: 13px; }
+table.studio-models table.held th, table.studio-models table.held td { border: 0; padding: 3px 0 3px 22px; text-align: right; background: none; }
+table.studio-models table.held th:first-child { padding-left: 0; text-align: left; }
+table.studio-models table.held tbody th { font: inherit; letter-spacing: 0; text-transform: none; color: inherit; }
+table.studio-models table.held td { font-family: var(--mono, monospace); }
+table.studio-models table.held .sep th { font-weight: 600; padding-top: 10px; }
+.class-pick .est { font: 12px var(--mono, monospace); color: var(--mut, #6b6b70); margin-left: 4px; }
