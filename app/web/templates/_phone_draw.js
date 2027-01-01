@@ -4,6 +4,8 @@
   var sq = nums("square"), side = sq[2] - sq[0], v = nums("view"), b = nums("box");      // all in picture pixels
   var cx = (v[0] + v[2]) / 2, cy = (v[1] + v[3]) / 2, w = v[2] - v[0];      // what is shown: a centre and a width
   var fingers = new Map(), fixed = null, before = null, pinch = null;
+  var keep = svg.dataset.keep && "urchin-box:" + location.pathname;      // D253: a box drawn is kept when the page is left
+  try { var had = keep && JSON.parse(localStorage.getItem(keep)); if (had && had.of === svg.dataset.keep) b = had.box; } catch (e) {}
   function look() {
     w = Math.min(side, Math.max(+svg.dataset.min || 40, w));
     cx = Math.min(sq[2], Math.max(sq[0], cx)); cy = Math.min(sq[3], Math.max(sq[1], cy));
@@ -70,6 +72,7 @@
   function up(e) {
     fingers.delete(e.pointerId);
     if (before && Math.hypot(b[2] - b[0], b[3] - b[1]) * svg.getScreenCTM().a < 12) { b = before; show(); }      // a tap
+    else if (before && keep) try { localStorage.setItem(keep, JSON.stringify({of: svg.dataset.keep, box: b})); } catch (x) {}
     fixed = before = null;
     if (fingers.size < 2) pinch = null;
   }
@@ -78,5 +81,6 @@
   document.getElementById("in").addEventListener("click", function () { w /= 1.5; look(); });
   document.getElementById("out").addEventListener("click", function () { w *= 1.5; look(); });
   window.addEventListener("resize", show);
+  if (keep) document.addEventListener("submit", function () { try { localStorage.removeItem(keep); } catch (e) {} });
   look();
 })();

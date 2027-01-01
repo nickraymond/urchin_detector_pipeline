@@ -24,11 +24,11 @@
 <input type="hidden" name="cam" value="{{ cam }}"><input type="hidden" name="w" value="{{ w }}"><input type="hidden" name="h" value="{{ h }}"><input type="hidden" name="box" id="box" value="">
 <div class="two"><button name="what" value="whole">Whole picture</button><button name="what" value="save" class="pri">Save crop</button></div>
 </form>
-<div class="foot est"><a href="/m/{{ tok }}">Review</a><span>from {{ since }}</span>{% for k, n in others.items() %}<a href="/m/{{ tok }}/area?cam={{ k | urlencode }}">{{ n }}</a>{% endfor %}</div>
+<div class="foot est"><a class="back" id="back" href="/m/{{ tok }}">← Review</a><span>from {{ since }}</span>{% for k, n in others.items() %}<a href="/m/{{ tok }}/area?cam={{ k | urlencode }}">{{ n }}</a>{% endfor %}</div>
 </div>
 {% else %}
 <div class="none"><div class="all">No camera</div></div>
-<div class="act"><div class="foot est"><a href="/m/{{ tok }}">Review</a></div></div>
+<div class="act"><div class="foot est"><a class="back" id="back" href="/m/{{ tok }}">← Review</a></div></div>
 {% endif %}
 </main>
 {% if cam %}<script>

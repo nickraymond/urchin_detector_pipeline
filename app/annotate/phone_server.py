@@ -3,7 +3,7 @@
 the first time a Clean up page is shown, once per app process; it never serves any other page, file or project.
 
 Routes: GET /m/<token> (the next mask, or the next grid card, D193), GET /m/<token>/crop/<file>/<mask>.jpg,
-POST /m/<token>/answer, POST /m/<token>/card, POST /m/<token>/undo, POST /m/<token>/look (Review pressed, D250); GET and POST /m/<token>/fix and POST
+POST /m/<token>/answer, POST /m/<token>/card, POST /m/<token>/undo, POST /m/<token>/look (Review pressed, D250), GET /m/<token>/summary (Clean up's numbers, D253); GET and POST /m/<token>/fix and POST
 /m/<token>/fix/undo (redraw partly covered masks, D198); GET and POST /m/<token>/area and GET /m/<token>/area.jpg (a
 camera's crop, D199).
 
@@ -19,7 +19,7 @@ import re
 import threading
 import time
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import urlencode
 
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
@@ -27,7 +27,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException
 
 from app import db, images, project
-from app.annotate import crops, look, phone, phone_fix, review_view
+from app.annotate import crops, look, phone, phone_fix, review_view, spotcheck
 from app.web import mobile
 from app.sam import classes
 from app.stages import extract
@@ -109,8 +109,13 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
     def pairs(xs) -> list[tuple[str, int]]:
         return [(f, int(i)) for i, _, f in (x.partition(":") for x in xs) if i.isdigit() and f]
 
+    def home(tok: str, c: str = "", **more) -> str:
+        """The review's address; `c`: of one class (D254)."""
+        q = urlencode({k: v for k, v in {"c": c, **more}.items() if v})
+        return f"/m/{tok}" + (f"?{q}" if q else "")
+
     @app.get("/m/{tok}", response_class=HTMLResponse)
-    def page(request: Request, tok: str, was: str = "", of: str = ""):
+    def page(request: Request, tok: str, was: str = "", of: str = "", c: str = ""):
         folder, info, conn = opened(tok)
         if folder is None:
             return PlainTextResponse("Not found.", status_code=404)
@@ -118,9 +123,9 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
             stills = review_view.label_stills(folder, conn, every_s(info))
             names = {s["file"]: s["name"] for s in stills}
             cls = classes.read(folder)["data"]
-            r = phone.review(folder, conn, list(names), cls["classes"] if cls else [])
-            cams = {} if r["left"] else crops.cameras(folder, list(names))
-            fix = 0 if r["left"] else sum(len(v) for v in phone.to_fix(folder, conn).values())
+            r = phone.review(folder, conn, list(names), cls["classes"] if cls else [], c)
+            cams = {} if r["left"] or r["others"] else crops.cameras(folder, list(names))
+            fix = 0 if r["left"] or r["others"] else sum(len(v) for v in phone.to_fix(folder, conn).values())
         finally:
             conn.close()
         warm(folder, [x["file"] for c in r["coming"][1:3] for x in c["masks"]])
@@ -131,8 +136,24 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
             "at": phone.steps(folder)},
             headers={"Cache-Control": "no-store"})
 
+    @app.get("/m/{tok}/summary", response_class=HTMLResponse)
+    def summary(request: Request, tok: str):
+        """Clean up's numbers (D253), for a phone that has only the review's link: "← Clean up" goes here."""
+        folder, info, conn = opened(tok)
+        if folder is None:
+            return PlainTextResponse("Not found.", status_code=404)
+        try:
+            cls = classes.read(folder)["data"]
+            files = [s["file"] for s in review_view.label_stills(folder, conn, every_s(info))]
+            s = spotcheck.summary(folder, conn, files, cls["classes"] if cls else [])
+            fix = sum(len(v) for v in phone.to_fix(folder, conn).values()) if jobs() is not None else 0
+        finally:
+            conn.close()
+        return TEMPLATES.TemplateResponse(request, "phone_summary.html", {"tok": tok, "name": info["name"], "s": s, "fix": fix},
+                                          headers={"Cache-Control": "no-store"})
+
     @app.post("/m/{tok}/look")
-    def look_first(tok: str, back: str = Form(""), first: str = Form("")):
+    def look_first(tok: str, back: str = Form(""), first: str = Form(""), c: str = Form("")):
         """Review pressed on the phone app's Clean up: the review, or Clean up again while a job makes the look-alike
         vectors (D250). `back`: that Clean up page."""
         folder, info, conn = opened(tok)
@@ -148,7 +169,7 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
         finally:
             conn.close()
         ok = re.fullmatch(r"/a/[A-Za-z0-9_-]{12,64}/p/[^/?#]+/annotate/cleanup", back)
-        return RedirectResponse(back if wait and ok else f"/m/{tok}", status_code=303)
+        return RedirectResponse(back if wait and ok else home(tok, c), status_code=303)
 
     @app.get("/m/{tok}/crop/{file}/{mask}.jpg")
     def crop(tok: str, file: str, mask: int, c: str = "#e0218a", s: int = 720, wide: int = 0, o: int = 0):
@@ -183,7 +204,7 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
         return RedirectResponse(f"/m/{tok}", status_code=303)
 
     @app.post("/m/{tok}/card")
-    def card(tok: str, what: str = Form(...), every: list[str] = Form([]), m: list[str] = Form([]), again: str = Form("")):
+    def card(tok: str, what: str = Form(...), every: list[str] = Form([]), m: list[str] = Form([]), again: str = Form(""), c: str = Form("")):
         """A card's answer: `every` = all its squares, `m` = the ones still in, each "<mask id>:<still>"; `what` = the
         value of the button pressed (phone.answer_set) or "one" (One by one); `again` = the squares were tapped out before."""
         folder, info, conn = opened(tok)
@@ -198,10 +219,10 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
             pass
         finally:
             conn.close()
-        return RedirectResponse(f"/m/{tok}", status_code=303)
+        return RedirectResponse(home(tok, c), status_code=303)
 
     @app.post("/m/{tok}/undo")
-    def undo(tok: str, at: str = Form("")):
+    def undo(tok: str, at: str = Form(""), c: str = Form("")):
         folder, info, conn = opened(tok)
         if folder is None:
             return PlainTextResponse("Not found.", status_code=404)
@@ -209,12 +230,13 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
             cls = classes.read(folder)["data"]
             with phone.saving(folder):
                 if at and at != str(phone.steps(folder)):      # sent again, and the first one was done (D252)
-                    return RedirectResponse(f"/m/{tok}", status_code=303)
+                    return RedirectResponse(home(tok, c), status_code=303)
                 was, of = phone.chosen(folder, cls["classes"] if cls else [])
                 back = phone.undo(conn, folder)
         finally:
             conn.close()
-        return RedirectResponse(f"/m/{tok}" + (f"?was={quote(was)}&of={quote(of)}" if back and was else ""), status_code=303)
+        return RedirectResponse(home(tok, phone.still_only(folder, c, of, cls["classes"] if cls else []), **({"was": was, "of": of} if back and was else {})) if back else home(tok, c),
+                                status_code=303)
 
     @app.get("/m/{tok}/fix", response_class=HTMLResponse)
     def fix_page(request: Request, tok: str):

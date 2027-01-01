@@ -504,6 +504,8 @@ header .crumb { color: var(--mut); font-size: 14px; margin-left: 2px; }
 .an .act > div, .an-next > div { display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
 .an .act button.primary { width: 132px; }
 .an-next { display: flex; gap: 12px; justify-content: flex-end; border-top: 1px solid var(--rule); margin-top: 22px; padding-top: 16px; }
+/* D253: the back button is always in view */
+.an-next:has(.an-back):not(.still) { position: sticky; bottom: 0; background: #fff; padding-bottom: 14px; z-index: 4; }
 .an-next a.an-back { margin-right: auto; min-width: 0; align-self: flex-start; }
 .an-next a.button { min-width: 132px; text-align: center; box-sizing: border-box; font: 600 14px var(--sans); text-decoration: none;
   border: 1px solid #bdbdc3; background: #fff; color: var(--ink); padding: 8px 16px; border-radius: 0; }
@@ -934,3 +936,7 @@ details.station > summary { cursor: pointer; font: 500 11px var(--mono, monospac
 .an-cu-two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); gap: 28px; align-items: start; }
 .an .cm-wide { max-width: 760px; }
 @media (max-width: 1000px) { .an-cu-two { grid-template-columns: minmax(0, 1fr); } }
+/* D254: a class's number of masks to check opens the review of that class alone */
+.an-cu-classes form { margin: 0; }
+.an .an-cu-classes button.cu-one { font: 600 13px var(--mono); padding: 5px 10px; min-height: 0; }
+.cu-one::after { content: " →"; }

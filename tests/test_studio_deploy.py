@@ -181,7 +181,8 @@ def test_back_button_names_the_step_before(setup):
              4: f"{d}?device=n6&types=detector&step=4&pick={mdir.name}"}
     laptop = {k: client.get(u).text for k, u in pages.items()}
     phone = {k: m.get(f"/a/{tok}{u}").text for k, u in pages.items()}
-    assert 'id="an-back"' not in laptop[1] and 'id="back"' not in phone[1]
+    assert laptop[1].count('id="an-back"') == phone[1].count('id="back"') == 1                                  # D253
+    assert "← Optimize</a>" in laptop[1] and "← Optimize</a>" in phone[1]
     assert f'id="an-back" href="{d}?step=1">← Hardware</a>' in laptop[2]
     assert f'id="back" href="/a/{tok}{d}?step=1">← Hardware</a>' in phone[2]
     assert f'href="{d}?device=n6&amp;step=2&amp;types=detector">← Model types</a>' in laptop[3]

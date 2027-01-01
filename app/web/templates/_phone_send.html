@@ -6,7 +6,7 @@
 <div id="unsent" role="status" hidden style="position:fixed;left:0;right:0;top:0;z-index:9;padding:14px 16px;background:#141414;color:#fff;font:600 15px system-ui;text-align:center"></div>
 <script>
 (function () {
-  var KEY = "urchin-unsent:" + location.pathname, bar = document.getElementById("unsent"), busy = false, timer = null, now = null;
+  var KEY = "urchin-unsent:" + location.pathname, bar = document.getElementById("unsent"), busy = false, timer = null, now = null, then = null;
   function keep(x) { try { x ? localStorage.setItem(KEY, JSON.stringify(x)) : localStorage.removeItem(KEY); } catch (e) {} }
   function kept() { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } }
   function say(t) { bar.textContent = t; bar.hidden = !t; }
@@ -17,7 +17,7 @@
     fetch(x.to, {method: "POST", body: new URLSearchParams(x.body), headers: {"X-Phone-Send": "1"}, signal: stop.signal}).then(function (r) {
       if (r.status >= 400 && r.status < 500) { keep(null); say("Not saved. Open the link again."); return null; }   // never accepted: an old link
       if (!r.ok) throw new Error(r.status);
-      return r.json().then(function (j) { keep(null); location.replace(j.to); });
+      return r.json().then(function (j) { keep(null); location.replace(then || j.to); });
     }).catch(function () {
       say("Not saved yet. Trying again…");
       timer = setTimeout(function () { send(x); }, 2000);
@@ -35,6 +35,18 @@
     if (e.submitter && e.submitter.name) body.push([e.submitter.name, e.submitter.value]);
     var x = {to: e.target.getAttribute("action"), body: body};
     keep(x); send(x);
+  });
+  /* D253: "← Clean up" opens the phone app's Clean up when this phone has had it open (the app's link is never in this
+     page), else the review's own summary. Pressed while an answer is on its way, it waits until that one is saved. */
+  var back = document.getElementById("back"), K = "urchin-app:" + location.pathname.split("/")[2];
+  try {
+    var m = /^https?:\/\/[^/]+(\/a\/[A-Za-z0-9_-]+\/p\/[^/?#]+\/)/.exec(document.referrer || "");
+    if (m) localStorage.setItem(K, m[1] + "annotate/cleanup");
+    if (back && "app" in back.dataset && localStorage.getItem(K)) back.href = localStorage.getItem(K);
+  } catch (e) {}
+  if (back) back.addEventListener("click", function (e) {
+    if (!busy) return;
+    e.preventDefault(); then = back.href; say("Saving…"); soon();
   });
   var old = kept();
   if (old) { say("Saving…"); send(old); }

@@ -2,7 +2,8 @@
 {% import "_look.html" as look %}
 {% block step %}
 {% set p = "/p/" ~ info.name ~ "/annotate/cleanup" %}{{ look.css() }}
-<div class="lk"><div class="hh"><a href="{{ base }}{{ p }}" aria-label="Back to Clean up">‹</a><h1>Blank scenes</h1><span class="m mut">{{ "{:,}".format(shown | length) }}</span></div>
+<div class="lk"><div class="hh"><h1>Blank scenes</h1><span class="m mut">{{ "{:,}".format(shown | length) }}</span></div>
 <div class="m mut" style="font-size: 12px; padding-top: 8px">Tap any with an animal</div>
 {{ look.blank(p, base, info.name, shown, 2, "pri") }}</div>
 {% endblock %}
+{% block bar %}{% endblock %}

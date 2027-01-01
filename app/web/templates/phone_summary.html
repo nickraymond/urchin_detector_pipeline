@@ -1,0 +1,35 @@
+<!doctype html>
+{# Clean up's numbers for a phone with only the review's link (D253), as on the phone app's Clean up. #}
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ name }}</title>
+<style>
+{% include "_phone_draw.css" %}
+main{height:auto;min-height:100dvh;overflow:visible}
+h1{font-size:26px;font-weight:600;margin:0;padding:14px 16px 4px}
+.tot{display:flex;align-items:baseline;gap:10px;padding:4px 16px 8px}.tot b{font:600 32px "SF Mono",ui-monospace,Menlo,monospace}
+.cb{display:flex;height:8px;gap:2px;margin:0 16px 6px}.approved{background:#0b949e}.suggested{background:#8fd0d4}.to_check{background:#c026d3}
+.r{display:flex;align-items:center;gap:10px;margin:0 16px;border-bottom:1px solid #dcdce1;min-height:56px}.r>b{width:76px;text-align:right;font:600 19px "SF Mono",ui-monospace,Menlo,monospace}
+.r>i{width:11px;height:11px}.r>span{margin-right:auto}.r a{font-weight:600;font-size:13px;border:1px solid #bdbdc3;padding:9px 12px;text-decoration:none;color:#141414}.r a.pri{color:#fff;border-color:#c026d3}
+table{width:calc(100% - 32px);margin:16px;border-collapse:collapse}th{font:500 9.5px "SF Mono",ui-monospace,Menlo,monospace;color:#6b6b70;text-transform:uppercase;text-align:right;padding:9px 0;border-bottom:1px solid #dcdce1}
+td{font:12.5px "SF Mono",ui-monospace,Menlo,monospace;text-align:right;padding:9px 0;border-bottom:1px solid #dcdce1}th:first-child,td:first-child{text-align:left}td:first-child{font:15px/1.2 Inter,-apple-system,system-ui,sans-serif}
+.one{display:inline-block;border:1px solid #bdbdc3;padding:9px 8px;margin:-4px 0;text-decoration:none;color:#141414;font-weight:600}.one::after{content:" →"}
+td i{display:inline-block;width:10px;height:10px;margin-right:8px}
+</style>
+</head>
+<body>
+<main>
+<div class="top"><div class="row"><span class="nm"><svg width="14" height="14" aria-hidden="true"><rect width="14" height="5" fill="#e0218a"></rect><rect y="5" width="14" height="5" fill="#7c3aed"></rect><rect y="9" width="14" height="5" fill="#0b949e"></rect></svg>{{ name }}</span></div></div>
+<h1>Clean up</h1>
+<div class="tot"><b>{{ "{:,}".format(s.masks) }}</b><span>Masks</span></div>
+<div class="cb" aria-hidden="true">{% for k in ("approved", "suggested", "to_check") %}{% if s[k] %}<span class="{{ k }}" style="flex: {{ s[k] }}"></span>{% endif %}{% endfor %}</div>
+<div class="r"><b>{{ "{:,}".format(s.approved) }}</b><i class="approved"></i><span>Approved</span></div>
+<div class="r"><b>{{ "{:,}".format(s.suggested) }}</b><i class="suggested"></i><span>Suggested</span></div>
+<div class="r"><b>{{ "{:,}".format(s.to_check) }}</b><i class="to_check"></i><span>To check</span>{% if fix %}<a href="/m/{{ tok }}/fix">Fix</a>{% endif %}{% if s.to_check %}<a class="pri" href="/m/{{ tok }}">Review</a>{% endif %}</div>
+{% if s.classes %}<table><thead><tr><th scope="col">Class</th>{% for h in ("Masks", "Approved", "Suggested", "To check") %}<th scope="col">{{ h }}</th>{% endfor %}</tr></thead>
+<tbody>{% for c in s.classes %}<tr><td><i style="background: {{ c.colour }}"></i>{{ c.name }}</td>{% for k in ("masks", "approved", "suggested", "to_check") %}<td>{% if k == "to_check" and c[k] %}<a class="one" href="/m/{{ tok }}?c={{ c.name | urlencode }}" aria-label="Review only {{ c.name }}">{{ "{:,}".format(c[k]) }}</a>{% else %}{{ "{:,}".format(c[k]) }}{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody></table>{% endif %}
+</main>
+</body>
+</html>

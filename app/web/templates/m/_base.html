@@ -39,6 +39,7 @@ button:disabled,.btn.off{opacity:.45;pointer-events:none}
 .act .pri{width:100%}
 .next{display:flex;justify-content:flex-end;border-top:1px solid #dcdce1;margin:14px 16px 0;padding:12px 0}
 .next .btn{min-width:132px}.next .back{margin-right:auto;min-width:0}
+.next:has(.back):not(.still){position:sticky;bottom:calc(56px + env(safe-area-inset-bottom));background:#fff;z-index:4}      /* always in view (D253) */
 .row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid #dcdce1;font-size:15px;min-height:46px}
 .row.h{min-height:0;padding-top:8px;padding-bottom:6px}
 .row .g{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -79,6 +80,7 @@ nav.tabs a.off{opacity:.4;pointer-events:none}
 <div id="jobbar">{{ m_job_bar() }}</div>
 </div>
 {% block body %}{% endblock %}
+{% block back %}{% import "_back.html" as bk %}{% set _b = back_to(request, info) %}{% if _b %}<div class="next{{ ' still' if _b.still }}">{{ bk.link(_b, base) }}</div>{% endif %}{% endblock %}
 </main>
 {% set _tab = self.tab() | trim %}
 <nav class="tabs" aria-label="Steps"><div>

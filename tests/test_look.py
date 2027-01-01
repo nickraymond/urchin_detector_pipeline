@@ -350,7 +350,7 @@ def test_label_makes_the_vectors_and_review_opens_in_groups(tmp_path, monkeypatc
     r = client.post("/p/p/annotate/cleanup/look", data={"go": "review"}, follow_redirects=False)
     assert r.headers["location"].endswith("/annotate/cleanup/groups")
     page = client.get("/p/p/annotate/cleanup/groups").text
-    assert "Review 0 / 1 On phone urchin? 2 alike · tap the odd ones" in text_of(page)
+    assert "Review 0 / 1 · 2 masks left On phone urchin? 2 alike · tap the odd ones" in text_of(page)
     src = re.search(r'<img src="(/p/p/annotate/cleanup/crop/[^"]+)"', page)[1].replace("&amp;", "&")
     assert client.get(src).headers["content-type"] == "image/jpeg"
     before = (folder / "look_calls.txt").read_text()

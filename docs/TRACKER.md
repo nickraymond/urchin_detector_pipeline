@@ -1296,6 +1296,7 @@ needs beyond it is asked, not added. A separate UI reviewer compares every page 
       Reef Check project
 - [~] Class map on Clean up and Dataset: a dot per mask in its class's color, tap = the mask, Edit = the review's answers
       (D251; Nick approved the pictures 2026-12-31). Open: the map job once on a copy of a real project
+- [x] A way back on every page, phone and laptop (D253); Review of one class from its row on Clean up (D254)
 - [~] Optimize, step 03 between Train and Deploy (D221): the N6's camera settings tried on the Validate stills, best for
       live and for after a recording, every run listed. Any run ticked for Deploy, its settings saved next to the model
       (D222, docs/CAMERA_SETTINGS.md). Open: the settings copied to the board and read there; videos counted by hand (tracker, following and scores built, D223; the review page and the scores in Optimize are not); a first run on real models on the Mac

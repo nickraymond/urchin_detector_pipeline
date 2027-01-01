@@ -14,6 +14,8 @@
 {% block step %}{% endblock %}
 {# D205 (Nick, 2026-12-21): the step before, bottom left #}
 {% set ns = namespace(prev=none, last=none) %}{% for s in steps %}{% if s.on %}{% set ns.prev = ns.last %}{% endif %}{% set ns.last = s %}{% endfor %}
-{% if next or (ns.prev and not look) %}<div class="an-next">{% if ns.prev %}<a class="button an-back" id="an-back" href="{{ ns.prev.href }}">← {{ ns.prev.title }}</a>{% endif %}{% if next %}<div><a class="button" href="{{ next.href }}">{{ next.title }} →</a></div>{% endif %}</div>{% endif %}
+{% if look %}{% set ns.prev = {"title": "Clean up", "href": "/p/" ~ info.name ~ "/annotate/cleanup"} %}{% elif not ns.prev %}{% set ns.prev = back_to(request, info) or {"title": "Projects", "href": "/"} %}{% endif %}{# D253: a screen of Clean up goes back to it #}
+{% block bar scoped %}<div class="an-next">{% if ns.prev %}<a class="button an-back" id="an-back" href="{{ ns.prev.href }}">← {{ ns.prev.title }}</a>{% endif %}{% if next %}<div><a class="button" href="{{ next.href }}">{{ next.title }} →</a></div>{% endif %}</div>{% endblock %}
 </div>
 {% endblock %}
+{% block back %}{% endblock %}

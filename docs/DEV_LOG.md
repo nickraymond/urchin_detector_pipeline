@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2027-01-01 — Urchins — A way back on every page, and Review of one class (D253, D254)
+**Branch:** claude/project-thread-5x5i0j
+**Done:** the back button bottom left on every page, phone and laptop; the review shows what is left and is one press from Clean up's numbers; each class row on Clean up opens Review for that class alone. Tried in a browser on a made-up project of 2,000 masks.
+**Broke/surprised us:** the review's own link may not name the phone app's link, so it needed its own page with Clean up's numbers; the saved groups must be made from the whole queue, or a review of one class throws the others' groups away.
+**Next:** live with the coordinator's next restart.
+
 ## 2026-12-31 — Urchins — The phone's review sends a lost answer again (D252)
 **Branch:** claude/project-thread-u2pd3l
 **Done:** an answer stays on screen until it is saved and is sent again by itself; reloading a button's address goes back to its page; opening a project no longer waits for a writer. Tried in a browser with requests cut before and after the Mac got them, and with a reload in between.
