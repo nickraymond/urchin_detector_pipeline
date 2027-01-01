@@ -16,7 +16,7 @@ TRAINERS: dict[str, str] = {}
 
 # trainer name -> the tool environment (D51) its worker runs in, for a library the app's own environment does not
 # have (S9 bite 6: RF-DETR needs `transformers`); the runner starts the worker on that environment's python
-TOOL_ENVS: dict[str, str] = {"rfdetr": "rfdetr-tflite-venv"}
+TOOL_ENVS: dict[str, str] = {"rfdetr": "rfdetr-tflite-venv", "rfdetr-seg": "rfdetr-train-venv"}
 
 
 def job_params(cfg, model_dir: Path, recipe: dict) -> dict:
@@ -143,6 +143,23 @@ MODEL_TYPES["rfdetr-nano"] = {
             "val_every": _YOLOX_WHY["val_every"], "augment": _YOLOX_WHY["augment"]}}
 
 
+# RF-DETR-Seg Large (D255; Nick, 2026-12-31): the large instance segmenter for a computer, from Roboflow's published
+# weights, trained by app/train/rfdetr_seg.py in its own tool environment on the Mac's GPU
+TRAINERS["rfdetr-seg"] = "app.train.rfdetr_seg:Trainer"
+MODEL_TYPES["rfdetr-seg-large"] = {
+    "name": "RF-DETR Large + masks (computer only)", "kind": "instance", "trainer": "rfdetr-seg",
+    "modeldef": "app.modeldefs.rfdetr", "family": "rfdetr", "size": "seg-large", "variant": "", "inputs": [504],
+    "presets": ["standard + blur + haze", "standard", "none"],
+    "defaults": {"epochs": 100, "input": 504, "augment": "standard + blur + haze", "seed": 0, "val_every": 5,
+                 "patience": 4},          # 20 epochs without a better score end the run
+    "starts": ("scratch", "pretrained", "published"), "outside": False, "licence": "Apache-2.0",
+    "own_epochs": True, "needs_weights": True,         # Train new: these epochs, and never from scratch
+    "why": {"type": "The most accurate one, for footage processed on a computer. Too large for every camera.",
+            "input": "504 px is the size its published weights were trained at.",
+            "epochs": "RF-DETR's own default.",
+            "val_every": _YOLOX_WHY["val_every"], "augment": _YOLOX_WHY["augment"]}}
+
+
 # The per-pixel segmenter (S10 bite 1): our plain conv net (app/modeldefs/plainseg.py), the one segmenter that placed on
 # both NPUs in S6's table; trained by app/train/segmenter.py from the version's seg_masks/, "other" plus the run's classes
 TRAINERS["plainseg"] = "app.train.segmenter:Trainer"
@@ -263,5 +280,6 @@ def build_recipe(mtype_key: str, form: dict, manifest: dict, class_ids: list[int
              "class_ids": class_ids, "tile": input_px, "epochs": epochs, "augment": augment,
              "augment_key": samples.PRESET_KEYS.get(augment, augment),     # QE PR 71: a stable key beside the name
              "seed": seed, "start": start, "val_every": val_every,
+             **({"patience": d["patience"]} if d.get("patience") else {}),
              **({"mosaic": mosaic, "mosaic_off_last": MOSAIC_OFF_LAST} if mtype.get("mosaic") else {})}
     return key, {"arch": arch, "train": train}

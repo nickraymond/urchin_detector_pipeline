@@ -12,7 +12,7 @@ from app.datasets import loaders
 from app.modeldefs import rfdetr as rdef
 from app.train import models, worker
 from app.train.rfdetr import Trainer
-from tests.test_yolox_trainer import frames
+from tests.dataset_fixtures import frames
 
 
 def main() -> None:

@@ -143,18 +143,19 @@ class ProtoNet(torch.nn.Module):
 
 
 class Trainer(yolox.Trainer):
+    FAMILY, STEP = "yoloxproto", MASK_STRIDE * 8          # the recipe's model family; the canvas is a multiple of STEP
     LOSS_PARTS = (*yolox.Trainer.LOSS_PARTS, "mask_loss")
 
     def __init__(self, model_dir, recipe: dict, job: dict):
-        if recipe["arch"].get("family") != "yoloxproto":
-            raise RuntimeError("This trainer trains yoloxproto models only; the recipe is for "
+        if recipe["arch"].get("family") != self.FAMILY:
+            raise RuntimeError(f"This trainer trains {self.FAMILY} models only; the recipe is for "
                                f"{recipe['arch'].get('family')!r}.")
         if recipe["train"].get("data") == "outside":
             raise RuntimeError("The instance segmenter has no outside data to learn from: the public sources hold "
                                "boxes only, no outlines.")
         super().__init__(model_dir, recipe, job)
-        if self.canvas % (MASK_STRIDE * 8):
-            raise RuntimeError(f"The canvas ({self.canvas} px) must be a multiple of {MASK_STRIDE * 8} px.")
+        if self.canvas % self.STEP:
+            raise RuntimeError(f"The canvas ({self.canvas} px) must be a multiple of {self.STEP} px.")
 
     def _load_start(self) -> None:
         """D124: a start from a model pre-trained here: a YOLOX detector (or a yoloxproto) of this size and first
@@ -203,6 +204,16 @@ class Trainer(yolox.Trainer):
             masks.append(outline_mask(polys, self.canvas) if any(len(p) >= 3 for p in polys) else no_outline(self.canvas))
         return img, boxes, not sample.get("boxes_only", False), masks
 
+    def _reader(self):
+        """float tiles (N, 3, H, W, 0-255) -> per tile (det, masks) as the evaluate job's predictor gives them."""
+        from app.evaluate import instance as ev
+        n_classes, strides = len(self.ids), self.arch["outputs"]["strides"]
+
+        def read(imgs: torch.Tensor) -> list[tuple]:
+            *maps, protos = self.model(imgs)
+            return ev.decode(maps, protos, n_classes, strides, VAL_FLOOR, yolox.NMS_IOU, yolox.MAX_DETECTIONS)
+        return read
+
     @torch.no_grad()
     def _validate(self, epoch: int, pool) -> dict:
         """YOLOX's box validation, then the masks on the same whole validation frames in tiles (the evaluate job's
@@ -214,15 +225,13 @@ class Trainer(yolox.Trainer):
         live = {k: v.clone() for k, v in self.model.state_dict().items()}
         self.model.load_state_dict({k: v.to(live[k].dtype) for k, v in self.ema.items()})
         self.model.eval()
-        model, n_classes, strides = self.model, len(self.ids), self.arch["outputs"]["strides"]
+        read = self._reader()
 
         class Live:                                      # the evaluate job's predictor, on the weights in memory
             batch = self.batch
 
             def predict(_, tiles_):
-                imgs = torch.from_numpy(np.ascontiguousarray(tiles_.transpose(0, 3, 1, 2))).float().to(self.device)
-                *maps, protos = model(imgs)
-                return ev.decode(maps, protos, n_classes, strides, VAL_FLOOR, yolox.NMS_IOU, yolox.MAX_DETECTIONS)
+                return read(torch.from_numpy(np.ascontiguousarray(tiles_.transpose(0, 3, 1, 2))).float().to(self.device))
         try:
             lines = {}
             for s in self.valid:

@@ -51,19 +51,19 @@ def calls(bin_dir) -> list[str]:
 def test_nothing_is_ready_in_an_empty_folder(tmp_path):
     items = setup.items(tmp_path)
     assert [i["name"] for i in items] == ["convert-venv", "vela-5.0.0-venv", "rfdetr-tflite-venv", "rfdetr-plus-tflite-venv",
-                                          "mmdet-venv", "third_party/YOLOX"]
+                                          "rfdetr-train-venv", "mmdet-venv", "third_party/YOLOX"]
     assert not any(i["ok"] for i in items) and all(i["why"] == "not there" for i in items)
     assert "Roboflow licence" in items[3]["what"]
-    assert setup.progress({"tools_dir": str(tmp_path)}) == (0, 6)
+    assert setup.progress({"tools_dir": str(tmp_path)}) == (0, 7)
 
 
 def test_set_up_makes_every_tool_once_and_a_second_run_does_nothing(box):
     jc, tools, bin_dir = box
     s = run(jc, tools, bin_dir)
-    assert s["state"] == "done" and (s["done"], s["total"]) == (6, 6)
+    assert s["state"] == "done" and (s["done"], s["total"]) == (7, 7)
     assert all(i["ok"] for i in setup.items(tools))
     log = calls(bin_dir)
-    assert sum(l.startswith("fake uv venv") for l in log) == 5 and sum("pip install" in l for l in log) == 5
+    assert sum(l.startswith("fake uv venv") for l in log) == 6 and sum("pip install" in l for l in log) == 6
     assert any("venv --python 3.11" in l and l.endswith("convert-venv") for l in log)
     assert any("pip install" in l and l.endswith("ethos-u-vela==5.0.0") for l in log)
     assert any(l.endswith("requirements-rfdetr-plus-tflite.txt") for l in log)
@@ -167,3 +167,29 @@ def test_files_that_must_not_stay_are_removed_and_block_ready(box):
     assert list(why) == ["mmdet-venv"] and "must not stay installed (mmcv/ops)" in why["mmdet-venv"]
     assert run(jc, tools, bin_dir)["state"] == "done"
     assert not ops.exists() and all(i["ok"] for i in setup.items(tools))
+
+
+def test_published_weights_are_downloaded_once_checked_and_never_replaced(box, monkeypatch, tmp_path):
+    """D255: RF-DETR-Seg Large's weights come with the tools; here from a file standing in for the address."""
+    import hashlib
+
+    from app.fit import setup_worker
+    from app.train import starting
+    src, data = tmp_path / "src.pth", tmp_path / "data"
+    src.write_bytes(b"weights" * 100)
+    pub = {"file": "w.pth", "label": "W", "url": src.as_uri(), "bytes": 700, "setup": True,
+           "sha256": hashlib.sha256(src.read_bytes()).hexdigest()}
+    monkeypatch.setattr(starting, "PUBLISHED", {"w": pub, "by-hand": {**pub, "file": "h.pth", "setup": False}})
+    item = setup.items(tmp_path / "tools", data)[-1]
+    assert (item["kind"], item["name"], item["ok"], item["why"]) == ("weights", "w.pth", False, "not there")
+    assert all(i["kind"] != "weights" for i in setup.items(tmp_path / "tools"))
+    with pytest.raises(RuntimeError, match="another file than the one listed"):
+        setup_worker.get_weights({**item, "sha256": "0" * 64})
+    assert list((data / "weights" / "published").iterdir()) == []
+    setup_worker.get_weights(item)
+    assert setup.items(tmp_path / "tools", data)[-1]["ok"] and starting.published_path(data, "w")[1] == ""
+    Path(item["path"]).write_bytes(b"someone else's file")
+    assert setup.items(tmp_path / "tools", data)[-1]["why"] == "not the file listed"
+    with pytest.raises(RuntimeError, match="not replaced"):
+        setup_worker.get_weights(item)
+    assert Path(item["path"]).read_bytes() == b"someone else's file"

@@ -81,3 +81,21 @@ def fake_export(folder: Path, frames: list[dict], at: str = "2026-11-27T10:00:00
         {"frames": len(frames), "objects": len(coco["annotations"]), "ok": True, "at": at,
          "split_no": sum(1 for f in frames if f["split_ok"] == "no")}))
     return out
+
+
+def frames(folder, n, split):
+    """Trainer samples without an export: n pictures of three 50 px squares (two urchins, one star)."""
+    out = []
+    for i in range(n):
+        rng = np.random.default_rng(100 * (split == "valid") + i)
+        a = np.full((240, 320, 3), (20, 60, 120), np.uint8)
+        boxes = []
+        for k in range(3):
+            x, y = int(rng.integers(10, 250)), int(rng.integers(10, 170))
+            a[y:y + 50, x:x + 50] = (230, 200, 60) if k < 2 else (200, 60, 200)
+            boxes.append([1 if k < 2 else 3, x, y, 50, 50])
+        p = folder / f"{split}_{i}.png"
+        Image.fromarray(a).save(p)
+        out.append({"file": p.name, "image": str(p), "sha256": "", "width": 320, "height": 240,
+                    "boxes": boxes, "checked": [1, 3], "ignore": [[0, 0, 30, 30]] if i == 0 else []})
+    return out

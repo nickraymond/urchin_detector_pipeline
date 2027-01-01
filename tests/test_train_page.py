@@ -59,6 +59,8 @@ def test_run_writes_the_recipe_trains_as_a_job_and_lists_the_model(page):
                            "input": [64, 64], "classes": ["purple urchin"],
                            "licence": "none (test)"}
     t = rec["train"]
+    held = t["dataset"].pop("breakdown")                      # D256: written at the first start
+    assert held["splits"]["train"]["stills"] == manifest["counts"]["detector_frames"]["train"]
     assert t["dataset"] == {"version": 1, "hash": manifest["hash"], "outside": []}
     assert (t["class_ids"], t["epochs"], t["augment"], t["seed"], t["tile"]) == \
         ([1], 3, "blur + haze", 7, 64)

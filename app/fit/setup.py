@@ -18,6 +18,7 @@ from pathlib import Path
 from app.fit import convert
 from app.jobctl import Kind
 from app.modeldefs import yolox
+from app.train import starting
 
 TOOLCHAIN = Path(__file__).parent / "toolchain"
 # name, Python, requirements file (or one pinned package), what it is for
@@ -30,6 +31,7 @@ ENVS = [
     ("rfdetr-tflite-venv", "3.12", "requirements-rfdetr-tflite.txt", "RF-DETR Nano and RF-DETR-Seg Nano"),
     ("rfdetr-plus-tflite-venv", "3.12", "requirements-rfdetr-plus-tflite.txt",
      "RF-DETR Atto / Femto / Pico: Roboflow licence, evaluation only"),
+    ("rfdetr-train-venv", "3.12", "requirements-rfdetr-train.txt", "Training and scoring RF-DETR-Seg Large (D255)"),
     ("mmdet-venv", "3.11", "requirements-mmdet.txt", "RTMDet-Ins-tiny (mmdetection)"),
 ]
 # Files an environment must not hold after its install, relative to its site-packages (Lead call with D72):
@@ -61,8 +63,8 @@ def leftovers(env: Path, name: str) -> list[Path]:
     return [p for rel in REMOVE.get(name, []) for p in Path(env).glob(f"lib/python*/site-packages/{rel}")]
 
 
-def items(tools_dir: Path) -> list[dict]:
-    """Every tool this job makes, with ok True / False and a reason when it is not."""
+def items(tools_dir: Path, data_dir: Path | None = None) -> list[dict]:
+    """Every tool this job makes, and the published weights it downloads into `data_dir`, with ok True / False and a reason when it is not."""
     tools_dir, out = Path(tools_dir), []
     for name, python, spec, what in ENVS:
         env = tools_dir / name
@@ -88,6 +90,12 @@ def items(tools_dir: Path) -> list[dict]:
         out.append({"kind": "checkout", "name": f"third_party/{name}", "repo": repo, "commit": commit,
                     "what": what, "path": str(path), "ok": head == commit,
                     "why": "" if head == commit else ("not there" if not head else f"at {head[:12]}, not {commit[:12]}")})
+    for pub in (p for p in starting.PUBLISHED.values() if data_dir and p.get("setup")):
+        path = Path(data_dir) / "weights" / "published" / pub["file"]
+        size = path.stat().st_size if path.is_file() else None      # the sha256 is checked at download and before a run
+        out.append({"kind": "weights", "name": pub["file"], "what": pub["label"], "path": str(path), "url": pub["url"],
+                    "sha256": pub["sha256"], "ok": size == pub["bytes"],
+                    "why": "" if size == pub["bytes"] else "not there" if size is None else "not the file listed"})
     return out
 
 
@@ -119,7 +127,7 @@ def build_job(p: dict) -> dict:
 
 
 def progress(p: dict) -> tuple[int, int]:
-    all_items = items(Path(p["tools_dir"]))
+    all_items = items(Path(p["tools_dir"]), p.get("data_dir"))
     return sum(i["ok"] for i in all_items), len(all_items)
 
 

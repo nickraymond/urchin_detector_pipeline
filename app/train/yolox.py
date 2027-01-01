@@ -488,7 +488,7 @@ class Trainer:
         imgs = torch.from_numpy(np.ascontiguousarray(
             np.stack([m[0] for m in made]).transpose(0, 3, 1, 2))).float()
         targets = torch.zeros((len(made), MAX_BOXES, 5))
-        for n, (_, boxes, _) in enumerate(made):
+        for n, (_, boxes, *_) in enumerate(made):
             if boxes:
                 targets[n, :len(boxes)] = torch.tensor(boxes, dtype=torch.float32)
         return imgs.to(self.device), targets.to(self.device), made

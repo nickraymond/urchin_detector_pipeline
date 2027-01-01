@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2027-01-01 — Urchins — RF-DETR Large trains as a normal model type (D255, D256)
+**Branch:** claude/project-thread-qz8ydk
+**Done:** its trainer, tool environment, published weights, scoring, early end, and the dataset's breakdown in every model's recipe. One short run with the real weights on the CPU learned.
+**Broke/surprised us:** the evaluate code needs OpenCV, so the tool environment has the app's version of it. The weights file holds 300 queries per group where the network uses 200.
+**Next:** the same run on the Mac's GPU once it is free; "Large" on the Train page and the breakdown on Models (pictures to Nick first); the script run of 2026-12-31 imported as a model.
+
 ## 2026-12-31 — Urchins — The phone's review sends a lost answer again (D252)
 **Branch:** claude/project-thread-u2pd3l
 **Done:** an answer stays on screen until it is saved and is sent again by itself; reloading a button's address goes back to its page; opening a project no longer waits for a writer. Tried in a browser with requests cut before and after the Mac got them, and with a reload in between.
