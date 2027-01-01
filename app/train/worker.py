@@ -22,6 +22,8 @@ Rules (TRACKER S8 bite 4a):
   crash between the two writes repeats that epoch's line instead of doubling or losing it;
 - Pause finishes the step, saves (also mid-epoch) and unloads; Resume starts a new worker,
   which continues from the last checkpoint: no step is repeated or skipped;
+- with "patience" in the recipe (D255) the run ends early when that many validations in a row brought no better score
+  (recall + precision, as best.pt is picked). The recipe's epochs then say what was run, `stopped_early` what was asked;
 - Cancel ends the worker at once (D34a); checkpoints and metrics stay.
 
 Estimate (bite 5; the D35 pattern): a job with "estimate" set loads the trainer on the recipe in
@@ -65,6 +67,24 @@ def write_metrics(mdir: Path, rows: list[dict]) -> None:
     tmp = mdir / ".train.jsonl.tmp"
     tmp.write_text("".join(json.dumps(r) + "\n" for r in rows))
     tmp.replace(mdir / "train.jsonl")
+
+
+def stalled(rows: list[dict], patience: int) -> bool:
+    """Did the last `patience` validations bring no better score than one before them?"""
+    scores = [r["val_recall"] + r.get("val_precision", 0) for r in rows if "val_recall" in r]
+    return bool(patience) and len(scores) > patience and max(scores[-patience:]) <= max(scores[:-patience])
+
+
+def note_breakdown(mdir: Path, recipe: dict) -> None:
+    """D256: what the run's dataset holds, kept with the model. The record never stops a run: a failure is logged."""
+    d = recipe["train"].get("dataset") or {}
+    if "breakdown" in d or recipe["train"].get("data") == "outside":
+        return
+    from app.datasets import breakdown
+    try:
+        d["breakdown"] = breakdown.of(mdir.parents[1], d["version"])
+    except (OSError, ValueError, KeyError) as e:
+        jw.emit("note", message=f"The dataset's breakdown was not recorded: {type(e).__name__}: {e}")
 
 
 def make_trainer(job: dict, mdir: Path, recipe: dict):
@@ -130,6 +150,7 @@ def main() -> None:
         recipe["train"].setdefault("eval_scale", trainer.eval_scale)
         recipe["train"].setdefault("eval_overlap", trainer.eval_overlap)
         recipe["train"].setdefault("eval_overlap_capped", getattr(trainer, "eval_overlap_capped", False))
+    note_breakdown(mdir, recipe)
     recipe["train"].setdefault("recorded", []).append({
         "at": datetime.now().isoformat(timespec="seconds"), "from_epoch": epoch,
         "from_step": step, "code": code_version(), "python": platform.python_version(),
@@ -142,8 +163,9 @@ def main() -> None:
         jw.emit("note", message=recipe["train"]["recorded"][-1]["note"])
     for done in range(1, epoch + 1):           # epochs an earlier worker finished
         jw.emit("item", i=done, n=epochs, name=f"epoch {done}", skipped=True)
+    patience = int(recipe["train"].get("patience") or 0)
     try:
-        while epoch < epochs:
+        while epoch < epochs and not stalled(rows, patience):
             if ctl.pause_requested():
                 jw.emit("paused")
                 return
@@ -166,6 +188,11 @@ def main() -> None:
                 return
     finally:
         trainer.unload()
+    if epoch < epochs:
+        recipe["train"].update(epochs=epoch, stopped_early={"asked": epochs, "patience": patience})
+        models.write_json(mdir / "recipe.json", recipe)
+        jw.emit("done", message=f"stopped after {epoch} of {epochs} epochs: no better score in {patience} checks; model in {mdir}")
+        return
     jw.emit("done", message=f"trained {epochs} epochs; model in {mdir}")
 
 

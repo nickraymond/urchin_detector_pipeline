@@ -23,6 +23,7 @@ from app.train import models, tiles
 
 PREDICTORS = {"yolox": "app.evaluate.yolox:Predictor",      # recipe train.trainer -> its predictor
               "rfdetr": "app.evaluate.rfdetr:Predictor",    # S9 bite 6b: runs in RF-DETR's tool environment
+              "rfdetr-seg": "app.evaluate.rfdetr_seg:Predictor",   # D255: boxes + masks, in its own tool environment
               "yoloxproto": "app.evaluate.instance:Predictor"}   # S10: the instance segmenter, boxes + masks
 THRESHOLD = 0.3          # D91: the figures' score threshold (the trainer's validation one); never tuned on test
 SCORE_FLOOR = 0.01       # predictions are kept down to this score, for mAP50 over all scores (D91)

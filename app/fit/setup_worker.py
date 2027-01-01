@@ -4,9 +4,11 @@ and its output go to the job's log. A tool that fails stops the job with the com
 
 from __future__ import annotations
 
+import hashlib
 import shutil
 import subprocess
 import time
+import urllib.request
 from pathlib import Path
 
 from app.fit import setup
@@ -50,9 +52,28 @@ def make_checkout(item: dict, git: str) -> None:
     run([git, "checkout", "--detach", item["commit"]], cwd=path)
 
 
+def get_weights(item: dict) -> None:
+    """Download published weights under a temporary name; the file takes its place only when its sha256 is the one listed.
+    A file already there is left alone."""
+    path = Path(item["path"])
+    if path.exists():
+        raise RuntimeError(f"{path} is not the file listed, and it is not replaced. Fix: move it away, then press the button again.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    print(f"download {item['url']} -> {path}", flush=True)
+    tmp, h = path.with_name(f".{path.name}.tmp"), hashlib.sha256()
+    with urllib.request.urlopen(item["url"], timeout=60) as got, tmp.open("wb") as fh:
+        while block := got.read(1 << 20):
+            h.update(block)
+            fh.write(block)
+    if h.hexdigest() != item["sha256"]:
+        tmp.unlink()
+        raise RuntimeError(f"{item['url']} gave another file than the one listed (sha256 {h.hexdigest()[:12]}…). Nothing was kept; try again.")
+    tmp.replace(path)
+
+
 def main() -> None:
     job = worker.load_job()
-    todo = setup.items(Path(job["tools_dir"]))
+    todo = setup.items(Path(job["tools_dir"]), job.get("data_dir"))
     worker.emit("loaded", seconds=0.0)
     for i, item in enumerate(todo, 1):
         if item["ok"]:
@@ -61,6 +82,8 @@ def main() -> None:
         t = time.perf_counter()
         if item["kind"] == "env":
             make_env(item, job["uv"])
+        elif item["kind"] == "weights":
+            get_weights(item)
         else:
             make_checkout(item, job["git"])
         worker.emit("item", i=i, n=len(todo), name=item["name"], seconds=round(time.perf_counter() - t, 1),

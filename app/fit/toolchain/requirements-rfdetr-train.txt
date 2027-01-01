@@ -1,0 +1,65 @@
+# D255: the environment RF-DETR-Seg Large trains and is scored in (app/train/rfdetr_seg.py). rfdetr 1.9.4 with torch 2.13 is
+# the pair that trains on the Apple GPU (Nick's Mac, 2026-12-12); torch 2.15, which rfdetr-tflite-venv has, aborts there.
+# Built by "Set up the tools" (app/fit/setup.py); by hand it is:
+#   uv venv --python 3.12 rfdetr-train-venv && uv pip install --python rfdetr-train-venv/bin/python -r requirements-rfdetr-train.txt
+# A full list (`uv pip freeze`, 2027-01-01) without what torch itself pulls in on Linux for NVIDIA cards. Licences:
+# THIRD_PARTY_LICENSES. opencv-python-headless is the app's own version; the evaluate job reads frames with it.
+annotated-doc==0.0.7
+annotated-types==0.9.0
+anyio==4.17.0
+av==19.2.0
+certifi==2026.11.20
+charset-normalizer==3.5.3
+click==8.5.1
+contourpy==1.4.0
+cycler==0.12.1
+defusedxml==0.7.1
+filelock==4.7.0
+fonttools==4.69.1
+fsspec==2026.9.0
+h11==0.16.0
+hf-xet==1.8.2
+httpcore2==2.18.4
+httpx2==2.18.4
+huggingface-hub==2.9.0
+idna==3.22
+jinja2==3.1.6
+kiwisolver==1.5.1
+markdown-it-py==4.4.0
+markupsafe==3.0.4
+matplotlib==3.11.2
+mdurl==0.1.2
+mpmath==1.3.0
+networkx==3.7
+numpy==2.6.0
+opencv-python-headless==4.11.0.86
+packaging==26.4
+pillow==13.0.0
+pydantic==2.14.4
+pydantic-core==2.50.5
+pydeprecate==0.9.0
+pygments==2.21.1
+pyparsing==3.3.4
+python-dateutil==4.0.0
+pyyaml==6.0.5
+regex==2026.12.32
+requests==2.34.2
+rfdetr==1.9.4
+rich==15.0.0
+safetensors==0.8.0
+scipy==1.18.1
+setuptools==84.2.1
+shellingham==1.5.4
+supervision==0.32.3
+sympy==1.14.0
+tokenizers==0.23.3
+torch==2.13.0
+torchvision==0.28.0
+tqdm==4.70.2
+transformers==5.24.1
+truststore==0.10.5
+typer==0.35.0
+typing-extensions==4.16.0
+typing-inspection==0.4.5
+tzdata==2026.6
+urllib3==2.8.1

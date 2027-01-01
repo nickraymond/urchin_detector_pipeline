@@ -29,7 +29,12 @@ OUTPUT_NAMES = ["dets", "labels"]
 # RF-DETR-Seg Nano, the instance segmenter (Apache-2.0 at every size, SPEC Q26): RFDETRSegNanoConfig has
 # resolution 312, patch 12, 100 queries; measured: masks come out at 1/4 of the input (78 × 78).
 SEG_INPUT, SEG_QUERIES, SEG_PATCH = 312, 100, 12
-SIZES = {"nano": "RFDETRNano", "seg-nano": "RFDETRSegNano"}
+# RF-DETR-Seg Large (D255): the instance segmenter for a computer, never a camera candidate. RFDETRSegLargeConfig (read
+# in 1.9.4): resolution 504, patch 12 with 2 windows (so the input is a multiple of 24), 200 queries. It trains in its
+# own tool environment on rfdetr 1.9.4 and torch 2.13: on the Apple GPU that pair trains and torch 2.15 aborts.
+LARGE_INPUT, LARGE_QUERIES, LARGE_STEP = 504, 200, 24
+LARGE_PINNED = "rfdetr==1.9.4"
+SIZES = {"nano": "RFDETRNano", "seg-nano": "RFDETRSegNano", "seg-large": "RFDETRSegLarge"}
 def _route_note() -> str:
     from app.modeldefs import RFDETR_ROUTE_NOTE
     return RFDETR_ROUTE_NOTE
@@ -37,18 +42,30 @@ def _route_note() -> str:
 
 def seg_arch(input_px: int, classes: list[str]) -> dict:
     a = arch(input_px, classes)
-    a.update(kind="instance", size="seg-nano")
-    a["outputs"] = {"names": [*OUTPUT_NAMES, "masks"],
-                    "layout": f"dets: {SEG_QUERIES} boxes (cx, cy, w, h; 0..1); labels: {SEG_QUERIES} rows of one "
-                              "logit per class plus one; masks: one raw mask per box at 1/4 of the input"}
+    a.update(kind="instance", size="seg-nano", outputs=_seg_outputs(SEG_QUERIES))
+    return a
+
+
+def _seg_outputs(queries: int) -> dict:
+    return {"names": [*OUTPUT_NAMES, "masks"],
+            "layout": f"dets: {queries} boxes (cx, cy, w, h; 0..1); labels: {queries} rows of one "
+                      "logit per class plus one; masks: one raw mask per box at 1/4 of the input"}
+
+
+def large_arch(input_px: int, classes: list[str]) -> dict:
+    """RF-DETR-Seg Large: trained and run on a computer. No export route: it fits none of the cameras."""
+    a = arch(input_px, classes)
+    a.update(kind="instance", size="seg-large", outputs=_seg_outputs(LARGE_QUERIES),
+             code={**CODE, "commit": "pip:" + LARGE_PINNED})
+    del a["export"], a["route_note"]
     return a
 
 
 def train_arch(size: str, input_px: int, classes: list[str]) -> dict:
-    """The Train page's form of arch() (app/train/job.py build_recipe; S9 bite 6): Nano only."""
-    if size != "nano":
-        raise ValueError(f"Only RF-DETR Nano trains here, not {size!r}.")
-    return arch(input_px, classes)
+    """The Train page's form of arch() (app/train/job.py build_recipe): Nano (S9 bite 6) and Seg Large (D255)."""
+    if size not in ("nano", "seg-large"):
+        raise ValueError(f"Only RF-DETR Nano and RF-DETR-Seg Large train here, not {size!r}.")
+    return large_arch(input_px, classes) if size == "seg-large" else arch(input_px, classes)
 
 
 def arch(input_px: int, classes: list[str]) -> dict:
@@ -75,11 +92,10 @@ def candidates() -> list[dict]:
 
 def check(a: dict) -> list[str]:
     problems = []
-    if a["size"] not in SIZES or (a["size"] == "seg-nano") != (a["kind"] == "instance"):
-        problems.append("only RF-DETR Nano (detector) and RF-DETR-Seg Nano (instance) are offered here; Atto, "
-                        "Femto and Pico are under Roboflow's own licence (bite 2d) and the larger sizes are not "
-                        "candidates for the cameras")
-    step = SEG_PATCH if a["size"] == "seg-nano" else 32
+    if a["size"] not in SIZES or a["size"].startswith("seg-") != (a["kind"] == "instance"):
+        problems.append("only RF-DETR Nano (detector), RF-DETR-Seg Nano and RF-DETR-Seg Large (instance) are "
+                        "offered here; Atto, Femto and Pico are under Roboflow's own licence (bite 2d)")
+    step = {"seg-nano": SEG_PATCH, "seg-large": LARGE_STEP}.get(a["size"], 32)
     if isinstance(a["input"], list) and (a["input"][0] != a["input"][1] or a["input"][0] % step):
         problems.append(f"this RF-DETR's input must be square and a multiple of {step} (its backbone refuses "
                         "other sizes)")
@@ -95,7 +111,7 @@ def build_model(a: dict):
     except ImportError as e:
         from app.modeldefs import ModelDefError
         raise ModelDefError(f"RF-DETR's code is not in this environment ({e}). Fix: set the tools up "
-                            f"(it installs {PINNED} into rfdetr-tflite-venv).") from None
+                            f"(it installs {a['code']['commit'].removeprefix('pip:')} into {'rfdetr-train-venv' if a['size'] == 'seg-large' else 'rfdetr-tflite-venv'}).") from None
     # device="cpu": on this laptop torch 2.15's Apple-GPU path crashes inside RF-DETR's export (measured, bite 2e)
     return getattr(rfdetr, SIZES[a["size"]])(pretrain_weights=None, num_classes=len(a["classes"]),
                                              resolution=a["input"][0], device="cpu")

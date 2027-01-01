@@ -17,7 +17,7 @@ from app.modeldefs import rfdetr as rdef
 
 
 class Predictor:
-    device = "cpu"         # as it trains: the Apple GPU aborts inside RF-DETR (DESIGN, as built bite 6a)
+    CPU_ONLY = True        # as Nano trains: the Apple GPU aborts inside RF-DETR there (DESIGN, as built bite 6a)
 
     def __init__(self, model_dir, recipe: dict, job: dict):
         # SPEC constraint 1: test frames go through rfdetr here, so the network is refused before it is imported, as
@@ -28,7 +28,9 @@ class Predictor:
         self.network_attempts = refuse_network()
         os.environ["HF_HUB_OFFLINE"] = os.environ["TRANSFORMERS_OFFLINE"] = "1"
         from rfdetr.models.lwdetr import build_criterion_and_postprocessors
+        from app.train.yolox import pick_device
         limits = job.get("limits") or {}
+        self.device = "cpu" if self.CPU_ONLY else pick_device(limits.get("device"))
         torch.set_num_threads(int(limits.get("threads") or 4))
         self.batch = int(recipe["train"].get("batch") or 4)
         self.n_classes = len(recipe["arch"]["classes"])
@@ -38,15 +40,18 @@ class Predictor:
         weights = torch.load(Path(model_dir) / "checkpoints" / "best.pt", map_location="cpu", weights_only=True)["model"]
         mine = net.state_dict()
         net.load_state_dict({k: v.to(mine[k].dtype) for k, v in weights.items()})
-        self.net = net.eval()
-        self.means = torch.tensor(wrapper.means)[:, None, None]
-        self.stds = torch.tensor(wrapper.stds)[:, None, None]
+        self.net = net.to(self.device).eval()
+        self.means = torch.tensor(wrapper.means, device=self.device)[:, None, None]
+        self.stds = torch.tensor(wrapper.stds, device=self.device)[:, None, None]
+
+    def _inputs(self, tiles: np.ndarray) -> torch.Tensor:
+        imgs = torch.from_numpy(np.ascontiguousarray(tiles.transpose(0, 3, 1, 2))).float().to(self.device)
+        return (imgs / 255.0 - self.means) / self.stds
 
     @torch.no_grad()
     def predict(self, tiles: np.ndarray) -> list[np.ndarray]:
-        imgs = torch.from_numpy(np.ascontiguousarray(tiles.transpose(0, 3, 1, 2))).float()
         size = torch.tensor([[tiles.shape[1], tiles.shape[2]]]).repeat(len(tiles), 1)
-        res = self.post(self.net((imgs / 255.0 - self.means) / self.stds), size)
+        res = self.post(self.net(self._inputs(tiles)), size)
         out = []
         for r in res:
             keep = (r["scores"] >= runs.SCORE_FLOOR) & (r["labels"] < self.n_classes)   # never the extra logit

@@ -56,12 +56,13 @@ def _param_groups():
 
 class Trainer(yolox.Trainer):
     LOSS_PARTS = ("loss_ce", "loss_bbox", "loss_giou")
+    NAME, STARTS, CPU_ONLY = "RF-DETR Nano", ("scratch",), True       # RF-DETR-Seg Large (rfdetr_seg.py) has its own
 
     def __init__(self, model_dir, recipe: dict, job: dict):
         if recipe["train"].get("data") == "outside":
-            raise RuntimeError("RF-DETR Nano trains on this project's frames only (no pre-training run).")
-        if (recipe["train"].get("start") or {}).get("kind", "scratch") != "scratch":
-            raise RuntimeError("RF-DETR Nano starts from scratch only for now (D94: its published weights wait "
+            raise RuntimeError(f"{self.NAME} trains on this project's frames only (no pre-training run).")
+        if (recipe["train"].get("start") or {}).get("kind", "scratch") not in self.STARTS:
+            raise RuntimeError(f"{self.NAME} starts from scratch only for now (D94: its published weights wait "
                                "for their licence to be recorded).")
         # SPEC constraint 1: real frames go through rfdetr and transformers here, so every connection and name lookup
         # is refused before either is imported, as in the 8-bit step (QE PR 181); the attempts go into the run record
@@ -69,7 +70,8 @@ class Trainer(yolox.Trainer):
         self.network_attempts = refuse_network()
         os.environ["HF_HUB_OFFLINE"] = os.environ["TRANSFORMERS_OFFLINE"] = "1"
         super().__init__(model_dir, recipe, job)
-        self.device = "cpu"
+        if self.CPU_ONLY:
+            self.device = "cpu"
         self.partly_checked = sum(1 for s in self.train if s.get("boxes_only"))
         self.train = [s for s in self.train if not s.get("boxes_only")]
         if not self.train:
@@ -86,7 +88,8 @@ class Trainer(yolox.Trainer):
         d["train_frames_boxes_only"] = 0
         d["frames_left_out_partly_checked"] = self.partly_checked      # D94a: shown on the Compare page
         d["network_attempts"] = len(self.network_attempts)
-        d["device_note"] = "CPU only: the Apple GPU aborts inside RF-DETR's training step (measured 2026-11-29)."
+        if self.CPU_ONLY:
+            d["device_note"] = "CPU only: the Apple GPU aborts inside RF-DETR's training step (measured 2026-11-29)."
         d["libraries"] = {"torch": torch.__version__, "numpy": np.__version__, "rfdetr": version("rfdetr"),
                           "transformers": version("transformers")}
         return d
@@ -98,14 +101,17 @@ class Trainer(yolox.Trainer):
         net, args = wrapper.model.model, wrapper.model.args
         self.crit, self.post = build_criterion_and_postprocessors(args)
         self.clip = float(args.clip_max_norm)
-        self.means = torch.tensor(wrapper.means)[:, None, None]
-        self.stds = torch.tensor(wrapper.stds)[:, None, None]
+        self.crit.to(self.device)
+        self.means = torch.tensor(wrapper.means, device=self.device)[:, None, None]
+        self.stds = torch.tensor(wrapper.stds, device=self.device)[:, None, None]
+        last = self.dir / "checkpoints" / "last.pt"
+        self.model = net
+        self._starting_weights(resumed=last.is_file())
         self.model = net.to(self.device).train()
         args.lr = self.lr
         self.opt = torch.optim.AdamW(_param_groups()(args, self.model), lr=self.lr,
                                      weight_decay=float(args.weight_decay))
         self.ema = {k: v.detach().clone().float() for k, v in self.model.state_dict().items()}
-        last = self.dir / "checkpoints" / "last.pt"
         if not last.is_file():
             return 0, 0
         ck = torch.load(last, map_location=self.device, weights_only=True)
@@ -115,6 +121,9 @@ class Trainer(yolox.Trainer):
         self.ema_updates, self.best = ck["ema_updates"], ck.get("best", -1.0)
         self.partial = ck.get("partial")
         return ck["epoch"], ck["step"]
+
+    def _starting_weights(self, resumed: bool) -> None:
+        """Nano starts from scratch: nothing to load."""
 
     def run_epoch(self, epoch: int, start_step: int, stop) -> dict:
         res = super().run_epoch(epoch, start_step, stop)
@@ -131,12 +140,16 @@ class Trainer(yolox.Trainer):
     def _norm(self, imgs: torch.Tensor) -> torch.Tensor:
         return (imgs / 255.0 - self.means) / self.stds
 
+    def _targets(self, made: list[tuple]) -> list[dict]:
+        """What RF-DETR's loss reads, per canvas: class indices and boxes (cx, cy, w, h; 0-1 of the canvas)."""
+        c = float(self.canvas)
+        return [{"labels": torch.tensor([b[0] for b in m[1]], dtype=torch.long, device=self.device),
+                 "boxes": torch.tensor([[cx / c, cy / c, w / c, h / c] for _, cx, cy, w, h in m[1]],
+                                       dtype=torch.float32, device=self.device).reshape(-1, 4)} for m in made]
+
     def _step(self, picks: list[int], pool, epoch: int, it: int) -> dict:
         imgs, _, made = self._batch(picks, pool, epoch, self.train, True)
-        c = float(self.canvas)
-        targets = [{"labels": torch.tensor([b[0] for b in m[1]], dtype=torch.long),
-                    "boxes": torch.tensor([[cx / c, cy / c, w / c, h / c] for _, cx, cy, w, h in m[1]],
-                                          dtype=torch.float32).reshape(-1, 4)} for m in made]
+        targets = self._targets(made)
         out = self.model(self._norm(imgs), targets)
         parts = self.crit(out, targets)
         w = self.crit.weight_dict
@@ -152,16 +165,18 @@ class Trainer(yolox.Trainer):
         """RF-DETR's own post-processing (sigmoid scores, the top queries over every class), kept at the
         validation score; a DETR needs no NMS inside a tile (the seams are merged by the caller)."""
         self.model.eval()
-        size = torch.tensor([[self.canvas, self.canvas]])
+        size = torch.tensor([[self.canvas, self.canvas]], device=self.device)
 
         def detect(imgs: torch.Tensor) -> list[np.ndarray]:
-            res = self.post(self.model(self._norm(imgs)), size.repeat(len(imgs), 1))
+            out = self.model(self._norm(imgs))
+            out.pop("pred_masks", None)                  # boxes only here: no mask is drawn at full size for nothing
+            res = self.post(out, size.repeat(len(imgs), 1))
             found = []
             for r in res:
                 keep = (r["scores"] >= yolox.VAL_SCORE) & (r["labels"] < len(self.ids))   # never the extra logit
                 b, s, lab = r["boxes"][keep], r["scores"][keep], r["labels"][keep]
                 xywh = torch.cat([(b[:, :2] + b[:, 2:]) / 2, b[:, 2:] - b[:, :2]], 1)
                 found.append(torch.cat([xywh, s[:, None], lab[:, None].float()], 1)
-                             [:yolox.MAX_DETECTIONS].numpy().astype(np.float32))
+                             [:yolox.MAX_DETECTIONS].cpu().numpy().astype(np.float32))
             return found
         return detect
