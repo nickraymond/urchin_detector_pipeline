@@ -78,35 +78,22 @@ def test_train_on_the_phone_lists_every_dataset_and_combines(tmp_path, monkeypat
     html = m.get(f"/a/{tok}/p/p/studio/new").text
     # D225: the open project's own is ticked, as on the laptop, though q's is newer; q's is offered, not ticked
     assert 'value="p:1" checked' in html and 'value="q:1">' in html and "No dataset yet" not in html
+    assert html.count('type="radio" name="sets"') == 2 and 'type="checkbox" name="sets"' not in html      # D260: one per training
     assert html.index('value="p:1"') < html.index("Other projects") < html.index('value="q:1"')
     assert "No dataset yet" not in client.get("/p/q/studio/new").text          # the laptop: q's own, as before
-    seen = []
+    seen = []                                       # the page sends one; combining several is kept for later
     monkeypatch.setattr(studio_pages.studio_train, "plans",
                         lambda folder, number, *a, **k: seen.append((folder.name, number)) or [])
-    r = m.post(f"/a/{tok}/p/p/studio/new", data={"types": "boxes", "sets": ["p:1", "q:1"], "classes_shown": "1",
+    r = m.post(f"/a/{tok}/p/p/studio/new", data={"models": "yolox-nano-relu6-conv", "sets": ["p:1", "q:1"], "classes_shown": "1",
                                                   "classes": "1"}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == f"/a/{tok}/p/q/studio/models", r.headers["location"]
     assert seen == [("q", 2)] and versions.list_versions(b)[-1]["dataset_id"] == "s-003"
-    r = m.post(f"/a/{tok}/p/p/studio/new", data={"types": "boxes", "sets": ["p:1"], "classes_shown": "1",
+    r = m.post(f"/a/{tok}/p/p/studio/new", data={"models": "yolox-nano-relu6-conv", "sets": ["p:1"], "classes_shown": "1",
                                                   "classes": "1"}, follow_redirects=False)
     assert seen[-1] == ("p", 1) and r.headers["location"] == f"/a/{tok}/p/p/studio/models"
-    r = m.post(f"/a/{tok}/p/p/studio/new", data={"types": "boxes", "classes_shown": "1", "classes": "1",
+    r = m.post(f"/a/{tok}/p/p/studio/new", data={"models": "yolox-nano-relu6-conv", "classes_shown": "1", "classes": "1",
                                                   "sets": ["x:9"]}, follow_redirects=False)
-    assert "Tick+a+dataset" in r.headers["location"]
-
-
-def test_the_phones_start_line_is_of_the_datasets_own_project(tmp_path, monkeypatch):
-    """QC on PR 365: another project's dataset was read with the open project's models."""
-    from app.annotate import phone_server
-    from app.web import studio_pages
-    from fastapi.testclient import TestClient
-    client, a, _ = two_projects(tmp_path)
-    monkeypatch.setattr(studio_pages.studio_train, "starts",
-                        lambda folder, sets, scores: {s["value"]: {"boxes:nano": f"from-{folder.name}"} for s in sets})
-    m = TestClient(phone_server.make_app(a.parents[1], lambda: None, lambda: client.app))
-    html = m.get(f"/a/{mobile.app_token(a.parents[1])}/p/p/studio/new").text
-    assert '"p:1": {"boxes:nano": "from-p"}' in html and '"q:1": {"boxes:nano": "from-q"}' in html
-    assert '"1": {"boxes:nano": "from-p"}' in client.get("/p/p/studio/new").text
+    assert "Pick+a+dataset" in r.headers["location"]
 
 
 def test_the_phone_ticks_the_laptops_dataset_also_without_an_id(tmp_path, monkeypatch):
@@ -129,7 +116,7 @@ def test_the_phone_ticks_the_laptops_dataset_also_without_an_id(tmp_path, monkey
     seen = []
     monkeypatch.setattr(studio_pages.studio_train, "plans",
                         lambda folder, number, *a, **k: seen.append((folder.name, number)) or [])
-    m.post(page % "p/p", data={"types": "boxes", "sets": ["p:2"], "classes_shown": "1", "classes": "1"})
+    m.post(page % "p/p", data={"models": "yolox-nano-relu6-conv", "sets": ["p:2"], "classes_shown": "1", "classes": "1"})
     assert seen == [("p", 2)]
     client.post("/projects", data={"name": "empty"})          # nothing of its own: others are offered, none is ticked
     html = m.get(page % "p/empty").text

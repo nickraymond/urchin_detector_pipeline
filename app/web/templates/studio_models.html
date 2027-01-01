@@ -7,11 +7,13 @@
    item in its own column, the action buttons in one fixed column starting at its left edge so they never shift
    between rows, no Deploy button (the Deploy tab does that). #}
 {% from "_job.html" import job_buttons %}
-{% from "_studio.html" import type_icon, score %}
+{% from "_studio.html" import type_icon, score, datasets_held, dataset_icon %}
 <h1>Models</h1>
 {% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
+{% if datasets %}<section class="type-block" id="datasets-held"><h2 class="type-head">{{ dataset_icon() }} Datasets</h2>
+{% call(b) datasets_held(datasets, true) %}<summary>{{ b.name }}<span class="est">{{ "{:,}".format(b.stills) }} stills</span></summary>{% endcall %}</section>{% endif %}
 <div class="band"><div class="hint"><div class="sortby">Sort <a href="?sort=date{{ '&stopped=1' if stopped }}"{% if sort != "score" %} class="on"{% endif %}>Date</a> · <a href="?sort=score{{ '&stopped=1' if stopped }}"{% if sort == "score" %} class="on"{% endif %}>mAP50</a></div></div>
-  <div class="run"><a class="button" href="/p/{{ info.name }}/studio/compare">Compare</a> <a class="button primary" href="/p/{{ info.name }}/studio/new">Train new</a></div></div>
+  <div class="run" style="flex-direction: row; gap: 10px; margin-left: auto"><a class="button" href="/p/{{ info.name }}/studio/compare">Compare</a> <a class="button primary" href="/p/{{ info.name }}/studio/new">Train new</a></div></div>
 {% if not total %}<p>No model yet. <a href="/p/{{ info.name }}/studio/new">Train new</a></p>{% endif %}
 <div id="models"{% if active %} data-active{% endif %}>
 {% for s in sections if s.count %}

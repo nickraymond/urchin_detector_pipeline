@@ -5,6 +5,20 @@ what broke, what's next.*
 
 ---
 
+## 2027-01-01 — Urchins — Train new by type, architecture and size; every Apache RF-DETR size (D259 to D261)
+**Branch:** claude/project-thread-qz8ydk
+**Done:** the layout Nick asked for (laptop and phone), ten RF-DETR sizes with their published weights, the datasets as a summary above the models, and one dataset per training on the phone too (D260). Each size went through one real step with its real file on the CPU.
+**Broke/surprised us:** the run per size found four segmentation sizes refused, because their input is a multiple of 24 or 12 and the shared trainer wanted 32; the made-up 96 px test could not see it, so a test now builds every size at its own input. Three weight files carry a settings object that torch's safe loader refuses without a named allowance.
+**Nick (2027-01-01, on the pictures):** approved, with the phone's headers made the same: every group's header row is grey (datasets and model types on Models, Deploy, Review's sources), now in the style guide; column headers all 11 px.
+**QC found:** after the browser's Back, Train new showed the other tab's sizes and a dead Train button, because the browser fills the form in after the page's script ran; it now looks again on `pageshow`, with a browser test. Two tests still expected only Large.
+**Next:** QC, then the import and the first run on the Mac's GPU.
+
+## 2027-01-01 — Urchins — Large on the Train page, datasets on Models, and the script run brought in (D257, D258)
+**Branch:** claude/project-thread-qz8ydk
+**Done:** the size on Train new, the dataset table on Models (laptop and phone), and the command that makes the run of 2026-12-31 a dataset and a model. A real Large run went through a test copy of the app: trained from the published weights, scored by itself, listed.
+**Broke/surprised us:** a page asked for with only one of the two phone headers is the laptop's page, so a phone test needs both.
+**Next:** run the command on the Mac when the training is over; the app's own Large run on the Mac's GPU.
+
 ## 2027-01-01 — Urchins — A way back on every page, and Review of one class (D253, D254)
 **Branch:** claude/project-thread-5x5i0j
 **Done:** the back button bottom left on every page, phone and laptop; the review shows what is left and is one press from Clean up's numbers; each class row on Clean up opens Review for that class alone. Tried in a browser on a made-up project of 2,000 masks.

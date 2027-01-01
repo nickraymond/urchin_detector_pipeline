@@ -56,7 +56,7 @@ def _param_groups():
 
 class Trainer(yolox.Trainer):
     LOSS_PARTS = ("loss_ce", "loss_bbox", "loss_giou")
-    NAME, STARTS, CPU_ONLY = "RF-DETR Nano", ("scratch",), True       # RF-DETR-Seg Large (rfdetr_seg.py) has its own
+    NAME, STARTS, CPU_ONLY = "RF-DETR Nano", ("scratch",), True       # the published sizes (rfdetr_det.py) have their own
 
     def __init__(self, model_dir, recipe: dict, job: dict):
         if recipe["train"].get("data") == "outside":

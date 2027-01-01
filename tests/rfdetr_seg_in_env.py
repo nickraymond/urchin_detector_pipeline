@@ -17,7 +17,8 @@ from app import modeldefs
 from app.datasets import loaders
 from app.modeldefs import rfdetr as rdef
 from app.train import models, starting, worker
-from app.train.rfdetr_seg import CUT, Trainer, is_class_layer, only_outlined
+from app.train.rfdetr_det import CUT, is_class_layer
+from app.train.rfdetr_seg import Trainer, only_outlined
 from tests.dataset_fixtures import frames
 
 NAMES = ["purple urchin", "sea star"]
@@ -35,7 +36,7 @@ def outlined(rows, bare=()):
 
 def published(data: Path) -> dict:
     """A file as Roboflow's: this network's tensors, 1.5x the query rows and 91 class rows, in the data folder."""
-    net = rdef.build_model(rdef.large_arch(96, NAMES)).model.model
+    net = rdef.build_model(rdef.trained_arch("seg-large", 96, NAMES)).model.model
     state = {}
     for k, v in net.state_dict().items():
         if k == "_kp_active_mask":
@@ -48,6 +49,33 @@ def published(data: Path) -> dict:
     starting.PUBLISHED["made-up"] = {**starting.PUBLISHED["rfdetr-seg-large-coco"], "file": f.name,
                                      "sha256": hashlib.sha256(f.read_bytes()).hexdigest()}
     return starting.record({"kind": "published", "name": "made-up"})
+
+
+def boxes_run(tmp: Path) -> dict:
+    """D259: every size's trainer takes its own input size, and a detector trains, validates and predicts."""
+    from app.evaluate.rfdetr import GpuPredictor
+    from app.train import rfdetr_det
+    data = {"train": frames(tmp, 2, "box_train"), "valid": frames(tmp, 1, "box_valid")}
+    loaders.detector_samples = lambda folder, version, split, ids=None, outlines=False: {"samples": data[split]}
+    loaders.verify_image = lambda s: None
+    job = {"limits": {"threads": 4, "device": "cpu"}}
+
+    def recipe(size, px):
+        return {"arch": rdef.train_arch(size, px, NAMES),
+                "train": {"trainer": "rfdetr-" + size[:3], "dataset": {"version": 1, "hash": "x"}, "class_ids": [1, 3], "tile": px,
+                          "epochs": 1, "augment": "standard", "seed": 4, "val_every": 1, "batch": 2, "start": {"kind": "scratch"}}}
+    out = {"takes": [(Trainer if s.startswith("seg") else rfdetr_det.Trainer)(tmp, recipe(s, v[1]), job).canvas
+                     for s, v in rdef.TRAINED.items()]}
+    r = recipe("det-small", 96)
+    mdir = models.create(tmp / "projects" / "b", modeldefs.arch_key(r["arch"]), r)
+    t = rfdetr_det.Trainer(mdir, r, job)
+    t.load()
+    out["row"] = t.run_epoch(0, 0, lambda: False)["metrics"]
+    worker.write_metrics(mdir, [{"epoch": 0, **out["row"]}])
+    t.save(1, 0)
+    t.unload()
+    out["predicted"] = list(GpuPredictor(mdir, r, job).predict(np.zeros((1, 96, 96, 3), np.uint8))[0].shape[1:])
+    return out
 
 
 def run(tmp: Path) -> dict:
@@ -113,5 +141,6 @@ def run(tmp: Path) -> dict:
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="rfdetr_seg_in_env_") as d:     # its checkpoints are over 1 GB
         got = run(Path(d))
+        got["boxes"] = boxes_run(Path(d))
     json.dump(got, sys.stdout, default=float)
     print()

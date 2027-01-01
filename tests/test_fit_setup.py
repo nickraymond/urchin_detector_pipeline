@@ -1,6 +1,7 @@
 """S6 bite 3d: the tools set-up job, with stand-ins for `uv` and `git` (shell scripts that make the
 folders the real ones would). Nothing is downloaded or installed."""
 
+import os
 import time
 from pathlib import Path
 
@@ -170,26 +171,28 @@ def test_files_that_must_not_stay_are_removed_and_block_ready(box):
 
 
 def test_published_weights_are_downloaded_once_checked_and_never_replaced(box, monkeypatch, tmp_path):
-    """D255: RF-DETR-Seg Large's weights come with the tools; here from a file standing in for the address."""
+    """D259: a job before a training downloads the weights it names; here from a file standing in for the address."""
     import hashlib
 
     from app.fit import setup_worker
     from app.train import starting
     src, data = tmp_path / "src.pth", tmp_path / "data"
     src.write_bytes(b"weights" * 100)
-    pub = {"file": "w.pth", "label": "W", "url": src.as_uri(), "bytes": 700, "setup": True,
+    pub = {"file": "w.pth", "label": "W", "url": src.as_uri(), "bytes": 700,
            "sha256": hashlib.sha256(src.read_bytes()).hexdigest()}
-    monkeypatch.setattr(starting, "PUBLISHED", {"w": pub, "by-hand": {**pub, "file": "h.pth", "setup": False}})
-    item = setup.items(tmp_path / "tools", data)[-1]
+    monkeypatch.setattr(starting, "PUBLISHED", {"w": pub})
+    (item,) = setup.items(tmp_path / "tools", data, ["w"])
     assert (item["kind"], item["name"], item["ok"], item["why"]) == ("weights", "w.pth", False, "not there")
-    assert all(i["kind"] != "weights" for i in setup.items(tmp_path / "tools"))
+    assert all(i["kind"] != "weights" for i in setup.items(tmp_path / "tools", data))
     with pytest.raises(RuntimeError, match="another file than the one listed"):
         setup_worker.get_weights({**item, "sha256": "0" * 64})
     assert list((data / "weights" / "published").iterdir()) == []
     setup_worker.get_weights(item)
-    assert setup.items(tmp_path / "tools", data)[-1]["ok"] and starting.published_path(data, "w")[1] == ""
-    Path(item["path"]).write_bytes(b"someone else's file")
-    assert setup.items(tmp_path / "tools", data)[-1]["why"] == "not the file listed"
+    assert setup.items(tmp_path / "tools", data, ["w"])[0]["ok"] and starting.published_path(data, "w")[1] == ""
+    for other in (b"WEIGHTS" * 100, b"someone else's file"):       # the right size is not enough
+        Path(item["path"]).write_bytes(other)
+        os.utime(item["path"], ns=(1, len(other)))
+        assert setup.items(tmp_path / "tools", data, ["w"])[0]["why"].startswith("not the file listed")
     with pytest.raises(RuntimeError, match="not replaced"):
         setup_worker.get_weights(item)
     assert Path(item["path"]).read_bytes() == b"someone else's file"

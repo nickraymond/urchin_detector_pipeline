@@ -57,7 +57,7 @@ def get_weights(item: dict) -> None:
     A file already there is left alone."""
     path = Path(item["path"])
     if path.exists():
-        raise RuntimeError(f"{path} is not the file listed, and it is not replaced. Fix: move it away, then press the button again.")
+        raise RuntimeError(f"{path} is not the file listed, and it is not replaced. Fix: move it away, then train again.")
     path.parent.mkdir(parents=True, exist_ok=True)
     print(f"download {item['url']} -> {path}", flush=True)
     tmp, h = path.with_name(f".{path.name}.tmp"), hashlib.sha256()
@@ -73,7 +73,7 @@ def get_weights(item: dict) -> None:
 
 def main() -> None:
     job = worker.load_job()
-    todo = setup.items(Path(job["tools_dir"]), job.get("data_dir"))
+    todo = setup.items(Path(job["tools_dir"]), job.get("data_dir"), job.get("weights"))
     worker.emit("loaded", seconds=0.0)
     for i, item in enumerate(todo, 1):
         if item["ok"]:

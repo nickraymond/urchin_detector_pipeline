@@ -481,12 +481,12 @@ RF-DETR Nano as a trainable laptop reference (S9 bite 6a, D94): trained by `app/
   RF-DETR or DINOv2 weights are downloaded or used (the package logs that the backbone "starts from random
   initialization"). RF-DETR's published COCO weights are not offered: their licence is read (the README's
   License table lists Nano detection as Apache 2.0, read 2026-11-29); whether COCO-trained weights may be used is with Nick (D62's concern about COCO's images; SPEC constraint 6 checks code, weights and data apart).
-RF-DETR-Seg Large as a trainable model for a computer (D255), code and published COCO weights — Apache-2.0 for both: the
+RF-DETR as trainable models for a computer (D255, D259): detection Nano to Large and Seg Nano to 2XLarge, code and published COCO weights — Apache-2.0 for both: the
   README of `roboflow/rf-detr` (branch `develop`, read 2027-01-01): "RF-DETR Nano, Small, Medium and Large detection, every
   RF-DETR-Seg size (Nano through 2XLarge), and RF-DETR Keypoint are released under the Apache 2.0 license". The XL and 2XL
   detection models, Atto, Femto and Pico are PML 1.0 and are not used. Weights from an Apache-licensed repository are
-  allowed (Nick, 2026-12-09). File: rf-detr-seg-l-ft.pth, 145,055,866 bytes, sha256 `ca7b7c63…`, from
-  storage.googleapis.com/rfdetr; its md5 is the one `rfdetr` 1.9.4 lists. It lives in the data folder, never in git.
+  allowed (Nick, 2026-12-09). Ten files from storage.googleapis.com/rfdetr, each with its size and sha256 in
+  `app/train/starting.py` (PUBLISHED); each md5 is the one `rfdetr` 1.9.4 lists. They live in the data folder, never in git.
   Its tool environment `rfdetr-train-venv` (`app/fit/toolchain/requirements-rfdetr-train.txt`) holds `rfdetr` 1.9.4 and its
   dependencies above plus opencv-python-headless 4.11.0.86 (the app's own). Read from the installed packages' metadata
   2027-01-01: Apache-2.0, MIT, BSD, PSF and ISC, except certifi (MPL-2.0) and tqdm (MPL-2.0 and MIT), used unmodified; the

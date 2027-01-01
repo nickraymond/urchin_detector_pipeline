@@ -1,12 +1,20 @@
 {% extends "m/_base.html" %}
 {% import "_back.html" as bk %}
-{# Phone app (D201), Train: the model type tiles, the training set, its classes, Train. Advanced (compare models)
-   stays on the laptop. The laptop's POST /p/<name>/studio/new; the new runs then show on Models. #}
+{# Phone app (D201), Train: the type tiles as tabs, the open one's architectures and sizes (D259), the training set, its
+   classes, Train. The laptop's POST /p/<name>/studio/new; the new runs then show on Models. #}
 {% block page %}Train{% endblock %}
 {% block tab %}train{% endblock %}
 {% block css %}
 .ty{position:relative}.ty input{position:absolute;opacity:0;pointer-events:none}
 .ty:has(input:checked){border:2px solid #c026d3;padding:9px;background:#fae5fc}
+.ty img{width:100%;height:auto;display:block;margin-bottom:6px;filter:grayscale(1);opacity:.55}.ty:has(input:checked) img{filter:none;opacity:1}
+.arch-pick{width:calc(100% - 32px);margin:10px 16px 0;border-collapse:collapse;table-layout:fixed}.arch-pick[hidden]{display:none}
+.arch-pick th{font:500 10px "JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace;text-transform:uppercase;color:#6b6b70;text-align:center;padding:6px 0}
+.arch-pick .a{width:66px;text-align:left}.arch-pick tbody th{font:600 15px Inter,-apple-system,system-ui,sans-serif;text-transform:none;color:#141414;text-align:left}
+.arch-pick tr.r>*{border-top:1px solid #dcdce1}.arch-pick tbody:last-child{border-bottom:1px solid #dcdce1}.arch-pick td{padding:0;text-align:center}
+.arch-pick label{display:flex;align-items:center;justify-content:center;min-height:46px}.arch-pick .est{text-align:left;padding:0 0 10px}.arch-pick input:disabled{opacity:.35}
+#f input[type=checkbox]{appearance:none;padding:0;min-height:0;box-sizing:border-box;flex:none;border:1px solid #141414;border-radius:0;background:#fff}
+#f input[type=checkbox]:checked{background:#141414 url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3 7.2l2.8 2.8L11 4.4' fill='none' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E") center/16px no-repeat}
 {% endblock %}
 {% block body %}
 <h1>Train new</h1>
@@ -15,48 +23,43 @@
 {% else %}
 <form method="post" action="{{ base }}/p/{{ info.name }}/studio/new" id="f">
 <div class="lbl" style="padding: 10px 16px 0">Type</div>
-<div class="tiles">{% for key, c in choices.items() %}<label class="tile ty" data-secs="{{ pre[key].secs | round | int }}"><input type="checkbox" name="types" value="{{ key }}" checked><div class="tt">{{ c[1] }}</div><div class="d">{{ "boxes" if key == "boxes" else "masks" }}</div></label>{% endfor %}</div>
-<div id="sizes"><div class="lbl" style="padding: 14px 16px 2px">Size</div><input type="hidden" name="sizes_shown" value="1">
-{% for z in sizes %}<label class="row" data-boxes="{{ z.secs.boxes | round | int }}" data-outlines="{{ z.secs.outlines | round | int }}"><span class="g" style="display: flex; align-items: center; gap: 10px"><input type="checkbox" name="sizes" value="{{ z.key }}"{% if z.ticked %} checked{% endif %}>{{ z.name }}</span></label>{% endfor %}</div>
-<div class="lbl" style="padding: 14px 16px 2px">Datasets</div>
+<div class="tiles">{% for key, title in choices.items() %}<label class="tile ty"><input type="radio" name="tab" value="{{ key }}"{% if loop.first %} checked{% endif %}>{% if example %}<img src="{{ base }}/p/{{ info.name }}/studio/example/{{ key }}.jpg" alt="" width="480" height="288">{% endif %}<div class="tt">{{ title }}</div></label>{% endfor %}</div>
+{% for key, t in picker.items() %}<table class="arch-pick" data-tab="{{ key }}"{% if not loop.first %} hidden{% endif %}><thead><tr><th class="a"></th>{% for n in t.sizes %}<th scope="col">{{ n }}</th>{% endfor %}</tr></thead>
+{% for a in t.rows %}<tbody><tr class="r"><th scope="row">{{ a.name }}</th>{% for n in t.sizes %}{% set z = a.sizes.get(n) %}<td>{% if z %}<label><input type="checkbox" name="models" value="{{ z.type }}" aria-label="{{ a.name }} {{ n }}" data-secs="{{ z.secs | round | int }}"{% if z.outside %} data-outside{% endif %}></label>{% endif %}</td>{% endfor %}</tr>{% if a.note %}<tr><td colspan="{{ t.sizes | length + 1 }}" class="est">{{ a.note }}</td></tr>{% endif %}</tbody>
+{% endfor %}</table>{% endfor %}
+<div class="lbl" style="padding: 14px 16px 2px">Dataset</div>
 {% for s in sets %}{% if not s.mine and (loop.first or loop.previtem.mine) %}<div class="lbl" style="padding: 14px 16px 2px">Other projects</div>
-{% endif %}<label class="row ds"><span class="g" style="display: flex; align-items: center; gap: 10px"><input type="checkbox" name="sets" value="{{ s.value }}"{% if loop.first and s.mine %} checked{% endif %}><span class="m" style="font-weight: 600">{{ s.id }}</span>{{ s.name }}</span><span class="m mut" style="font-size: 13px">{{ "{:,}".format(s.stills) }}</span></label>{% endfor %}
-<p class="est" id="both" style="padding: 4px 16px 0" hidden>combined · a still in more than one is used once</p>
-<input type="hidden" name="classes_shown" value="1"><input type="hidden" name="advanced" value="0">
+{% endif %}<label class="row ds"><span class="g" style="display: flex; align-items: center; gap: 10px"><input type="radio" name="sets" value="{{ s.value }}"{% if loop.first and s.mine %} checked{% endif %}><span class="m" style="font-weight: 600">{{ s.id }}</span>{{ s.name }}</span><span class="m mut" style="font-size: 13px">{{ "{:,}".format(s.stills) }}</span></label>{% endfor %}
+<input type="hidden" name="classes_shown" value="1">
 <div class="lbl" style="padding: 14px 16px 2px">Classes</div>
 {% for s in sets %}<fieldset class="cp" data-version="{{ s.value }}" style="border: 0; margin: 0; padding: 0"{% if not (loop.first and s.mine) %} hidden disabled{% endif %}>
-{% for c in s.classes %}<label class="row"><span class="g" style="display: flex; align-items: center; gap: 10px"><input type="checkbox" name="classes" value="{{ c.id }}"{% if c.id in s.default %} checked{% endif %}{% if s.outside %} disabled{% endif %}>{{ c.name }}</span><span class="m mut" style="font-size: 13px">{{ "{:,}".format(c.objects) }}</span></label>
+{% for c in s.classes %}<label class="row"><span class="g" style="display: flex; align-items: center; gap: 10px"><input type="checkbox" name="classes" value="{{ c.id }}"{% if c.id in s.default %} checked{% endif %}{% if s.outside %} disabled{% endif %}>{{ c.name }}</span><span class="m mut n" style="font-size: 13px" data-boxes="{{ c.objects }}" data-outlines="{{ c.outlines if c.outlines is defined else 0 }}">{{ "{:,}".format(c.objects) }}</span></label>
 {% else %}<p class="sub">–</p>{% endfor %}</fieldset>{% endfor %}
-<div class="act"><button class="pri" id="go">Train</button><span class="est" id="est">on this computer</span><span class="est" id="from"></span></div>
+<div class="act"><button class="pri" id="go" disabled>Train</button><span class="est" id="est"></span></div>
 </form>
 <div class="next">{{ bk.link(back_to(request, info), base) }}<a class="btn" href="{{ base }}/p/{{ info.name }}/studio/models">Models →</a></div>
 {% endif %}
 {% endblock %}
 {% block js %}{% if sets %}<script>
 (function () {
-  var f = document.getElementById("f"), starts = {{ starts | tojson }};
+  var f = document.getElementById("f"), go = document.getElementById("go");
   var pick = { get value() { var t = f.querySelector('input[name="sets"]:checked'); return t ? t.value : ""; } };
   function sync() {
-    // D203: the classes of the first dataset ticked (combined ones must have the same classes)
+    // one dataset per training (D260); its classes
     f.querySelectorAll(".cp").forEach(function (fs) { var on = fs.dataset.version === pick.value; fs.hidden = !on; fs.disabled = !on; });
-    var n = f.querySelectorAll('input[name="sets"]:checked').length;
-    document.getElementById("both").hidden = n < 2;
-    var s = 0, known = true, picked = [], from = [];
-    // D211, D219: each ticked type counts once per ticked size
-    var types = f.querySelectorAll('input[name="types"]:checked');
-    types.forEach(function (i) { f.querySelectorAll('input[name="sizes"]:checked').forEach(function (z) {
-      picked.push({key: i.value + ":" + z.value, secs: +z.closest("label").dataset[i.value]}); }); });
-    document.getElementById("sizes").hidden = !types.length;
-    // several datasets: what they start from is only known once they are combined, so no line
-    picked.forEach(function (i) { if (!i.secs) known = false; s += i.secs;
-      var w = n < 2 && (starts[pick.value] || {})[i.key]; if (w) from.push(w === "scratch" ? "from scratch" : "from " + w); });
-    document.getElementById("go").disabled = !picked.length || !n;
-    document.getElementById("go").textContent = picked.length === 1 ? "Train 1 model" : "Train " + picked.length + " models";
-    document.getElementById("est").textContent = !s || !known || pick.value.indexOf("outside:") === 0 ? "on this computer" :
-      (s < 5400 ? "~" + Math.max(1, Math.ceil(s / 60)) + " min" : "~" + (s / 3600).toFixed(1) + " h");
-    document.getElementById("from").textContent = from.length ? "starts " + from.filter(function (x, k) { return from.indexOf(x) === k; }).join(", ") : "";
+    // D259: the open tab's architectures show; ticks on both tabs count
+    var tab = f.querySelector('input[name="tab"]:checked').value, outside = pick.value.indexOf("outside:") === 0;
+    f.querySelectorAll(".arch-pick").forEach(function (t) { t.hidden = t.dataset.tab !== tab; });
+    f.querySelectorAll('input[name="models"]').forEach(function (i) { i.disabled = outside && !("outside" in i.dataset); });
+    f.querySelectorAll(".cp .n").forEach(function (e) { e.textContent = (+(tab === "outlines" ? e.dataset.outlines : e.dataset.boxes)).toLocaleString("en-US"); });
+    var on = [].slice.call(f.querySelectorAll('input[name="models"]:checked:enabled')), n = on.length;
+    go.disabled = !n || !pick.value;
+    go.textContent = !n ? "Train" : n === 1 ? "Train 1 model" : "Train " + n + " models";
+    var s = on.reduce(function (t, i) { return t + +i.dataset.secs; }, 0), known = n && !outside && on.every(function (i) { return +i.dataset.secs; });
+    document.getElementById("est").textContent = !known ? "" : s < 5400 ? "~" + Math.max(1, Math.ceil(s / 60)) + " min" : "~" + (s / 3600).toFixed(1) + " h";
   }
   f.addEventListener("change", sync);
+  window.addEventListener("pageshow", sync);      // after Back the browser fills the form in again, later than this script
   sync();
 })();
 </script>{% endif %}{% endblock %}

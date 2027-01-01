@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from app.datasets import breakdown
+from app.studio import models as studio_models
 from app.studio import train as studio_train
 from app.train import job as train_job
 from app.train import models
@@ -17,6 +19,8 @@ from tests.test_train_page import FAKE_TYPE
 BOXES = {**FAKE_TYPE, "name": "Fake boxes", "inputs": [256], "defaults": {**FAKE_TYPE["defaults"], "input": 256}}
 OUTLINES = {**BOXES, "name": "Fake outlines", "kind": "instance", "family": "fakeproto", "start_families": ("fake", "fakeproto"),
             "starts": ("scratch", "pretrained")}
+
+PHONE = {"x-urchin-mobile": "1", "x-urchin-base": "/a/testtoken1234"}
 
 
 @pytest.fixture
@@ -35,8 +39,9 @@ def test_train_new_asks_two_questions_and_trains_both_one_after_the_other(page):
     html = client.get("/p/p/studio/new").text
     assert "Dataset 001 · " in html and " frames" in html and "From scratch" not in html     # round 4: no facts block
     assert html.index("1 · Model type") < html.index("2 · Training set") < html.index("3 · Classes")
-    assert 'value="boxes" checked' in html and 'value="outlines" checked' in html and "Train 2 models" in html
-    r = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes", "outlines"]}, follow_redirects=False)
+    assert 'name="tab" value="boxes" checked' in html and 'name="tab" value="outlines">' in html      # D259: tabs
+    assert 'id="train-go" disabled>Train<' in html and 'name="models" value="yolox-nano-relu6-conv"' in html
+    r = client.post("/p/p/studio/new", data={"version": 1, "models": ["yolox-nano-relu6-conv", "yoloxproto-nano-conv"]}, follow_redirects=False)
     where = r.headers["location"]
     assert where == "/p/p/studio/models"           # UI review 1: training shows on the Models list
     ids = models.list_ids(folder)
@@ -57,42 +62,10 @@ def test_train_new_asks_two_questions_and_trains_both_one_after_the_other(page):
     assert models_html.count(">Trained<") == 2
 
 
-def test_advanced_trains_the_ticked_models_and_is_closed_with_the_verified_two_ticked(page, monkeypatch):
-    """Nick, 2026-12-08 6:02 PM: an Advanced fold, closed by default, lists the models the trainer has to compare on
-    one set; the two verified on hardware are ticked. Open, the ticked models are trained one after the other; closed
-    (advanced=0), the tiles decide as before even if boxes in the fold are ticked."""
-    client, folder = page
-    monkeypatch.setattr(train_job, "MODEL_TYPES", {**train_job.MODEL_TYPES, "yolox-tiny-conv": {**BOXES, "name": "Fake tiny"}})
-    frozen(folder)
-    html = client.get("/p/p/studio/new").text
-    assert '<details class="more" id="advanced">' in html and 'name="advanced" value="0"' in html   # closed by default
-    fold = html.split('id="advanced"', 1)[1].split("</details>", 1)[0]
-    assert 'value="yolox-nano-relu6-conv" checked' in fold and 'value="yoloxproto-nano-conv" checked' in fold
-    assert 'value="yolox-tiny-conv">' in fold and "not verified on hardware" in fold and "verified on the N6 and AE3 (m2)" in fold
-    assert "yoloxproto-tiny-conv" not in fold                  # only model types the trainer has
-    r = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"], "advanced": "0",
-                                             "models": ["yolox-tiny-conv"]}, follow_redirects=False)
-    assert r.headers["location"] == "/p/p/studio/models"
-    recs = lambda: [json.loads((models.root(folder) / m / "recipe.json").read_text())["train"]["model_type"]
-                    for m in models.list_ids(folder)]
-    assert recs() == ["yolox-nano-relu6-conv"]
-    assert wait_for(lambda: ">Cancel<" not in client.get("/p/p/studio/models").text, 60)
-    r = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"], "advanced": "1",
-                                             "models": ["yolox-tiny-conv", "yoloxproto-nano-conv", "yolox-nano-relu6-conv"]},
-                    follow_redirects=False)
-    assert r.headers["location"] == "/p/p/studio/models"
-    assert recs()[1:] == ["yolox-nano-relu6-conv", "yolox-tiny-conv", "yoloxproto-nano-conv"]   # COMPARE's order
-    assert wait_for(lambda: ">Cancel<" not in client.get("/p/p/studio/models").text, 60)
-    for models_, msg in (([], "Tick+at+least+one"), (["rtmdet-tiny"], "Not+a+model")):
-        where = client.post("/p/p/studio/new", data={"version": 1, "advanced": "1", "models": models_},
-                            follow_redirects=False).headers["location"]
-        assert msg in where, where
-
-
 def test_train_new_refuses_with_a_reason_and_makes_no_model(page):
     client, folder = page
     frozen(folder)
-    for data, msg in (({"version": 1}, "Pick+object+detection"), ({"version": 9, "types": ["boxes"]}, "cannot+be+read")):
+    for data, msg in (({"version": 1}, "Pick+at+least+one+size"), ({"version": 9, "models": ["yolox-nano-relu6-conv"]}, "cannot+be+read")):
         where = client.post("/p/p/studio/new", data=data, follow_redirects=False).headers["location"]
         assert msg in where, (data, where)
     assert not models.list_ids(folder)
@@ -102,11 +75,11 @@ def test_one_type_and_cancel_on_the_models_list(page, monkeypatch):
     client, folder = page
     frozen(folder)
     monkeypatch.setattr(studio_train, "EPOCHS", 500)
-    where = client.post("/p/p/studio/new", data={"version": 1, "types": ["outlines"]},
+    where = client.post("/p/p/studio/new", data={"version": 1, "models": ["yoloxproto-nano-conv"]},
                         follow_redirects=False).headers["location"]
     assert models.list_ids(folder) == ["m1-" + models.list_ids(folder)[0].split("-", 1)[1]]
     assert "busy" not in where and ">Cancel<" in client.get(where).text and ">Pause<" in client.get(where).text
-    assert "still+training" in client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"]},
+    assert "still+training" in client.post("/p/p/studio/new", data={"version": 1, "models": ["yolox-nano-relu6-conv"]},
                                            follow_redirects=False).headers["location"]
     html = client.get(where).text
     jid = html.split('action="/jobs/')[1].split("/")[0]
@@ -164,10 +137,10 @@ def test_step_3_lists_labelled_classes_and_trains_on_the_picked_ones(page, monke
     # the fixture's sea stars (2 boxes in train) are on no frame where sea star is fully checked (D66): not offered
     assert 'name="classes" value="1" checked' in html and 'value="3"' not in html and "sea star" not in html
     assert "kelp" not in html                                           # an area class, not trainable here
-    where = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"], "classes_shown": "1"},
+    where = client.post("/p/p/studio/new", data={"version": 1, "models": ["yolox-nano-relu6-conv"], "classes_shown": "1"},
                         follow_redirects=False).headers["location"]
     assert "Pick+at+least+one+class" in where and not models.list_ids(folder)
-    where = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"], "classes_shown": "1",
+    where = client.post("/p/p/studio/new", data={"version": 1, "models": ["yolox-nano-relu6-conv"], "classes_shown": "1",
                                                   "classes": ["1"]}, follow_redirects=False).headers["location"]
     assert where == "/p/p/studio/models", where
     (mid,) = models.list_ids(folder)
@@ -227,7 +200,7 @@ def test_restart_keeps_the_stopped_runs_size(page, monkeypatch):
     monkeypatch.setattr(train_job, "MODEL_TYPES", {**train_job.MODEL_TYPES, "yolox-tiny-conv": {**BOXES, "name": "Fake tiny"}})
     monkeypatch.setattr(studio_train, "EPOCHS", 500)            # still running when it is cancelled
     frozen(folder)
-    client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"], "sizes_shown": "1", "sizes": ["tiny"]})
+    client.post("/p/p/studio/new", data={"version": 1, "models": ["yolox-tiny-conv"]})
     (old,) = models.list_ids(folder)
     jid = client.get("/p/p/studio/models").text.split('action="/jobs/')[1].split("/")[0]
     client.post(f"/jobs/{jid}/cancel", data={"back": "/p/p/studio/models"})
@@ -280,7 +253,7 @@ def test_urchinbot_runs_and_their_restart_reach_the_trainer_with_the_folder(page
     def idle():
         return wait_for(lambda: ">Cancel<" not in client.get("/p/p/studio/models").text, 60)
 
-    r = client.post("/p/p/studio/new", data={"version": f"outside:{folder.name}:1", "types": ["boxes"]}, follow_redirects=False)
+    r = client.post("/p/p/studio/new", data={"version": f"outside:{folder.name}:1", "models": ["yolox-nano-relu6-conv"]}, follow_redirects=False)
     assert "error" not in r.headers["location"], r.headers["location"]
     (old,) = models.list_ids(folder)
     assert wait_for(lambda: models.read_metrics(models.root(folder) / old), 60)
@@ -329,16 +302,16 @@ def test_urchinbot_is_a_training_set_for_object_detection_only(tmp_path, monkeyp
     assert u["value"] == "outside:urchinbot_pretrain:2" and u["label"] == "Urchinbot · 7,913 images"
     assert u["classes"] == [{"id": 0, "name": "urchin", "objects": 35548, "outlines": 0}] and u["folder"] == there
     with pytest.raises(ValueError, match="Instance segmentation cannot learn from Urchinbot"):
-        studio_train.plan_set(here, u["value"], ["boxes", "outlines"])
+        studio_train.plan_set(here, u["value"], ["yolox-nano-relu6-conv", "yoloxproto-nano-conv"])
     with pytest.raises(ValueError, match="not in any training set"):
-        studio_train.plan_set(here, "outside:elsewhere:1", ["boxes"])
+        studio_train.plan_set(here, "outside:elsewhere:1", ["yolox-nano-relu6-conv"])
     with pytest.raises(ValueError, match="Pick a training set"):
-        studio_train.plan_set(here, "", ["boxes"])
+        studio_train.plan_set(here, "", ["yolox-nano-relu6-conv"])
     seen = {}
     monkeypatch.setattr(studio_train.train_pages, "plan",
                         lambda folder, version, form, mtype, kind, start, cfg: seen.update(
                             folder=folder, version=version, data=form["data"], kind=kind) or ("k", {}))
-    where, planned = studio_train.plan_set(here, u["value"], ["boxes"])
+    where, planned = studio_train.plan_set(here, u["value"], ["yolox-nano-relu6-conv"])
     assert where == there and planned == [("k", {})]
     assert seen == {"folder": there, "version": 2, "data": "outside", "kind": "scratch"}
 
@@ -351,11 +324,11 @@ def test_step_3_counts_outlines_for_instance_segmentation(monkeypatch):
     assert studio_train.trainable("f", m) == [{"id": 1, "name": "urchin", "objects": 3, "outlines": 2}]
 
 
-def test_the_page_syncs_step_3_on_load_and_says_from_scratch(page):
+def test_the_page_syncs_step_3_on_load(page):
     client, folder = page
     frozen(folder)
     html = client.get("/p/p/studio/new").text
-    assert "sync(); est(); start(); counts();" in html and '"from scratch"' in html
+    assert "show(); sum();" in html
     assert 'data-boxes="22" data-outlines="22"' in html
 
 
@@ -383,47 +356,97 @@ def test_train_new_ticks_every_class_with_labels_whatever_its_name(tmp_path):
     assert default_classes(full, [{"id": 1}, {"id": 3}, {"id": 21}]) == [1, 3, 21]  # Nick 4:52 PM: every class
 
 
-def test_three_sizes_of_object_detection(page, monkeypatch):
-    """D211 (Nick, 2026-12-29): Nano, Tiny and Small are options; each ticked one is a model, one job after the other."""
+def test_a_model_shows_what_its_dataset_holds(page):
+    """D257 (Nick, 2026-12-31: "capture the training split so we document the data set and its breakdown")."""
     client, folder = page
-    monkeypatch.setattr(train_job, "MODEL_TYPES", {**train_job.MODEL_TYPES, "yolox-tiny-conv": {**BOXES, "name": "Fake tiny"},
-                                                   "yolox-s-conv": {**BOXES, "name": "Fake s"}})
     frozen(folder)
-    html = client.get("/p/p/studio/new").text
-    line = html.split('id="sizes"', 1)[1].split("</fieldset>", 1)[0]
-    assert "b.disabled = n === 0" in html       # QC: no size ticked, no Train button (a type counts once per size)
-    assert 'value="nano" checked' in line and 'value="tiny">' in line and 'value="s">' in line and "Small" in line
-    r = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"], "sizes_shown": "1"}, follow_redirects=False)
-    assert "Pick+at+least+one+size" in r.headers["location"] and models.list_ids(folder) == []
-    r = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"], "sizes_shown": "1", "sizes": ["huge"]},
-                    follow_redirects=False)
-    assert "Not+a+size" in r.headers["location"] and models.list_ids(folder) == []
-    r = client.post("/p/p/studio/new", data={"version": 1, "types": ["boxes"], "sizes_shown": "1", "sizes": ["s", "nano", "tiny"]},
-                    follow_redirects=False)
+    client.post("/p/p/studio/new", data={"version": 1, "models": ["yolox-nano-relu6-conv", "yoloxproto-nano-conv"]})
+    assert wait_for(lambda: ">Cancel<" not in client.get("/p/p/studio/models").text, 60)
+    want = breakdown.of(folder, 1)
+    for head in ({}, PHONE):                        # D261: once above the models, not once per model
+        html = client.get("/p/p/studio/models", headers=head).text
+        assert html.count('class="fold held"') == 1 and html.index('class="fold held" data-k="set-Dataset 001" open') < html.index('id="models"')
+        part = html.split('class="fold held"')[1].split("</table>")[0]
+        for s in ("train", "valid", "test"):
+            assert f"<td>{want['splits'][s]['stills']}</td>" in part and f"<td>{want['classes'][0][s]['masks']}</td>" in part
+    row = {"version": 1, "outside": False, "classes": ["purple urchin"], "breakdown": None, "dataset": "Dataset 001", "dataset_name": ""}
+    sets = lambda *rows: studio_models.datasets(folder, [{**row, **x} for x in rows])
+    (one,) = sets({}, {"classes": ["no such class"]})
+    assert [c["name"] for c in one["classes"]] == ["purple urchin"] and one["count"] == "masks"
+    assert sets({"outside": True}) == sets({"version": None}) == sets({"version": 9}) == []
+    kept = {**want, "splits": {k: {**v, "stills": 7} for k, v in want["splits"].items()}}       # a run's own record, newest set first
+    assert [d["stills"] for d in sets({}, {"version": 9, "breakdown": kept})] == [21, one["stills"]]
+
+
+def _all_types(monkeypatch):
+    """Every model type the page offers, as fakes: the real list of the page, without torch."""
+    fakes = {t: {**(BOXES if c == "boxes" else OUTLINES), "name": f"Fake {t}"} for t, c in studio_train.OFFERED.items()}
+    fakes["yolox-nano-relu6-conv"] = {**BOXES, "outside": True}
+    monkeypatch.setattr(train_job, "MODEL_TYPES", fakes)
+
+
+def test_the_page_offers_the_types_the_trainer_has():
+    """The page's own list against the real model types: nothing it shows is unknown to the trainer."""
+    assert [t for t in studio_train.OFFERED if t not in train_job.MODEL_TYPES] == []
+    assert len([t for t in studio_train.OFFERED if t.startswith("rfdetr-")]) == 10
+
+
+def test_a_tab_per_type_and_a_row_per_architecture(page, monkeypatch):
+    """D259 (Nick, 2027-01-01): each tab lists its architectures, a column per size; the sizes that are not Apache 2.0 are not there."""
+    client, folder = page
+    _all_types(monkeypatch)
+    frozen(folder)
+    for head in ({}, PHONE):
+        html = client.get("/p/p/studio/new", headers=head).text
+        boxes, outlines = html.split('class="arch-pick"')[1:3]
+        outlines = outlines.split("Dataset</div>" if head else "</table>")[0]
+        for part, prefix, n in ((boxes, "rfdetr-det", 4), (outlines, "rfdetr-seg", 6)):
+            assert part.count('<th scope="row">') == 2 and part.count("Larger models, good for labeling") == 1
+            assert part.count(f'value="{prefix}-') == n and part.count(">XL<") == part.count(">2XL<") == (n == 6)
+        assert 'data-tab="outlines" hidden' in html and " checked" not in boxes + outlines
+        assert html.count('value="boxes"') == html.count('value="outlines"') == 1
+
+
+def test_ticks_of_both_tabs_train_in_the_pages_order(page, monkeypatch):
+    client, folder = page
+    _all_types(monkeypatch)
+    frozen(folder)
+    for models_, msg in (([], "Pick+at+least+one+size"), (["rfdetr-det-xlarge"], "Not+a+model+this+page+trains")):
+        where = client.post("/p/p/studio/new", data={"version": 1, "models": models_}, follow_redirects=False).headers["location"]
+        assert msg in where and models.list_ids(folder) == []
+    ticked = ["rfdetr-seg-large", "yolox-s-conv", "rfdetr-det-medium", "yoloxproto-tiny-conv"]
+    r = client.post("/p/p/studio/new", data={"version": 1, "models": ticked}, follow_redirects=False)
     assert r.headers["location"] == "/p/p/studio/models"
-    kinds = [json.loads((models.root(folder) / m / "recipe.json").read_text())["train"]["model_type"] for m in models.list_ids(folder)]
-    assert kinds == ["yolox-nano-relu6-conv", "yolox-tiny-conv", "yolox-s-conv"]
-    assert wait_for(lambda: ">Cancel<" not in client.get("/p/p/studio/models").text, 60)
-
-
-def test_three_sizes_of_instance_segmentation(page, monkeypatch):
-    """D219 (Nick, 2026-12-29: "support the three different segmenter sizes as standard"): the Size line counts for both types."""
-    client, folder = page
-    kinds = {f"yoloxproto-{k}-conv": {**OUTLINES, "name": f"Fake {k}", "size": k} for k in ("tiny", "s")}
-    boxes = {f"yolox-{k}-conv": {**BOXES, "name": f"Fake {k}"} for k in ("tiny", "s")}
-    monkeypatch.setattr(train_job, "MODEL_TYPES", {**train_job.MODEL_TYPES, **boxes, **kinds})
-    frozen(folder)
-    html = client.get("/p/p/studio/new").text
-    line = html.split('id="sizes"', 1)[1].split("</fieldset>", 1)[0]
-    assert line.count("data-boxes=") == line.count("data-outlines=") == 3
-    assert studio_train.size_types("outlines", None) == ["yoloxproto-nano-conv"]
-    r = client.post("/p/p/studio/new", data={"version": 1, "types": ["outlines"], "sizes_shown": "1"}, follow_redirects=False)
-    assert "Pick+at+least+one+size" in r.headers["location"] and models.list_ids(folder) == []
-    _, got = studio_train.plan_set(folder, "1", ["boxes", "outlines"], sizes=["nano", "s"])
-    assert [r["train"]["model_type"] for _, r in got] == ["yolox-nano-relu6-conv", "yolox-s-conv", "yoloxproto-nano-conv", "yoloxproto-s-conv"]
-    keys = set(studio_train.starts(folder, [{"value": "1", "number": 1, "outside": False}])["1"])
-    assert {"boxes", "outlines", "outlines:nano", "outlines:tiny", "outlines:s", "boxes:s"} <= keys
-    client.post("/p/p/studio/new", data={"version": 1, "types": ["outlines"], "sizes_shown": "1", "sizes": ["s", "tiny"]})
     made = [json.loads((models.root(folder) / m / "recipe.json").read_text())["train"]["model_type"] for m in models.list_ids(folder)]
-    assert made == ["yoloxproto-tiny-conv", "yoloxproto-s-conv"]
+    assert made == ["yolox-s-conv", "rfdetr-det-medium", "yoloxproto-tiny-conv", "rfdetr-seg-large"]
     assert wait_for(lambda: ">Cancel<" not in client.get("/p/p/studio/models").text, 60)
+
+
+def test_missing_published_weights_are_downloaded_by_a_job_before_the_runs(tmp_path):
+    """D259: the first run of a size fetches its weights; a file that is there, and one got by hand, is not fetched."""
+    from types import SimpleNamespace
+    sent = []
+    jc = SimpleNamespace(submit=lambda kind, params: sent.append((kind, params)) or 7)
+    cfg = SimpleNamespace(data_dir=tmp_path, tools_dir=tmp_path / "tools")
+    run = lambda name: {"train": {"start": {"kind": "published", "name": name}}}
+    runs = [run("rfdetr-det-nano-coco"), run("rfdetr-seg-large-coco"), run("rfdetr-det-nano-coco"), run("yolox-s-coco"),
+            {"train": {"start": {"kind": "scratch"}}}]
+    there = train_job.starting.folder(tmp_path)
+    there.mkdir(parents=True)
+    (there / train_job.starting.PUBLISHED["rfdetr-seg-large-coco"]["file"]).write_bytes(b"x")
+    assert train_job.submit_weights(jc, cfg, runs) == 7
+    ((kind, params),) = sent
+    assert kind == "tools_setup" and params["weights"] == ["rfdetr-det-nano-coco"] and params["data_dir"] == str(tmp_path)
+    assert train_job.submit_weights(jc, cfg, runs[1:2] + runs[3:]) is None and len(sent) == 1
+
+
+def test_only_the_time_is_under_train_and_only_when_it_is_known(page, monkeypatch):
+    """Nick, 2027-01-01: "Keep the time estimate for how long everything will take to train, keep that below the button. Nothing else"."""
+    client, folder = page
+    _all_types(monkeypatch)
+    monkeypatch.setattr(studio_train, "estimate_one", lambda f, t: 3600 if t == "yolox-tiny-conv" else 0)
+    frozen(folder)
+    for head, est in (({}, 'id="train-est"></span></div>'), (PHONE, 'id="est"></span></div>')):
+        html = client.get("/p/p/studio/new", headers=head).text
+        assert 'aria-label="YOLOX Tiny" data-secs="3600"' in html and 'aria-label="RF-DETR Large" data-secs="0"' in html
+        assert "disabled>Train</button>" in html and est in html and "on this computer" not in html and "scratch" not in html

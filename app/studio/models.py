@@ -7,6 +7,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from app.datasets import breakdown
+from app.datasets.splits import SPLITS
 from app.evaluate import listing
 from app.studio import ids
 from app.train import models
@@ -15,7 +17,7 @@ from app.train import models
 TYPES = {"detector": "Object detection", "instance": "Instance segmentation", "segmenter": "Semantic segmentation"}
 NAMES = {"detector": "Detection", "instance": "Segmentation", "segmenter": "Areas"}
 DEPLOYABLE = {("detector", "yolox"), ("instance", "yoloxproto")}     # D134: the two families proven on all 3 boards
-COMPUTER = {("instance", "rfdetr-seg-large")}         # D255: runs on a computer only; scored like the others, never on Deploy
+COMPUTER = ("rfdetr-det-", "rfdetr-seg-")             # D255, D259, model types: runs on a computer only; scored like the others, never on Deploy
 DEVICES = {"pi": "Raspberry Pi Zero 2W", "n6": "OpenMV N6", "ae3": "OpenMV AE3"}   # SPEC Q39: plain names
 SHORT = {"pi": "Pi Zero 2W", "n6": "N6", "ae3": "AE3"}
 
@@ -23,7 +25,13 @@ SHORT = {"pi": "Pi Zero 2W", "n6": "N6", "ae3": "AE3"}
 # Nick, 2026-12-09: the Models and Deploy tables show the architecture ("YOLOX") and its size ("Nano", "Tiny")
 ARCH_NAMES = {"yolox": "YOLOX", "yoloxproto": "YOLOX", "rfdetr": "RF-DETR", "rfdetrplus": "RF-DETR",
               "rtmdetins": "RTMDet-Ins", "tvseg": "DeepLabV3", "plainseg": "Plain segmenter"}
-SIZE_NAMES = {"s": "Small", "m": "Medium", "seg-large": "Large"}       # as Train's Size line says them (D211)
+SIZE_NAMES = {"s": "Small", "m": "Medium", "xlarge": "XL", "2xlarge": "2XL"}       # as Train's Size line says them (D211)
+
+
+def size_name(size: str) -> str:
+    """"det-nano" and "seg-nano" are RF-DETR's (app/modeldefs/rfdetr.py TRAINED)."""
+    size = size.removeprefix("det-").removeprefix("seg-")
+    return SIZE_NAMES.get(size, size.capitalize())
 
 
 def family(r: dict) -> str:
@@ -89,6 +97,37 @@ def start(folder, mid: str) -> str:
     return str(src).replace("_", " ").capitalize()
 
 
+def datasets(folder, rows_: list[dict]) -> list[dict]:
+    """D257, D261: what each dataset the listed models learned from holds, newest first: {"name", "splits", "count": "masks" or
+    "objects", "classes": the ones a model learned}. The breakdown a run kept, else (models from before D256) counted from
+    the frozen version; a dataset that can't be read, and outside data, are left out."""
+    used: dict[int, list[dict]] = {}
+    for r in rows_:
+        if r.get("version") is not None and not r.get("outside"):
+            used.setdefault(r["version"], []).append(r)
+    out = []
+    for version in sorted(used, reverse=True):
+        mine = used[version]
+        b = next((r["breakdown"] for r in mine if r["breakdown"]), None)
+        try:
+            b = b or breakdown.of(folder, version)
+            classes = [c for c in b["classes"] if any(c["name"] in r["classes"] for r in mine)]
+            masks = any(c[s]["masks"] for c in classes for s in SPLITS)
+            out.append({"name": mine[0]["dataset_name"] or mine[0]["dataset"], "splits": b["splits"],
+                        "stills": sum(b["splits"][s]["stills"] for s in SPLITS), "count": "masks" if masks else "objects", "classes": classes})
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return out
+
+
+def _kept(folder, mid: str) -> dict | None:
+    """The dataset's breakdown in the model's recipe (D256)."""
+    try:
+        return models.read_recipe(models.root(folder) / mid)["train"]["dataset"].get("breakdown")
+    except (models.ModelError, OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
 def names(folder) -> dict[str, str]:
     """model id -> its ID ("d-005"), from app/studio/ids.py: given once, oldest first, never changed (Nick,
     2026-12-08: tables track by the ID; a person may add a name of their own)."""
@@ -114,12 +153,14 @@ def rows(folder, data_dir=None) -> list[dict]:
             "dataset_name": ids.dataset_name(folder, r.get("version")) if r.get("data") != "outside" else "",
             "type": TYPES.get(r.get("kind", ""), r.get("kind") or "—"),
             "arch": ARCH_NAMES.get(family(r).split("-")[0], family(r).split("-")[0].upper() or "—"),
-            "arch_size": SIZE_NAMES.get(str(r.get("size") or ""), str(r.get("size") or "").capitalize()) or "—", "model_type": r.get("type") or "",
+            "arch_size": size_name(str(r.get("size") or "")) or "—", "model_type": r.get("type") or "",
+            "version": r.get("version"), "outside": r.get("data") == "outside", "classes": r.get("classes") or [],
+            "breakdown": _kept(folder, r["id"]),
             "set": ("Outside data" if r.get("data") == "outside" else
                     f"Version {r['version']}" if r.get("version") is not None else "—"),
             "date": (r.get("date") or "")[:10], "status": label, "css": css, "built": built,
             "deployable": label == "Trained" and (r.get("kind"), family(r)) in DEPLOYABLE,
-            "computer": (r.get("kind"), family(r)) in COMPUTER,
+            "computer": str(r.get("type") or "").startswith(COMPUTER),
             "kind": r.get("kind", ""), "scores": scores(folder, r) if label == "Trained" else {},
             "start": start(folder, r["id"]), "has_best": r.get("status") != "training" and not r.get("error")})
     return out

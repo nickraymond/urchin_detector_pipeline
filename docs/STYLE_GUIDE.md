@@ -17,7 +17,7 @@ Class names: copy the ones in `docs/style_tokens.css` (`.pri`, `.btn`, `.next`, 
 
 | Token | Value | Use |
 |---|---|---|
-| `--bg` | `#f3f3f5` | header and rail only |
+| `--bg` | `#f3f3f5` | header and rail; on the phone also a group's header row (Nick, 2027-01-01) |
 | `--work` | `#fff` | every working area, work views included |
 | `--ink` | `#141414` | text, links |
 | `--mut` | `#6b6b70` | labels, estimates, secondary text |
@@ -56,6 +56,7 @@ Brand mark: `docs/reef-mark.svg` (pink `#e0218a` / violet `#7c3aed` / abalone te
     Location…) and ↑ ↓ to reorder. The default view shows only the essentials.
 14. **Folds per group, first one open.** Long lists group into folds (one per source, model type…); the first is
     open, the rest closed. The fold's header row is a table row with the group's values.
+    On the phone every group's header row is `--bg` grey (`.row.grp`), never some of them (Nick, 2027-01-01).
 15. **Source / target choice = tiles** in the style of Deploy's device tiles (section 4). Clicking a tile shows that
     choice's own view below.
 16. **IDs.** Datasets and models get incrementing IDs: `d-000` detection, `s-000` segmentation, `p-000` panoptic

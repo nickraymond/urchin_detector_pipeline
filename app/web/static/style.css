@@ -679,12 +679,13 @@ button.icon svg { width: 14px; height: 14px; fill: currentColor; }
 .an-lb-pic .an-side.next { right: 0; }
 /* UI review 1 (Nick, 2026-12-08): Train new's model types as picture tiles; picked = Fuchsia edge on the tint, square */
 .type-tiles { display: flex; gap: 16px; flex-wrap: wrap; }
-.type-tile { display: flex; flex-direction: column; gap: 4px; width: 320px; padding: 12px; cursor: pointer;
-  border: 1px solid var(--rule, #dcdce1); border-left: 3px solid var(--rule, #dcdce1); background: var(--work, #fff); }
+.type-tile { display: flex; flex-direction: column; gap: 10px; width: 348px; padding: 14px; cursor: pointer; box-sizing: border-box;
+  border: 1px solid var(--rule, #dcdce1); background: var(--work, #fff); }
+.type-tile:hover { border-color: var(--field, #bdbdc3); }
 .type-tile input { position: absolute; opacity: 0; pointer-events: none; }
 .type-tile svg, .type-tile img { width: 100%; height: auto; display: block; filter: grayscale(1); opacity: .55; }
 .type-tile .type-name { font-weight: 600; font-size: 15px; }
-.type-tile:has(input:checked) { border-left-color: var(--pri, #c026d3); background: var(--tint, #fae5fc); }
+.type-tile:has(input:checked) { border: 2px solid var(--pri, #c026d3); padding: 13px; background: var(--tint, #fae5fc); }
 .type-tile:has(input:checked) svg, .type-tile:has(input:checked) img { filter: none; opacity: 1; }
 .type-tile:has(input:focus-visible) { outline: 2px solid var(--pri, #c026d3); outline-offset: 2px; }
 /* the Pause / Cancel / Resume buttons of a job sit on one line, wherever they are */
@@ -693,7 +694,6 @@ button.icon svg { width: 14px; height: 14px; fill: currentColor; }
 .nowrap { white-space: nowrap; }
 table.jobs td { vertical-align: middle; } table.jobs td.mono { font: 12px var(--mono, monospace); }
 table.jobs progress, #studio-models progress { accent-color: var(--pri, #c026d3); width: 110px; height: 6px; vertical-align: middle; }
-.type-tile .est { font: 12px var(--mono, monospace); color: var(--mut, #6b6b70); }
 #studio-models td.actions { white-space: nowrap; text-align: right; }
 table.jobs { width: 100%; } table.jobs td.files { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 /* UI review 2 (Nick, 2026-12-08): model types in their own blocks; scores with a 95 % whisker; device tabs; space bar */
@@ -828,16 +828,6 @@ table.datasets tr.ds-more details[open] { padding: 8px 0 16px; }
 .cls-chip i, i.swatch { display: inline-block; width: 10px; height: 10px; }
 td.sw { width: 14px; }
 
-/* Nick 2026-12-08: Train new's Advanced fold, models to compare */
-#advanced { margin-top: 18px; }
-#advanced fieldset.compare { border: 0; padding: 0; margin: 10px 0 14px; }
-#advanced legend { font-weight: 600; margin-bottom: 4px; }
-#advanced .cmp-row { display: grid; grid-template-columns: 22px minmax(260px, 340px) 1fr auto; gap: 10px; align-items: center; padding: 5px 0; border-bottom: 1px solid var(--rule, #eee); }
-#advanced .tag { font-size: 12px; padding: 1px 8px; border-radius: 10px; justify-self: start; }
-#advanced .tag.ok { background: #e8f5e9; color: #1b5e20; }
-#advanced .tag.warn { background: #fff4e0; color: #8a5300; }
-.type-tiles.dim { opacity: .4; pointer-events: none; }
-
 /* Nick 2026-12-08 6:05 PM: the Dataset page in the Models page's look; the per-class fold set apart from the rows */
 table.datasets th, table.datasets td { padding: 10px 12px; }
 table.datasets td.status { white-space: nowrap; }
@@ -939,6 +929,34 @@ details.station > summary { cursor: pointer; font: 500 11px var(--mono, monospac
 .an-cu-two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); gap: 28px; align-items: start; }
 .an .cm-wide { max-width: 760px; }
 @media (max-width: 1000px) { .an-cu-two { grid-template-columns: minmax(0, 1fr); } }
+
+/* D257, D261: the datasets the models learned from, above the models */
+.held + .held > summary { border-top: 1px solid var(--rule); }
+.held > summary { padding: 9px 0; cursor: pointer; list-style: none; font: 600 14px var(--sans); }
+.held > summary::-webkit-details-marker { display: none; } .held > summary::before { content: "▸"; display: inline-block; width: 20px; font: 12px var(--mono); }
+.held[open] > summary::before { content: "▾"; } .held > summary .est { margin-left: 12px; font: 12px var(--mono); color: var(--mut); }
+.held-t { overflow-x: auto; margin: 0 0 14px 20px; }
+.held table { border-collapse: collapse; }
+.held th, .held td { min-width: 92px; padding: 9px 10px; border: 0; border-bottom: 1px solid var(--rule); background: none; text-align: right; font: 13px var(--mono); letter-spacing: 0; text-transform: none; color: inherit; }
+.held thead th { font: 500 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--mut); white-space: nowrap; }
+.held th.l { min-width: 150px; padding-left: 0; text-align: left; } .held tbody th.l { font: 14px var(--sans); }
+
+.class-pick .est { font: 12px var(--mono, monospace); color: var(--mut, #6b6b70); margin-left: 4px; }
+
+/* D259: Train new, the open tab's table: a row per architecture, a column per size (style guide: tables, check boxes) */
+#studio-new input[type=checkbox] { appearance: none; padding: 0; box-sizing: border-box; width: 14px; height: 14px; border: 1px solid var(--ink); border-radius: 0; background: var(--work); vertical-align: -2px; }
+#studio-new input[type=checkbox]:checked { background: var(--ink) url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M3 7.2l2.8 2.8L11 4.4' fill='none' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E") center / 12px no-repeat; }
+table.arch-pick { border-collapse: collapse; table-layout: fixed; margin-top: 20px; width: 712px; max-width: 100%; }
+table.arch-pick[hidden] { display: none; }
+table.arch-pick th, table.arch-pick td { padding: 0; border: 0; border-bottom: 1px solid var(--rule, #dcdce1); background: none; text-align: center; vertical-align: middle; }
+table.arch-pick thead th { width: 62px; padding: 9px 0; font: 500 11px var(--mono, monospace); letter-spacing: .1em; text-transform: uppercase; color: var(--mut, #6b6b70); }
+table.arch-pick thead th.arch { width: 264px; text-align: left; } table.arch-pick thead th.rest { width: auto; }
+table.arch-pick tbody th { padding: 10px 0; text-align: left; font: 600 15px var(--sans); letter-spacing: 0; text-transform: none; color: inherit; }
+table.arch-pick .est { display: block; margin-top: 3px; font: 12px var(--mono, monospace); color: var(--mut, #6b6b70); }
+table.arch-pick label { display: flex; align-items: center; justify-content: center; min-height: 48px; margin: 0; cursor: pointer; }
+table.arch-pick input { margin: 0; } table.arch-pick input:disabled { opacity: .35; }
+#train-go { min-width: 148px; } #train-est { min-height: 16px; font: 12px var(--mono); color: var(--mut); }
+
 /* D254: a class's number of masks to check opens the review of that class alone */
 .an-cu-classes form { margin: 0; }
 .an .an-cu-classes button.cu-one { font: 600 13px var(--mono); padding: 5px 10px; min-height: 0; }

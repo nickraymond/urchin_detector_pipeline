@@ -22,6 +22,8 @@ started from and under which licences.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from app.datasets import outside
 
 KINDS = ("scratch", "pretrained", "published")
@@ -38,15 +40,26 @@ PUBLISHED: dict[str, dict] = {
                          ("tiny", 40755013, "9de513de589ac98bb92d3bca53b5af7b9acfa9b0bacb831f7999d0f7afaee8f0"),
                          # D210: the local copy (~/nereus_ml/weights/yolox_s_coco.pth); its size equals the release's
                          ("s", 72089125, "f55ded7181e1b0c13285c56e7790b8f0e8f8db590fe4edb37f0b7f345c913a30"))}
-# D255: RF-DETR-Seg Large. Roboflow's README states the licence for "every RF-DETR-Seg size" (read 2027-01-01); the file's
-# md5 is the one rfdetr 1.9.4 lists for it. 91 COCO classes
-PUBLISHED["rfdetr-seg-large-coco"] = {
-    "family": "rfdetr", "size": "seg-large", "file": "rf-detr-seg-l-ft.pth",
-    "url": "https://storage.googleapis.com/rfdetr/rf-detr-seg-l-ft.pth", "bytes": 145055866,
-    "sha256": "ca7b7c630ba22496067cc4f034c4e70c8e47fd7adcea04c3a49aa8c1755cbe6b",
-    "licence": "Apache-2.0 (Roboflow, RF-DETR-Seg Large COCO weights)",
-    "licence_source": "THIRD_PARTY_LICENSES (RF-DETR); DESIGN D255", "label": "RF-DETR-Seg Large COCO weights (Roboflow)",
-    "setup": True}                # "Set up the tools" downloads it (app/fit/setup.py)
+# D255, D259: RF-DETR, every Apache-2.0 size. Roboflow's README states the licence for "RF-DETR Nano, Small, Medium and
+# Large detection, every RF-DETR-Seg size" (read 2027-01-01); each file's md5 is the one rfdetr 1.9.4 lists for it. 91 COCO
+# classes. "auto": Train downloads a picked size's file as a job of its own, before the run
+_RFDETR = "https://storage.googleapis.com/rfdetr/"
+for _size, _url, _bytes, _sha in (
+        ("det-nano", "nano_coco/checkpoint_best_regular.pth", 366287238, "d8d6b9ee57d4d0ed2b1f305163624712a0532cb7bce0c747317984fc5457440d"),
+        ("det-small", "small_coco/checkpoint_best_regular.pth", 386045550, "d81979a9213a2109345158ce9232668df4c1ae52e9b8db3f2ec0a8cbad959b33"),
+        ("det-medium", "medium_coco/checkpoint_best_regular.pth", 404992918, "749ff6071828aaffac63e204c4f4135ed3d6cdae4d702e086c360edc3b5768c8"),
+        ("det-large", "rf-detr-large-2026.pth", 135954129, "0f4e20e19a99c0f8a62b5685f57f6c8b5c371c59081feda6752a0561a79ccf38"),
+        ("seg-nano", "rf-detr-seg-n-ft.pth", 134545398, "a44613a4ecd6b5ba61a62002c600b0b6cb7a9da2936a45317ec4b62c635fb99b"),
+        ("seg-small", "rf-detr-seg-s-ft.pth", 135042342, "6de3da31b2572cac214a1c76cce4a92a13966d56390ac2b3a3de9a8dc2b2bca3"),
+        ("seg-medium", "rf-detr-seg-m-ft.pth", 143024058, "3ad325094735f431aee9962a8d204d68eb5bfc393d53e7e836e70998fef5ea58"),
+        ("seg-large", "rf-detr-seg-l-ft.pth", 145055866, "ca7b7c630ba22496067cc4f034c4e70c8e47fd7adcea04c3a49aa8c1755cbe6b"),
+        ("seg-xlarge", "rf-detr-seg-xl-ft.pth", 152713150, "77d67f2b8033fbb25e23f29c22c02a8f677b3939687e9a1a5fdde3765f33f423"),
+        ("seg-2xlarge", "rf-detr-seg-2xl-ft.pth", 154851262, "f6e06ac5ebafd3f9f6f01c55a7f53b8785a1697037063a6adeb737c4c6ce4838")):
+    _name = f"RF-DETR{'-Seg' if _size.startswith('seg') else ''} {_size.split('-')[1].capitalize()} COCO weights"
+    PUBLISHED[f"rfdetr-{_size}-coco"] = {
+        "family": "rfdetr", "size": _size, "file": f"rf-detr-{_size}.pth" if "coco/" in _url else _url, "url": _RFDETR + _url,
+        "bytes": _bytes, "sha256": _sha, "licence": f"Apache-2.0 (Roboflow, {_name})",
+        "licence_source": "THIRD_PARTY_LICENSES (RF-DETR); DESIGN D255, D259", "label": f"{_name} (Roboflow)", "auto": True}
 NOT_OFFERED = [
     {"name": "Earlier YOLOX stage-1 weights (~/nereus_ml/runs)",
      "why": "Trained on Urchinbot + DUO + RF100; no DUO-trained weights (Nick, 2026-11-27)."},
@@ -108,15 +121,18 @@ def record(choice: dict | None, models: dict[str, dict] | None = None) -> dict:
     raise StartError(f"Unknown starting weights {kind!r}. Pick one of: {', '.join(KINDS)}.")
 
 
+def folder(data_dir) -> Path:
+    return Path(data_dir) / "weights" / "published"
+
+
 def published_path(data_dir, name: str):
     """The published file's place in the data folder (D209), and a message if it is missing or not the file listed."""
     import hashlib
-    from pathlib import Path
     pub = PUBLISHED[name]
-    p = Path(data_dir) / "weights" / "published" / pub["file"]
+    p = folder(data_dir) / pub["file"]
     if not p.is_file():
         return p, (f"{pub['label']} are not in the data folder. " + (
-            "Fix: Set up the tools on the Fit page, then start again." if pub.get("setup") else
+            "Fix: start the run again from the Train page, which downloads them first." if pub.get("auto") else
             f"Download {pub['url']} ({pub['bytes']:,} bytes) to {p}."))
     h = hashlib.sha256(p.read_bytes()).hexdigest()
     if h != pub["sha256"]:

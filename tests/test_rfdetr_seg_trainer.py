@@ -37,8 +37,8 @@ def test_the_recipe_is_an_instance_segmenter_from_the_published_weights():
 
 def test_it_is_no_camera_candidate_and_its_input_is_a_multiple_of_24():
     assert all(a["size"] != "seg-large" for a in modeldefs.candidates())
-    assert "multiple of 24" in modeldefs.check(rdef.large_arch(500, ["u"]))[0]
-    assert modeldefs.check({**rdef.large_arch(504, ["u"]), "kind": "detector"})
+    assert "multiple of 24" in modeldefs.check(rdef.trained_arch("seg-large", 500, ["u"]))[0]
+    assert modeldefs.check({**rdef.trained_arch("seg-large", 504, ["u"]), "kind": "detector"})
 
 
 def test_training_and_scoring_run_in_its_own_tool_environment(tmp_path):
@@ -57,10 +57,10 @@ def test_train_new_never_starts_it_from_scratch_and_missing_weights_say_what_to_
     folder = tmp_path / "projects" / "p"
     folder.mkdir(parents=True)
     _, recipe = train_job.build_recipe("rfdetr-seg-large", {}, MANIFEST, [1], {"kind": "scratch"})
-    assert studio_train._start(folder, recipe, "rfdetr-seg-large", records={}) == WEIGHTS
-    assert "Set up the tools" in starting.published_path(tmp_path, WEIGHTS)[1]
+    assert studio_train._start(folder, recipe, "rfdetr-seg-large") == WEIGHTS
+    assert "downloads them first" in starting.published_path(tmp_path, WEIGHTS)[1]
     _, small = train_job.build_recipe("yolox-nano-conv", {}, MANIFEST, [1], {"kind": "scratch"})
-    assert studio_train._start(folder, small, "yolox-nano-conv", records={}) == ""          # its file is not there either
+    assert studio_train._start(folder, small, "yolox-nano-conv") == ""          # its file is not there either
     assert studio_train.epochs_of("rfdetr-seg-large") == 100 and studio_train.epochs_of("yolox-nano-conv") == studio_train.EPOCHS
 
 
@@ -115,3 +115,6 @@ def test_it_trains_pauses_resumes_validates_masks_and_predicts():
     assert out["predicted"][0] == out["predicted"][1] and out["predicted"][2] == [6]
     assert out["cut_out"] == [[3, 2], [3, 5], [0, 0]]
     assert out["pretrained"]["tensors_fresh"] == 0 and out["pretrained"]["model"].startswith("m1-")
+    b = out["boxes"]
+    assert b["takes"] == [v[1] for v in rdef.TRAINED.values()]
+    assert all(b["row"][k] > 0 for k in ("loss_ce", "loss_bbox", "loss_giou", "val_objects")) and b["predicted"] == [6]

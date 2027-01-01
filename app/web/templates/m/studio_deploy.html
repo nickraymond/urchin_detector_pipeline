@@ -48,7 +48,7 @@
 <div class="sp" id="sp" data-limit="{{ limit.bytes or 0 }}" data-vendor="{{ vendor }}" data-hidden="{{ hidden_bytes }}" data-hidden-ids="{{ hidden_keep | map(attribute='id') | join(',') }}">
 <div style="display: flex; justify-content: space-between"><span class="lbl">Space</span><span class="m" style="font-size: 12px" id="spt"></span></div><span class="bar" style="display: block; margin-top: 4px"><span id="spb"></span></span></div>
 <div class="row h"><span style="width: 28px"></span><span class="lbl" style="width: 60px">ID</span><span class="lbl r" style="width: 54px">mAP50</span><span class="lbl r" style="width: 58px">Size</span><span class="lbl g r">ms/tile</span></div>
-{% for s in sections %}<div class="row" style="background: #f3f3f5; min-height: 36px; font-size: 14px; font-weight: 600">{{ s.title }}</div>
+{% for s in sections %}<div class="row grp" style="font-size: 14px; font-weight: 600">{{ s.title }}</div>
 {% for m in s.rows %}{% set sc = m.scores %}{% set v = sc.mask_map50 if s.kind == "instance" else sc.map50 %}
 <label class="row"{% if m.too_big %} style="opacity: .45"{% endif %}><span style="width: 28px"><input type="checkbox" name="models" value="{{ m.id }}" data-bytes="{{ m.size.bytes or 0 }}" data-on="{{ 1 if m.on_board else 0 }}"{% if m.ticked and not m.too_big %} checked{% endif %}{% if m.too_big %} disabled{% endif %}></span>
 <span class="m" style="width: 60px; font-weight: 600">{{ m.code }}</span><span class="m r" style="width: 54px">{% if v is not none and v is defined %}{{ "%.2f" | format(v) }}{% else %}–{% endif %}</span>

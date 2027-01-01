@@ -74,3 +74,11 @@ class SlowTrainer(FakeTrainer):
     def run_epoch(self, epoch, start_step, stop):
         time.sleep(0.1)
         return super().run_epoch(epoch, start_step, stop)
+
+
+class StuckTrainer(FakeTrainer):
+    """Its validation never gets better (D255's early end)."""
+
+    def run_epoch(self, epoch, start_step, stop):
+        res = super().run_epoch(epoch, start_step, stop)
+        return {**res, "metrics": {**res["metrics"], "val_recall": 0.5}} if res["done"] else res

@@ -3,15 +3,17 @@
 {% block content %}
 {# S12 bite 2 (D134); UI review 1 (Nick, 2026-12-08): the model type is a picture tile, not a check box.
    UI review 2, round 4 (Nick): 1 model type, 2 training set, 3 the classes to train on (only those with labels in the
-   set); no facts block under the tiles; the button adds up the time of the picked types. #}
+   set); no facts block under the tiles; the button adds up the time of the picked types.
+   D259 (Nick, 2027-01-01): the picture tiles are tabs; under the open one a table, a row per architecture, a column per size.
+   Ticks on both tabs count. Under Train only the time of everything ticked, when it is known (Nick). #}
 <h1>Train new</h1>
 {% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
 {% if not sets %}<p>No training set yet. <a href="/p/{{ info.name }}/datasets">Dataset</a></p>{% else %}
 <form method="post" action="/p/{{ info.name }}/studio/new" id="studio-new">
   <section><h2>1 · Model type</h2>
     <div class="type-tiles">
-    {% for key, c in choices.items() %}{% set p = pre[key] %}<label class="type-tile" data-secs="{{ p.secs | round | int }}">
-      <input type="checkbox" name="types" value="{{ key }}" checked>
+    {% for key, title in choices.items() %}<label class="type-tile">
+      <input type="radio" name="tab" value="{{ key }}"{% if loop.first %} checked{% endif %}>
       {% if example %}<img src="/p/{{ info.name }}/studio/example/{{ key }}.jpg" alt="" width="480" height="288">
       {% else %}<svg viewBox="0 0 160 96" aria-hidden="true">
         <rect width="160" height="96" fill="#eef4f6"/>
@@ -23,14 +25,13 @@
         {% else %}<circle cx="{{ cx }}" cy="{{ cy }}" r="{{ r + 2 }}" fill="#e0218a" fill-opacity=".35" stroke="#e0218a" stroke-width="2.5"/>{% endif %}
         {% endfor %}
       </svg>{% endif %}
-      <span class="type-name">{{ c[1] }}</span>
-      <span class="est">{{ "boxes · fastest" if key == "boxes" else "outlines" }}</span>
+      <span class="type-name">{{ title }}</span>
     </label>{% endfor %}
     </div>
-    {# D211, D219 (Nick, 2026-12-29): three sizes for both types; each ticked type is trained in each ticked size #}
-    <fieldset class="class-pick" id="sizes" style="margin-top: 16px"><legend>Size</legend><input type="hidden" name="sizes_shown" value="1">
-      {% for z in sizes %}<label data-boxes="{{ z.secs.boxes | round | int }}" data-outlines="{{ z.secs.outlines | round | int }}"><input type="checkbox" name="sizes" value="{{ z.key }}"{% if z.ticked %} checked{% endif %}> {{ z.name }}</label>
-      {% endfor %}</fieldset>
+    {% for key, t in picker.items() %}<table class="arch-pick" data-tab="{{ key }}"{% if not loop.first %} hidden{% endif %}>
+      <thead><tr><th scope="col" class="arch">Architecture</th>{% for n in t.sizes %}<th scope="col">{{ n }}</th>{% endfor %}<th class="rest"></th></tr></thead><tbody>
+      {% for a in t.rows %}<tr><th scope="row">{{ a.name }}{% if a.note %}<span class="est">{{ a.note }}</span>{% endif %}</th>{% for n in t.sizes %}{% set z = a.sizes.get(n) %}<td>{% if z %}<label><input type="checkbox" name="models" value="{{ z.type }}" aria-label="{{ a.name }} {{ n }}" data-secs="{{ z.secs | round | int }}"{% if z.outside %} data-outside{% endif %}></label>{% endif %}</td>{% endfor %}<td></td></tr>
+      {% endfor %}</tbody></table>{% endfor %}
   </section>
   <section><h2>2 · Training set</h2>
     <select name="version" id="set-pick">{% for s in sets %}<option value="{{ s.value }}">{{ s.label }}</option>{% endfor %}</select>
@@ -41,77 +42,33 @@
       {% else %}<p class="est">No labelled class in this set.</p>{% endfor %}
     </fieldset>{% endfor %}
   </section>
-  {# Nick, 2026-12-08 6:02 PM: an Advanced fold, closed by default, to train several models on the same set and compare
-     them; the two verified on the cameras are ticked. Closed, the tiles above decide #}
-  <details class="more" id="advanced"><summary>Advanced · compare models on this set</summary>
-    <input type="hidden" name="advanced" value="0" id="advanced-on">
-    <p class="hint">Open, the ticked models are trained one after the other on the set and classes above, instead of the two model types at the top.</p>
-    {% for kind, title in (("detector", "Object detection"), ("instance", "Instance segmentation")) %}
-    <fieldset class="compare" id="compare-{{ kind }}"><legend>{{ title }}</legend>
-      {% for m in compare if m.kind == kind %}<label class="cmp-row{% if m.verified %} verified{% endif %}" data-secs="{{ m.secs | round | int }}" data-kind="{{ kind }}">
-        <input type="checkbox" name="models" value="{{ m.type }}"{% if m.verified %} checked{% endif %}>
-        <span class="cmp-name">{{ m.name }}</span>
-        <span class="tag {{ 'ok' if m.verified else 'warn' }}">{{ m.note }}</span>
-        <span class="est">{% if m.secs %}~{{ minutes(m.secs) }}{% else %}time not known yet{% endif %}</span></label>
-      {% endfor %}
-    </fieldset>{% endfor %}
-  </details>
-  <div class="band"><div class="hint"></div>
-    <div class="run"><button class="primary" type="submit" id="train-go">Train {{ choices | length }} models</button><span class="est" id="train-est">on this computer</span><span class="est" id="train-start"></span></div></div>
 </form>
-<script>
-(function () {  // the button counts the picked types
-  const f = document.getElementById("studio-new"), b = document.getElementById("train-go");
-  const pick = document.getElementById("set-pick");
-  const starts = {{ starts | tojson }};
-  function sync() {   // step 3 lists the picked set's classes (also on load: Back or reload may restore another set)
-    f.querySelectorAll(".class-pick[data-version]").forEach(fs => { const on = fs.dataset.version === pick.value; fs.hidden = !on; fs.disabled = !on; });
-  }
-  pick.addEventListener("change", () => { sync(); est(); start(); counts(); });
-  const sizes = document.getElementById("sizes");
-  function typesPicked() {   // D211, D219: each ticked type once per ticked size
-    return [...f.querySelectorAll('input[name="types"]:checked')].flatMap(i => [...sizes.querySelectorAll('input[name="sizes"]:checked')].map(z =>
-      ({key: i.value + ":" + z.value, secs: +z.closest("label").dataset[i.value]})));
-  }
-  function start() {  // Nick, 2026-12-08: one grey line, where each picked type starts
-    if (adv.open) { document.getElementById("train-start").textContent = "each from its best fitting model, else COCO, else scratch"; return; }
-    const s = starts[pick.value] || {}, out = [];
-    typesPicked().forEach(i => {
-      const w = s[i.key] || "scratch"; out.push(w === "scratch" ? "from scratch" : "from " + w); });
-    document.getElementById("train-start").textContent = out.length ? "starts " + [...new Set(out)].join(", ") : "";
-  }
-  function counts() { // a class's count: boxes for object detection, outlines for instance segmentation
-    const t = [...f.querySelectorAll('input[name="types"]:checked')].map(i => i.value);
-    const fmt = n => (+n).toLocaleString("en-US");
-    f.querySelectorAll(".class-pick .n").forEach(e => {
-      e.textContent = t.length === 1 && t[0] === "outlines" ? fmt(e.dataset.outlines)
-        : t.includes("outlines") && e.dataset.outlines !== e.dataset.boxes ? fmt(e.dataset.boxes) + " boxes · " + fmt(e.dataset.outlines) + " outlines"
-        : fmt(e.dataset.boxes); });
-  }
-  const adv = document.getElementById("advanced"), advOn = document.getElementById("advanced-on");
-  function picked() {  // the tiles, or the Advanced fold's ticked models when it is open
-    return adv.open ? [...f.querySelectorAll('input[name="models"]:checked')].map(i => ({secs: +i.closest(".cmp-row").dataset.secs}))
-                    : typesPicked();
-  }
-  adv.addEventListener("toggle", () => {
-    advOn.value = adv.open ? "1" : "0";
-    f.querySelector(".type-tiles").classList.toggle("dim", adv.open);
-    f.dispatchEvent(new Event("change"));
-  });
-  function go() {
-    const n = picked().length; sizes.hidden = adv.open || !f.querySelector('input[name="types"]:checked');
-    b.textContent = n === 1 ? "Train 1 model" : "Train " + n + " models"; b.disabled = n === 0;
-  }
-  f.addEventListener("change", () => { go(); est(); start(); counts(); });
-  function est() {    // UI review 2: the picked types' time, one after the other, in the page's "~N min" form
-    let s = 0, known = true;
-    picked().forEach(t => { const v = t.secs; if (!v) known = false; s += v; });
-    document.getElementById("train-est").textContent = !s || !known || pick.value.startsWith("outside:") ? "on this computer" :   // server.py's minutes()
-      (s < 5400 ? "~" + Math.max(1, Math.ceil(s / 60)) + " min" : "~" + (s / 3600).toFixed(1) + " h") + " · one after the other";
-  }
-  sync(); go(); est(); start(); counts();
-  if (adv.open) adv.dispatchEvent(new Event("toggle"));   // Back may restore it open
-})();
-</script>
 {% endif %}
 {% endblock %}
+{% block back %}{% if not sets %}{{ super() }}{% else %}{% import "_back.html" as bk %}<div class="an-next">{{ bk.link(back_to(request, info)) }}<div><button class="primary" type="submit" form="studio-new" id="train-go" disabled>Train</button><span class="est" id="train-est"></span></div></div>
+<script>
+(function () {
+  const f = document.getElementById("studio-new"), b = document.getElementById("train-go"), pick = document.getElementById("set-pick");
+  const tab = () => f.querySelector('input[name="tab"]:checked').value, outside = () => pick.value.startsWith("outside:");
+  function show() {   // the open tab's architectures; the picked set's classes (also on load and after Back)
+    f.querySelectorAll(".arch-pick").forEach(t => { t.hidden = t.dataset.tab !== tab(); });
+    f.querySelectorAll(".class-pick").forEach(s => { const on = s.dataset.version === pick.value; s.hidden = !on; s.disabled = !on; });
+    f.querySelectorAll('input[name="models"]').forEach(i => {         // Urchinbot has boxes only: what can't learn from it is not sent
+      i.disabled = outside() && !("outside" in i.dataset); });
+    f.querySelectorAll(".class-pick .n").forEach(e => {               // boxes for object detection, outlines for instance segmentation
+      e.textContent = (+(tab() === "outlines" ? e.dataset.outlines : e.dataset.boxes)).toLocaleString("en-US"); });
+  }
+  function sum() {
+    const on = [...f.querySelectorAll('input[name="models"]:checked:enabled')], n = on.length;
+    b.disabled = !n;
+    b.textContent = !n ? "Train" : n === 1 ? "Train 1 model" : "Train " + n + " models";
+    const s = on.reduce((t, i) => t + +i.dataset.secs, 0), known = n && on.every(i => +i.dataset.secs) && !outside();
+    document.getElementById("train-est").textContent = !known ? "" :          // server.py's minutes()
+      s < 5400 ? "~" + Math.max(1, Math.ceil(s / 60)) + " min" : "~" + (s / 3600).toFixed(1) + " h";
+  }
+  f.addEventListener("change", () => { show(); sum(); });
+  show(); sum();
+  window.addEventListener("pageshow", () => { show(); sum(); });      // after Back the browser fills the form in again, later than this script
+})();
+</script>
+{% endif %}{% endblock %}

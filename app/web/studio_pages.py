@@ -56,7 +56,6 @@ def register(app, templates, with_project, jobctl, job_view):
             installed = installed_on(cfg, jc, folder)
             for r in rows:
                 r["devices"] = [{"name": d, "installed": d in installed.get(r["id"], ())} for d in r["built"]]
-            secs = studio_train.estimate(folder, list(studio_train.CHOICES))
             sections = studio_models.sections(rows, sort, bool(stopped))
             # QE on PR 290 (03b4520): an Urchinbot run lives in the project that holds Urchinbot (lead 8); it is listed
             # here too, in its own block, so a run started from Train new never seems to vanish
@@ -69,9 +68,8 @@ def register(app, templates, with_project, jobctl, job_view):
                                      "count": len(urows), "hidden": 0, "foreign": True})
             return templates.TemplateResponse(request, "studio_models.html", {
                 "cfg": cfg, "info": info, "error": error, "total": len(rows), "sort": sort, "stopped": bool(stopped),
-                "sections": sections, "notes": studio_score.notes(jc, folder, rows),
+                "sections": sections, "datasets": studio_models.datasets(folder, rows), "notes": studio_score.notes(jc, folder, rows),
                 "test_frames": next((r["scores"].get("frames") for r in rows if r["scores"].get("frames")), None),
-                "train_est": f"both types · ~{templates.env.globals['minutes'](secs)}" if secs else "",
                 "active": any(j["state"] in BUSY for j in busy.values()) or any(r.get("scoring") for r in rows),
                 # Nick, 2026-12-08: an action in a table never changes the view (sort, stopped shown): it comes back here
                 "back": f"/p/{name}/studio/models" + (f"?{urlencode(q)}" if (q := {k: v for k, v in
@@ -151,6 +149,7 @@ def register(app, templates, with_project, jobctl, job_view):
                     train_job.tool_python(recipe["train"]["trainer"], cfg.tools_dir)
             except (loaders.DatasetError, models.ModelError, starting.StartError, ValueError, KeyError, TypeError) as e:
                 return RedirectResponse(with_error(to, str(e)), status_code=303)
+            train_job.submit_weights(jc, cfg, [recipe for _, recipe in planned])
             for key, recipe in planned:
                 mdir = models.create(folder, key, recipe)
                 jc.submit("train", train_job.job_params(cfg, mdir, recipe), project=str(folder))
@@ -212,18 +211,11 @@ def register(app, templates, with_project, jobctl, job_view):
             folder = info["folder"]
             ex = example(folder)
             sets = studio_train.sets(folder)
-            own = [st for st in sets if not st["outside"]]
-            pre = studio_train.preview(folder, own[0]["number"] if own else None)
-            if mobile.is_mobile(request):     # D203: the phone lists every dataset of the data folder, to tick one or more
+            if mobile.is_mobile(request):     # D203: the phone lists every dataset of the data folder, to pick one (D260)
                 sets = all_sets(cfg, name)
-            by: dict[Path, list[dict]] = {}      # a run starts from the models of its dataset's own project
-            for st in sets:
-                by.setdefault(folder.parent / st.get("project", folder.name), []).append(st)
             return templates.TemplateResponse(request, "studio_new.html", {
                 "cfg": cfg, "info": info, "error": error, "sets": sets,
-                "starts": {k: v for f, some in by.items() for k, v in studio_train.starts(f, some, best_scores(cfg, f)).items()},
-                "choices": studio_train.CHOICES, "example": bool(ex), "pre": pre, "sizes": studio_train.size_list(folder),
-                "compare": studio_train.compare_list(folder)})
+                "choices": studio_train.CHOICES, "example": bool(ex), "picker": studio_train.picker(folder)})
         return with_project(request, name, work)
 
     @app.get("/p/{name}/studio/example/{kind}.jpg")
@@ -259,14 +251,15 @@ def register(app, templates, with_project, jobctl, job_view):
         return out
 
     def picked_sets(cfg, name: str, values: list[str]) -> tuple[Path, int, int]:
-        """(project folder, version to train on, stills seen twice) for the datasets ticked on the phone: one is
-        used as it is; several are combined into a new version of the project holding the newest (D203)."""
+        """(project folder, version to train on, stills seen twice) for the datasets sent by the phone: one is
+        used as it is; several are combined into a new version of the project holding the newest (D203). The page sends
+        one only since D260; combining is kept for later."""
         from app import project as app_project
         from app.annotate import dataset as annotate_dataset
         known = {f"{d['project']}:{d['number']}": d for d in annotate_dataset.made(cfg.data_dir, every=name)}
         ticked = [known[v] for v in dict.fromkeys(values) if v in known]
         if not ticked:
-            raise ValueError("Tick a dataset to train on.")
+            raise ValueError("Pick a dataset to train on.")
         rank = list(known).index      # same second: by ID
         order = sorted(ticked, key=lambda d: (d["created"], -rank(f"{d['project']}:{d['number']}")))     # oldest first
         newest = order[-1]
@@ -283,12 +276,9 @@ def register(app, templates, with_project, jobctl, job_view):
     @app.post("/p/{name}/studio/new")
     async def studio_new_run(request: Request, name: str, version: str = Form("")):
         form_ = await request.form()
-        picked = form_.getlist("types")
-        ticked_sets = form_.getlist("sets")          # D203, the phone: one or more datasets of the data folder
+        mtypes = form_.getlist("models")             # D259: the ticked sizes of every architecture, as model types
+        ticked_sets = form_.getlist("sets")          # D203, the phone: a dataset of the data folder (D260: one)
         classes = form_.getlist("classes") if "classes_shown" in form_ else None
-        sizes = form_.getlist("sizes") if "sizes_shown" in form_ else None        # D211, D219: Nano, Tiny, Small
-        # Nick, 2026-12-08 6:02 PM: with the Advanced fold open, the ticked models are trained instead of the tiles'
-        mtypes = form_.getlist("models") if form_.get("advanced") == "1" else None
 
         def work(cfg, info, conn):
             folder, jc = info["folder"], jobctl(cfg)
@@ -299,22 +289,22 @@ def register(app, templates, with_project, jobctl, job_view):
                 return back("A model is still training. Wait for it, or cancel it on the Models list.")
             try:
                 if ticked_sets:
-                    if not [p for p in studio_train.CHOICES if p in picked]:
-                        raise ValueError("Pick object detection, instance segmentation or both.")
+                    studio_train.check_types(mtypes)         # before datasets are combined
                     where, number, _ = picked_sets(cfg, name, ticked_sets)
                     if where != folder and job_view(jc.latest("train", str(where))).get("state") in BUSY:
                         raise ValueError(f"A model is still training in {where.name}. Wait for it, or cancel it.")
-                    planned = studio_train.plans(where, number, picked, lambda: cfg.outside_data_dir, classes,
-                                                 best_scores(cfg, where), sizes=sizes)
+                    planned = studio_train.plans(where, number, mtypes, lambda: cfg.outside_data_dir, classes,
+                                                 best_scores(cfg, where))
                 else:
-                    where, planned = studio_train.plan_set(folder, version, picked, lambda: cfg.outside_data_dir,
-                                                           classes, best_scores(cfg, folder), mtypes, sizes)
+                    where, planned = studio_train.plan_set(folder, version, mtypes, lambda: cfg.outside_data_dir,
+                                                           classes, best_scores(cfg, folder))
                 if where != folder and job_view(jc.latest("train", str(where))).get("state") in BUSY:
                     raise ValueError("Urchinbot is still training. Wait for it, or cancel it.")
                 for _, recipe in planned:          # refused before any model exists
                     train_job.tool_python(recipe["train"]["trainer"], cfg.tools_dir)
             except (loaders.DatasetError, starting.StartError, models.ModelError, ValueError) as e:
                 return back(str(e))
+            train_job.submit_weights(jc, cfg, [recipe for _, recipe in planned])
             for key, recipe in planned:     # an Urchinbot run lives in the project that holds it (lead 8)
                 mdir = models.create(where, key, recipe)
                 jc.submit("train", train_job.job_params(cfg, mdir, recipe), project=str(where))

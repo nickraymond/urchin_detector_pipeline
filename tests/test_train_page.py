@@ -81,6 +81,21 @@ def test_run_writes_the_recipe_trains_as_a_job_and_lists_the_model(page):
     assert html.index("m2-fake-tiny-96-c2") < html.index('train?model=m1-fake-tiny-64-c1')
 
 
+def test_a_run_that_stops_getting_better_ends_early_and_says_so(page, monkeypatch):
+    """D255: 3 of 20 epochs, with a patience of 2; the job's row is full, and the model names what was asked for (QC, PR 388)."""
+    client, folder = page
+    monkeypatch.setitem(train_job.TRAINERS, "fake", "tests.fake_trainer:StuckTrainer")
+    monkeypatch.setitem(FAKE_TYPE["defaults"], "patience", 2)
+    frozen(folder)
+    run(client, epochs="20")
+    assert wait_for(lambda: "<td>done</td>" in client.get("/p/p/train").text, 60)
+    train = models.read_recipe(folder / "models" / "m1-fake-tiny-64-c1")["train"]
+    assert train["epochs"] == 3 and train["stopped_early"] == {"asked": 20, "patience": 2}
+    html, jobs = client.get("/p/p/train").text, client.get("/jobs").text
+    assert "<td>3 / 3 · ended early</td>" in html and "3 epochs (ended early, of 20)" in html
+    assert "3 / 20" not in jobs and "stopped after 3 of 20 epochs" in jobs
+
+
 def test_run_is_refused_with_a_reason_and_makes_no_model(page):
     client, folder = page
     frozen(folder)

@@ -1300,8 +1300,8 @@ needs beyond it is asked, not added. A separate UI reviewer compares every page 
 - [~] Optimize, step 03 between Train and Deploy (D221): the N6's camera settings tried on the Validate stills, best for
       live and for after a recording, every run listed. Any run ticked for Deploy, its settings saved next to the model
       (D222, docs/CAMERA_SETTINGS.md). Open: the settings copied to the board and read there; videos counted by hand (tracker, following and scores built, D223; the review page and the scores in Optimize are not); a first run on real models on the Mac
-- [~] RF-DETR Large trains in the app (D255) and every model keeps its dataset's breakdown (D256). Open: "Large" on Train new
-      and the breakdown on Models, laptop and phone; the script run of 2026-12-31 imported; a first run on the Mac's GPU
+- [~] RF-DETR trains in the app (D255), in every Apache-2.0 size, picked on Train new by type, architecture and size (D259); every model keeps its dataset's breakdown (D256), shown on
+      Models, laptop and phone (D257). Open: Nick's word on D259's pictures; the script run of 2026-12-31 brought in on the Mac (D258, the command is there); a first run on the Mac's GPU
 **Demo (Nick):** add a Nereus entry and a local video, slice, leave stills out, label all, clean up on the phone,
 create the dataset, and see it in Train.
 
