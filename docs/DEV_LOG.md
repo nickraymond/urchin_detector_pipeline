@@ -5,6 +5,11 @@ what broke, what's next.*
 
 ---
 
+## 2027-01-01 — Urchins — Five finds from QC's walk through the new pages
+**Branch:** claude/project-thread-qz8ydk
+**Done:** a button's address reloaded on the laptop opens the page it is on (Results' buttons their own model's page, any other the nearest page above), never "Method Not Allowed"; on the phone, One at a time has the answers right under the still, the list under them, and the page stays where it was from answer to answer; numbers on one animal found twice stand side by side; Models fits a 1024 px window; a refused Train keeps the picks.
+**Next:** the app's restart with PRs 387 to this one, after the Mac's training; the run of 2026-12-31 brought in; Compare.
+
 ## 2027-01-01 — Urchins — Results: where a model and the labels disagree (D264)
 **Branch:** claude/project-thread-qz8ydk
 **Done:** the page Nick approved, laptop and phone: map with filters, a box per dot, review in groups or one still at a time, opened from each trained model on Models. Also from QC on PR 390: a plot label no longer covers a number of the time axis, and the phone's Train new has "Models →" without a dataset.

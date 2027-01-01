@@ -800,6 +800,14 @@ table.studio-models td.num + td:not(.num), table.studio-models th.num + th:not(.
   table.studio-models th { letter-spacing: 0; }
   table.studio-models .name-edit input { width: 6em; }
 }
+@media (max-width: 1150px) {
+  table.studio-models { font-size: 12px; }
+  table.studio-models th { font-size: 10px; }
+  table.studio-models td.actions .button { padding-left: 10px; padding-right: 10px; }
+  table.studio-models .name-edit input { width: 3.5em; }
+  table.studio-models td.num + td:not(.num), table.studio-models th.num + th:not(.num) { padding-left: 10px; }
+  table.studio-models th, table.studio-models td:not(.num + td) { padding-left: 2px; padding-right: 3px; }
+}
 form.find-station { display: flex; gap: 12px; align-items: center; }
 form.find-station input[name="host"] { width: 14em; }
 /* Models (all scores), Nick 2026-12-08: the record of every model */

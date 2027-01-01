@@ -5,15 +5,33 @@
 <g opacity=".7">{% for x in rest %}{{ rs.lines(x, 1) }}{% endfor %}</g>{% for x in rows if not sel or x.id != sel.id %}<a href="{{ link(view="stills", i=x.id) }}"><g>{{ rs.lines(x, 2) }}</g></a>{% endfor %}{% if sel %}{{ rs.lines(sel, 4) }}{% endif %}</svg>
 {% for x in rows %}<a class="rs-d{{ ' on' if sel and x.id == sel.id }}" href="{{ link(view="stills", i=x.id) }}" style="left: {{ 100 * (x.box[0] + x.box[2]) / 2 / W }}%; top: max(26px, {{ 100 * x.box[1] / H }}%)">{{ loop.index }}</a>{% endfor %}</div>
 {% if sel %}<div class="rs-k">{% if sel.you_name %}<span><svg width="26" height="6" aria-hidden="true"><line x1="0" y1="3" x2="26" y2="3" stroke="{{ sel.you_colour }}" stroke-width="4"/></svg>You: {{ sel.you_name }}</span>{% endif %}{% if sel.model_name %}<span><svg width="26" height="6" aria-hidden="true"><line x1="0" y1="3" x2="26" y2="3" stroke="{{ sel.model_colour }}" stroke-width="4" stroke-dasharray="7 4"/></svg>Model: {{ sel.model_name }} {{ "%.2f" | format(sel.score) }}</span>{% endif %}</div>{% endif %}</div>
-<div>{% if rows %}<div class="rs-sc"><table class="rs-t"><thead><tr><th class="l"></th><th class="l">You</th><th class="l">Model</th><th>Score</th><th></th></tr></thead><tbody>
+<div class="rs-r">{% if rows %}<div class="rs-sc"><table class="rs-t"><thead><tr><th class="l"></th><th class="l">You</th><th class="l">Model</th><th>Score</th><th></th></tr></thead><tbody>
 {% for x in rows %}<tr{% if sel and x.id == sel.id %} class="on"{% endif %}><td class="l"><a href="{{ link(view="stills", i=x.id) }}">{{ loop.index }}</a></td><th class="l"><a href="{{ link(view="stills", i=x.id) }}">{{ rs.who(x.you_name, x.you_colour, "no label") }}</a></th><th class="l"><a href="{{ link(view="stills", i=x.id) }}">{{ rs.who(x.model_name, x.model_colour, "nothing") }}</a></th><td>{% if x.score is not none %}{{ "%.2f" | format(x.score) }}{% endif %}</td><td>{% if x.seen %}<span class="rs-ok" title="Reviewed">✓</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
-{% if sel %}<form method="post" action="{{ act }}/review" id="card" class="rs-side" style="margin-top: 12px"><input type="hidden" name="model" value="{{ row.id }}"><input type="hidden" name="view" value="stills"><input type="hidden" name="at" value="{{ still.n }}"><input type="hidden" name="m" value="{{ sel.id }}">
+{% if sel %}<form method="post" action="{{ act }}/review?model={{ row.id | urlencode }}&amp;view=stills&amp;s={{ still.n }}" id="card" class="rs-side" style="margin-top: 12px"><input type="hidden" name="model" value="{{ row.id }}"><input type="hidden" name="view" value="stills"><input type="hidden" name="at" value="{{ still.n }}"><input type="hidden" name="m" value="{{ sel.id }}">
 {{ rv.buttons(sel.ask, 1, "", was) }}{% if undo %}<div><button form="undo" class="rs-u">Undo</button></div>{% endif %}</form>{% elif undo %}<div style="margin-top: 12px"><button form="undo" class="rs-u">Undo</button></div>{% endif %}</div></div>
-<form method="post" action="{{ act }}/undo" id="undo"><input type="hidden" name="model" value="{{ row.id }}"><input type="hidden" name="view" value="stills"><input type="hidden" name="at" value="{{ still.n }}"></form>
+<form method="post" action="{{ act }}/undo?model={{ row.id | urlencode }}&amp;view=stills" id="undo"><input type="hidden" name="model" value="{{ row.id }}"><input type="hidden" name="view" value="stills"><input type="hidden" name="at" value="{{ still.n }}"></form>
 <script>
 (function () {
   var f = document.getElementById("card"), sent = false, on = document.querySelector(".rs-sc tr.on"), box = on && on.closest(".rs-sc");
   if (on) box.scrollTop = on.offsetTop - box.clientHeight / 2;
+  // where the page was is kept from one answer, or one chosen row, to the next
+  var key = "urchin-results-y", wrap = document.querySelector(".rs-1");
+  function hold() { try { sessionStorage.setItem(key, String(window.scrollY)); } catch (e) {} }
+  try { var y = sessionStorage.getItem(key); sessionStorage.removeItem(key); if (y) document.addEventListener("DOMContentLoaded", function () { window.scrollTo(0, +y); }); } catch (e) {}
+  wrap.addEventListener("click", function (e) { if (e.target.closest("a[href]")) hold(); });
+  document.querySelectorAll("#card, #undo").forEach(function (x) { x.addEventListener("submit", hold); });
+  // numbers that would cover each other stand side by side
+  function apart() {
+    var put = [], w = document.querySelector(".rs-p").clientWidth;
+    document.querySelectorAll(".rs-d").forEach(function (d) {
+      d.style.marginLeft = 0;
+      var a = d.offsetLeft - d.offsetWidth / 2, t = d.offsetTop, dw = d.offsetWidth, dh = d.offsetHeight, x = a, n = 0;
+      function hit(x) { return n && (x < 0 || x + dw > w) || put.some(function (q) { return Math.abs(q[0] - x) < dw && Math.abs(q[1] - t) < dh; }); }
+      while (hit(x) && n < 40) { n++; x = a + (n % 2 ? 1 : -1) * Math.ceil(n / 2) * dw; }
+      d.style.marginLeft = (x - a) + "px"; put.push([x, t]);
+    });
+  }
+  apart(); window.addEventListener("resize", apart);
   if (f) f.addEventListener("submit", function (e) { if (sent) { e.preventDefault(); return; } sent = true; });
   window.addEventListener("pageshow", function () { sent = false; });
 })();

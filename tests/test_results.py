@@ -310,6 +310,7 @@ def test_walked_in_a_browser_from_models_and_back(tmp_path, monkeypatch, name):
     assert got["filter"]["on"] == 1 and got["filter"]["box"]
     assert got["group"] == {"step": "group", "count": "3", "left": 1, "wide": 0} and got["group undone"]["left"] == 4
     assert got["still"]["second"] == "2" and got["still"]["on"] == "1" and got["still"]["wide"] == 0
+    assert got["still"]["top"] + 60 <= got["still"]["bar"] and got["still"]["kept"] and got["still"]["covered"] == 0, got["still"]
     assert got["end"]["at"] == "models" and not got["end"]["bad"]
 
 
@@ -342,3 +343,19 @@ def test_make_results_is_offered_again_when_the_app_quit_between_the_two_jobs(tm
     assert "Make results" in client.get(url).text
     client.post("/p/p/studio/results/make", data={"model": mid})
     assert wait_for(lambda: "Make results" in client.get(url).text and next((folder / "models" / mid / "results").rglob("predictions.jsonl"), None), 60)
+
+
+@pytest.mark.parametrize("button, to", [("make", ""), ("undo", ""), ("undo&view=stills", "/review")])
+def test_a_reloaded_button_opens_the_page_it_is_on(done, button, to):
+    client, folder, mid, rdir, conn = done
+    at, _, view = button.partition("&")
+    r = client.get(f"/p/p/studio/results/{at}?model={mid}&{view}")
+    assert r.status_code == 200 and r.url.path == f"/p/p/studio/results{to}" and r.url.params["model"] == mid
+
+
+def test_any_buttons_address_reloaded_on_the_laptop_opens_the_nearest_page(done):
+    client = done[0]
+    r = client.get("/p/p/studio/restart", follow_redirects=False)
+    assert (r.status_code, r.headers["location"]) == (303, "/p/p")
+    assert client.get("/jobs/5/cancel", follow_redirects=False).headers["location"] == "/jobs"
+    assert client.get("/no/such/page").status_code == 404 and client.put("/jobs").status_code == 405

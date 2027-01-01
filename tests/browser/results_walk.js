@@ -42,8 +42,14 @@ const [at, mid, name] = process.argv.slice(2);
   say("group undone", {left: await p.locator(".rs-g label").count()});
   await p.click("text=One at a time"); await p.locator(".rs-d").nth(1).click(); await p.waitForLoadState();
   const second = await p.locator(".rs-d.on").innerText();
+  const top = await p.locator(".rv-yes").evaluate(e => Math.round(e.getBoundingClientRect().top)), bar = name === "phone" ? 537 : 900;
+  await p.evaluate(() => window.scrollTo(0, 60));
   await p.click("button:has-text('None of these')"); await p.waitForLoadState();
-  say("still", {second, on: await p.locator(".rs-d.on").innerText(), wide: await wide()});
+  const y = await p.evaluate(() => [scrollY, Math.min(60, document.documentElement.scrollHeight - innerHeight)]);
+  await p.evaluate(() => { const d = document.querySelector(".rs-d"), c = d.cloneNode(true); c.classList.remove("on"); d.after(c); dispatchEvent(new Event("resize")); });      // one animal found twice
+  const covered = await p.locator(".rs-d").evaluateAll(l => { const r = l.map(e => e.getBoundingClientRect()); let n = 0;
+    r.forEach((a, i) => r.slice(i + 1).forEach(b => { if (a.left < b.right - 2 && b.left < a.right - 2 && a.top < b.bottom - 2 && b.top < a.bottom - 2) n++; })); return n; });
+  say("still", {top, bar, kept: y[0] > 0 || y[1] <= 0, covered, second, on: await p.locator(".rs-d.on").innerText(), wide: await wide()});
   await p.click("a:has-text('← Results')"); await p.waitForSelector("#rs");
   await p.click("a:has-text('← Models')"); await p.waitForSelector("#models");
   say("end", {at: p.url().split("/").pop(), bad});

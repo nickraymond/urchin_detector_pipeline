@@ -2,11 +2,11 @@
 {% import "_results.html" as rs %}{% import "_answers.html" as rv %}
 {% set act = (base if phone else "") ~ "/p/" ~ info.name ~ "/studio/results" %}{% set x = card[0] %}{% set many = card | length > 1 %}
 <div class="rs-q"><span>{{ rs.sw(x.you_colour) if x.you_name }}You: {{ x.you_name or "no label" }}</span><span>{{ rs.sw(x.model_colour) if x.model_name }}Model: {{ x.model_name or "nothing" }}</span></div>
-<form method="post" action="{{ act }}/review" id="card" class="rs-card"><input type="hidden" name="model" value="{{ row.id }}"><input type="hidden" name="at" value="{{ g }}">
+<form method="post" action="{{ act }}/review?model={{ row.id | urlencode }}" id="card" class="rs-card"><input type="hidden" name="model" value="{{ row.id }}"><input type="hidden" name="at" value="{{ g }}">
 <div class="rs-g{{ '' if many else ' one' }}">{% for y in card %}<label>{% if many %}<input type="checkbox" checked name="m" value="{{ y.id }}" aria-label="In the group">{% else %}<input type="hidden" name="m" value="{{ y.id }}">{% endif %}{{ rs.crop(y, act, row.id, 240 if many else 480) }}<i>✕</i>{% if y.score is not none %}<b>{{ "%.2f" | format(y.score) }}</b>{% endif %}</label>{% endfor %}</div>
 <div class="rs-side">{{ rv.buttons(ask, card | length, "", was) }}{% if undo %}<div><button form="undo" class="rs-u">Undo</button></div>{% endif %}</div>
 </form>
-<form method="post" action="{{ act }}/undo" id="undo"><input type="hidden" name="model" value="{{ row.id }}"><input type="hidden" name="at" value="{{ g }}"></form>
+<form method="post" action="{{ act }}/undo?model={{ row.id | urlencode }}&amp;view=groups" id="undo"><input type="hidden" name="model" value="{{ row.id }}"><input type="hidden" name="at" value="{{ g }}"></form>
 <script>
 (function () {
   var f = document.getElementById("card"), sent = false;

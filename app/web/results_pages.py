@@ -191,6 +191,14 @@ def register(app, templates, with_project, jobctl, job_view, model_rows):
                         stills=len(store.read(rdir)["stills"]), map=store.places(rdir) is not None, error=error)
         return opened(request, name, model, work)
 
+    @app.get("/p/{name}/studio/results/make")
+    @app.get("/p/{name}/studio/results/undo")
+    def results_button_reloaded(name: str, model: str = "", view: str = ""):
+        """A button's address, reloaded after a lost connection: the page the button is on."""
+        review = "/review" if view else ""
+        return RedirectResponse(f"/p/{name}/studio/results{review}?" + urlencode({"model": model, **({"view": view} if view else {})}),
+                                status_code=303)
+
     @app.post("/p/{name}/studio/results/make")
     def results_make(request: Request, name: str, model: str = Form("")):
         def work(cfg, info, conn, row, rdir):
