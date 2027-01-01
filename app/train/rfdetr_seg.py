@@ -12,6 +12,9 @@ trainer's, as for every model here. Its own:
   gets the ellipse of its box there, and is left out of the mask losses;
 - published weights load as rfdetr's own `load_pretrain_weights` does it (read in 1.9.4): every tensor of the same name
   and shape; of the query tensors (300 queries published, 200 used) and the 91-class score layers, the first rows;
+- memory: a step takes its batch AT_ONCE pictures at a time and adds their gradients up before it moves. The losses are
+  divided by the whole batch's object count, so the step is the one the batch would give. The GPU's cache is emptied every
+  EMPTY_EVERY steps (on Nick's 32 GB Mac rfdetr's own trainer grew it to 30 GB at batch 4, 2026-12-31);
 - the device check covers the backbone's gradients. The rest of the network picks its best proposals by score, and a near
   tie there can go either way between two devices, so a difference in it says nothing about a fault.
 """
@@ -30,6 +33,8 @@ from app.modeldefs import rfdetr as rdef  # noqa: E402
 from app.train import instance, rfdetr, yolox  # noqa: E402
 
 TARGET_STRIDE = 2
+AT_ONCE = 1                            # pictures in memory at a time; a step still learns from the whole batch
+EMPTY_EVERY = 50                       # steps
 GPU_LIMIT = 0.05                       # the backbone's worst relative gradient difference, GPU against CPU (D65's margin)
 CUT = ("refpoint_embed.weight", "query_feat.weight")           # one row per query and group
 
@@ -73,7 +78,7 @@ class Trainer(rfdetr.Trainer, instance.Trainer):
     def describe(self) -> dict:
         d = super().describe()
         d["partly_checked"] = "left out: RF-DETR trains on fully checked frames only (D94a)"
-        d["libraries"]["mask_target_stride"] = TARGET_STRIDE
+        d["libraries"]["mask_target_stride"], d["pictures_at_once"] = TARGET_STRIDE, AT_ONCE
         return d
 
     # ---- starting weights ----
@@ -176,6 +181,32 @@ class Trainer(rfdetr.Trainer, instance.Trainer):
             t["masks"] = torch.from_numpy(np.stack(masks) if masks else np.zeros((0, g, g), bool)).to(self.device)
             t["outlined"] = torch.tensor(outlined, dtype=torch.bool)
         return out
+
+    def _objects(self, targets: list[dict]) -> float:
+        """What RF-DETR divides its losses by: the objects of the batch, once per query group (criterion.py, 1.9.4)."""
+        groups = 1 if self.crit.sum_group_losses else self.crit.group_detr
+        return float(max(1, sum(len(t["labels"]) for t in targets) * groups))
+
+    def _step(self, picks: list[int], pool, epoch: int, it: int) -> dict:
+        imgs, _, made = self._batch(picks, pool, epoch, self.train, True)
+        targets, w = self._targets(made), self.crit.weight_dict
+        objects = self._objects(targets)
+        self.opt.zero_grad(set_to_none=True)
+        sums = dict.fromkeys(("total_loss", *self.LOSS_PARTS), 0.0)
+        for k in range(0, len(made), AT_ONCE):
+            some = targets[k:k + AT_ONCE]
+            parts = self.crit(self.model(self._norm(imgs[k:k + AT_ONCE]), some), some, num_boxes=objects)
+            total = sum(v * w[n] for n, v in parts.items() if n in w)
+            total.backward()
+            for n, v in {**parts, "total_loss": total}.items():
+                if n in sums:
+                    sums[n] = sums[n] + v.detach()
+        torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.clip)
+        self.opt.step()
+        self._ema_update()
+        if self.device == "mps" and (it + 1) % EMPTY_EVERY == 0:
+            torch.mps.empty_cache()
+        return sums
 
     def _reader(self):
         from app.evaluate import rfdetr_seg as ev

@@ -62,7 +62,7 @@ def run(tmp: Path) -> dict:
     mdir = models.create(tmp / "projects" / "p", modeldefs.arch_key(recipe["arch"]), recipe)
     job = {"limits": {"threads": 4, "device": "cpu"}}
     t = Trainer(mdir, recipe, job)
-    out = {"load": list(t.load()), "steps": t.steps, "start": t.describe()["start_loaded"],
+    out = {"load": list(t.load()), "steps": t.steps, "at_once": t.describe()["pictures_at_once"], "start": t.describe()["start_loaded"],
            "left_out": t.describe()["frames_left_out_partly_checked"],
            "query": float(t.model.query_feat.weight.detach().mean())}
     grads = t._backbone_gradients("cpu"), t._backbone_gradients("cpu")       # the GPU check, this device against itself
