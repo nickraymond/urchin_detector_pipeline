@@ -5,6 +5,11 @@ what broke, what's next.*
 
 ---
 
+## 2027-01-01 — Urchins — Import: plain weights with their own scores (D258)
+**Branch:** claude/project-thread-qz8ydk
+**Done:** the Mac's run ended with stage 2's plain weights as the best. The import took the right weights already, but wrote the averaged weights' scores beside them; each stage now shows the scores of the weights that won it. Tried on files made by rfdetr 1.9.4's own trainer (RF-DETR-Seg Large, two rounds on made-up pictures, CPU): same size as the Mac's files, and best.pt equals the plain weights exactly.
+**Next:** the app's restart, the import on the Mac, a first run on the Mac's GPU.
+
 ## 2027-01-01 — Urchins — Five finds from QC's walk through the new pages
 **Branch:** claude/project-thread-qz8ydk
 **Done:** a button's address reloaded on the laptop opens the page it is on (Results' buttons their own model's page, any other the nearest page above), never "Method Not Allowed"; on the phone, One at a time has the answers right under the still, the list under them, and the page stays where it was from answer to answer; numbers on one animal found twice stand side by side; Models fits a 1024 px window; a refused Train keeps the picks.

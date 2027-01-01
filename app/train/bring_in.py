@@ -230,11 +230,24 @@ def check_counts(folder: Path, number: int, man: dict) -> None:
                 print(f"note: {c['name']} in {s}: {n} outlines, the run's manifest counts {want} (an animal without an outline is an ignored place)")
 
 
-def rows_of(rounds: list[dict]) -> list[dict]:
-    """rounds.jsonl as train.jsonl's lines: the averaged weights' scores, which is what best.pt holds."""
-    names = {"val_mask_ap50": "val/ema_segm_mAP_50", "val_mask_ap50_95": "val/ema_segm_mAP_50_95", "val_box_ap50": "val/ema_mAP_50",
-             "val_loss": "val/loss", "loss": "train/loss"}
-    return [{"epoch": r["round"] - 1, "seconds": r["seconds"], **{k: r[v] for k, v in names.items() if v in r}} for r in rounds]
+def rows_of(rounds: list[dict], plain: set[int]) -> list[dict]:
+    """rounds.jsonl as train.jsonl's lines. Each round has two sets of scores, of the averaged and of the plain weights: a
+    stage shows those of the kind it was won with (`plain`: the stages won by plain weights), as best.pt holds that kind."""
+    def row(r: dict) -> dict:
+        p = "val/" if r.get("stage", 1) in plain else "val/ema_"
+        names = {"val_mask_ap50": p + "segm_mAP_50", "val_mask_ap50_95": p + "segm_mAP_50_95", "val_box_ap50": p + "mAP_50",
+                 "val_loss": "val/loss", "loss": "train/loss"}
+        return {"epoch": r["round"] - 1, "seconds": r["seconds"], **{k: r[v] for k, v in names.items() if v in r}}
+    return [row(r) for r in rounds]
+
+
+def won_plain(got: dict, kind: str) -> set[int]:
+    """The stages whose best weights were the plain ones. `kind` is best.pt's ("regular" or "ema"); when stage 2 won, stage 1's
+    is the file stage 2 started from."""
+    if (got["result"] or {}).get("stage") != 2:
+        return {1} if kind == "regular" else set()
+    first = "regular" in Path(got["stage2"]["settings"]["weights_from"]).name
+    return ({1} if first else set()) | ({2} if kind == "regular" else set())
 
 
 def scale_of(folder: Path, number: int, ids: list[int], canvas: int, per_height: float) -> dict:
@@ -274,9 +287,13 @@ def bring_model(folder: Path, got: dict, number: int, tools_dir) -> Path:
                            cwd=REPO, capture_output=True, text=True, env={**os.environ, **ORT_OFF, "URCHIN_TOOLS_DIR": str(tools_dir)})
         if r.returncode:
             raise BringInError("The weights could not be read: " + (r.stderr.strip().splitlines() or ["no message"])[-1])
+        kind = (r.stdout.split() or [""])[-1]
+        if kind not in ("regular", "ema"):
+            raise BringInError("The weights step did not say whether these are the plain or the averaged weights.")
+        recipe["train"]["brought_in"]["weights_kind"] = kind
         mdir = models.create(folder, key, recipe)
         (mdir / "checkpoints").mkdir(exist_ok=True)
-        (mdir / "train.jsonl").write_text("".join(json.dumps(x) + "\n" for x in rows_of(got["rounds"])))
+        (mdir / "train.jsonl").write_text("".join(json.dumps(x) + "\n" for x in rows_of(got["rounds"], won_plain(got, kind))))
         (mdir / "rounds.jsonl").write_text("".join(json.dumps(x) + "\n" for x in got["rounds"]))
         os.replace(tmp, mdir / "checkpoints" / "best.pt")
     finally:
