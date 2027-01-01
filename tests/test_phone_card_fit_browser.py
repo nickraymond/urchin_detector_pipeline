@@ -139,3 +139,12 @@ def test_enter_on_a_square_never_picks_a_class(cu, tmp_path):  # noqa: F811
                (phone_server.make_app(folder.parent.parent), f"/m/{phone.token(folder)}"))
     for r in rows:
         assert (r["yes"], r["posts"], r["lines"]) == (0, [], 1), r
+
+
+def test_the_back_button_covers_no_answer_on_a_small_laptop(cu):  # noqa: F811
+    """QC of PR 387: at 1280 x 800 it lay over Can't tell, None of these, Undo and One by one."""
+    from tests.test_review_one_class import fill
+    client, folder = cu
+    fill(folder, 20).close()
+    r = run("review_bar.js", (client.app, "/p/p/annotate/cleanup/groups"))[0]
+    assert r["covered"] == [] and r["buttons"] >= 9, r

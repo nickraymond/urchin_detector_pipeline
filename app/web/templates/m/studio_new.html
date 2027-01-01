@@ -1,4 +1,5 @@
 {% extends "m/_base.html" %}
+{% import "_back.html" as bk %}
 {# Phone app (D201), Train: the model type tiles, the training set, its classes, Train. Advanced (compare models)
    stays on the laptop. The laptop's POST /p/<name>/studio/new; the new runs then show on Models. #}
 {% block page %}Train{% endblock %}
@@ -10,7 +11,7 @@
 {% block body %}
 <h1>Train new</h1>
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
-{% if not sets %}<p class="sub">No dataset yet.</p><div class="next"><a class="btn" href="{{ base }}/p/{{ info.name }}/annotate/dataset">Dataset →</a></div>
+{% if not sets %}<p class="sub">No dataset yet.</p>
 {% else %}
 <form method="post" action="{{ base }}/p/{{ info.name }}/studio/new" id="f">
 <div class="lbl" style="padding: 10px 16px 0">Type</div>
@@ -28,7 +29,7 @@
 {% else %}<p class="sub">–</p>{% endfor %}</fieldset>{% endfor %}
 <div class="act"><button class="pri" id="go">Train</button><span class="est" id="est">on this computer</span><span class="est" id="from"></span></div>
 </form>
-<div class="next"><a class="btn" href="{{ base }}/p/{{ info.name }}/studio/models">Models →</a></div>
+<div class="next">{{ bk.link(back_to(request, info), base) }}<a class="btn" href="{{ base }}/p/{{ info.name }}/studio/models">Models →</a></div>
 {% endif %}
 {% endblock %}
 {% block js %}{% if sets %}<script>
@@ -63,3 +64,4 @@
   sync();
 })();
 </script>{% endif %}{% endblock %}
+{% block back %}{% if not sets %}{{ super() }}{% endif %}{% endblock %}

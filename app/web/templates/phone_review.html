@@ -19,21 +19,21 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
 .top{background:#f3f3f5;border-bottom:1px solid #dcdce1;padding:14px 16px 12px;display:flex;flex-direction:column;gap:8px}
 .top .row{display:flex;justify-content:space-between;align-items:baseline}
 .top .nm{font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px}
+.top .only{font-size:14px;align-items:center}.only a{color:#141414;padding:8px 0 8px 16px;margin:-8px 0}
 .bar{display:block;height:4px;background:#dcdce1}.bar span{display:block;height:4px;background:#c026d3}
 .q{padding:14px 16px 0;display:flex;justify-content:space-between;align-items:center;gap:12px}
 .q .c{display:inline-flex;align-items:center;gap:10px;font-size:22px;font-weight:600}
 .q .c span{width:12px;height:12px}
 .q .est{text-align:right}
-.tip{padding:4px 16px 0}
+.tip{padding:4px 16px 0;display:flex;justify-content:space-between}
 #card{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;margin:0}
 .rv-g{flex:1 1 0;min-height:calc((min(100vw,480px) - 56px) / 5);overflow:hidden;margin:10px 16px 0}
 .rv-g.one{display:flex;justify-content:center}.rv-g.one label{height:100%;max-width:100%;aspect-ratio:1}.rv-g.one img{height:100%;object-fit:contain}
-.file{padding:6px 16px 0;font-size:12px;color:#6b6b70}
+.file{padding:6px 16px 0;font-size:12px;color:#6b6b70;display:flex;gap:12px;justify-content:space-between;white-space:nowrap}.file span:first-child{overflow:hidden;text-overflow:ellipsis}
 .act{padding:12px 16px 16px;display:flex;flex-direction:column;gap:10px}.act form{margin:0;display:contents}
 .act button:disabled{opacity:.4}
-.foot{display:flex;justify-content:space-between}
+.foot{display:flex;justify-content:space-between;align-items:center}.foot .back{font:600 14px Inter,-apple-system,system-ui,sans-serif;color:#141414;border:1px solid #bdbdc3;padding:9px 12px;text-decoration:none;white-space:nowrap}
 .foot button{border:0;padding:0;font:12px "SF Mono",ui-monospace,Menlo,monospace;color:#6b6b70;text-decoration:underline;text-underline-offset:3px;background:none}
-.app{font:12px "SF Mono",ui-monospace,Menlo,monospace;color:#6b6b70}
 {{ rv.css() }}.none{padding:64px 16px 0;display:flex;flex-direction:column;align-items:center;gap:16px}
 .none .all{font-size:22px;font-weight:600}.go{padding:18px 48px;font-size:17px;font-weight:600;text-decoration:none}
 </style>
@@ -41,35 +41,27 @@ main{height:100vh;height:100dvh;overflow:hidden;max-width:480px;margin:0 auto;bo
 <body>
 <main>
 <div class="top">
-<div class="row"><span class="nm"><svg width="14" height="14" aria-hidden="true"><rect width="14" height="5" fill="#e0218a"></rect><rect y="5" width="14" height="5" fill="#7c3aed"></rect><rect y="9" width="14" height="5" fill="#0b949e"></rect></svg>{{ name }}</span><span class="mono" style="font-size: 12px; color: #6b6b70"><a class="app" id="app" href="" hidden></a>{{ "{:,}".format(done) }} / {{ "{:,}".format(total) }}</span></div>
-<span class="bar"><span style="width: {{ pct }}%"></span></span>
+<div class="row"><span class="nm"><svg width="14" height="14" aria-hidden="true"><rect width="14" height="5" fill="#e0218a"></rect><rect y="5" width="14" height="5" fill="#7c3aed"></rect><rect y="9" width="14" height="5" fill="#0b949e"></rect></svg>{{ name }}</span><span class="mono" style="font-size: 12px; color: #6b6b70">{% if only %}{{ "{:,}".format(left | length) }} left{% else %}{{ "{:,}".format(done) }} / {{ "{:,}".format(total) }}{% endif %}</span></div>
+{% if only %}<div class="row only"><b>Only {{ only }}</b>{% if others %}<a id="all" href="/m/{{ tok }}">All classes</a>{% endif %}</div>{% else %}<span class="bar"><span style="width: {{ pct }}%"></span></span>{% endif %}
 </div>
 {% if card %}{% set n = card.masks[:20] | length %}
-<form method="post" action="/m/{{ tok }}/card" id="card">
+<form method="post" action="/m/{{ tok }}/card" id="card"><input type="hidden" name="c" value="{{ only }}">
 <div class="q"><span class="c"><span style="background: {{ ask.colour }}"></span>{{ ask.name }}?</span><span class="est">{% if n > 1 %}<span id="alike">{{ n }}</span> {{ "left" if card.again else "inside another" if card.inside else "same place" if card.kind == "place" else "alike" }}{% else %}{% if card.inside %}inside another · {% endif %}{% if cur.score is not none %}SAM {{ "%.2f" | format(cur.score) }}{% endif %}{% if cur.verdict %} · Pre-check {{ cur.verdict }}{% endif %}{% endif %}</span></div>
-{% if n > 1 %}<div class="tip est">Tap the odd ones</div>{% endif %}
+{% if n > 1 %}<div class="tip est">Tap the odd ones{% if card.look and not only %}<span>{{ "{:,}".format(left | length) }} masks left</span>{% endif %}</div>{% endif %}
 {{ rv.squares(card, "/m/" ~ tok ~ "/crop", ask.colour) }}
-{% if n == 1 %}<div class="mono file">{{ still }}</div>{% endif %}
+{% if n == 1 %}<div class="mono file"><span>{{ still }}</span>{% if card.look and not only %}<span>{{ "{:,}".format(left | length) }} masks left</span>{% endif %}</div>{% endif %}
 <div class="act">{{ rv.buttons(ask, n, was=was) }}
-<div class="foot est"><button form="undo">Undo</button>{% if n > 1 %}<button name="what" value="one">One by one</button>{% else %}<span>← no · swipe{% if ask.yes %} · yes →{% endif %}</span>{% endif %}</div></div>
+<div class="foot est"><a class="back" id="back" href="/m/{{ tok }}/summary" data-app>← Clean up</a><button form="undo">Undo</button>{% if n > 1 %}<button name="what" value="one">One by one</button>{% else %}<span>← no · swipe{% if ask.yes %} · yes →{% endif %}</span>{% endif %}</div></div>
 </form>
-<form method="post" action="/m/{{ tok }}/undo" id="undo"><input type="hidden" name="at" value="{{ at }}"></form>
+<form method="post" action="/m/{{ tok }}/undo" id="undo"><input type="hidden" name="at" value="{{ at }}"><input type="hidden" name="c" value="{{ only }}"></form>
 {% else %}
 <div class="none"><svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true"><rect width="96" height="96" fill="#0b949e"></rect><path d="M24 50l16 16 32-36" fill="none" stroke="#fff" stroke-width="9"></path></svg>
-<div class="all">All reviewed</div>
+<div class="all">All {{ only ~ " " if only }}reviewed</div>
+{% if others %}<a class="go pri" id="all" href="/m/{{ tok }}">All classes · {{ "{:,}".format(others) }}</a>{% endif %}
 {% if fix and can_fix %}<a class="go pri" href="/m/{{ tok }}/fix">Fix · {{ fix }}</a>{% elif fix %}<div class="est">{{ fix }} to fix · on the Mac: Clean up → Fix</div>{% endif %}</div>
-<div class="act"><form method="post" action="/m/{{ tok }}/undo" id="undo"><input type="hidden" name="at" value="{{ at }}"></form><div class="foot est"><span></span><button form="undo">Undo</button>{% if crop %}<a href="/m/{{ tok }}/area" style="color: inherit">Crop</a>{% else %}<span></span>{% endif %}</div></div>
+<div class="act"><form method="post" action="/m/{{ tok }}/undo" id="undo"><input type="hidden" name="at" value="{{ at }}"><input type="hidden" name="c" value="{{ only }}"></form><div class="foot est"><a class="back" id="back" href="/m/{{ tok }}/summary" data-app>← Clean up</a><button form="undo">Undo</button>{% if crop %}<a href="/m/{{ tok }}/area" style="color: inherit">Crop</a>{% else %}<span></span>{% endif %}</div></div>
 {% endif %}
 </main>
-<script>
-/* D201: opened from the phone app, the review keeps a way back to it (the app's link is never on this page). */
-(function () {
-  var m = /^https?:\/\/[^/]+(\/a\/[A-Za-z0-9_-]+\/p\/[^/?#]+\/)/.exec(document.referrer || "");
-  if (m) sessionStorage.setItem("urchin-app", m[1] + "annotate/cleanup");
-  var back = sessionStorage.getItem("urchin-app"), a = document.getElementById("app");
-  if (back && a) { a.href = back; a.textContent = "App "; a.hidden = false; }
-})();
-</script>
 {% if card %}{{ rv.js(true) }}{% if card.masks | length == 1 %}<script>
 (function () {
   var x0 = null, y0 = null;

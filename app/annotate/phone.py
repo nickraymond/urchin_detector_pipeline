@@ -268,7 +268,7 @@ def queue(folder: Path, conn, files: list[str]) -> list[dict]:
         within = inside(folder, f, raw) if left and not by_guess else set()
         for unit, m in left:
             v = (d.get("masks") or {}).get(str(m["mask_id"]), {})
-            out.append({"file": f, "mask": m["mask_id"], "unit": unit, "score": m.get("score"),
+            out.append({"file": f, "mask": m["mask_id"], "unit": unit, "class_id": m.get("class_id"), "score": m.get("score"),
                         "verdict": v.get("verdict"), "box": m["box"], "inside": m["mask_id"] in within})
     return out
 
@@ -371,32 +371,52 @@ def cards(q: list[dict], out: set[tuple[str, int]] = frozenset()) -> list[dict]:
             for kind, g in made]
 
 
-def next_cards(folder: Path, q: list[dict], class_list: list[dict], conn=None, files: list[str] = ()) -> list[dict]:
+def next_cards(folder: Path, q: list[dict], class_list: list[dict], conn=None, files: list[str] = (), only: str = "", of: str = "") -> list[dict]:
     """The queue as cards: groups that look alike when the masks have vectors (D250; needs `conn` and the stills `files`),
-    by guessed answer when the project has fingerprints (D206), else by place (D193)."""
+    by guessed answer when the project has fingerprints (D206), else by place (D193). `only`: one class's masks (D254).
+    `of`: the mask an Undo brought back ("id:still"); its card comes first."""
     from app.annotate import guess, look
     out = taken_out(folder)
-    made = look.cards(folder, conn, list(files), q, class_list) if conn is not None else None
+    m, _, f = of.partition(":")
+    top = (f, int(m)) if m.isdigit() and f else None
+    made = look.cards(folder, conn, list(files), q, class_list, only, top) if conn is not None else None
+    q = of_class(q, only, class_list)
     if made is None:
         made = guess.cards(folder, q, out, _lines(folder), class_list, CARD)
-    if made is None:
-        return cards(q, out)
+    made = made or []
     have = {(x["file"], x["mask"]) for c in made for x in c["masks"]}
-    return made + cards([x for x in q if (x["file"], x["mask"]) not in have], out)
+    made += cards([x for x in q if (x["file"], x["mask"]) not in have], out)
+    return sorted(made, key=lambda c: all((x["file"], x["mask"]) != top for x in c["masks"])) if top else made
 
 
-def review(folder: Path, conn, files: list[str], class_list: list[dict]) -> dict:
+def of_class(q: list[dict], only: str, class_list: list[dict]) -> list[dict]:
+    """The masks of the queue that Clean up counts as class `only` (spotcheck.masks: a renamed class by its name now)."""
+    names = {c["id"]: c["name"] for c in class_list}
+    return [x for x in q if names.get(x["class_id"], x["unit"]) == only] if only else q
+
+
+def still_only(folder: Path, only: str, of: str, class_list: list[dict]) -> str:
+    """After Undo: the class under review, or "" (all) when the mask that came back ("id:still") has another label."""
+    m, _, f = of.partition(":")
+    units = (results.light(folder, f) or {}).get("units", {}) if only and f else {}
+    return only if of_class([{"unit": n, "class_id": x.get("class_id")} for n, u in units.items() for x in u.get("masks", [])
+                             if str(x["mask_id"]) == m], only, class_list) else ""
+
+
+def review(folder: Path, conn, files: list[str], class_list: list[dict], only: str = "", of: str = "") -> dict:
     """What a review screen shows, on the phone and the laptop: {"left": the queue, "coming": its cards, "card": the first
-    one or None, "ask": its buttons, "done", "total"}: in groups when the cards are, else in masks."""
+    one or None, "ask": its buttons, "done", "total"}: in groups when the cards are, else in masks. `only`: the review of
+    one class (D254; Nick, 2027-01-01: "to target a specific class for my review"): "left" is its masks, "others" the rest."""
     from app.annotate import look
     left = queue(folder, conn, files)
-    coming = next_cards(folder, left, class_list, conn, files)
+    coming = next_cards(folder, left, class_list, conn, files, only, of)
     done = answered(folder)
     total = done + len(left)
     if coming and coming[0].get("look"):
         done, total = look.count(folder, {(x["file"], x["mask"]) for x in left})
     card = coming[0] if coming else None
-    return {"left": left, "coming": coming, "card": card, "ask": answer_set(card, class_list), "done": done, "total": total,
+    every, left = len(left), of_class(left, only, class_list)
+    return {"only": only, "others": every - len(left), "left": left, "coming": coming, "card": card, "ask": answer_set(card, class_list), "done": done, "total": total,
             "pct": round(100 * done / total) if total else 100}
 
 

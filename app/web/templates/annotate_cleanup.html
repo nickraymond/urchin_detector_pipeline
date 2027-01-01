@@ -17,7 +17,7 @@
 </tbody></table>
 {% if s.classes %}<table class="t an-cu-classes">
 <thead><tr><th scope="col" style="width: 36%">Class</th>{% for h in ("Masks", "Approved", "Suggested", "To check") %}<th scope="col" class="r" style="width: 16%">{{ h }}</th>{% endfor %}</tr></thead>
-<tbody>{% for c in s.classes %}<tr><td><i style="background: {{ c.colour }}"></i>{{ c.name }}</td>{% for k in ("masks", "approved", "suggested", "to_check") %}<td class="mono r">{{ "{:,}".format(c[k]) }}</td>{% endfor %}</tr>{% endfor %}
+<tbody>{% for c in s.classes %}<tr><td><i style="background: {{ c.colour }}"></i>{{ c.name }}</td>{% for k in ("masks", "approved", "suggested", "to_check") %}<td class="mono r">{% if k == "to_check" and c[k] %}<form method="post" action="{{ p }}/look"><input type="hidden" name="go" value="review"><button class="cu-one" name="c" value="{{ c.name }}" aria-label="Review only {{ c.name }}"{% if grouping %} disabled{% endif %}>{{ "{:,}".format(c[k]) }}</button></form>{% else %}{{ "{:,}".format(c[k]) }}{% endif %}</td>{% endfor %}</tr>{% endfor %}
 <tr class="total"><td>Total</td>{% for k in ("masks", "approved", "suggested", "to_check") %}<td class="mono r">{{ "{:,}".format(s[k]) }}</td>{% endfor %}</tr></tbody>
 </table>{% endif %}
 </div>{% if s.masks and (cm.there or cm.making or cm.can) %}<div>{{ map.show(cm, "") }}</div>{% endif %}</div>

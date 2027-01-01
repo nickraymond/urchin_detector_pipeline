@@ -3,14 +3,15 @@
 {# Phone app, Add missing (D242): SAM's new outlines together, the wrong ones tapped, as Spot check. #}
 {% block step %}
 {% set p = "/p/" ~ info.name ~ "/annotate" %}{{ look.css() }}
-<div class="lk"><div class="hh"><a href="{{ base }}{{ p }}/cleanup" aria-label="Back to Clean up">‹</a><h1>New masks</h1><span class="m mut">{% if wait %}{{ wait }} with SAM{% else %}{{ shown | length }}{% endif %}</span></div>
+<div class="lk"><div class="hh"><h1>New masks</h1><span class="m mut">{% if wait %}{{ wait }} with SAM{% else %}{{ shown | length }}{% endif %}</span></div>
 {% if not wait %}<div class="m mut" style="font-size: 12px">Tap the wrong ones</div>
 <form method="post" action="{{ base }}{{ p }}/missing/new">
 <div class="look" style="grid-template-columns:repeat(3,minmax(0,1fr))">{% for f, m, c in shown %}<label><input type="checkbox" name="wrong" value="{{ m }}:{{ f }}" aria-label="Wrong"><img loading="lazy" alt="" src="{{ base }}{{ p }}/cleanup/crop/{{ f | urlencode }}/{{ m }}.jpg?c={{ c | urlencode }}"><span></span></label>{% endfor %}</div>
 {% for f, m, c in shown %}<input type="hidden" name="shown" value="{{ m }}:{{ f }}">{% endfor %}
-<div class="look-ft"><span><b data-n>0</b> wrong</span><button class="pri">Done</button></div></form>{{ look.js() }}
+<div class="look-ft">{{ look.back(p ~ "/cleanup", base) }}<span><b data-n>0</b> wrong</span><button class="pri">Done</button></div></form>{{ look.js() }}
 {% endif %}</div>
 {% endblock %}
+{% block bar %}{% if wait %}{{ super() }}{% endif %}{% endblock %}
 {% block js %}{% if wait %}<script>
 setInterval(function () {      // SAM is still at it: the page comes back by itself when it is done
   fetch(location.href, {cache: "no-store"}).then(function (r) { return r.text(); }).then(function (t) {

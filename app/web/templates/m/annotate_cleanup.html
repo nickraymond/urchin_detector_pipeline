@@ -17,7 +17,8 @@
 </div>
 {% if s.masks and (cm.there or cm.making or cm.can) %}<div style="padding: 0 16px">{{ map.show(cm, "") }}</div>{% endif %}
 <div data-live="classes">{% if s.classes %}<table class="cu-c"><thead><tr><th scope="col">Class</th>{% for h in ("Masks", "Approved", "Suggested", "To check") %}<th scope="col">{{ h }}</th>{% endfor %}</tr></thead>
-<tbody>{% for c in s.classes %}<tr><td><i style="background: {{ c.colour }}"></i>{{ c.name }}</td>{% for k in ("masks", "approved", "suggested", "to_check") %}<td>{{ "{:,}".format(c[k]) }}</td>{% endfor %}</tr>{% endfor %}
+<tbody>{% for c in s.classes %}<tr><td><i style="background: {{ c.colour }}"></i>{{ c.name }}</td>{% for k in ("masks", "approved", "suggested", "to_check") %}<td>{% if k == "to_check" and c[k] and not phone.problem %}<form method="post" action="{{ phone.path }}/look"><input type="hidden" name="back" value="{{ base }}{{ p }}"><button class="cu-one" name="c" value="{{ c.name }}" aria-label="Review only {{ c.name }}"{% if grouping %} disabled{% endif %}>{{ "{:,}".format(c[k]) }}</button></form>{% else %}{{ "{:,}".format(c[k]) }}{% endif %}</td>{% endfor %}</tr>{% endfor %}
 <tr class="total"><td>Total</td>{% for k in ("masks", "approved", "suggested", "to_check") %}<td>{{ "{:,}".format(s[k]) }}</td>{% endfor %}</tr></tbody></table>{% endif %}</div>
 {% if running or grouping or cm.making and not cm.there %}<span data-reload-done hidden></span>{% endif %}
+{% if not phone.problem %}<script>try { localStorage.setItem("urchin-app:{{ phone.path.split("/")[2] }}", location.pathname); } catch (e) {}</script>{% endif %}{# the review's way back here (D253) #}
 {% endblock %}

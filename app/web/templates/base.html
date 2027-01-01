@@ -48,6 +48,7 @@
 <section class="warning"><ul>{% for w in cfg.warnings %}<li>{{ w }}</li>{% endfor %}</ul></section>
 {% endif %}
 {% block content %}{% endblock %}
+{% block back %}{% import "_back.html" as bk %}{% set _b = back_to(request, info if info is defined else none) if request is defined else none %}{% if _b %}<div class="an-next{{ ' still' if _b.still }}">{{ bk.link(_b) }}</div>{% endif %}{% endblock %}
 </main></div>
 {% block footer %}<footer>Settings file: {{ cfg.path if cfg else "?" }}</footer>{% endblock %}
 <script src="{{ static('live.js') }}"></script>
