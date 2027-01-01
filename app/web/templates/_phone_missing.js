@@ -121,7 +121,7 @@
   $("undo").addEventListener("click", function () { var id = sel || newest(); if (id) act({what: "remove", id: id}); });
   $("next").addEventListener("click", function () { leave(D.after ? still(D.after) : D.at + "/new"); });
   $("prev").addEventListener("click", function () { leave(still(D.before)); });
-  document.querySelector(".leave").addEventListener("click", function (e) { e.preventDefault(); leave(D.home); });
+  $("back").addEventListener("click", function (e) { e.preventDefault(); leave(D.home); });
   window.addEventListener("resize", look);
   window.addEventListener("pageshow", function (e) { if (e.persisted) location.reload(); });
   setInterval(function () {      // SAM's outlines come in while he looks

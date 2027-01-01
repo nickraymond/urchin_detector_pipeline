@@ -1,7 +1,7 @@
 {% extends "annotate_base.html" %}
 {# Clean up's Review (D215): the phone's link and code (D185), Review here, and Fix. #}
 {% block step %}
-<div class="an-look-h"><a class="button" href="/p/{{ info.name }}/annotate/cleanup" aria-label="Back to Clean up">‹</a><h2>Review</h2><span class="est">{{ "{:,}".format(s.to_check) }} to check</span></div>
+<div class="an-look-h"><h2>Review</h2><span class="est">{{ "{:,}".format(s.to_check) }} to check</span></div>
 <div class="an-cu-phone">
 {% if not phone.problem %}<div class="qr" role="img" aria-label="QR code for the phone review link">{{ phone.qr | safe }}</div>{% endif %}
 <div class="side">

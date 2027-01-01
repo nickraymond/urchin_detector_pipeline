@@ -369,10 +369,12 @@ def ready(folder: Path, q: list[dict]) -> bool:
     return n < MANY and n < len(q)
 
 
-def cards(folder: Path, conn, files: list[str], q: list[dict], class_list: list[dict]) -> list[dict] | None:
+def cards(folder: Path, conn, files: list[str], q: list[dict], class_list: list[dict], only: str = "",
+          top: tuple[str, int] | None = None) -> list[dict] | None:
     """The queue as cards {"kind": "look" or "one", "masks", "again": tapped out before, "guess", "sure"}, the masks tapped
     out of a group first; None without vectors. Only the first card has its guess: the ones after it are guessed when their
-    turn comes, with the answers given by then. A mask that can be in no group is left to the caller."""
+    turn comes, with the answers given by then. A mask that can be in no group is left to the caller. `only`: the masks
+    with this label alone, in the same groups (D254). `top`: the mask an Undo brought back; its card comes before all."""
     from app.annotate import phone
     if not ready(folder, q):
         return None
@@ -381,7 +383,7 @@ def cards(folder: Path, conn, files: list[str], q: list[dict], class_list: list[
         return None
     voter = Voter(folder, conn, files, class_list, st)
     made = groups(folder, q, rows, voter)
-    by = {(x["file"], x["mask"]): x for x in q if (x["file"], x["mask"]) in rows}
+    by = {(x["file"], x["mask"]): x for x in phone.of_class(q, only, class_list) if (x["file"], x["mask"]) in rows}
     no = {k: v for k, v in phone.refused(folder).items() if k in by}
 
     def guess(keys) -> tuple[str | None, float]:
@@ -394,8 +396,8 @@ def cards(folder: Path, conn, files: list[str], q: list[dict], class_list: list[
     out = [("look", g[n:n + SIZE], True) for g in back.values() for n in range(0, len(g), SIZE)]
     out += [("one", [k], True) for k, r in no.items() if r["alone"]]
     out += [("look", g, False) for g in ([k for k in g if k in by and k not in no] for g in made) if g]
-    top = _first(folder)                   # "Review group" on the class map
-    out.sort(key=lambda x: x[2] or top not in x[1])      # the rest keep their order
+    first = _first(folder)                 # "Review group" on the class map
+    out.sort(key=lambda x: (top not in x[1], x[2] or first not in x[1]))      # the rest keep their order
     done = [{"kind": "one" if len(g) == 1 else kind, "masks": [by[k] for k in g], "again": again, "inside": False,
              "look": True} for kind, g, again in out]
     if done:

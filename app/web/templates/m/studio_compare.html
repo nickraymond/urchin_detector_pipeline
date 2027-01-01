@@ -19,5 +19,4 @@ svg.c{display:block;margin:0 16px;width:calc(100% - 32px);height:auto}svg.c text
 <section class="cs"><h2>Accuracy and speed</h2><div class="sub">N6, while recording</div>{{ speed | safe }}</section>
 <section class="cs" id="versions"><h2>Versions</h2><div class="sub">golden set, on the Mac</div><div class="seg">{% for k, t in score_names %}<a class="btn sm{{ ' on' if k == score }}" href="?score={{ k }}#versions">{{ t }}</a>{% endfor %}</div>{{ history | safe }}</section>
 {% endif %}
-<div class="next"><a class="btn" href="{{ base }}/p/{{ info.name }}/studio/models">← Models</a></div>
 {% endblock %}

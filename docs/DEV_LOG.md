@@ -5,6 +5,13 @@ what broke, what's next.*
 
 ---
 
+## 2027-01-01 — Urchins — A way back on every page, and Review of one class (D253, D254)
+**Branch:** claude/project-thread-5x5i0j
+**Done:** the back button bottom left on every page, phone and laptop; the review shows what is left and is one press from Clean up's numbers; each class row on Clean up opens Review for that class alone. Tried in a browser on a made-up project of 2,000 masks.
+**Broke/surprised us:** the review's own link may not name the phone app's link, so it needed its own page with Clean up's numbers; the saved groups must be made from the whole queue, or a review of one class throws the others' groups away.
+**QC found:** saving a crop on the phone crashed (a lost import); the button covered Undo on Add missing and the answers on a small laptop; Undo after a change of class showed another card; a mask of a renamed class refused every class. All fixed, each with a test.
+**Next:** live with the coordinator's next restart.
+
 ## 2027-01-01 — Urchins — RF-DETR Large trains as a normal model type (D255, D256)
 **Branch:** claude/project-thread-qz8ydk
 **Done:** its trainer, tool environment, published weights, scoring, early end, and the dataset's breakdown in every model's recipe. One short run with the real weights on the CPU learned.

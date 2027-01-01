@@ -39,6 +39,16 @@ button.rv-yes.pri.primary{min-height:60px;font-size:18px;font-weight:600;backgro
     form.querySelectorAll(".n, #alike").forEach(function (s) { s.textContent = s.id ? grid.querySelectorAll("input[name=m]:enabled").length : n; });
     form.querySelectorAll(".rv-yes, .rv-b button").forEach(function (b) { b.disabled = !n; });
   }
+  // D253: the squares tapped out are kept when the page is left, until the card is answered
+  var key = "urchin-odd:" + location.pathname, all = labels.map(function (l) { return l.querySelector("input[name=every]").value; }).join("\n");
+  try {
+    var had = JSON.parse(localStorage.getItem(key));
+    if (had && had.card === all) labels.forEach(function (l) { var x = l.querySelector("input[type=checkbox]"); if (x && had.odd.indexOf(x.value) >= 0) x.checked = false; });
+  } catch (e) {}
+  function hold() {
+    var odd = Array.from(grid.querySelectorAll("input[type=checkbox]:not(:checked)")).map(function (x) { return x.value; });
+    try { odd.length ? localStorage.setItem(key, JSON.stringify({card: all, odd: odd})) : localStorage.removeItem(key); } catch (e) {}
+  }
   {% if fit %}function fit() {
     var w = grid.clientWidth, h = grid.clientHeight, n = labels.length, cols = 1;
     function rows(c) { return Math.floor((h + 6) / ((w - 6 * (c - 1)) / c + 6)); }
@@ -54,9 +64,10 @@ button.rv-yes.pri.primary{min-height:60px;font-size:18px;font-weight:600;backgro
   var later;
   window.addEventListener("resize", function () { clearTimeout(later); later = setTimeout(fit, 150); });
   if (!grid.classList.contains("one")) fit();
-  window.addEventListener("pageshow", function () { sent = false; if (!grid.classList.contains("one")) fit(); });{% else %}window.addEventListener("pageshow", function () { sent = false; count(); });{% endif %}
+  window.addEventListener("pageshow", function () { sent = false; if (!grid.classList.contains("one")) fit(); });{% else %}window.addEventListener("pageshow", function () { sent = false; count(); });
+  count();{% endif %}
   grid.addEventListener("change", function (e) {
-    count();
+    count(); hold();
     form.dispatchEvent(new CustomEvent("look-at", {detail: e.target.closest("label").querySelector("img").src}));
   });
   form.addEventListener("keydown", function (e) {      // Enter on a square would press the form's first button, a class nobody chose
@@ -65,6 +76,7 @@ button.rv-yes.pri.primary{min-height:60px;font-size:18px;font-weight:600;backgro
   form.addEventListener("submit", function (e) {
     if (sent) { e.preventDefault(); return; }
     sent = true;
+    try { localStorage.removeItem(key); } catch (x) {}
     form.querySelectorAll(".rv-b .on").forEach(function (b) { b.classList.remove("on"); });
     if (e.submitter && e.submitter.closest(".rv-b")) e.submitter.classList.add("on");      // filled while the next card loads
   });

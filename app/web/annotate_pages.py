@@ -804,14 +804,14 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         return out
 
     @app.post("/p/{name}/annotate/cleanup/look")
-    def annotate_look(request: Request, name: str, go: str = Form("review"), first: str = Form("")):
+    def annotate_look(request: Request, name: str, go: str = Form("review"), first: str = Form(""), c: str = Form("")):
         """Review or Spot check pressed (D250): suggested masks that look like another class go to To check, then the
         screen; or Clean up again while a job makes the look-alike vectors first."""
         def work(cfg, info, conn):
             wait = look.start(info["folder"], conn, cleanup_files(info, conn), class_list_of(info), jobctl(cfg), go != "spot")
             for x in pairs_of([first]):                   # "Review group" on the class map
                 look.put_first(info["folder"], x)
-            return RedirectResponse(url(name, "cleanup" + ("" if wait else "/spot" if go == "spot" else "/groups")), status_code=303)
+            return RedirectResponse(url(name, "cleanup" + ("" if wait else "/spot" if go == "spot" else "/groups"), **({"c": c} if c and not wait and go != "spot" else {})), status_code=303)
         return with_project(request, name, work)
 
     # --- The class map (D251), on Clean up and Dataset
@@ -877,10 +877,10 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         return with_project(request, name, work)
 
     @app.get("/p/{name}/annotate/cleanup/groups", response_class=HTMLResponse)
-    def annotate_groups(request: Request, name: str, was: str = "", of: str = ""):
+    def annotate_groups(request: Request, name: str, was: str = "", of: str = "", c: str = ""):
         """Review on the laptop (D250): the same cards and answers as on the phone."""
         def work(cfg, info, conn):
-            r = phone.review(info["folder"], conn, cleanup_files(info, conn), class_list_of(info))
+            r = phone.review(info["folder"], conn, cleanup_files(info, conn), class_list_of(info), c, of)
             if not r["card"]:
                 return RedirectResponse(url(name, "cleanup"), status_code=303)
             phone_server.warm(info["folder"], [x["file"] for c in r["coming"][1:3] for x in c["masks"]])
@@ -898,7 +898,8 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
                               pairs_of(form.getlist("every")), pairs_of(form.getlist("m")), bool(form.get("again")))
             except ValueError:          # ReviewError: a removed mask or class; the next card is shown
                 pass
-            return RedirectResponse(url(name, "cleanup/groups"), status_code=303)
+            only = str(form.get("c") or "")
+            return RedirectResponse(url(name, "cleanup/groups", **({"c": only} if only else {})), status_code=303)
         return await run_in_threadpool(with_project, request, name, work)
 
     @app.get("/p/{name}/annotate/cleanup/groups/undo")
@@ -906,12 +907,13 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
         return RedirectResponse(url(name, "cleanup/groups"), status_code=303)
 
     @app.post("/p/{name}/annotate/cleanup/groups/undo")
-    def annotate_groups_undo(request: Request, name: str):
+    def annotate_groups_undo(request: Request, name: str, c: str = Form("")):
         def work(cfg, info, conn):
             with phone.saving(info["folder"]):
                 was, of = phone.chosen(info["folder"], class_list_of(info))
                 back = phone.undo(conn, info["folder"])
-            return RedirectResponse(url(name, "cleanup/groups", **({"was": was, "of": of} if back and was else {})), status_code=303)
+            only = phone.still_only(info["folder"], c, of, class_list_of(info)) if back else c
+            return RedirectResponse(url(name, "cleanup/groups", **({"c": only} if only else {}), **({"was": was, "of": of} if back and was else {})), status_code=303)
         return with_project(request, name, work)
 
     @app.get("/p/{name}/annotate/cleanup/spot", response_class=HTMLResponse)

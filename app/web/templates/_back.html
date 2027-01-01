@@ -1,0 +1,12 @@
+{# The back button at the bottom left (D253, D205's button on every page). `b`: app/web/back.py's parent; Jobs, opened from
+   everywhere, goes back to the page that was open before it. #}
+{% macro link(b, base="") %}{% if b %}<a class="{{ 'btn back' if base else 'button an-back' }}" id="{{ 'back' if base else 'an-back' }}" href="{{ base }}{{ b.href }}">← {{ b.title }}</a>{% if b.from %}<script>
+(function () {
+  var a = document.currentScript.previousElementSibling, r = document.referrer, was = null;
+  try {
+    if (r.indexOf(location.origin + "/") === 0 && !/\/jobs(\/|\?|$)/.test(r)) sessionStorage.setItem("urchin-before-jobs", r);
+    was = sessionStorage.getItem("urchin-before-jobs");
+  } catch (e) {}
+  if (was) { a.href = was; a.textContent = "← Back"; }
+})();
+</script>{% endif %}{% endif %}{% endmacro %}

@@ -36,6 +36,7 @@ from app.annotate import class_map, look, owl_stills, phone, review_view
 from app.optimize import runs as optimize_runs
 from app.train import job as train_job
 from app.studio import score as studio_score
+from app.web import back as back_button
 from app.web import mobile
 from app.web import (annotate_pages, datasets_pages, flywheel_pages, job_columns, models_pages, optimize_pages,
                      ssd_guard, studio_pages, train_pages)
@@ -87,6 +88,7 @@ def static_url(name: str) -> str:
 
 
 templates.env.globals["static"] = static_url
+templates.env.globals["back_to"] = back_button.parent       # D253: the back button of every page
 templates.env.filters["file_exists"] = lambda p: Path(str(p)).is_file()   # D194: the rail's Flywheel link
 templates.env.filters["log10"] = lambda v: math.log10(max(float(v), 1e-9))   # D194: Speed bars
 

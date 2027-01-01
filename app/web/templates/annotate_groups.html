@@ -5,11 +5,12 @@
 {% block step %}
 {% set p = "/p/" ~ info.name ~ "/annotate/cleanup" %}{% set n = card.masks[:20] | length %}{% set x = card.masks[0] %}
 <style>{{ rv.css() }}</style>
-<div class="an-look-h"><a class="button" href="{{ p }}" aria-label="Back to Clean up">‹</a><h2>Review</h2><span class="est">{{ "{:,}".format(done) }} / {{ "{:,}".format(total) }}</span><a class="button" href="{{ p }}/review">On phone</a></div>
-<div class="an-rv-bar"><span style="width: {{ pct }}%"></span></div>
-<form method="post" action="{{ p }}/groups" id="card" class="an-rv">
+<div class="an-look-h"><h2>Review{% if only %} {{ only }}{% endif %}</h2>{% if only and others %}<a class="button" id="all" href="{{ p }}/groups">All classes</a>{% endif %}<span class="est">{% if only %}{{ "{:,}".format(left | length) }} left{% else %}{{ "{:,}".format(done) }} / {{ "{:,}".format(total) }}{% if card.look %} · {{ "{:,}".format(left | length) }} masks left{% endif %}{% endif %}</span><a class="button" href="{{ p }}/review">On phone</a></div>
+{% if not only %}<div class="an-rv-bar"><span style="width: {{ pct }}%"></span></div>{% endif %}
+<form method="post" action="{{ p }}/groups" id="card" class="an-rv"><input type="hidden" name="c" value="{{ only }}">
 <div><div class="an-rv-q"><i style="background: {{ ask.colour }}"></i><b>{{ ask.name }}?</b><span class="est">{% if n > 1 %}{{ n }} {{ "left" if card.again else "inside another" if card.inside else "same place" if card.kind == "place" else "alike" }} · tap the odd ones{% elif x.score is not none %}SAM {{ "%.2f" | format(x.score) }}{% endif %}</span></div>
-{{ rv.squares(card, p ~ "/crop", ask.colour) }}</div>
+{{ rv.squares(card, p ~ "/crop", ask.colour) }}
+<div class="an-next"><a class="button an-back" id="an-back" href="{{ p }}">← Clean up</a></div></div>
 <div class="an-rv-side">
 {% set src = p ~ "/crop/" ~ (x.file | urlencode) ~ "/" ~ x.mask ~ ".jpg?c=" ~ (ask.colour | urlencode) ~ "&o=1&s=480" %}
 <div class="an-rv-pic"><img id="near" src="{{ src }}" alt="The square tapped last"><img id="wide" src="{{ src }}&amp;wide=1" alt="The same mask in its still"></div>
@@ -17,7 +18,7 @@
 <div class="an-rv-foot"><button form="undo">Undo</button>{% if n > 1 %}<button name="what" value="one">One by one</button>{% endif %}</div>
 </div>
 </form>
-<form method="post" action="{{ p }}/groups/undo" id="undo"></form>
+<form method="post" action="{{ p }}/groups/undo" id="undo"><input type="hidden" name="c" value="{{ only }}"></form>
 {{ rv.js(false) }}
 <script>
 (function () {
@@ -36,3 +37,4 @@
 })();
 </script>
 {% endblock %}
+{% block bar %}{% endblock %}{# in the squares' column: across the page it covered the answers on a small laptop (QC, PR 387) #}

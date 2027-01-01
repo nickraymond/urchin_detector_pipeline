@@ -3,6 +3,7 @@
    pan. Next still sends the boxes to SAM; the page goes on meanwhile. The masks that are there never take a touch. #}
 {% block css2 %}
 .strip{display:none}main{height:100vh;height:100dvh;min-height:0;overflow:hidden}
+.next:has(.back):not(.still){position:static;margin-top:0;padding:8px 0}
 .lk{padding-bottom:6px}
 .board{flex:1 1 auto;min-height:180px;margin:0 16px;position:relative;background:#35514f}
 .board svg{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
@@ -16,7 +17,7 @@
 .go{display:flex;gap:10px;padding:10px 16px 12px}.go .pri{flex:1}.go .side0{width:46px;padding:0;font-size:20px}
 {% endblock %}
 {% block step %}
-<div class="lk"><div class="hh"><a href="{{ base }}/p/{{ info.name }}/annotate/cleanup" class="leave" aria-label="Back to Clean up">‹</a><h1>Add missing</h1><span class="m mut" id="told">{{ i + 1 }} / {{ stills }}</span></div></div>
+<div class="lk"><div class="hh"><h1>Add missing</h1><span class="m mut" id="told">{{ i + 1 }} / {{ stills }}</span></div></div>
 <div class="board"><svg id="draw" viewBox="0 0 {{ w }} {{ h }}"><defs><pattern id="hatch" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="12" height="12" fill="#141414" fill-opacity=".35"></rect><rect width="4" height="12" fill="#fff" fill-opacity=".45"></rect></pattern></defs><image href="{{ base }}/p/{{ info.name }}/frames/{{ file | urlencode }}" width="{{ w }}" height="{{ h }}"></image><g id="labels"></g><g id="mine"></g><rect id="new" fill="none" stroke="#c026d3" stroke-width="3" vector-effect="non-scaling-stroke"></rect></svg>
 <div class="zoom"><button type="button" id="out" aria-label="Zoom out">−</button><button type="button" id="in" aria-label="Zoom in">+</button></div></div>
 <p class="err" id="err" style="padding: 6px 16px 0" hidden></p>

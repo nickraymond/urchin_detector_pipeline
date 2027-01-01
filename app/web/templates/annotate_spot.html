@@ -2,9 +2,10 @@
 {% import "_look.html" as look %}
 {% block step %}
 {% set p = "/p/" ~ info.name ~ "/annotate/cleanup" %}{{ look.css() }}
-<div class="an-look-h"><a class="button" href="{{ p }}" aria-label="Back to Clean up">‹</a><h2>Spot check</h2><span class="est">{{ shown | length }} of {{ "{:,}".format(total) }}</span></div>
+<div class="an-look-h"><h2>Spot check</h2><span class="est">{{ shown | length }} of {{ "{:,}".format(total) }}</span></div>
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
 <div class="an-look-c">{% for n in names %}<a class="button{{ ' on' if n == cur }}" href="{{ p }}/spot?c={{ n | urlencode }}">{{ n }}</a>{% endfor %}</div>
 <span class="est">Tap the wrong ones</span>
 {{ look.spot(p, "", cur, shown, 10, "primary") }}
 {% endblock %}
+{% block bar %}{% endblock %}

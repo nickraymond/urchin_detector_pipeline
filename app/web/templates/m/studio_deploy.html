@@ -28,7 +28,7 @@
 <h1>Deploy</h1>
 {% if unit %}<div class="sub">Station {{ unit }}</div>{% endif %}
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
-{% if not rows %}<p class="sub">No trained model yet.</p><div class="next"><a class="btn" href="{{ base }}/p/{{ info.name }}/studio/new">Train →</a></div>{% else %}
+{% if not rows %}<p class="sub">No trained model yet.</p><div class="next"><a class="btn back" id="back" href="{{ base }}/p/{{ info.name }}/studio/optimize">← Optimize</a><a class="btn" href="{{ base }}/p/{{ info.name }}/studio/new">Train →</a></div>{% else %}
 
 <section class="ws{{ ' done' if step > 1 }}"><div class="wh"><span class="n">{{ "✓" if step > 1 else "01" }}</span><h2>Hardware</h2>{% if step > 1 %}<span class="ans">{{ dev_name }}{% if chosen %}, {{ "moving" if chosen.moving else "fixed" }}{% elif bm and runs %}, {{ "moving" if moving else "fixed" }}{% endif %}{{ " ·" if not bm and not (chosen and step == 3) }} <a href="{{ base }}{{ dp }}?step=1">Change</a></span>{% endif %}</div>
 {% if step == 1 %}<div class="tl3">{% for key, label in devices.items() %}<a class="tile" href="{{ base }}{{ dp }}?device={{ key }}"><div class="tt" style="font-size: 13px">{{ label | replace("Raspberry ", "") }}</div><div class="d">{{ SPACE[key] }}</div><div class="d">{{ on_now[key] }} on board</div></a>{% endfor %}<a class="tile" href="{{ base }}{{ dp }}?device={{ cam.KEY }}"><div class="tt" style="font-size: 13px">{{ cam.NAME }}</div><div class="d">{{ cam.space() }}</div><div class="d">Dashboard</div></a></div>{% endif %}
@@ -84,7 +84,7 @@
 </div><script>{% include "_swap_live.js" %}</script>{% endif %}
 </section>
 {# D205 (Nick, 2026-12-21; QC PR 343): the step before, bottom left, as its Change link; only a link #}
-{% if step == 3 and (chosen or bm) %}<div class="next"><a class="btn back" id="back" href="{{ base }}/p/{{ info.name }}/studio/optimize">← Optimize</a></div>
+{% if step == 1 or step == 3 and (chosen or bm) %}<div class="next"><a class="btn back" id="back" href="{{ base }}/p/{{ info.name }}/studio/optimize">← Optimize</a></div>
 {% elif step > 1 %}<div class="next"><a class="btn back" id="back" href="{{ base }}{% if step == 2 %}{{ dp }}?step=1{% elif step == 3 %}{{ dp }}?device={{ device }}&amp;step=2&amp;types={{ types | join(',') }}{% elif bm %}{{ here }}{% else %}{{ here | replace('step=4', 'step=3') }}{% endif %}">← {{ {2: "Hardware", 3: "Model types", 4: "Model" if bm else "Models"}[step] }}</a></div>{% endif %}
 {% endif %}
 {% endblock %}
