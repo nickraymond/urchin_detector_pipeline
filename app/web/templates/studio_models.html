@@ -33,7 +33,7 @@
     {% set sc = m.scores %}
     <td class="num">{% if s.kind == "instance" %}{{ score(sc.mask_map50, sc.mask_map50_ci, why=notes.get(m.id, "")) }}{% else %}{{ score(sc.map50, sc.map50_ci, why=notes.get(m.id, "")) }}{% endif %}</td>
     <td class="num">{{ score(sc.precision, whisker=false) }}</td><td class="num">{{ score(sc.recall, whisker=false) }}</td>
-    <td>{{ m.dataset_name or m.dataset }}</td>
+    <td class="set">{{ m.dataset_name or m.dataset }}</td>
     <td class="devices">{% for d in m.devices %}<span class="dev on">{{ d.name }}</span>{% endfor %}</td>
     <td class="status">{% if m.scoring %}<span class="st runn">Scoring</span>{% else %}<span class="st {{ m.css }}">{{ m.status }}</span>{% endif %}</td>
     <td class="actions">{% if m.job %}{{ job_buttons(m.job, back) }}

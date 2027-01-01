@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2027-01-01 — Urchins — After the import: Models fits its window, the imported model's date
+**Branch:** claude/project-thread-qz8ydk
+**Done:** the run of 2026-12-31 is in the app on the Mac (s-007, m1-rfdetr-seg-large-504-c4). Three finds from there: Models was 1240 px wide in a 1024 px window, because every cell stood on one line; dataset, devices, status and, below 1280 px, the score's ± now fold when the row does not fit. The imported model shows the day its last round ended, read from its own rounds, so no second import. A browser test is skipped without node like its neighbors.
+**Broke/surprised us:** the 1024 px check had short sample texts only; the test now fills a row with the longest texts a cell can have.
+**Next:** the app's own scores and Results of the imported model; a first run on the Mac's GPU.
+
 ## 2027-01-01 — Urchins — Import: plain weights with their own scores (D258)
 **Branch:** claude/project-thread-qz8ydk
 **Done:** the Mac's run ended with stage 2's plain weights as the best. The import took the right weights already, but wrote the averaged weights' scores beside them; each stage now shows the scores of the weights that won it. Tried on files made by rfdetr 1.9.4's own trainer (RF-DETR-Seg Large, two rounds on made-up pictures, CPU): same size as the Mac's files, and best.pt equals the plain weights exactly.

@@ -10,8 +10,10 @@ import pytest
 from PIL import Image, ImageDraw
 
 from app.datasets import breakdown, loaders, versions
+from app.evaluate import listing
 from app.evaluate import run as eval_runs
 from app.jobctl.store import Store
+from app.studio import models as studio_models
 from app.train import bring_in, models, starting
 from tests.test_preview import make_project
 
@@ -170,6 +172,17 @@ def test_a_stage_won_by_plain_weights_shows_their_scores(brought):
         (0.4, 0.2, None), (0.8, 0.61, 0.9), (0.8, 0.62, 0.9)]
     assert models.read_recipe(mdir)["train"]["brought_in"]["weights_kind"] == "regular"
     assert asked[0][3].endswith("stage2/run/checkpoint_best_regular.pth")
+
+
+def test_models_shows_the_day_the_training_ended(brought):
+    folder, run, _ = brought
+    (run / "rounds.jsonl").write_text("".join(json.dumps({**ROUND, "round": n, "at": at}) + "\n" for n, at in (
+        (1, "2026-12-31T23:10:00"), (2, "2027-01-01T10:20:30"))))
+    _, mdir = bring_in.bring(run, folder, folder)
+    assert listing.row(folder, mdir.name)["date"] == "2027-01-01 10:20"
+    assert [r["date"] for r in studio_models.rows(folder)] == ["2027-01-01"]
+    (mdir / "rounds.jsonl").unlink()
+    assert listing.row(folder, mdir.name)["date"] == ""
 
 
 def test_when_the_first_stage_won_the_second_is_a_note(brought):

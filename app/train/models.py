@@ -67,7 +67,10 @@ def read_recipe(mdir: Path) -> dict:
 
 def read_metrics(mdir: Path) -> list[dict]:
     """The finished epochs' metrics lines, in order. A torn last line is ignored."""
-    p = Path(mdir) / "train.jsonl"
+    return read_lines(Path(mdir) / "train.jsonl")
+
+
+def read_lines(p: Path) -> list[dict]:
     out = []
     for line in p.read_text().splitlines() if p.is_file() else []:
         try:
