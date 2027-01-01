@@ -30,3 +30,23 @@ animals mostly outside a tile are painted gray (114). Batch 2, 8 batches a step 
 - The library's `train/loss` is not readable during a round; take the step's own output.
 - Give `pretrain_weights` a full path. The package downloads again on its own if it thinks a file is broken, so check the checksum first.
 - Stopping helpers by name is dangerous: macOS `pkill` takes options after the pattern as more patterns. Stop by process id.
+
+## Result (2027-01-01)
+Stage 1 stopped after 16 rounds (best: round 6), stage 2 ran 8 rounds from that checkpoint at a fifth of the learning rate (`stage2/`, started by
+`when_stage1_stops.py`). Chosen on Validate only: stage 2, round 7, plain weights. Test was scored once. `result.json` has all figures.
+
+| mAP | Outlines at 50 % | Outlines 50-95 | Boxes 50-95: urchin | anemone | fish | sea star |
+|---|---|---|---|---|---|---|
+| Validate | 0.836 | 0.675 | 0.743 | 0.703 | 0.795 | 0.648 |
+| Test | 0.838 | 0.648 | 0.698 | 0.655 | 0.716 | 0.674 |
+
+Found on Test at half overlap, per tile: urchin 93 %, fish 79 %, sea star 79 %, anemone 64 %. Test is one dive, and unsettled animals are painted gray.
+
+- `score.py run`: repeats Validate for the chosen checkpoint, stops if it differs, scores Test, then writes `result.json` last.
+- `pick.py` (app environment), then `differ.py valid`: where the model and the labels agree and differ, per still, for the app's map. Matching at 0.3 overlap.
+
+More lessons:
+- Stage 2 gained 0.007 on Validate over stage 1, which could be chance. One round took 28 minutes.
+- Validate has 27 anemones and 24 sea stars, so their scores move by several points from round to round.
+- On whole stills, parts of a large animal from neighboring tiles must be joined, else they count as false finds.
+- A wait loop with `pgrep -f name` finds its own shell and never ends. Wait for the output file or a process id.

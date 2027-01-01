@@ -1,0 +1,123 @@
+{
+ "stage": 2,
+ "checkpoint": "stage2/run/checkpoint_best_regular.pth",
+ "sha256": "040b255c3aa45b213fff555a0b046138a0b501cfc64a8c8c6b5239c9a2c1ed4c",
+ "round": 7,
+ "weights": "plain",
+ "candidates": [
+  {
+   "stage": 2,
+   "round": 7,
+   "weights": "plain",
+   "validate": 0.6751,
+   "checkpoint": "stage2/run/checkpoint_best_regular.pth"
+  },
+  {
+   "stage": 2,
+   "round": 8,
+   "weights": "averaged",
+   "validate": 0.6737,
+   "checkpoint": "stage2/run/checkpoint_best_ema.pth"
+  },
+  {
+   "stage": 1,
+   "round": 6,
+   "weights": "averaged",
+   "validate": 0.6676,
+   "checkpoint": "run/checkpoint_best_ema.pth"
+  },
+  {
+   "stage": 1,
+   "round": 15,
+   "weights": "plain",
+   "validate": 0.6474,
+   "checkpoint": "run/checkpoint_best_regular.pth"
+  }
+ ],
+ "validate": {
+  "val/mAP_50_95": 0.7224,
+  "val/mAP_50": 0.836,
+  "val/mAP_75": 0.8105,
+  "val/mAR": 0.924,
+  "val/segm_mAP_50_95": 0.6751,
+  "val/segm_mAP_50": 0.8358,
+  "val/F1": 0.7751,
+  "val/precision": 0.7457,
+  "val/recall": 0.8136,
+  "val/AP/urchin": 0.743,
+  "val/AP/anemone": 0.7033,
+  "val/AP/fish": 0.7954,
+  "val/AP/sea star": 0.6478
+ },
+ "test": {
+  "test/mAP_50_95": 0.6857,
+  "test/mAP_50": 0.8359,
+  "test/mAP_75": 0.7903,
+  "test/mAR": 0.8763,
+  "test/segm_mAP_50_95": 0.6483,
+  "test/segm_mAP_50": 0.8379,
+  "test/F1": 0.7916,
+  "test/precision": 0.8067,
+  "test/recall": 0.7794,
+  "test/AP/urchin": 0.6984,
+  "test/AP/anemone": 0.6545,
+  "test/AP/fish": 0.7157,
+  "test/AP/sea star": 0.6742
+ },
+ "counts_at_half_overlap": {
+  "validate": {
+   "urchin": {
+    "limit": 0.33,
+    "labeled": 288,
+    "found": 235,
+    "false": 33
+   },
+   "anemone": {
+    "limit": 0.48,
+    "labeled": 44,
+    "found": 32,
+    "false": 4
+   },
+   "fish": {
+    "limit": 0.28,
+    "labeled": 329,
+    "found": 249,
+    "false": 48
+   },
+   "sea star": {
+    "limit": 0.25,
+    "labeled": 37,
+    "found": 32,
+    "false": 20
+   }
+  },
+  "test": {
+   "urchin": {
+    "limit": 0.33,
+    "labeled": 15559,
+    "found": 14486,
+    "false": 2820
+   },
+   "anemone": {
+    "limit": 0.48,
+    "labeled": 1489,
+    "found": 955,
+    "false": 155
+   },
+   "fish": {
+    "limit": 0.28,
+    "labeled": 396,
+    "found": 314,
+    "false": 147
+   },
+   "sea star": {
+    "limit": 0.25,
+    "labeled": 676,
+    "found": 535,
+    "false": 199
+   }
+  }
+ },
+ "note": "Tiles, not whole stills: an animal on a tile edge can count twice. Unsettled animals are painted gray.",
+ "at": "2027-01-01T11:12:49"
+}

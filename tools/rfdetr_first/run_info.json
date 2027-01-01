@@ -19,5 +19,26 @@
   "fish",
   "sea star"
  ],
- "augmentation": "rfdetr defaults: horizontal flip, multi-scale (see run/training_config.json)"
+ "augmentation": "rfdetr defaults: horizontal flip, multi-scale (see run/training_config.json)",
+ "stage_2_started": "2027-01-01T06:48:22-08:00",
+ "ended": "2027-01-01T10:32:38-08:00",
+ "result": {
+  "stage": 2,
+  "round": 7,
+  "weights": "plain",
+  "checkpoint": "stage2/run/checkpoint_best_regular.pth",
+  "sha256": "040b255c3aa45b213fff555a0b046138a0b501cfc64a8c8c6b5239c9a2c1ed4c"
+ },
+ "files_sha256": {
+  "settings.json": "cf56ee394d7cab768de9794c0c4ad50875949deddef828f6818721aaf6ce283c",
+  "train.py": "f8a1b3e398f0b49071f107bdfc0db14141e8114c8153281ce65c03002dfcb052",
+  "start.py": "53d29a14de12853bc1e2b36379c5b13c3627b1333ac416a6ef4cbdb23fa27f31",
+  "score.py": "bde1bdbdeab459db6726340e25f44051a4b6f75394c8519f7bf16314a25ec434",
+  "differ.py": "35f33d8fa3b7cdec4739226789e8de2c3b3b866a21a485848dfac0b88305814b",
+  "pick.py": "ed05e0a6090955b03a25ea51a24b5d2ff073bcb82146675ba6693cd266cc5a68",
+  "stage2/settings.json": "f6f9f10353c3daf9caa0b7e58aa5d00d3a10b5e2d8b86e6d0380cca3dd9bcf6f",
+  "stage2/when_stage1_stops.py": "6e90d789d4d0c63eabc5cfd4ee61575e24c7dd59b7204c513b831b267bc951f3",
+  "dataset/manifest.json": "7ceb92ff4ae0acec02cb9286e2bcc0f1423f15b41ade3ffe17377b4b09376e9c"
+ },
+ "note": "manifest.json was written before the settings changed to batch 2 x 8, so its checksums of train.py and settings.json are older; the ones here are of the files that ran."
 }

@@ -1,0 +1,39 @@
+{
+ "name": "RF-DETR-Seg Large, Reef Check, first training, stage 2: low learning rate",
+ "model": "RFDETRSegLarge",
+ "input": 504,
+ "weights": "/Volumes/UrchinStorage/urchin_detector_pipeline/rfdetr_first/stage2/start_weights.pth",
+ "weights_md5": "f345d1955bad6377936afa1d7f46e031",
+ "weights_license": "Apache-2.0 (Roboflow RF-DETR README, read 2026-12-31)",
+ "classes": [
+  "urchin",
+  "anemone",
+  "fish",
+  "sea star"
+ ],
+ "empty_gpu_cache_every": 50,
+ "train": {
+  "epochs": 8,
+  "batch_size": 2,
+  "grad_accum_steps": 8,
+  "lr_scheduler": "cosine",
+  "lr_scheduler_kwargs": {
+   "min_factor": 0.05
+  },
+  "early_stopping": false,
+  "early_stopping_patience": 10,
+  "early_stopping_use_ema": true,
+  "early_stopping_min_delta": 0.001,
+  "checkpoint_interval": 4,
+  "num_workers": 4,
+  "seed": 1,
+  "tensorboard": false,
+  "run_test": false,
+  "lr": 2e-05,
+  "lr_encoder": 3e-05
+ },
+ "weights_from": "run/checkpoint_best_ema.pth",
+ "weights_from_note": "stage 1, best averaged (EMA) weights on Validate; start_weights.pth is a copy",
+ "weights_sha256": "917e0e9378b6efdfca774484559c11e7fe4c98aff4ee62174cefabe68a2d57b6",
+ "stage1_rounds": 16
+}
