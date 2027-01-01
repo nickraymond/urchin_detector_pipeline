@@ -17,7 +17,7 @@
 </div>
 {% for g in groups %}
 <details class="fold" data-k="{{ g.k }}"{% if loop.first %} open{% endif %}>
-<summary class="row"><span class="tw" style="width: 14px"></span><span class="g" style="font-weight: 600">{{ g.cells.who if g.k == "cloud" else g.cells.name }}</span><span class="m" style="font-size: 13px">{{ g.kept }} kept</span><span class="m mut r" style="font-size: 13px; width: 54px">{{ g.left_out }} out</span></summary>
+<summary class="row grp"><span class="tw" style="width: 14px"></span><span class="g" style="font-weight: 600">{{ g.cells.who if g.k == "cloud" else g.cells.name }}</span><span class="m" style="font-size: 13px">{{ g.kept }} kept</span><span class="m mut r" style="font-size: 13px; width: 54px">{{ g.left_out }} out</span></summary>
 <div class="grid3">{% for s in g.stills %}<div class="tl{{ ' out' if s.out }}" data-file="{{ s.file }}">{% if cropped %}<a class="pic" href="{{ base }}/p/{{ info.name }}/annotate/crop/pic/{{ s.file }}?s=1600" data-cap="{{ s.caption }}"><img src="{{ base }}/p/{{ info.name }}/annotate/crop/pic/{{ s.file }}?s=240" alt="" loading="lazy"></a>{% else %}<a class="pic" href="{{ base }}/p/{{ info.name }}/frames/{{ s.file }}" data-cap="{{ s.caption }}"><img src="{{ base }}/p/{{ info.name }}/framethumbs/{{ s.file }}" alt="" loading="lazy"></a>{% endif %}<button type="button" aria-label="{{ 'Keep' if s.out else 'Leave out' }}">{{ '↺' if s.out else '×' }}</button></div>{% endfor %}</div>
 </details>
 {% endfor %}

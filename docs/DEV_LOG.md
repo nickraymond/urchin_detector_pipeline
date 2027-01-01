@@ -9,7 +9,7 @@ what broke, what's next.*
 **Branch:** claude/project-thread-qz8ydk
 **Done:** the layout Nick asked for (laptop and phone), ten RF-DETR sizes with their published weights, the datasets as a summary above the models, and one dataset per training on the phone too (D260). Each size went through one real step with its real file on the CPU.
 **Broke/surprised us:** the run per size found four segmentation sizes refused, because their input is a multiple of 24 or 12 and the shared trainer wanted 32; the made-up 96 px test could not see it, so a test now builds every size at its own input. Three weight files carry a settings object that torch's safe loader refuses without a named allowance.
-**Nick (2027-01-01, on the pictures):** approved, with the phone's headers made the same: no grey behind a model type's row (Models, Deploy), as the style guide keeps grey for the page header and the bar; column headers all 11 px.
+**Nick (2027-01-01, on the pictures):** approved, with the phone's headers made the same: every group's header row is grey (datasets and model types on Models, Deploy, Review's sources), now in the style guide; column headers all 11 px.
 **Next:** QC, then the import and the first run on the Mac's GPU.
 
 ## 2027-01-01 — Urchins — Large on the Train page, datasets on Models, and the script run brought in (D257, D258)
