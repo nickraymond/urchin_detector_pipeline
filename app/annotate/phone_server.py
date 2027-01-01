@@ -174,7 +174,8 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
         elif what.startswith("partial:"):   # D206: partly covered, of the guessed class
             what, class_id = "partial", what[8:]
         try:
-            phone.answer(conn, folder, file, mask, what, int(class_id) if class_id.strip().isdigit() else None)
+            with phone.saving(folder):
+                phone.answer(conn, folder, file, mask, what, int(class_id) if class_id.strip().isdigit() else None)
         except ValueError:      # ReviewError: a removed mask or class; the next mask is shown
             pass
         finally:
@@ -190,8 +191,9 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
             return PlainTextResponse("Not found.", status_code=404)
         try:
             stills = review_view.label_stills(folder, conn, every_s(info))
-            left = phone.queue(folder, conn, [s["file"] for s in stills])
-            phone.act(conn, folder, left, what, pairs(every), pairs(m), bool(again))
+            with phone.saving(folder):
+                left = phone.queue(folder, conn, [s["file"] for s in stills])
+                phone.act(conn, folder, left, what, pairs(every), pairs(m), bool(again))
         except ValueError:
             pass
         finally:
@@ -204,11 +206,12 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
         if folder is None:
             return PlainTextResponse("Not found.", status_code=404)
         try:
-            if at and at != str(phone.steps(folder)):      # sent again, and the first one was done (D252)
-                return RedirectResponse(f"/m/{tok}", status_code=303)
             cls = classes.read(folder)["data"]
-            was, of = phone.chosen(folder, cls["classes"] if cls else [])
-            back = phone.undo(conn, folder)
+            with phone.saving(folder):
+                if at and at != str(phone.steps(folder)):      # sent again, and the first one was done (D252)
+                    return RedirectResponse(f"/m/{tok}", status_code=303)
+                was, of = phone.chosen(folder, cls["classes"] if cls else [])
+                back = phone.undo(conn, folder)
         finally:
             conn.close()
         return RedirectResponse(f"/m/{tok}" + (f"?was={quote(was)}&of={quote(of)}" if back and was else ""), status_code=303)
@@ -283,8 +286,9 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
         if folder is None:
             return PlainTextResponse("Not found.", status_code=404)
         try:
-            if not at or at == str(phone_fix.steps(folder)):      # D252, as for the review's Undo
-                phone_fix.undo(folder, conn)
+            with phone.saving(folder):
+                if not at or at == str(phone_fix.steps(folder)):      # D252, as for the review's Undo
+                    phone_fix.undo(folder, conn)
         finally:
             conn.close()
         return RedirectResponse(f"/m/{tok}/fix", status_code=303)

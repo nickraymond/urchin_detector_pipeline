@@ -2,6 +2,8 @@
 goes back to its page, and an answer that is sent twice is saved once."""
 
 import sqlite3
+import threading
+import time
 
 from fastapi.testclient import TestClient
 
@@ -58,6 +60,63 @@ def test_an_answer_and_an_undo_sent_twice_count_once(cu):  # noqa: F811
         m.post(f"/m/{tok}/undo", data={"at": "3"}, headers=SEND)                         # only the newest answer comes back
         assert phone.steps(folder) == 4 and len(phone.queue(folder, conn, files(folder))) == len(q) - 2
     conn.close()
+
+
+def at_once(n, send):
+    """`send` n times at the same moment, as a link that hung lets them through."""
+    gate, out = threading.Barrier(n), []
+
+    def go():
+        gate.wait()
+        out.append(send().status_code)
+    ts = [threading.Thread(target=go) for _ in range(n)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    assert out == [200] * n
+
+
+def test_copies_that_arrive_together_count_once(cu, monkeypatch):  # noqa: F811
+    """QC, PR 386: four copies at once were saved double, and then Undo gave nothing back."""
+    client, folder = cu
+    app, tok = phone_server.make_app(folder.parent.parent), phone.token(folder)
+    conn = database(folder)
+    q = phone.queue(folder, conn, files(folder))
+    ids = [f"{x['mask']}:{x['file']}" for x in q]
+    real = phone.queue
+    monkeypatch.setattr(phone, "queue", lambda *a, **k: (real(*a, **k), time.sleep(0.1))[0])      # the gap they slipped through
+
+    def post(path, **data):
+        return lambda: TestClient(app).post(f"/m/{tok}/{path}", data=data, headers=SEND)
+    assert len(q) >= 4
+    at_once(4, post("card", what="yes", every=ids[:2], m=ids[1:2]))
+    assert phone.steps(folder) == 1 and len((folder / phone.DIR / "taken_out.jsonl").read_text().splitlines()) == 1
+    at_once(4, post("answer", file=q[2]["file"], mask=q[2]["mask"], what="yes"))
+    assert phone.steps(folder) == 2
+    at_once(4, lambda: client.post("/p/p/annotate/cleanup/groups", data={"what": "yes", "every": ids[3:4], "m": ids[3:4]}))   # the laptop
+    assert phone.steps(folder) == 3
+    for back, at in ((1, 3), (2, 4), (3, 5)):                       # every Undo gives back one answer
+        at_once(4, post("undo", at=str(at)))
+        assert len(real(folder, conn, files(folder))) == len(q) - 3 + back
+    conn.close()
+
+
+def test_copies_of_an_undo_on_fix_take_back_one_step(cu, monkeypatch):  # noqa: F811
+    _, folder = cu
+    app, tok = phone_server.make_app(folder.parent.parent), phone.token(folder)
+    (folder / phone.DIR).mkdir(exist_ok=True)
+    phone_fix._write(folder, {"items": {}, "drawn": {}, "done": [{"items": {}, "gone": {}} for _ in range(5)]})
+    real = phone_fix.steps
+    monkeypatch.setattr(phone_fix, "steps", lambda f: (real(f), time.sleep(0.1))[0])
+    at_once(4, lambda: TestClient(app).post(f"/m/{tok}/fix/undo", data={"at": "5"}, headers=SEND))
+    assert real(folder) == 4
+
+
+def test_the_laptops_undo_address_reloaded(cu):  # noqa: F811
+    client, _ = cu
+    r = client.get("/p/p/annotate/cleanup/groups/undo", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/p/p/annotate/cleanup/groups"
 
 
 def test_opening_a_project_does_not_wait_for_a_writer(tmp_path):

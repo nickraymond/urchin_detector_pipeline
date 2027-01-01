@@ -863,12 +863,14 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             if cleanup_job(cfg, info) or label_job(cfg, info):       # its masks would change under the answer
                 error = "Wait for the running job."
             elif what == "undo":
-                last = phone.newest(info["folder"])
-                if not last or (last["file"], last["mask"]) != (f, m) or last.get("group") or not phone.undo(conn, info["folder"]):
-                    error = "Something changed since. Nothing was undone."
+                with phone.saving(info["folder"]):
+                    last = phone.newest(info["folder"])
+                    if not last or (last["file"], last["mask"]) != (f, m) or last.get("group") or not phone.undo(conn, info["folder"]):
+                        error = "Something changed since. Nothing was undone."
             else:
                 try:
-                    phone.edit(conn, info["folder"], f, m, what)
+                    with phone.saving(info["folder"]):
+                        phone.edit(conn, info["folder"], f, m, what)
                 except ValueError as e:              # ReviewError: a removed mask or class
                     error = str(e)
             return map_box(request, info, conn, f, m, edit=True, error=error)
@@ -891,18 +893,24 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
 
         def work(cfg, info, conn):
             try:
-                phone.act(conn, info["folder"], phone.queue(info["folder"], conn, cleanup_files(info, conn)), str(form.get("what") or ""),
-                          pairs_of(form.getlist("every")), pairs_of(form.getlist("m")), bool(form.get("again")))
+                with phone.saving(info["folder"]):
+                    phone.act(conn, info["folder"], phone.queue(info["folder"], conn, cleanup_files(info, conn)), str(form.get("what") or ""),
+                              pairs_of(form.getlist("every")), pairs_of(form.getlist("m")), bool(form.get("again")))
             except ValueError:          # ReviewError: a removed mask or class; the next card is shown
                 pass
             return RedirectResponse(url(name, "cleanup/groups"), status_code=303)
         return await run_in_threadpool(with_project, request, name, work)
 
+    @app.get("/p/{name}/annotate/cleanup/groups/undo")
+    def annotate_groups_undo_reloaded(name: str):           # D252: the button's address, reloaded
+        return RedirectResponse(url(name, "cleanup/groups"), status_code=303)
+
     @app.post("/p/{name}/annotate/cleanup/groups/undo")
     def annotate_groups_undo(request: Request, name: str):
         def work(cfg, info, conn):
-            was, of = phone.chosen(info["folder"], class_list_of(info))
-            back = phone.undo(conn, info["folder"])
+            with phone.saving(info["folder"]):
+                was, of = phone.chosen(info["folder"], class_list_of(info))
+                back = phone.undo(conn, info["folder"])
             return RedirectResponse(url(name, "cleanup/groups", **({"was": was, "of": of} if back and was else {})), status_code=303)
         return with_project(request, name, work)
 
@@ -927,7 +935,8 @@ def register(app, templates, with_project, jobctl, job_view, review_classes) -> 
             if cleanup_job(cfg, info) or label_job(cfg, info):       # their masks would change under the sample
                 return RedirectResponse(url(name, "cleanup/spot", c=cur, error="Wait for the running job."), status_code=303)
             try:
-                got = spotcheck.finish(conn, info["folder"], cleanup_files(info, conn), class_list_of(info), cur, shown, wrong)
+                with phone.saving(info["folder"]):
+                    got = spotcheck.finish(conn, info["folder"], cleanup_files(info, conn), class_list_of(info), cur, shown, wrong)
             except ValueError as e:
                 return RedirectResponse(url(name, "cleanup/spot", c=cur, error=str(e)), status_code=303)
             note = f"{cur}: {got['wrong']} wrong of {len(shown)}. " + (

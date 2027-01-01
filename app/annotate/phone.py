@@ -37,6 +37,7 @@ import io
 import json
 import secrets
 import socket
+import threading
 import time
 from pathlib import Path
 
@@ -56,6 +57,7 @@ CARD = 36          # squares on one grid card (6 x 6)
 INSIDE = 0.8       # this share of a mask within a larger mask of its class: "inside another" (a part or a duplicate)
 LARGER = 1.15      # how much larger that other mask must be
 _inside: dict[tuple, set[int]] = {}
+_saving: dict[str, threading.RLock] = {}
 OVERLAP = 0.3      # box overlap (IoU) with the group's newest box that makes a mask the same place
 
 
@@ -441,6 +443,13 @@ def _lines(folder: Path) -> list[dict]:
         return [json.loads(x) for x in (Path(folder) / DIR / "answers.jsonl").read_text().splitlines() if x.strip()]
     except (OSError, ValueError):
         return []
+
+
+def saving(folder: Path) -> threading.RLock:
+    """Hold this from reading what is left until the answer or the Undo is saved, one at a time per project: copies of
+    one answer that arrive together (a link that hung, then let all through) must see each other (QC, PR 386). Phone
+    and laptop run in one process, so a lock in it is enough."""
+    return _saving.setdefault(str(Path(folder).resolve()), threading.RLock())
 
 
 def steps(folder: Path) -> int:
