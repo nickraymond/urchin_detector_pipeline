@@ -328,7 +328,7 @@ def test_the_spot_check_and_blank_pages_on_the_laptop_and_the_phone(cs, monkeypa
     assert wait_for(lambda: all((cleanup.read(folder, f) or {}).get("precheck") for f in files(folder)), 30)
     assert wait_for(lambda: idle(client), 30)
     page = client.get("/p/p/annotate/cleanup/spot").text
-    assert "Spot check 2 of 2 urchin Tap the wrong ones 0 wrong Done" in text_of(page)
+    assert "Spot check 2 of 2 urchin Tap the wrong ones ← Clean up 0 wrong Done" in text_of(page)
     shown = re.findall(r'name="shown" value="([^"]+)"', page)
     src = re.search(r'src="(/p/p/annotate/cleanup/crop/[^"]+)"', page)[1]
     assert client.get(src).headers["content-type"] == "image/jpeg"
@@ -338,7 +338,7 @@ def test_the_spot_check_and_blank_pages_on_the_laptop_and_the_phone(cs, monkeypa
     words = text_of(r.text)
     assert "urchin: 1 wrong of 2. The rest approved. 1 Masks 1 Approved 0 Suggested 0 To check 1 Blank scenes Look through" in words
     page = client.get("/p/p/annotate/cleanup/blank").text
-    assert "Blank scenes 1 Tap any with an animal 0 not blank Rest are blank" in text_of(page)
+    assert "Blank scenes 1 Tap any with an animal ← Clean up 0 not blank Rest are blank" in text_of(page)
     f = re.search(r'name="shown" value="([^"]+)"', page)[1]
     client.post("/p/p/annotate/cleanup/blank", data={"shown": f, "wrong": f})
     assert "0 Blank scenes Class" in text_of(client.get("/p/p/annotate/cleanup").text)
@@ -405,7 +405,7 @@ def test_the_phone_block_and_the_phone_review(cu):
     q = phone.queue(folder, None or __import__("app.db", fromlist=["db"]).connect(folder / "state.sqlite"), files(folder))
     assert len(q) == 4
     first = text_of(m.get(f"/m/{tok}").text)
-    assert first.startswith("p 0 / 4 urchin? SAM 0.") and "Partly covered Several merged Can't tell None of these Undo" in first
+    assert first.startswith("p 0 / 4 urchin? SAM 0.") and "Partly covered Several merged Can't tell None of these ← Clean up Undo" in first
     r = m.get(f"/m/{tok}/crop/{q[0]['file']}/{q[0]['mask']}.jpg?c=%23e0218a")
     assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
     m.post(f"/m/{tok}/answer", data={"file": q[0]["file"], "mask": q[0]["mask"], "what": "yes"})
@@ -604,7 +604,7 @@ def test_the_end_of_the_phone_review_says_all_reviewed(cu):
     for x in phone.queue(folder, conn, files(folder)):
         phone.answer(conn, folder, x["file"], x["mask"], "yes")
     conn.close()
-    assert text_of(m.get(f"/m/{tok}").text) == "p 4 / 4 All reviewed Undo"       # nothing to fix: no second line
+    assert text_of(m.get(f"/m/{tok}").text) == "p 4 / 4 All reviewed ← Clean up Undo"       # nothing to fix: no second line
 
 
 def test_a_mask_inside_a_larger_one_of_its_class_gets_its_own_cards(tmp_path):

@@ -74,10 +74,10 @@ def test_the_page_shows_what_the_mockup_shows_and_nothing_more(setup):
     words = text_of(page)
     assert words == ("Annotate 0 stills 01 Add media 0 stills 02 Review 0 kept 03 Label 10 classes 04 Clean up – "
                      "05 Dataset not made Nereus Vision Entries 0 Media stills, video This computer Files 0 "
-                     "Videos to slice 0 Customer Camera Dates Stills Videos Size Status Import nothing new Review →")
+                     "Videos to slice 0 Customer Camera Dates Stills Videos Size Status Import nothing new ← Projects Review →")
     local = text_of(client.get("/p/p/annotate/media?src=local").text)
     assert local.endswith("Add files Add folder images or video Add Name Kind Size Length Stills Status Use for "
-                          "Slice all nothing waiting Review →")
+                          "Slice all nothing waiting ← Projects Review →")
     form = client.get("/p/p/annotate/media/nereus").text
     assert "Bay team" in form and "Pier camera" in form and "Kelp camera" in form and KEY not in form
     assert text_of("<main>" + form + "</main>").startswith("Customer Bay team Camera")
@@ -90,7 +90,7 @@ def test_a_nereus_entry_is_listed_then_imported_and_its_video_sliced(setup):
     assert r.status_code == 303 and "error" not in r.headers["location"]
     words = text_of(client.get("/p/p/annotate/media?src=nereus").text)
     assert "Bay team Pier camera 2026-12-01 → 2026-12-02 2 1" in words and " new " in words
-    assert re.search(r"Import ~\d+ min Review →$", words)            # the estimate: the time only
+    assert re.search(r"Import ~\d+ min ← Projects Review →$", words)            # the estimate: the time only
     client.post("/p/p/annotate/media/nereus/import")
     assert wait_for(lambda: "imported" in client.get("/p/p/annotate/media?src=nereus").text
                     and "data-running" not in client.get("/p/p/annotate/media?src=nereus").text, 90)
@@ -127,7 +127,7 @@ def test_local_files_wait_for_slice_and_stills_are_ready_at_once(setup):
     assert "GX010442.MP4 video" in words and "0:06 ~3 waiting Slice" in words
     assert "GX010451.MP4 video" in words and "0:04 ~2 waiting Slice" in words
     assert "transect/ stills" in words and "3 ready" in words
-    assert re.search(r"Slice all ~\d+ min Review →$", words)
+    assert re.search(r"Slice all ~\d+ min ← Projects Review →$", words)
     assert rows(data) and all(v.endswith(".jpg") for _f, v, _s in rows(data))    # no video sliced yet
     entries = json.loads((data / "projects" / "p" / "annotate" / "sources.json").read_text())["entries"]
     first = next(e["id"] for e in entries if e["name"] == "GX010442.MP4")
