@@ -5,6 +5,13 @@ what broke, what's next.*
 
 ---
 
+## 2026-12-31 — Urchins — The phone's review sends a lost answer again (D252)
+**Branch:** claude/project-thread-u2pd3l
+**Done:** an answer stays on screen until it is saved and is sent again by itself; reloading a button's address goes back to its page; opening a project no longer waits for a writer. Tried in a browser with requests cut before and after the Mac got them, and with a reload in between.
+**Broke/surprised us:** the Mac slept in short naps although an app held off idle sleep: in the screen-off "dark wake" state that hold does not count. Awake (Caffeine) and on home wifi, 407 review actions came through in 15 minutes.
+**QC found:** four copies of one answer at the same moment were saved double, and Undo then gave nothing back. One lock per project now, with tests that send copies at once.
+**Next:** live in a pause of Nick's review (one restart).
+
 ## 2026-12-31 — Urchins — The class map on Clean up and Dataset (D251)
 **Branch:** claude/project-thread-5x5i0j
 **Done:** a dot per mask in its class's color, phone and laptop; tap = the mask, Edit with the review's answers, Undo, Review group; tried in a browser on a made-up project of 2,000 masks.

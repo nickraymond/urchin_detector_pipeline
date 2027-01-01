@@ -37,6 +37,7 @@ import io
 import json
 import secrets
 import socket
+import threading
 import time
 from pathlib import Path
 
@@ -56,6 +57,7 @@ CARD = 36          # squares on one grid card (6 x 6)
 INSIDE = 0.8       # this share of a mask within a larger mask of its class: "inside another" (a part or a duplicate)
 LARGER = 1.15      # how much larger that other mask must be
 _inside: dict[tuple, set[int]] = {}
+_saving: dict[str, threading.RLock] = {}
 OVERLAP = 0.3      # box overlap (IoU) with the group's newest box that makes a mask the same place
 
 
@@ -443,6 +445,18 @@ def _lines(folder: Path) -> list[dict]:
         return []
 
 
+def saving(folder: Path) -> threading.RLock:
+    """Hold this from reading what is left until the answer or the Undo is saved, one at a time per project: copies of
+    one answer that arrive together (a link that hung, then let all through) must see each other (QC, PR 386). Phone
+    and laptop run in one process, so a lock in it is enough."""
+    return _saving.setdefault(str(Path(folder).resolve()), threading.RLock())
+
+
+def steps(folder: Path) -> int:
+    """Lines in answers.jsonl, which every answer and every Undo adds to: an Undo sent twice is done once (D252)."""
+    return len(_lines(folder))
+
+
 def _append(folder: Path, row: dict) -> None:
     p = Path(folder) / DIR / "answers.jsonl"
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -501,6 +515,8 @@ def answer_card(conn, folder: Path, q: list[dict], keep: list[tuple[str, int]], 
     asked = next((c["name"] for c in cls["classes"] if c["id"] == class_id), None) if cls else None
     unit = {(x["file"], x["mask"]): x["unit"] for x in q}
     left = set(unit) - (set() if again else taken_out(folder))         # an old page never answers a square taken out
+    if again and keep and not any(x in left for x in keep):
+        return                              # sent again after it was saved (D252): the squares tapped out are noted already
     known = {c["name"] for c in (classes.read(folder)["data"] or {"classes": []})["classes"]}
     group = secrets.token_hex(4)
     p = Path(folder) / DIR / "taken_out.jsonl"

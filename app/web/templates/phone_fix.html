@@ -27,13 +27,13 @@
 {% if cur.pick %}<select name="class_id" aria-label="Type"><option value="">Type</option>{% for i, n in cur.pick.items() %}<option value="{{ i }}">{{ n }}</option>{% endfor %}</select>{% endif %}
 <div class="two"><button name="what" value="remove">✕ Remove</button><button name="what" value="box" class="pri">Next →</button></div>
 </form>
-<form method="post" action="/m/{{ tok }}/fix/undo" id="undo"></form>
+<form method="post" action="/m/{{ tok }}/fix/undo" id="undo"><input type="hidden" name="at" value="{{ at }}"></form>
 <div class="foot est"><button form="undo">Undo</button><button form="fix" name="what" value="later">Later</button>{% if count.suggested %}<button form="fix" name="what" value="all">Use all · {{ count.suggested }}</button>{% endif %}{% if count.boxed %}<button form="fix" name="what" value="run">Run · {{ count.boxed }}</button>{% else %}<a href="/m/{{ tok }}">Review</a>{% endif %}</div>
 </div>
 {% elif step == "boxed" %}
 <div class="none"><div class="all">{{ count.boxed }} boxes drawn</div>{% if cur.note %}<div class="est">{{ cur.note }}</div>{% endif %}</div>
 <div class="act"><form method="post" action="/m/{{ tok }}/fix"><div class="two"><button name="what" value="run" class="pri">Run · {{ count.boxed }}</button></div></form>
-<form method="post" action="/m/{{ tok }}/fix/undo" id="undo"></form><div class="foot est"><a href="/m/{{ tok }}">Review</a><button form="undo">Undo</button><span></span></div></div>
+<form method="post" action="/m/{{ tok }}/fix/undo" id="undo"><input type="hidden" name="at" value="{{ at }}"></form><div class="foot est"><a href="/m/{{ tok }}">Review</a><button form="undo">Undo</button><span></span></div></div>
 {% elif step == "wait" %}
 <div class="none"><div class="all">SAM {{ sam.done if sam else count.check }} / {{ sam.total if sam else count.check + count.wait }}</div>
 {% if sam %}<div class="sambar"><span style="width: {{ sam.percent }}%"></span></div><div class="est">{% if sam.queued %}queued{% elif sam.total and sam.done >= sam.total %}finishing{% elif sam.eta_s %}~{{ minutes(sam.eta_s) }} left{% else %}starting{% endif %}</div>{% endif %}</div>
@@ -44,11 +44,11 @@
 {% for x in new %}<label><input type="checkbox" name="m" value="{{ x.mask }}:{{ x.file }}" checked hidden><img loading="lazy" src="/m/{{ tok }}/crop/{{ x.file }}/{{ x.new }}.jpg?c={{ x.colour | urlencode }}&amp;s=480" alt=""><span>✕</span><input type="hidden" name="every" value="{{ x.mask }}:{{ x.file }}"></label>
 {% endfor %}</form>
 <div class="act"><div class="two"><button form="card" name="what" value="yes" class="pri">✓ Yes · <span id="yes">{{ new | length }}</span></button></div>
-<form method="post" action="/m/{{ tok }}/fix/undo" id="undo"></form><div class="foot est"><span></span><button form="undo">Undo</button><a href="/m/{{ tok }}">Review</a></div></div>
+<form method="post" action="/m/{{ tok }}/fix/undo" id="undo"><input type="hidden" name="at" value="{{ at }}"></form><div class="foot est"><span></span><button form="undo">Undo</button><a href="/m/{{ tok }}">Review</a></div></div>
 {% else %}
 <div class="none"><svg width="96" height="96" viewBox="0 0 96 96" aria-hidden="true"><rect width="96" height="96" fill="#0b949e"></rect><path d="M24 50l16 16 32-36" fill="none" stroke="#fff" stroke-width="9"></path></svg>
 <div class="all">All fixed</div></div>
-<div class="act"><form method="post" action="/m/{{ tok }}/fix/undo" id="undo"></form><div class="foot est"><a href="/m/{{ tok }}" style="color: inherit">Review</a><button form="undo">Undo</button><span></span></div></div>
+<div class="act"><form method="post" action="/m/{{ tok }}/fix/undo" id="undo"><input type="hidden" name="at" value="{{ at }}"></form><div class="foot est"><a href="/m/{{ tok }}" style="color: inherit">Review</a><button form="undo">Undo</button><span></span></div></div>
 {% endif %}
 </main>
 {% if step == "check" %}<script>
@@ -58,5 +58,6 @@ document.getElementById("card").addEventListener("change", function () {
 </script>{% elif step == "draw" %}<script>
 {% include "_phone_draw.js" %}
 </script>{% endif %}
+{% include "_phone_send.html" %}
 </body>
 </html>
