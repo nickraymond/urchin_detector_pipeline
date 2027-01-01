@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Results · {{ row.name }}{% endblock %}
+{% block content %}
+{# Results of one model (D264): the map, the tables, and the way into the review. #}
+<div class="rs-top"><h1>Results</h1><span class="rs-w">{{ row.code }} · {{ row.arch }} {{ row.arch_size }} · Validate · {{ "{:,}".format(stills) }} stills</span><span data-part="go" style="margin-left: auto">{% if n.left %}<a class="button primary" href="/p/{{ info.name }}/studio/results/review?model={{ row.id | urlencode }}">Review {{ "{:,}".format(n.left) }}</a>{% elif n.differ %}<a class="button" href="/p/{{ info.name }}/studio/results/review?model={{ row.id | urlencode }}&amp;view=stills&amp;s=0">All reviewed</a>{% endif %}</span></div>
+<style>.rs-top{display:flex;align-items:center;gap:16px;margin-bottom:16px}.rs-top h1{margin:0}.rs-top a{border-radius:0}</style>
+{% if error %}<p class="rs-e">{{ error }}</p>{% endif %}
+{% set phone = false %}{% include "_results_map.html" %}
+{% endblock %}

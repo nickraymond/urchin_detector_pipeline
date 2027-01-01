@@ -37,7 +37,8 @@
 <form method="post" action="{{ base }}/jobs/{{ m.job.id }}/cancel"><input type="hidden" name="back" value="{{ back }}"><button class="sm">Cancel</button></form></div>
 {% elif m.status in ("Stopped", "Failed") and not s.foreign %}<div style="display: flex; gap: 8px; justify-content: flex-end">
 <form method="post" action="{{ base }}/p/{{ info.name }}/studio/restart"><input type="hidden" name="model" value="{{ m.id }}"><input type="hidden" name="back" value="{{ back }}"><button class="sm">Restart</button></form>
-<form method="post" action="{{ base }}/p/{{ info.name }}/studio/delete"><input type="hidden" name="model" value="{{ m.id }}"><input type="hidden" name="back" value="{{ back }}"><button class="sm">Delete</button></form></div>{% endif %}
+<form method="post" action="{{ base }}/p/{{ info.name }}/studio/delete"><input type="hidden" name="model" value="{{ m.id }}"><input type="hidden" name="back" value="{{ back }}"><button class="sm">Delete</button></form></div>
+{% elif m.results and not s.foreign %}<div style="display: flex; justify-content: flex-end"><a class="btn sm" href="{{ base }}/p/{{ info.name }}/studio/results?model={{ m.id | urlencode }}">Results</a></div>{% endif %}
 </div></details>
 {% else %}<p class="sub" style="padding-top: 8px">–</p>{% endfor %}
 </details>

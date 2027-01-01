@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% import "_results.html" as rs %}{% import "_results_review.html" as rr %}{% import "_answers.html" as rv %}
+{% block title %}Review · {{ row.name }}{% endblock %}
+{% block content %}
+{# The review of Results on the laptop (D264). #}
+{% set phone = false %}<style>{{ rs.css() }}{{ rv.css() }}{{ rr.css(false) }}.rs-h1{display:flex;align-items:center;gap:18px}.rs-h1 h1{margin:0}</style>
+<div class="rs"><div class="rs-h1"><h1>Review</h1>{{ rs.views(link, view) }}<span class="rs-w">Still {{ still.n + 1 }} of {{ count }} · {{ where }}</span>{{ rs.steps(prev, next) }}</div>
+{% if error %}<p class="rs-e" role="alert">{{ error }}</p>{% endif %}
+{% include "_results_still.html" %}</div>
+{% endblock %}

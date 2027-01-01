@@ -1,0 +1,27 @@
+{# The map of Results with its filters, and the tables whose numbers filter it (D264; Nick approved the pictures 2027-01-01).
+   `phone`: one column, without the table of pairs. #}
+{% import "_results.html" as rs %}{% import "_answers.html" as rv %}
+{% set src = (base if phone else "") ~ "/p/" ~ info.name ~ "/studio/results" %}
+{% macro num(v, c, k) %}{% if map and v %}<button type="button" data-c="{{ c }}" data-k="{{ k }}">{{ "{:,}".format(v) }}</button>{% else %}{{ "{:,}".format(v) }}{% endif %}{% endmacro %}
+<style>{{ rs.css() }}{{ rv.css() }}
+.rs [hidden]{display:none!important}.rs-map{position:relative;height:{{ "min(340px,92vw)" if phone else "min(560px,66vh)" }};overflow:hidden;border-bottom:1px solid #dcdce1}.rs-map canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:pointer}.rs-map canvas.in{touch-action:none}
+.rs .rs-map button{position:absolute;border:0;background:none;padding:4px 6px;min-height:0;transform:translate(-50%,-100%);font:600 14px/1.1 Inter,-apple-system,system-ui,sans-serif;color:#141414;white-space:nowrap;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 5px #fff;pointer-events:none}
+.rs-z{position:absolute;right:0;bottom:6px;display:flex}.rs .rs-z button{position:static;transform:none;pointer-events:auto;width:44px;height:44px;padding:0;font:500 20px/1 Inter,system-ui,sans-serif;border:1px solid #bdbdc3;background:#fff;margin-left:-1px;text-shadow:none}.rs .rs-z button:disabled{opacity:1;color:#bdbdc3}
+.rs-2{display:grid;grid-template-columns:{{ "minmax(0,1fr)" if phone else "minmax(0,1.32fr) minmax(0,1fr)" }};gap:{{ "8px" if phone else "28px" }};margin-top:{{ "0" if phone else "12px" }}}
+.rs-b{border-top:1px solid #dcdce1;border-bottom:1px solid #dcdce1;padding:12px 0;margin-bottom:14px;scroll-margin:70px 0 156px}.rs-h{display:flex;gap:14px;align-items:flex-start}.rs-h .rs-c{width:{{ "132px" if phone else "170px" }};flex:none}.rs-h b{font-size:17px}.rs-h p{margin:5px 0 0;display:flex;align-items:center;font-size:14px}.rs-h .w{font:12px "JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace;color:#6b6b70}
+.rs-h .bs{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.rs .rs-h .bs button,.rs-h .bs a{display:inline-flex;align-items:center;height:42px;min-height:0;padding:0 14px;white-space:nowrap;font:600 14px/1.5 Inter,-apple-system,system-ui,sans-serif;border:1px solid #bdbdc3;background:#fff;color:#141414;text-decoration:none}.rs form.rs-a{margin:12px 0 0;display:grid;gap:8px;--btns:2}
+{% if phone %}.rs-t th,.rs-t td{padding:9px 3px}.rs-t thead th{letter-spacing:0;font-size:10.5px}{% endif %}
+</style>
+<div class="rs" id="rs" data-src="{{ src }}" data-model="{{ row.id }}">
+{% if map %}<div class="rs-f" role="group" aria-label="Show" data-part="filters">{% for k, t, v in [("differ", "Disagree", n.differ), ("other", kinds.other, n.kinds.other), ("missed", kinds.missed, n.kinds.missed), ("extra", kinds.extra, n.kinds.extra), ("agreed", kinds.agreed, n.kinds.agreed)] %}<button type="button" data-f="{{ k }}"{% if loop.first %} class="on"{% endif %} aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ t }} <span>{{ "{:,}".format(v) }}</span></button>{% endfor %}</div>{% endif %}
+<div class="rs-2"><div>{% if map %}<div class="rs-map"><canvas role="img" aria-label="Map of your labels and the model's finds: what looks alike is close together"></canvas><div class="rs-l"></div><div class="rs-z"><button type="button" data-z="0.5" aria-label="Zoom out" disabled>−</button><button type="button" data-z="2" aria-label="Zoom in">+</button></div></div>
+<div class="rs-k">{% for t, m in [("agreed", '<circle cx="9" cy="9" r="4" fill="#7c3aed"/>'), ("other class", '<circle cx="9" cy="9" r="5.5" fill="#7c3aed" stroke="#f59e0b" stroke-width="2.6"/>'), ("missed", '<circle cx="9" cy="9" r="5" fill="#fff" stroke="#7c3aed" stroke-width="2"/>'), ("extra", '<path d="M9 2l7 7-7 7-7-7z" fill="#7c3aed"/>')] %}<span><svg width="18" height="18" aria-hidden="true">{{ m | safe }}</svg>{{ t }}</span>{% endfor %}</div>
+{% else %}<p class="est" style="text-align: left">No map: the look-alike model is not on this Mac.</p>{% endif %}</div>
+<div><div class="rs-b" hidden></div>
+<table class="rs-t" data-part="classes"><thead><tr><th class="l">Class</th><th>Agreed</th><th>Other<br>class</th><th>Missed</th><th>Extra</th></tr></thead><tbody>
+{% for c in n.classes %}<tr><th class="l">{{ rs.sw(colours.get(c.id, "#6b6b70")) }}{{ c.name }}</th>{% for k in kinds %}<td>{{ num(c[k], c.id, k) }}</td>{% endfor %}</tr>{% endfor %}
+<tr class="t"><th class="l">Total</th>{% for k in kinds %}<td>{{ "{:,}".format(n.kinds[k]) }}</td>{% endfor %}</tr></tbody></table>
+{% if not phone and n.pairs %}<table class="rs-t" data-part="pairs" style="margin-top: 22px"><thead><tr><th class="l">You</th><th class="l">Model</th><th>Finds</th></tr></thead><tbody>
+{% for p in n.pairs %}<tr><th class="l">{{ rs.who(names.get(p.you), colours.get(p.you), "no label") }}</th><th class="l">{{ rs.who(names.get(p.model), colours.get(p.model), "nothing") }}</th><td>{% if map %}<button type="button" data-y="{{ -1 if p.you is none else p.you }}" data-m="{{ -1 if p.model is none else p.model }}">{{ "{:,}".format(p.n) }}</button>{% else %}{{ "{:,}".format(p.n) }}{% endif %}</td></tr>{% endfor %}</tbody></table>{% endif %}
+</div></div></div>
+{% if map %}<script>{% include "_results_map.js" %}</script>{% endif %}

@@ -1,0 +1,14 @@
+{% extends "m/_base.html" %}
+{# Phone app, Results before they are made (D264). #}
+{% import "_results_make.html" as mk %}
+{% block page %}Train{% endblock %}
+{% block tab %}train{% endblock %}
+{% block css %}.rs-go .pri{width:100%}{% endblock %}
+{% block body %}
+<h1>Results</h1>
+<div class="sub">{{ row.code }} · {{ row.arch }} {{ row.arch_size }} · Validate</div>
+{% set buttons %}{% if job %}<div style="display: flex; gap: 8px; justify-content: flex-end">{% if job.state in ("queued", "running") and job.pausable is not false %}<form method="post" action="{{ base }}/jobs/{{ job.id }}/pause"><input type="hidden" name="back" value="{{ back }}"><button class="sm">Pause</button></form>{% endif %}
+{% if job.state in ("paused", "interrupted") %}<form method="post" action="{{ base }}/jobs/{{ job.id }}/resume"><input type="hidden" name="back" value="{{ back }}"><button class="sm">Resume</button></form>{% endif %}
+<form method="post" action="{{ base }}/jobs/{{ job.id }}/cancel"><input type="hidden" name="back" value="{{ back }}"><button class="sm">Cancel</button></form></div>{% endif %}{% endset %}
+<div style="padding: 0 16px">{{ mk.body(job, between, seconds, error, info, row, base, back, buttons, minutes) }}</div>
+{% endblock %}

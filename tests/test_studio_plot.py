@@ -78,3 +78,9 @@ def test_labels_never_cover_each_other_and_line_ends_come_first():
     got = plot._labels(crowd, 358)
     assert got[0][1] == "S9" and len(got) < 10
     assert len(plot._labels([(60, 50, "Nano", False), (200, 40, "Small", True)], 358)) == 2
+
+
+def test_a_label_never_covers_a_number_of_the_time_axis():
+    """QC on PR 390: a point on the bottom line put its size over the 0.1."""
+    assert plot._labels([(90, 254, "Nano", False)], 358)[0][0] == (101, 268)
+    assert plot._labels([(90, 254, "Nano", False)], 358, [(110, 272)]) == [((81, 247), "Nano", "end")]

@@ -1,0 +1,11 @@
+{% extends "m/_base.html" %}
+{# Phone app, the review of Results (D264). #}
+{% import "_results.html" as rs %}{% import "_results_review.html" as rr %}{% import "_answers.html" as rv %}
+{% block page %}Train{% endblock %}
+{% block tab %}train{% endblock %}
+{% block css %}{{ rs.css() }}{{ rv.css() }}{{ rr.css(true) }}.rs-t th,.rs-t td{padding:9px 3px}{% endblock %}
+{% block body %}{% set phone = true %}
+<div class="rs"><div style="display: flex; align-items: center; padding: 12px 16px 8px">{{ rs.views(link, view) }}{{ rs.steps(prev, next) }}</div>
+<div class="sub">Still {{ still.n + 1 }} of {{ count }} · {{ where }}</div>{% if error %}<p class="err">{{ error }}</p>{% endif %}
+<div style="padding: 0 16px">{% include "_results_still.html" %}</div></div>
+{% endblock %}

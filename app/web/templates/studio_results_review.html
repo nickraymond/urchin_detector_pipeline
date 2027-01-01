@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% import "_results.html" as rs %}{% import "_results_review.html" as rr %}{% import "_answers.html" as rv %}
+{% block title %}Review · {{ row.name }}{% endblock %}
+{% block content %}
+{# The review of Results on the laptop (D264). #}
+{% set phone = false %}<style>{{ rs.css() }}{{ rv.css() }}{{ rr.css(false) }}.rs-h1{display:flex;align-items:center;gap:18px}.rs-h1 h1{margin:0}</style>
+<div class="rs"><div class="rs-h1"><h1>Review</h1>{{ rs.views(link, view) }}<span class="rs-w">{{ "{:,}".format(left) }} left</span>{{ rs.steps(prev, next) }}</div>
+{% if error %}<p class="rs-e" role="alert">{{ error }}</p>{% endif %}
+{% if card %}{% include "_results_group.html" %}{% else %}<p style="font-weight: 600; margin: 24px 0 12px">All reviewed</p>{% if undo %}<form method="post" action="{{ base if phone else "" }}/p/{{ info.name }}/studio/results/undo"><input type="hidden" name="model" value="{{ row.id }}"><input type="hidden" name="view" value="{{ view }}"><button class="rs-u">Undo</button></form>{% endif %}{% endif %}</div>
+{% endblock %}

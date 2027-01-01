@@ -37,8 +37,8 @@
 {% else %}<p class="sub">–</p>{% endfor %}</fieldset>{% endfor %}
 <div class="act"><button class="pri" id="go" disabled>Train</button><span class="est" id="est"></span></div>
 </form>
-<div class="next">{{ bk.link(back_to(request, info), base) }}<a class="btn" href="{{ base }}/p/{{ info.name }}/studio/models">Models →</a></div>
 {% endif %}
+<div class="next">{{ bk.link(back_to(request, info), base) }}<a class="btn" href="{{ base }}/p/{{ info.name }}/studio/models">Models →</a></div>
 {% endblock %}
 {% block js %}{% if sets %}<script>
 (function () {
@@ -63,4 +63,4 @@
   sync();
 })();
 </script>{% endif %}{% endblock %}
-{% block back %}{% if not sets %}{{ super() }}{% endif %}{% endblock %}
+{% block back %}{% endblock %}

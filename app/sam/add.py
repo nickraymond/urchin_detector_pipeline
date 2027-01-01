@@ -72,3 +72,13 @@ def save(folder: Path, frame: str, det: dict, class_id: int, request: str, width
     data["next_mask_id"] = mid + 1
     results._atomic(results.raw_path(folder, frame), data)
     return mid
+
+
+def take_back(folder: Path, frame: str, request: str) -> None:
+    """Undo of `save` (the Results review, D264): the mask of this request leaves the frame's file. Its id is never used
+    again."""
+    data = results.read(folder, frame)
+    unit = (data or {}).get("units", {}).get(overlap.ADDED)
+    if unit and any(m.get("request") == request for m in unit["masks"]):
+        unit["masks"] = [m for m in unit["masks"] if m.get("request") != request]
+        results._atomic(results.raw_path(folder, frame), data)

@@ -1,0 +1,13 @@
+{# The review's look on laptop and phone (D264). #}
+{% macro css(phone) %}
+.rs-q{display:flex;flex-wrap:wrap;gap:4px 22px;font:600 {{ 16 if phone else 18 }}px/1.4 Inter,-apple-system,system-ui,sans-serif;margin:{{ "4px 0 10px" if phone else "16px 0 10px" }}}.rs-q span{display:inline-flex;align-items:center}
+.rs-card{display:grid;grid-template-columns:{{ "minmax(0,1fr)" if phone else "minmax(0,2fr) minmax(0,1fr)" }};gap:{{ "12px" if phone else "28px" }};margin:0}
+.rs-g{display:grid;grid-template-columns:repeat({{ 4 if phone else 5 }},minmax(0,1fr));gap:{{ 4 if phone else 6 }}px;align-content:start}.rs-g.one{grid-template-columns:minmax(0,{{ "340px" if phone else "520px" }})}
+.rs-g label{position:relative;display:block;margin:0;cursor:pointer}.rs-g.one label{cursor:default}.rs-g input[type=checkbox]{position:absolute;opacity:0;inset:0;width:100%;height:100%;min-height:0;margin:0;z-index:2;cursor:inherit}
+.rs-g b{position:absolute;left:0;bottom:0;background:#fff;font:11px "JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace;padding:2px 5px}.rs-g label>i{display:none;position:absolute;inset:0;border:4px solid #c026d3;color:#fff;font:600 14px/26px system-ui;text-align:right;z-index:1;padding-right:6px;background:linear-gradient(#c026d3,#c026d3) top right/26px 26px no-repeat;box-sizing:border-box}
+.rs-g input:not(:checked)~i{display:block}.rs-g input[type=hidden]~i{display:none}.rs-g input:focus-visible+.rs-c{outline:3px solid #141414;outline-offset:-3px}
+.rs-side{display:grid;gap:8px;align-content:start;--btns:{{ 4 if phone else 2 }}}.rs-side .rv-b:has(.cls){--btns:{{ 3 if phone else 2 }}}.rs button.rs-u{border:0;background:none;padding:8px 0;min-height:40px;font:12px "JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace;color:#6b6b70;text-decoration:underline}
+{% if phone %}.rs-side .rv-b:not(:has(.cls)) button{font-size:13px}{% endif %}
+.rs-1{display:grid;grid-template-columns:{{ "minmax(0,1fr)" if phone else "minmax(0,1.75fr) minmax(0,1fr)" }};gap:{{ "4px" if phone else "24px" }};margin-top:{{ 0 if phone else 16 }}px}.rs-p{position:relative;background:#35514f;overflow:hidden}.rs-p img,.rs-p svg{position:absolute;inset:0;width:100%;height:100%}
+.rs-d{position:absolute;transform:translate(-50%,-100%);min-width:24px;height:24px;padding:0 4px;background:#fff;border:1px solid #141414;color:#141414;font:600 13px/22px Inter,system-ui,sans-serif;text-align:center;text-decoration:none}.rs-d.on{background:#141414;color:#fff;z-index:1}.rs-sc{position:relative;overflow-y:auto;max-height:{{ "232px" if phone else "40vh" }}}.rs-ok{color:#07717a}
+{% endmacro %}

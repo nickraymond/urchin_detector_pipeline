@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% import "_results_make.html" as mk %}{% from "_job.html" import job_buttons %}
+{% block title %}Results · {{ row.name }}{% endblock %}
+{% block content %}
+<h1>Results</h1>
+<p class="est" style="text-align: left">{{ row.code }} · {{ row.arch }} {{ row.arch_size }} · Validate</p>
+{{ mk.body(job, between, seconds, error, info, row, "", back, job_buttons(job, back) if job else "", minutes) }}
+{% endblock %}

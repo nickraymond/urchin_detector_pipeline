@@ -33,12 +33,14 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app import config, db, project, sidecars
 from app.annotate import class_map, look, owl_stills, phone, review_view
+from app.modelresults import find as results_find
+from app.modelresults import match as results_match
 from app.optimize import runs as optimize_runs
 from app.train import job as train_job
 from app.studio import score as studio_score
 from app.web import back as back_button
 from app.web import mobile
-from app.web import (annotate_pages, datasets_pages, flywheel_pages, job_columns, models_pages, optimize_pages,
+from app.web import (annotate_pages, datasets_pages, flywheel_pages, job_columns, models_pages, optimize_pages, results_pages,
                      ssd_guard, studio_pages, train_pages)
 from app.jobctl import JobControl, JobError
 from app.jobctl import limits as job_limits
@@ -121,7 +123,7 @@ JOB_NAMES = {"sam": "SAM labeling", "extract": "Extraction", "playback": "Playba
              "export": "Create dataset", "sam_add": "Add a missed object",
              "freeze": "Freeze a dataset version", "train": "Training",
              "screen": "OWL screen", "rescreen": "Re-screen (Suggest clips)", "nereus_import": "Import from Nereus",
-             "nereus_convert": "Convert an uploaded video", "nereus_publish": "Publish to Nereus", "slice": "Slicing", "owl_stills": "OWL on stills", "cleanup": "Clean up", "look": "Look-alikes", "class_map": "Class map", "dataset": "Create dataset",
+             "nereus_convert": "Convert an uploaded video", "nereus_publish": "Publish to Nereus", "slice": "Slicing", "owl_stills": "OWL on stills", "cleanup": "Clean up", "look": "Look-alikes", "class_map": "Class map", "results": "Results", "results_map": "Results map", "dataset": "Create dataset",
              "golden": "Golden score", "optimize": "Optimize"}
 AWAKE_CMD: list[str] | None = None   # tests: a fake keep-awake command (D38); None = the real one
 # A duration as the pages show it: "7 min", or "2.5 h" from 90 min on.
@@ -212,6 +214,8 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             jc.register(annotate_pages.cleanup_kind())      # AN (D184): Clean up (rules, opt-in Pre-check)
             jc.register(look.kind())                        # D250: look-alike groups for Review
             jc.register(class_map.kind())                   # D251: a dot per mask
+            jc.register(results_find.kind())                # D264: a model on its Validate stills
+            jc.register(results_match.kind())               # D264: its finds next to the labels, and their map
             jc.register(annotate_pages.dataset_kind())      # AN (D189): Create dataset (accept, export, freeze)
             jc.register(nereus_import_worker.import_kind())   # Build 4 (SI bite 2b): Import from Nereus
             jc.register(nereus_convert_worker.convert_kind())  # Build 4 (SI bite 2e): one waiting upload
@@ -227,6 +231,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             jc.register(fit_setup.setup_kind())       # Build 2 (S6): the tool environments
             # QE on PR 290: a finished training run is scored at once, so it counts as a start right away
             jc.runner.on_done.append(lambda job, cfg=cfg, jc=jc: studio_score.after_train(cfg, jc, job))
+            jc.runner.on_done.append(lambda job, jc=jc: results_match.after_find(jc, job))
             jc.start()
             controls[key] = jc
             if cfg.cloud.configured:    # SI bite 2e (D174): waiting uploads, asked once a minute while the app is open
@@ -2431,6 +2436,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
     train_pages.register(app, templates, with_project, jobctl, job_view, read_schedule)
     models_pages.register(app, templates, with_project, jobctl, job_view)
     model_rows = studio_pages.register(app, templates, with_project, jobctl, job_view)
+    results_pages.register(app, templates, with_project, jobctl, job_view, model_rows)
     optimize_pages.register(app, templates, with_project, jobctl, model_rows)
     flywheel_pages.register(app, templates, with_project)   # D194: only projects with a flywheel ledger link it
     return app

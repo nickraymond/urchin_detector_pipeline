@@ -1,0 +1,9 @@
+{# The box of a tapped dot (D264): both outlines, and Edit with the same answers as every review screen. #}
+{% import "_answers.html" as rv %}{% import "_results.html" as rs %}
+{% set src = base ~ "/p/" ~ info.name ~ "/studio/results" %}
+<div class="rs-h">{{ rs.crop(x, src, row.id, 480) }}<div><b>{{ x.name }}</b>
+<p>{{ rs.sw(x.you_colour) if x.you_name }}You: {{ x.you_name or "no label" }}</p><p>{{ rs.sw(x.model_colour) if x.model_name }}Model: {{ x.model_name or "nothing" }}{% if x.score is not none %} {{ "%.2f" | format(x.score) }}{% endif %}</p><p class="w">{{ where }}</p>
+<div class="bs">{% if not gone %}<a href="{{ src }}/review?model={{ row.id | urlencode }}&amp;view=stills&amp;i={{ x.id }}">Open still</a>{% endif %}{% if not edit %}<button type="button" class="rs-ed">Edit</button>{% endif %}{% if undo %}<button form="rs-form" name="what" value="undo">Undo</button>{% endif %}</div></div></div>
+{% if error %}<p class="rs-e" role="alert">{{ error }}</p>{% endif %}
+<form id="rs-form" class="rs-a" method="post" action="{{ src }}/box"{% if not edit %} hidden{% endif %}><input type="hidden" name="i" value="{{ x.id }}"><input type="hidden" name="model" value="{{ row.id }}">
+{{ rv.buttons(x.ask, 1, "", was) }}</form>
