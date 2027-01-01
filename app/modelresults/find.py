@@ -1,5 +1,5 @@
 """The "results" job (D264): `python -m app.modelresults.find <job.json>`. The model looks at its dataset's Validate stills as
-the evaluation looks at the Test ones (D90: same scale, tiles and NMS), in the model's own tool environment. One line per
+the evaluation looks at the Test ones (D90: same scale rule, tiles and NMS), in the model's own tool environment. One line per
 still in predictions.jsonl: {"file", "boxes": [[class id, x, y, w, h, score]] in the still's pixels, from LIMIT up, "masks":
 [{"x", "y", "w", "h", "bits"}, in the resized picture, or null from a model without outlines], "size": [w, h] of that
 picture}. A new start skips the stills that are there."""
@@ -17,7 +17,7 @@ from app.datasets import loaders
 from app.evaluate import run as runs
 from app.jobctl import Kind
 from app.jobctl import worker as jw
-from app.train import models
+from app.train import models, tiles
 
 PREDICTOR: str | None = None    # tests: "module:Class", a stand-in for every model
 LIMIT = runs.THRESHOLD      # the score a find needs, the same as for Models' precision and recall
@@ -68,7 +68,7 @@ def main() -> None:
     folder, out = Path(job["folder"]), Path(job["results"])
     mdir = models.root(folder) / job["model"]
     recipe = models.read_recipe(mdir)
-    ids, canvas, factor = list(recipe["train"]["class_ids"]), int(recipe["train"]["tile"]), job["eval_scale"]["factor"]
+    ids, canvas, scale = list(recipe["train"]["class_ids"]), int(recipe["train"]["tile"]), job["eval_scale"]
     frames = still_samples(folder, recipe["train"], job["instance"])
     out.mkdir(parents=True, exist_ok=True)
     runs.trim(out)
@@ -79,7 +79,7 @@ def main() -> None:
         if ctl.pause_requested():
             jw.emit("paused")
             return
-        t = time.perf_counter()
+        t, factor = time.perf_counter(), tiles.factor_of(scale, s, canvas)
         if predictor is None:
             predictor = evaluating.load_predictor(job["predictor"], mdir, recipe, job)
         if job["instance"]:

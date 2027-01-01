@@ -19,7 +19,7 @@ from PIL import Image, ImageDraw
 
 from app.evaluate import instance as ev
 from app.evaluate import run as runs
-from app.train import models
+from app.train import models, tiles
 
 DRAW_MAX = 1600            # px: the longer side of a picture
 TRUTH, PRED = (255, 255, 255), (255, 220, 0)
@@ -73,8 +73,9 @@ def render(folder: Path, model_id: str, key: str | None = None, limits: dict | N
     predictor = ev.Predictor(mdir, recipe, {"limits": limits or {}})
     dest = out_eval / "overlays"
     dest.mkdir(exist_ok=True)
-    factor, canvas = ev_json["eval_scale"]["factor"], int(ev_json["canvas"])
+    canvas = int(ev_json["canvas"])
     for n, s in enumerate(frames, 1):
+        factor = tiles.factor_of(ev_json["eval_scale"], s, canvas)
         boxes, _, _, pic = ev.found(s, factor, canvas, int(ev_json["eval_overlap"]), predictor, runs.NMS_IOU)
         sc = pic["image"].shape[1] / s["width"]
         drawn = [[ids[b[0]], b[1] * sc, b[2] * sc, b[3] * sc, b[4] * sc, b[5]] for b in boxes]

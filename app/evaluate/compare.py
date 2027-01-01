@@ -28,7 +28,7 @@ import numpy as np
 from app.datasets import loaders
 from app.evaluate import listing, metrics
 from app.evaluate import run as runs
-from app.train import models
+from app.train import models, tiles
 
 # The figures the rank rule judges, and which way is better. count_error_mean (signed) is not ranked: a model that
 # over-counts and one that under-counts by as much are equally wrong; its absolute value is ranked instead.
@@ -238,7 +238,7 @@ def compare(folder: Path, key: str, ids: list[str]) -> dict:
             preds[m] = runs.read_predictions(out, sorted(files))
             width = ev.get("sensor_width")
             factor[m] = ({f["file"]: runs.sensor_factor(f, width) for f in frames} if width
-                         else (ev.get("eval_scale") or {}).get("factor"))
+                         else tiles.factors(ev.get("eval_scale") or {}, frames, int(ev.get("canvas") or 0)))
         per_model.append(entry)
     classes_of = {m["id"]: {int(c) for c in m["figures"]} for m in per_model if m["id"] in preds}
     rank = (paired(frames, preds, set_ids, factor, runs.test_groups(folder, version), classes_of=classes_of)

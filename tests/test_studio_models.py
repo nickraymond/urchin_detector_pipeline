@@ -70,7 +70,7 @@ def test_architecture_and_size_columns_on_models_and_deploy(tmp_path):
     assert [(by[n]["arch"], by[n]["arch_size"]) for n in ("d-001", "s-001", "d-002")] == \
         [("YOLOX", "Tiny"), ("YOLOX", "Nano"), ("RF-DETR", "—")]
     flat = " ".join(client.get("/p/p/studio/models").text.split())
-    assert flat.count("<th>ID</th><th>Name</th><th>Architecture</th><th>Size</th><th>Date</th>") == 2   # both types
+    assert flat.count("<th>ID</th><th>Name</th><th>Archi&shy;tecture</th><th>Size</th><th>Date</th>") == 2   # both types
     assert '<td title="yolox-tiny-conv">YOLOX</td><td>Tiny</td>' in flat
     flat = " ".join(client.get("/p/p/studio/deploy?device=n6&step=3").text.split())
     assert flat.count("<th>Name</th><th>Architecture</th><th>Size</th><th>Date</th>") == 2

@@ -323,7 +323,7 @@ td { border-bottom: 1px solid var(--rule); }
 .state-done td:nth-child(3) { color: var(--ok); }
 .state-in-progress td:nth-child(3) { color: var(--pri); }
 /* the project step rail (left; Render-style) */
-.shell { display: grid; grid-template-columns: 220px 1fr; min-height: calc(100vh - 53px); }
+.shell { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: calc(100vh - 53px); }
 .shell > main { margin: 26px 0; max-width: 1280px; padding: 0 28px; width: 100%; box-sizing: border-box; }
 .rail { border-right: 1px solid var(--rule); padding: 8px 0; background: var(--side); }
 .rail .grp { font: 500 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--mut); padding: 14px 18px 6px; }
@@ -794,17 +794,27 @@ table.studio-models td.actions { width: auto; min-width: 0; }
 table.studio-models th, table.studio-models td { padding-left: 8px; padding-right: 8px; }
 table.studio-models td.num + td, table.studio-models th.num + th { padding-left: 8px; }
 table.studio-models td.num + td:not(.num), table.studio-models th.num + th:not(.num) { padding-left: 18px; }      /* Recall ends right, Dataset starts left */
+/* 2027-01-01: one line only while the row fits; then the cells of words fold, so the page is never wider than the window */
+table.studio-models th, table.studio-models th.num, table.studio-models td.num, table.studio-models td.set, table.studio-models td.devices, table.studio-models td.status, table.studio-models td.actions { white-space: normal; }
+table.studio-models th { vertical-align: bottom; }
+table.studio-models td .pm { display: inline-block; }
+table.studio-models td.set { min-width: 7em; overflow-wrap: anywhere; }
+table.studio-models .dev, table.studio-models td.status .st, table.studio-models td.actions .button, table.studio-models td.actions button { white-space: nowrap; }
 @media (max-width: 1439px) {   /* a full row still fits beside the rail */
   table.studio-models { font-size: 13px; }
   table.studio-models th, table.studio-models td, table.studio-models td.num + td, table.studio-models th.num + th { padding-left: 4px; padding-right: 4px; }
   table.studio-models th { letter-spacing: 0; }
   table.studio-models .name-edit input { width: 6em; }
 }
-@media (max-width: 1150px) {
+@media (max-width: 1279px) {
   table.studio-models { font-size: 12px; }
   table.studio-models th { font-size: 10px; }
-  table.studio-models td.actions .button { padding-left: 10px; padding-right: 10px; }
-  table.studio-models .name-edit input { width: 3.5em; }
+  table.studio-models td .pm { display: block; margin: 0; }
+  table.studio-models td.set { min-width: 6em; }
+  table.studio-models td.devices .dev { display: inline-block; white-space: normal; }
+  table.studio-models td.status .st { display: inline-block; white-space: normal; overflow-wrap: normal; padding-left: 4px; padding-right: 4px; }
+  table.studio-models td.actions .button { padding-left: 7px; padding-right: 7px; }
+  table.studio-models .name-edit input { width: 3em; }
   table.studio-models td.num + td:not(.num), table.studio-models th.num + th:not(.num) { padding-left: 10px; }
   table.studio-models th, table.studio-models td:not(.num + td) { padding-left: 2px; padding-right: 3px; }
 }
@@ -949,6 +959,7 @@ details.station > summary { cursor: pointer; font: 500 11px var(--mono, monospac
 .held th, .held td { min-width: 92px; padding: 9px 10px; border: 0; border-bottom: 1px solid var(--rule); background: none; text-align: right; font: 13px var(--mono); letter-spacing: 0; text-transform: none; color: inherit; }
 .held thead th { font: 500 11px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--mut); white-space: nowrap; }
 .held th.l { min-width: 150px; padding-left: 0; text-align: left; } .held tbody th.l { font: 14px var(--sans); }
+@media (max-width: 1279px) { .held-t th, .held-t td { min-width: 60px; } .held-t th.l { min-width: 90px; } }      /* four classes fit beside the rail; more scroll in their own box */
 
 .class-pick .est { font: 12px var(--mono, monospace); color: var(--mut, #6b6b70); margin-left: 4px; }
 

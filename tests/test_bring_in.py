@@ -10,9 +10,11 @@ import pytest
 from PIL import Image, ImageDraw
 
 from app.datasets import breakdown, loaders, versions
+from app.evaluate import listing
 from app.evaluate import run as eval_runs
 from app.jobctl.store import Store
-from app.train import bring_in, models, starting
+from app.studio import models as studio_models
+from app.train import bring_in, models, starting, tiles
 from tests.test_preview import make_project
 
 DIVES = {"Reef-24-07-14": "train", "Wall-25-08-29": "train", "Cove-22-10-15": "valid", "Point-21-07-30": "test"}
@@ -170,6 +172,29 @@ def test_a_stage_won_by_plain_weights_shows_their_scores(brought):
         (0.4, 0.2, None), (0.8, 0.61, 0.9), (0.8, 0.62, 0.9)]
     assert models.read_recipe(mdir)["train"]["brought_in"]["weights_kind"] == "regular"
     assert asked[0][3].endswith("stage2/run/checkpoint_best_regular.pth")
+
+
+def test_every_still_is_cut_by_its_own_height_as_in_the_run(brought):
+    folder, run, _ = brought
+    _, mdir = bring_in.bring(run, folder, folder)
+    new = models.read_recipe(mdir)["train"]["eval_scale"]
+    first = {"factor": 0.945, "rule": "tiles of a still's height / 1.8, as in training"}       # the model brought in before this
+    for scale in (new, first):
+        assert [tiles.factor_of(scale, {"height": h}, 504) * h for h in (960, 2160, 2988)] == pytest.approx([907.2] * 3, abs=.01)
+    assert tiles.factors(first, [{"file": "a", "height": 960}, {"file": "b", "height": 2160}], 504) == {"a": 0.945, "b": 0.42}
+    for own in ({"factor": 0.3}, {"factor": None}, {}):
+        assert tiles.factor_of(own, {"height": 2160}, 504) == tiles.factors(own, [], 504) == own.get("factor")
+
+
+def test_models_shows_the_day_the_training_ended(brought):
+    folder, run, _ = brought
+    (run / "rounds.jsonl").write_text("".join(json.dumps({**ROUND, "round": n, "at": at}) + "\n" for n, at in (
+        (1, "2026-12-31T23:10:00"), (2, "2027-01-01T10:20:30"))))
+    _, mdir = bring_in.bring(run, folder, folder)
+    assert listing.row(folder, mdir.name)["date"] == "2027-01-01 10:20"
+    assert [r["date"] for r in studio_models.rows(folder)] == ["2027-01-01"]
+    (mdir / "rounds.jsonl").unlink()
+    assert listing.row(folder, mdir.name)["date"] == ""
 
 
 def test_when_the_first_stage_won_the_second_is_a_note(brought):

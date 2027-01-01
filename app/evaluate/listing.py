@@ -120,6 +120,12 @@ def fitted(mdir: Path) -> list[dict]:
     return sorted(out, key=lambda r: (r["px"], order.get(r["camera"], 9), r["camera"]))
 
 
+def _last_round(mdir: Path, t: dict) -> str:
+    """When the last round of a run brought in (D258) ended; such a model has no run record of the app's own."""
+    lines = models.read_lines(mdir / "rounds.jsonl") if t.get("brought_in") else []
+    return str(lines[-1].get("at") or "") if lines else ""
+
+
 def row(folder: Path, mid: str, data_dir=None) -> dict:
     mdir = models.root(folder) / mid
     try:
@@ -144,7 +150,7 @@ def row(folder: Path, mid: str, data_dir=None) -> dict:
             "class_names": ({n: n for n in arch.get("classes", [])} if arch.get("kind") == "segmenter" else
                             {str(c): n for c, n in zip(t.get("class_ids") or [], arch.get("classes", []))}),
             "data": t.get("data", "project"), "version": version,
-            "date": (recorded[0].get("at") or "")[:16].replace("T", " "),
+            "date": (recorded[0].get("at") or _last_round(mdir, t))[:16].replace("T", " "),
             "epochs": t.get("epochs"), "done": len(models.read_metrics(mdir)),
             "bytes": best.stat().st_size if best_sha else None, "status": status, "evals": ev,
             "stale": stale_sets(ev), "converted": converted, "fits": fits, "bench_runs": benched,

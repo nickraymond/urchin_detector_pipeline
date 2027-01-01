@@ -18,12 +18,13 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from app import images
 from app.annotate import phone
 from app.datasets import loaders, versions
+from app.evaluate import run as eval_runs
 from app.modelresults import act, find, store
 from app.sam import classes, results
 from app.stages import extract
 from app.studio import plot
 from app.train import job as train_job
-from app.train import models
+from app.train import models, tiles
 from app.web import mobile
 
 KIND_NAMES = {"agreed": "Agreed", "other": "Other class", "missed": "Missed", "extra": "Extra"}
@@ -166,7 +167,12 @@ def register(app, templates, with_project, jobctl, job_view, model_rows):
             samples = find.still_samples(info["folder"], recipe["train"], row["kind"] == "instance")
         except (loaders.DatasetError, ValueError, KeyError):
             return None
-        return len(samples) * at["s"] + 2 * VECTOR_S * sum(len(s["boxes"]) for s in samples) + 15
+        stills = len(samples) * at["s"]
+        if at["per_tile"]:
+            scale, canvas = eval_runs.scale_for(info["folder"], recipe["train"]), int(recipe["train"]["tile"])
+            stills = at["per_tile"] * sum(len(tiles.plan(round(s["width"] * f), round(s["height"] * f), canvas, scale["eval_overlap"]))
+                                          for s in samples for f in [tiles.factor_of(scale["eval_scale"], s, canvas) or 1.0])
+        return stills + 2 * VECTOR_S * sum(len(s["boxes"]) for s in samples) + 15
 
     def page(request, name: str, template: str, cfg, info, row, **more):
         return templates.TemplateResponse(request, template, {"cfg": cfg, "info": info, "row": row, **more},
