@@ -1,0 +1,11 @@
+{
+ "name": "RF-DETR-Seg Large, Reef Check, first training",
+ "model": "RFDETRSegLarge", "input": 504,
+ "weights": "/Volumes/UrchinStorage/nereus_ml/weights/rf-detr-seg-l-ft.pth", "weights_md5": "275f7b094909544ed2841c94a677d07e",
+ "weights_license": "Apache-2.0 (Roboflow RF-DETR README, read 2026-12-31)",
+ "classes": ["urchin", "anemone", "fish", "sea star"],
+ "empty_gpu_cache_every": 50,
+ "train": {"epochs": 40, "batch_size": 2, "grad_accum_steps": 8, "lr_scheduler": "cosine", "lr_scheduler_kwargs": {"min_factor": 0.05},
+           "early_stopping": true, "early_stopping_patience": 10, "early_stopping_use_ema": true, "early_stopping_min_delta": 0.001,
+           "checkpoint_interval": 5, "num_workers": 4, "seed": 1, "tensorboard": false, "run_test": false}
+}

@@ -1,0 +1,23 @@
+{
+ "versions": {
+  "torch": "2.13.0",
+  "torchvision": "0.28.0",
+  "rfdetr": "1.9.4",
+  "transformers": "5.15.1",
+  "pytorch-lightning": "2.6.5",
+  "numpy": "2.3.5",
+  "supervision": "0.30.1"
+ },
+ "python": "3.11.16",
+ "macos": "14.6.1",
+ "weights_sha256": "ca7b7c630ba22496067cc4f034c4e70c8e47fd7adcea04c3a49aa8c1755cbe6b",
+ "started": "2026-12-31T23:16:36-08:00",
+ "dataset_hash": "2d51238e973e6e533dd5638b9ed6cdf1b89a8436920def9ed35e08dfd9474e37",
+ "model_output_order": [
+  "urchin",
+  "anemone",
+  "fish",
+  "sea star"
+ ],
+ "augmentation": "rfdetr defaults: horizontal flip, multi-scale (see run/training_config.json)"
+}
