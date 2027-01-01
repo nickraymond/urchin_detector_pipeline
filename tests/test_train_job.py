@@ -5,12 +5,14 @@ epoch, Pause / Resume without a repeated or skipped step, Cancel keeps checkpoin
 import ast
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from app.jobctl import JobControl
+from app.studio.train import estimate_one
 from app.train import job as train_job
-from app.train import models
+from app.train import models, worker
 from tests.test_jobctl import REPO, wait_for, wait_state
 
 
@@ -66,6 +68,50 @@ def test_runs_to_done_with_a_checkpoint_and_a_metrics_line_per_epoch(jc, tmp_pat
     assert rec["libraries"] == {"fake_trainer": "1"} and rec["python"] and "limits" in rec
     assert job["summary"]["items"] == 4 and '"name": "epoch 4"' in (jc.root / f"{jid}.log").read_text()
     assert (mdir / "unloads.log").read_text().count("\n") == 1
+
+
+def run_of(folder, seconds, epochs=100, **train):
+    """A model with these epochs' times."""
+    mdir = models.create(folder, "fake-tiny-64-c2", {"arch": {}, "train": {"model_type": "rfdetr-seg-large", "epochs": epochs, "val_every": 5, **train}})
+    worker.write_metrics(mdir, [{"epoch": e, "seconds": s} for e, s in enumerate(seconds)])
+    return mdir
+
+
+def test_time_counts_epochs_that_validate_apart_and_no_model_brought_in(tmp_path):
+    """D268, with the Mac's times of 2027-01-01: 275 s an epoch, 456 s more when it validates, a round of the brought-in run 1,667 s."""
+    large = "rfdetr-seg-large"
+    assert estimate_one(tmp_path, large) == 0
+    run_of(tmp_path, [1667] * 23, epochs=23, val_every=1, brought_in={"weights": "x"})
+    assert estimate_one(tmp_path, large) == 0
+    run_of(tmp_path, [275, 276, 274])                                     # no validation yet: it cannot say
+    assert estimate_one(tmp_path, large) == 0
+    run_of(tmp_path, [275, 276, 274, 120, 731, 275])                      # paused; its fourth epoch was resumed part-way
+    assert estimate_one(tmp_path, large) == 80 * 275 + 20 * 731
+    assert estimate_one(tmp_path, "rfdetr-seg-small") == 0
+
+
+def test_time_left_while_it_trains(tmp_path, monkeypatch):
+    def lefts(mdir, seconds):
+        events, clock = [], iter([0.0, 0.0] + [t for s in seconds for t in (0.0, s)])
+        monkeypatch.setattr(worker.jw, "load_job", lambda: {"model_dir": str(mdir), "trainer": "tests.fake_trainer:FakeTrainer"})
+        monkeypatch.setattr(worker.jw, "listen", lambda: SimpleNamespace(pause_requested=lambda: False))
+        monkeypatch.setattr(worker.jw, "rest", lambda *a: False)
+        monkeypatch.setattr(worker.jw, "emit", lambda event, **m: events.append(m.get("left_s")) if event == "item" else None)
+        monkeypatch.setattr(worker.time, "perf_counter", lambda: next(clock))
+        worker.main()
+        return events
+    def model(**kw):
+        return models.create(tmp_path, "fake-tiny-64-c2", {"arch": {}, "train": {"model_type": "fake", "epochs": 6, "steps": 1, "val_every": 3, **kw}})
+    assert lefts(model(), [10, 10, 40, 10, 10, 40]) == [50, 40, 60, 50, 40, 0]          # before the first check its cost is unknown
+    assert lefts(model(), [20, 20, 80, 20, 20, 80])[:3] == [220, 200, 120]              # the run before says how much longer one takes
+
+
+def test_the_job_takes_the_workers_word_for_the_time_left(jc):
+    jid = jc.store.add("train", {}, state="paused")
+    jc.runner._on_event(jid, {"event": "item", "i": 2, "n": 10, "seconds": 5, "left_s": 123.4})
+    assert jc.store.get(jid)["eta_s"] == 123
+    jc.runner._on_event(jid, {"event": "item", "i": 2, "n": 10, "skipped": True, "left_s": 99})         # right after a resume
+    assert jc.store.get(jid)["eta_s"] == 99
 
 
 def test_pause_mid_epoch_then_resume_repeats_and_skips_no_step(jc, tmp_path):

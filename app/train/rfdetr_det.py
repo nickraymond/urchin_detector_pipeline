@@ -85,8 +85,26 @@ class Trainer(rfdetr.Trainer):
                                    f"{theirs.get('size')}, this run is {self.FAMILY} {self.arch['size']}.")
             have = self._read(base / who["model"] / "checkpoints" / "best.pt")
             if theirs.get("classes") != self.arch["classes"]:      # "urchin" is not "sea star" (QE PR 90)
-                have = {k: v for k, v in have.items() if not is_class_layer(k)}
+                have = self._by_class(have, theirs.get("classes") or [])
             self._take({"kind": kind, **who, "its_classes": theirs.get("classes")}, have)
+
+    def _by_class(self, have: dict, theirs: list[str]) -> dict:
+        """Another model's weights with the rows of its score layers put at this run's classes, by name (D268). A class it did
+        not learn keeps this network's fresh row; with no class in common its score layers are not used."""
+        ours = self.arch["classes"]
+        both = [(i, theirs.index(c)) for i, c in enumerate(ours) if c in theirs]
+        if not both:
+            return {k: v for k, v in have.items() if not is_class_layer(k)}
+        both.append((len(ours), len(theirs)))           # the one row past the classes
+        out, mine = dict(have), self.model.state_dict()
+        for k in filter(is_class_layer, have):
+            if k in mine and have[k].shape[0] == len(theirs) + 1 and mine[k].shape[0] == len(ours) + 1:
+                out[k] = mine[k].clone()
+                for i, j in both:
+                    out[k][i] = have[k][j].to(out[k].dtype)
+            else:
+                del out[k]
+        return out
 
     @staticmethod
     def _read(path) -> dict:

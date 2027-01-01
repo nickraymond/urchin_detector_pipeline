@@ -8,7 +8,7 @@ from pathlib import Path
 
 from app.datasets import loaders, versions
 from app.train import job as train_job
-from app.train import clean, models, starting
+from app.train import clean, models, starting, times
 from app.web import train_pages
 
 # what the user picks -> its plain name
@@ -262,20 +262,9 @@ def again(folder: Path, rec: dict, cfg_outside=lambda: None, scores: dict | None
     return [_planned(folder, version, ids, mtype, _start(folder, recipe, mtype, scores), cfg_outside, _own(t))]
 
 
-def _seconds(mdir: Path) -> float:
-    return sum(float(r.get("seconds") or 0) for r in models.read_metrics(mdir))
-
-
 def estimate_one(folder: Path, mtype: str) -> float:
-    """Seconds a run of this model type takes here: the newest finished run of the same model type in
-    this project (its epochs' own times, scaled to EPOCHS), else 0 (unknown). UI review 2: the button shows its cost."""
-    for mid in models.list_ids(folder)[::-1]:
-        mdir = models.root(folder) / mid
-        try:
-            t = models.read_recipe(mdir).get("train") or {}
-        except models.ModelError:
-            continue
-        rows = models.read_metrics(mdir)
-        if t.get("model_type") == mtype and rows and len(rows) >= int(t.get("epochs") or 1e9):
-            return _seconds(mdir) * epochs_of(mtype) / len(rows)
-    return 0.0
+    """Seconds a run of this model type takes here, from the epochs of the newest one (times.newest, D268), else 0 (unknown).
+    UI review 2: the button shows its cost."""
+    each = times.newest(folder, mtype)
+    every = (train_job.MODEL_TYPES.get(mtype) or {}).get("defaults", {}).get("val_every", 1)
+    return (each and times.total(each, 0, epochs_of(mtype), every)) or 0.0

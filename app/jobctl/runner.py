@@ -412,6 +412,9 @@ class Runner:
                 self.store.update(jid, summary=self._summary)
             eta = (round(sum(self._times) / len(self._times) * (n - i))
                    if self._times and i is not None and n is not None and n >= i else None)
+            left = ev.get("left_s")              # a worker whose items differ in length says itself what is left (D268)
+            if isinstance(left, (int, float)) and not isinstance(left, bool):
+                eta = round(left)
             with self._lock:   # QE 10: an item read after Pause must not undo "finishing …"
                 killing = f"kill-{jid}" in self._want           # QE PR 125 (1): nor after Cancel
                 pausing = jid in self._want and not killing

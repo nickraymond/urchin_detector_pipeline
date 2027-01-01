@@ -143,6 +143,17 @@ def run(tmp: Path) -> dict:
     t = Trainer(models.create(tmp / "projects" / "p", modeldefs.arch_key(recipe["arch"]), again), again, job)
     t.load()
     out["pretrained"] = t.start_used
+    # D268: its classes in another order, and one it never learned
+    theirs = {k: v for k, v in t.model.state_dict().items() if is_class_layer(k)}
+    more = {**again, "arch": rdef.train_arch("seg-large", 96, ["sea star", "anemone", "purple urchin"]),
+            "train": {**again["train"], "class_ids": [3, 4, 1]}}
+    for rows in data.values():
+        rows[:] = [{**r, "checked": [*r["checked"], 4]} for r in rows]
+    t = Trainer(models.create(tmp / "projects" / "p", modeldefs.arch_key(more["arch"]), more), more, job)
+    t.load()
+    mine = t.model.state_dict()
+    out["by_name"] = [len(theirs), all(torch.equal(mine[k][i], theirs[k][j]) for k in theirs for i, j in ((0, 1), (2, 0), (3, 2)))]
+    out["new_class"] = any(torch.equal(mine[k][1], row) for k in theirs if k.endswith("weight") for row in theirs[k])
     return out
 
 
