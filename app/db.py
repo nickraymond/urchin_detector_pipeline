@@ -52,8 +52,10 @@ def connect(path: Path, create: bool = False) -> sqlite3.Connection:
     conn = sqlite3.connect(path.as_uri() + ("?mode=rwc" if create else "?mode=rw"), uri=True)
     conn.row_factory = sqlite3.Row
     conn.executescript(SCHEMA)
-    conn.executemany("INSERT OR IGNORE INTO stage_status (stage, state) VALUES (?, 'not started')",
-                     [(s,) for s, _ in STAGES])
+    have = {r[0] for r in conn.execute("SELECT stage FROM stage_status")}
+    if not have.issuperset(s for s, _ in STAGES):     # only then: every page opens this, and a write waits for the lock (D252)
+        conn.executemany("INSERT OR IGNORE INTO stage_status (stage, state) VALUES (?, 'not started')",
+                         [(s,) for s, _ in STAGES])
     conn.commit()
     return conn
 

@@ -22,8 +22,9 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
+from starlette.exceptions import HTTPException
 
 from app import db, images, project
 from app.annotate import crops, look, phone, phone_fix, review_view
@@ -71,6 +72,21 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     where = data_dir if callable(data_dir) else (lambda: Path(data_dir))
 
+    @app.exception_handler(HTTPException)
+    def no_page(request: Request, e: HTTPException):
+        """D252: the address of a button, opened or reloaded, goes to the page the button is on."""
+        m = re.fullmatch(r"/m/([^/]+)/(fix/)?[a-z]+", request.url.path)
+        if e.status_code == 405 and request.method == "GET" and m:
+            return RedirectResponse(f"/m/{m[1]}" + ("/fix" if m[2] else ""), status_code=303)
+        return PlainTextResponse("Not found." if e.status_code == 404 else str(e.detail), status_code=e.status_code)
+
+    @app.middleware("http")
+    async def sent(request: Request, call_next):
+        """D252: the phone's pages send an answer by script (_phone_send.html) and open the next page themselves."""
+        r = await call_next(request)
+        if request.headers.get("x-phone-send") and r.status_code == 303:
+            return JSONResponse({"to": r.headers["location"]}, headers={"Cache-Control": "no-store"})
+        return r
 
     def opened(tok: str):
         data_dir = where()
@@ -111,7 +127,8 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
         cur = r["card"]["masks"][0] if r["card"] else None
         return TEMPLATES.TemplateResponse(request, "phone_review.html", {
             "tok": tok, "name": info["name"], "cur": cur, "still": names.get(cur["file"], cur["file"]) if cur else "",
-            **r, "was": phone.filled(r["card"], was, of), "fix": fix, "can_fix": jobs() is not None, "crop": bool(cams)},
+            **r, "was": phone.filled(r["card"], was, of), "fix": fix, "can_fix": jobs() is not None, "crop": bool(cams),
+            "at": phone.steps(folder)},
             headers={"Cache-Control": "no-store"})
 
     @app.post("/m/{tok}/look")
@@ -182,11 +199,13 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
         return RedirectResponse(f"/m/{tok}", status_code=303)
 
     @app.post("/m/{tok}/undo")
-    def undo(tok: str):
+    def undo(tok: str, at: str = Form("")):
         folder, info, conn = opened(tok)
         if folder is None:
             return PlainTextResponse("Not found.", status_code=404)
         try:
+            if at and at != str(phone.steps(folder)):      # sent again, and the first one was done (D252)
+                return RedirectResponse(f"/m/{tok}", status_code=303)
             cls = classes.read(folder)["data"]
             was, of = phone.chosen(folder, cls["classes"] if cls else [])
             back = phone.undo(conn, folder)
@@ -218,7 +237,7 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
         count = {k: sum(x["state"] == k for x in todo) for k in ("draw", "boxed", "wait", "check")}
         count["suggested"] = len(phone_fix.usable(folder, todo))
         return TEMPLATES.TemplateResponse(request, "phone_fix.html", {
-            "tok": tok, "name": info["name"], "step": step, "cur": cur, "n": len(todo), "count": count,
+            "tok": tok, "name": info["name"], "at": phone_fix.steps(folder), "step": step, "cur": cur, "n": len(todo), "count": count,
             "sam": phone_fix.progress(folder, jobs()) if step == "wait" else None,
             "new": [x for x in todo if x["state"] == "check"], "wide": FIX_MARGIN,
             "still": names.get(cur["file"], cur["file"]) if cur else "",
@@ -259,12 +278,13 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
         return RedirectResponse(f"/m/{tok}/fix", status_code=303)
 
     @app.post("/m/{tok}/fix/undo")
-    def fix_undo(tok: str):
+    def fix_undo(tok: str, at: str = Form("")):
         folder, info, conn = opened(tok)
         if folder is None:
             return PlainTextResponse("Not found.", status_code=404)
         try:
-            phone_fix.undo(folder, conn)
+            if not at or at == str(phone_fix.steps(folder)):      # D252, as for the review's Undo
+                phone_fix.undo(folder, conn)
         finally:
             conn.close()
         return RedirectResponse(f"/m/{tok}/fix", status_code=303)
@@ -370,6 +390,11 @@ def make_app(data_dir, jobs=lambda: None, main=lambda: None) -> FastAPI:
         status, headers, body = await mobile.forward(main_app, request.method, "/" + path,
                                                      request.url.query.encode(), request.headers.raw,
                                                      request.stream(), f"/a/{tok}")
+        if status == 405 and request.method == "GET":         # D252: a button's address reloaded: the page it is on
+            up = path.rpartition("/")[0]
+            while up and not mobile.allowed(up):
+                up = up.rpartition("/")[0]
+            return RedirectResponse(f"/a/{tok}/{up}", status_code=303)
         out = Response(content=body, status_code=status)
         out.raw_headers = headers + [(b"content-length", str(len(body)).encode())]
         return out

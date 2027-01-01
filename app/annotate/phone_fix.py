@@ -294,6 +294,11 @@ def check(folder: Path, conn, jobs, keep: list[tuple[str, int]], out: list[tuple
         _write(folder, d)
 
 
+def steps(folder: Path) -> int:
+    """Steps Undo can take back: an Undo sent twice is done once (D252)."""
+    return len(_read(folder)["done"])
+
+
 def undo(folder: Path, conn) -> bool:
     """Take back the newest box, Remove or batch answer, unless one of its stills was changed since (the laptop)."""
     from app.review import state

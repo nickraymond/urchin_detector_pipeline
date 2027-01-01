@@ -1,0 +1,42 @@
+{# D252 (Nick, 2026-12-31, reviewing away from the Mac: "The app keep dropping and then when I reload I get this error"):
+   an answer is sent without leaving the page, so the page's address is always one that can be reloaded, and an answer
+   that did not get through is said and sent again until it is saved. It is kept on the phone meanwhile, so it also
+   goes out after a reload. Sending one twice is safe: an answered mask is skipped, and Undo carries `at`, the number
+   of steps it was pressed on. Put this last on a page of the phone server. #}
+<div id="unsent" role="status" hidden style="position:fixed;left:0;right:0;top:0;z-index:9;padding:14px 16px;background:#141414;color:#fff;font:600 15px system-ui;text-align:center"></div>
+<script>
+(function () {
+  var KEY = "urchin-unsent:" + location.pathname, bar = document.getElementById("unsent"), busy = false, timer = null, now = null;
+  function keep(x) { try { x ? localStorage.setItem(KEY, JSON.stringify(x)) : localStorage.removeItem(KEY); } catch (e) {} }
+  function kept() { try { return JSON.parse(localStorage.getItem(KEY)); } catch (e) { return null; } }
+  function say(t) { bar.textContent = t; bar.hidden = !t; }
+  function send(x) {
+    clearTimeout(timer); timer = null; busy = true; now = x;
+    var stop = new AbortController(), slow = setTimeout(function () { if (bar.hidden) say("Saving…"); }, 1500),
+        late = setTimeout(function () { stop.abort(); }, 20000);
+    fetch(x.to, {method: "POST", body: new URLSearchParams(x.body), headers: {"X-Phone-Send": "1"}, signal: stop.signal}).then(function (r) {
+      if (r.status >= 400 && r.status < 500) { keep(null); say("Not saved. Open the link again."); return null; }   // never accepted: an old link
+      if (!r.ok) throw new Error(r.status);
+      return r.json().then(function (j) { keep(null); location.replace(j.to); });
+    }).catch(function () {
+      say("Not saved yet. Trying again…");
+      timer = setTimeout(function () { send(x); }, 2000);
+    }).finally(function () { clearTimeout(slow); clearTimeout(late); });
+  }
+  function soon() { if (timer && now) send(now); }              // back online, or back on the page: no wait
+  window.addEventListener("online", soon);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) soon(); });
+  window.addEventListener("pageshow", function (e) { if (e.persisted && !timer) { busy = false; say(""); } });
+  document.addEventListener("submit", function (e) {
+    if (e.defaultPrevented) return;                             // the page's own check stopped it
+    e.preventDefault();
+    if (busy) return;
+    var body = Array.from(new FormData(e.target).entries());
+    if (e.submitter && e.submitter.name) body.push([e.submitter.name, e.submitter.value]);
+    var x = {to: e.target.getAttribute("action"), body: body};
+    keep(x); send(x);
+  });
+  var old = kept();
+  if (old) { say("Saving…"); send(old); }
+})();
+</script>

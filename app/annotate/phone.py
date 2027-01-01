@@ -443,6 +443,11 @@ def _lines(folder: Path) -> list[dict]:
         return []
 
 
+def steps(folder: Path) -> int:
+    """Lines in answers.jsonl, which every answer and every Undo adds to: an Undo sent twice is done once (D252)."""
+    return len(_lines(folder))
+
+
 def _append(folder: Path, row: dict) -> None:
     p = Path(folder) / DIR / "answers.jsonl"
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -501,6 +506,8 @@ def answer_card(conn, folder: Path, q: list[dict], keep: list[tuple[str, int]], 
     asked = next((c["name"] for c in cls["classes"] if c["id"] == class_id), None) if cls else None
     unit = {(x["file"], x["mask"]): x["unit"] for x in q}
     left = set(unit) - (set() if again else taken_out(folder))         # an old page never answers a square taken out
+    if again and keep and not any(x in left for x in keep):
+        return                              # sent again after it was saved (D252): the squares tapped out are noted already
     known = {c["name"] for c in (classes.read(folder)["data"] or {"classes": []})["classes"]}
     group = secrets.token_hex(4)
     p = Path(folder) / DIR / "taken_out.jsonl"
