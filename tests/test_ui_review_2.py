@@ -3,6 +3,7 @@ Deploy page per device with the space bar, and model names in the Jobs table. Fa
 
 import hashlib
 import json
+import time
 
 from app.studio import deploy, score
 from app.studio import models as studio_models
@@ -226,6 +227,32 @@ def test_a_finished_training_run_is_scored_at_once(tmp_path, monkeypatch):
     assert score.after_train(cfg, jc, {"kind": "convert", "project": str(folder)}) == ""
     assert score.after_train(cfg, jc, {"kind": "train", "project": str(folder)}) == "x"
     assert seen == [(folder, [mdir.name])]
+    assert score.after_train(cfg, jc, {"kind": "evaluate", "project": str(folder)}) == "x"      # several in a row: the next one (D272)
+
+
+def test_an_open_page_and_the_end_of_a_job_never_score_a_model_twice(tmp_path, monkeypatch):
+    """QC on PR 401: both saw nothing under way, and both submitted."""
+    from types import SimpleNamespace
+    from concurrent.futures import ThreadPoolExecutor
+    jobs = []
+
+    class Jobs:
+        def list(self):
+            return list(jobs)
+
+        def submit(self, kind, p, project):
+            jobs.insert(0, {"kind": kind, "project": project, "state": "queued", "params": p})
+
+    def params(folder, mid, outside_dir=None):
+        time.sleep(.2)
+        return {"model_id": mid}
+    monkeypatch.setattr(score.eval_runs, "params", params)
+    monkeypatch.setattr(score.eval_runs, "prepare", lambda p: None)
+    cfg = SimpleNamespace(outside_data_dir=None, tools_dir=tmp_path)
+    rows = [{"id": "m1", "status": "Trained", "deployable": True}]
+    with ThreadPoolExecutor(4) as pool:
+        got = list(pool.map(lambda _: score.queue(cfg, Jobs(), tmp_path, rows), range(4)))
+    assert sorted(got) == ["", "", "", "m1"] and len(jobs) == 1
 
 
 def test_the_runner_calls_its_done_hooks_and_survives_a_bad_one(tmp_path):
@@ -238,6 +265,11 @@ def test_the_runner_calls_its_done_hooks_and_survives_a_bad_one(tmp_path):
     r.on_done += [lambda job: 1 / 0, lambda job: got.append(job["id"])]
     r._finish(jid, "done", 0, None, "ok", 1)
     assert got == [jid] and store.get(jid)["state"] == "done"
+    ended = []
+    r.on_end += [lambda job: 1 / 0, lambda job: ended.append(job["state"])]
+    for last, code, want in (("done", 0, None), ("error", 1, None), (None, 0, "cancel"), ("paused", 0, "pause")):
+        r._finish(jid, last, code, want, "ok", 1)
+    assert ended == ["done", "error"] and got == [jid, jid]          # after an error too, never after Cancel or Pause
 
 
 def test_an_urchinbot_run_shows_on_this_projects_models_list(tmp_path, monkeypatch):

@@ -5,6 +5,11 @@ what broke, what's next.*
 
 ---
 
+## 2027-01-01 — Urchins — After D270 and D271: lines, scores and Pause (D272)
+**Branch:** claude/project-thread-qz8ydk
+**Done:** what QC noted on PR 400: Compare gives runs of one size a line each when one factor and each still's height scaled them; every one of several trainings in a row is scored without opening Models; Pause on Advanced › Train acts on the run that trains.
+**Next:** live after the trainings on s-007.
+
 ## 2027-01-01 — Urchins — YOLOX scored fairly on stills of another size, and trained beside a paused run (D270, D271)
 **Branch:** claude/project-thread-u2pd3l
 **Done:** before the three YOLOX segmenters train on RF-DETR's dataset (s-007): they are validated and scored by each still's own height there, as RF-DETR is. Other datasets keep one factor. A paused training no longer blocks a new one, and Advanced › Train lines runs up (D271).

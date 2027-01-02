@@ -250,6 +250,30 @@ def test_a_run_that_learned_from_the_test_is_not_scored_on_it(two):
     assert rows[a.name]["status"] == "Not scored here" and rows[c.name]["map50"] is not None
 
 
+def test_runs_scaled_by_height_and_by_one_factor_never_share_a_line(two):
+    """D270, D272: the same size scored at another scale is no gain and no loss."""
+    client, folder, one, second = two
+    one_factor, by_height = {"factor": 1.0}, {"factor": 1.0, "per_height": 32.0}
+    runs_ = [run(folder, hint, second, f"2026-12-2{n}T10:00:00", eval_overlap=0, eval_scale=scale)
+             for n, (hint, scale) in enumerate((("a", one_factor), ("b", one_factor), ("c", by_height), ("d", by_height)))]
+    score_own(client, folder)
+    got = look(folder, "instance")
+    assert {g["name"]: [r["id"] for r in g["runs"]] for g in got["groups"]} == {
+        "YOLOX Nano": [m.name for m in runs_[2:]], "YOLOX Nano, fixed scale": [m.name for m in runs_[:2]]}
+    assert all(g["runs"][0]["gain"] is None and g["runs"][1]["gain"] is not None for g in got["groups"])
+    assert [g["fixed"] for g in got["groups"]] == [False, True] and compare.runs_chart(got, 358, 260).count("stroke-dasharray") == 1
+    for headers in ({}, PHONE):
+        assert "YOLOX Nano, fixed scale" in client.get(URL, headers=headers).text
+    recipe = json.loads((runs_[3] / "recipe.json").read_text())        # as it was scored, whatever its recipe says later
+    recipe["train"]["eval_scale"] = one_factor
+    (runs_[3] / "recipe.json").write_text(json.dumps(recipe))
+    assert len(groups(look(folder, "instance"))["YOLOX Nano"]["runs"]) == 2
+    rows = studio_models.rows(folder, None, True)   # not started yet: it stands with the newest, in no line of its own
+    new = run(folder, "e", second, "2026-12-25T10:00:00")
+    rows.insert(0, {**rows[0], "id": new.name, "code": "s-005", "status": "Training 0 %", "scores": {}, "evals": []})
+    assert new.name in [r["id"] for r in groups(compare.page(folder, rows, "instance", "", "map50", None, {}))["YOLOX Nano"]["runs"]]
+
+
 def test_a_run_without_a_class_of_the_set_is_not_scored_on_it(two):
     client, folder, one, second = two
     a, b = run(folder, "a", one, "2026-12-18T10:00:00"), run(folder, "b", second, "2026-12-22T10:00:00", ids=(1, 3))

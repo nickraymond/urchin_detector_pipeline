@@ -245,7 +245,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             jc.register(optimize_runs.kind())         # D221: camera settings tried on the Validate stills
             jc.register(fit_setup.setup_kind())       # Build 2 (S6): the tool environments
             # QE on PR 290: a finished training run is scored at once, so it counts as a start right away
-            jc.runner.on_done.append(lambda job, cfg=cfg, jc=jc: studio_score.after_train(cfg, jc, job))
+            jc.runner.on_end.append(lambda job, cfg=cfg, jc=jc: studio_score.after_train(cfg, jc, job))
             jc.runner.on_done.append(lambda job, jc=jc: results_match.after_find(jc, job))
             jc.start()
             controls[key] = jc
@@ -466,6 +466,7 @@ def create_app(config_path: Path = config.DEFAULT_PATH) -> FastAPI:
             return PlainTextResponse(f"No job kind {kind!r}.", status_code=404)
         return with_project(request, name, lambda cfg, info, conn: live_html(
             LIVE["panel"].render(j=publish_job(cfg, info["folder"]) if kind == "nereus_publish" else job_view(
+                train_job.at_work(jobctl(cfg), info["folder"]) if kind == "train" else
                 jobctl(cfg).latest(     # a conversion belongs to no project (D174)
                     kind, None if kind == "nereus_convert" else str(info["folder"]))),
                                  back=safe_back(back or f"/p/{name}"), compact=bool(compact))))
