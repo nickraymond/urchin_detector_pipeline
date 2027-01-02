@@ -98,7 +98,7 @@ def look(predictor, im: Image.Image, width: int) -> np.ndarray:
     out = [np.zeros((0, 5))]
     for a in range(0, len(at), predictor.batch):
         for (x, y), d in zip(at[a:a + predictor.batch], predictor.predict(cut[a:a + predictor.batch])):
-            d = np.asarray(d[0] if isinstance(d, tuple) else d, float)         # a segmenter gives (boxes, masks).reshape(-1, 6)
+            d = np.asarray(d[0] if isinstance(d, tuple) else d, float).reshape(-1, 6)         # a segmenter gives (boxes, masks)
             x0, y0, x1, y1 = d[:, 0] - d[:, 2] / 2, d[:, 1] - d[:, 3] / 2, d[:, 0] + d[:, 2] / 2, d[:, 1] + d[:, 3] / 2
             seam = ((x > 0) & (x0 < EDGE)) | ((y > 0) & (y0 < EDGE)) | ((x + TILE < w) & (x1 > TILE - EDGE)) \
                 | ((y + TILE < h) & (y1 > TILE - EDGE))

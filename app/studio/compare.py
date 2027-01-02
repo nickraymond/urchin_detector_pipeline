@@ -170,7 +170,17 @@ def _saw(folder: Path, r: dict, at: dict) -> tuple[str, str]:
     return "", ""
 
 
-def _row(folder: Path, r: dict, at: dict, ids_: list[int], gold: dict | None, job: dict | None) -> dict:
+def _truth(folder: Path, rows: list[dict], gold: dict | None) -> str | None:
+    """Which version of the golden set the page shows: today's, or without the set that of the newest score. Scores of two
+    versions never share a line (QC on PR 398)."""
+    if gold:
+        return gold["truth_sha256"]
+    had = [(p.stat().st_mtime, g.get("truth_sha256")) for r in rows
+           if (g := golden.result(models.root(folder) / r["id"])) and (p := models.root(folder) / r["id"] / golden.RESULT)]
+    return max(had, key=lambda x: x[0])[1] if had else None
+
+
+def _row(folder: Path, r: dict, at: dict, ids_: list[int], gold: dict | None, truth: str | None, job: dict | None) -> dict:
     """One run on the picked set."""
     recipe = _recipe(folder, r["id"])
     out = {"id": r["id"], "code": r["code"], "name": r["label"], "arch": r["arch"], "size": r["arch_size"], "type": r["model_type"],
@@ -183,7 +193,7 @@ def _row(folder: Path, r: dict, at: dict, ids_: list[int], gold: dict | None, jo
         if at["key"] == GOLDEN:
             mdir = models.root(folder) / r["id"]
             had = golden.result(mdir)
-            got = {} if had is None or _on_golden(recipe, gold) and golden.due(mdir, gold) else {"done": True, **had}
+            got = {} if had is None or had.get("truth_sha256") != truth or _on_golden(recipe, gold) and golden.due(mdir, gold) else {"done": True, **had}
         else:
             got = _score(folder, r, at["key"], ids_)
         if got:
@@ -235,7 +245,8 @@ def page(folder: Path, rows: list[dict], kind: str, key: str, score: str, gold: 
     if at is None:
         return got
     ids_ = [] if at["key"] == GOLDEN else runs.set_classes(folder, at["key"]) or []
-    shown = [r for r in (_row(folder, r, at, ids_, gold, jobs.get((r["id"], at["key"]))) for r in reversed(mine)) if r.get("done") or not r["archived"]]
+    truth = _truth(folder, rows, gold) if at["key"] == GOLDEN else None
+    shown = [r for r in (_row(folder, r, at, ids_, gold, truth, jobs.get((r["id"], at["key"]))) for r in reversed(mine)) if r.get("done") or not r["archived"]]
     if at["key"] == GOLDEN:
         old = [{"id": "", "code": "–", "name": re.split(r"[ /]m\d+-", str(r.get("id") or ""))[0], "arch": "YOLOX", "size": SIZES[r["type"]], "type": r["type"],
                 "date": r["date"][:10], "dataset": "–", **{k: r[k] for k in ("map50", "found", "correct")}, "s": None, "status": "Trained",
@@ -260,7 +271,8 @@ def page(folder: Path, rows: list[dict], kind: str, key: str, score: str, gold: 
     for r in shown:
         if r["status"] == "Scoring failed" and r["why"]:
             failed.setdefault(r["why"], []).append(r["code"])
-    return {**got, "groups": groups, "failed": [f"{', '.join(codes)} not scored: {why}" for why, codes in failed.items()], "any": any(r["map50"] is not None for r in shown), "can": [r["id"] for r in can],
+    return {**got, "groups": groups, "failed": [f"{', '.join(codes)} not scored: {why}" for why, codes in failed.items()],
+            "any": any(r["map50"] is not None for r in shown), "can": [r["id"] for r in can],
             "active": any(r.get("scoring") or r["css"] == "runn" for r in shown), "n6": n6 and any(SIZES.get(g["best"]["type"]) for g in groups if g["best"])}
 
 
@@ -307,6 +319,19 @@ def _apart(labels: list[tuple], gap: float = 15) -> list[tuple]:
         while hit := [oy for ox, oy, *_ in out if abs(x - ox) < 60 and abs(y - oy) < gap]:
             y = min(hit) - gap
         out.append((x, y, t, a))
+    return out
+
+
+def _clear(labels: list[tuple], marks: list[tuple], top: float, bottom: float, gap: float = 15) -> list[tuple]:
+    """(x, y, text, anchor) labels right of their line's last mark, each at the nearest height that is free of the other
+    labels and of every mark; where none is, it stays."""
+    out: list[tuple] = []
+    for x, y, t, a in sorted(labels, key=lambda v: -v[1]):
+        end = x + 7.5 * len(t)
+        free = lambda v: (not any(ox < end and x < ox + 7.5 * len(o) and abs(v - oy) < gap for ox, oy, o, _ in out)  # noqa: E731
+                          and not any(x - 7 < mx < end + 7 and abs(v - 4 - my) < 12 for mx, my in marks))
+        tries = [v for k in range(60) for v in (y - 3 * k, y + 3 * k) if top <= v <= bottom]
+        out.append((x, next((v for v in tries if free(v)), y), t, a))
     return out
 
 
@@ -402,15 +427,16 @@ def runs_chart(got: dict, w: int, h: int) -> str:
             if c["dataset"] != "–":
                 name = c["dataset"] if 7 * len(c["dataset"]) < wide else re.sub(r"^Dataset (?=\d+$)", "", c["dataset"])
                 s += _text(x(i), h - bottom + 33, html.escape(name if 7 * len(name) < wide else name[:max(1, int(wide / 7) - 1)] + "…"))
-    labels, lined = [], [k for k, g in enumerate(groups) if any(r[score] is not None for r in g["runs"])]
+    labels, marks, lined = [], [], [k for k, g in enumerate(groups) if any(r[score] is not None for r in g["runs"])]
     for k in lined:
         g = groups[k]
         off = (lined.index(k) - (len(lined) - 1) / 2) * min(5, gap / 8)         # two lines on one score: side by side
         at = [(x(i) + off, y(c["runs"][k][score]), c["runs"][k]) for i, c in enumerate(cols) if k in c["runs"] and c["runs"][k][score] is not None]
         if len(at) > 1:
             s += f'<polyline fill="none" stroke="{g["color"]}" stroke-width="2" points="' + " ".join(f"{a:.1f},{b:.1f}" for a, b, _ in at) + '"/>'
+        marks += [(a, b) for a, b, _ in at]
         for a, b, r in at:
             s += _mark(got["kind"], g["color"], a, b, f'{html.escape(r["code"] if r["code"] != "–" else r["name"])} {g["name"]}, {r["date"]}: {r[score]:.2f}')
         labels.append((max(a for a, *_ in at) + 14, at[-1][1] + 4, g["size"], "start"))
-    s += "".join(_text(a, b, t, how, True) for a, b, t, how in _apart(labels))
+    s += "".join(_text(a, b, t, how, True) for a, b, t, how in _clear(labels, marks, top, h - bottom - 4))
     return f'<svg class="c" viewBox="0 0 {w} {h}" role="img" aria-label="Runs">{s}</svg>'

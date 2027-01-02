@@ -1,16 +1,19 @@
 """Compare at /p/<name>/studio/compare (D218, D269): the models' runs on one test set at a time."""
 
 import json
+import os
 import re
 import time
 
 import pytest
 
+from app import config
 from app.datasets import versions
 from app.evaluate import listing
 from app.evaluate import run as runs
 from app.studio import compare
 from app.studio import models as studio_models
+from app.studio import score
 from app.train import models
 from app.web import mobile
 from tests.dataset_fixtures import dive, fake_export
@@ -70,6 +73,19 @@ def test_empty_then_the_runs_their_gains_and_both_charts(tmp_path):
     assert len(groups(look(folder))["YOLOX Nano"]["runs"]) == 2
     phone = client.get(URL, headers=PHONE).text
     assert "YOLOX Nano" in phone and "N6, while recording" in phone and 'name="test"' in phone
+
+
+def test_two_versions_of_the_golden_set_never_share_a_line(tmp_path):
+    """QC on PR 398: also while the set can't be read, when only the records say which version each score is of."""
+    _, folder = make_project(tmp_path, 1)
+    for n, (hint, truth, v) in enumerate((("a", "old", .90), ("b", "old", .92), ("c", "new", .70))):
+        mdir = scored(folder, hint, "yolox-nano-relu6-conv", v, f"2026-12-1{n}T10:00:00")
+        (mdir / "golden.json").write_text(json.dumps({"map50": v, "found": .8, "correct": .7, "truth_sha256": truth}))
+        os.utime(mdir / "golden.json", (1000 + n, 1000 + n))
+    rs = groups(look(folder))["YOLOX Nano"]["runs"]
+    assert [(r["map50"], r["gain"], r["status"]) for r in rs] == [(None, None, "Not scored"), (None, None, "Not scored"), (.70, None, "Trained")]
+    os.utime(next((folder / "models").glob("*-b-*")) / "golden.json", (2000, 2000))         # the newest score says which version
+    assert [(r["map50"], r["gain"]) for r in groups(look(folder))["YOLOX Nano"]["runs"]] == [(.90, None), (.92, .02), (None, None)]
 
 
 def test_linked_from_models_and_open_on_the_phone(tmp_path):
@@ -163,6 +179,28 @@ def test_runs_on_other_tests_are_kept_apart_and_scored_with_one_press(two):
     page = client.get(URL + "?kind=segmentation").text
     assert page.count("<polyline") == 1 and "Score 1 run" not in page and "Not scored" not in page
     assert [r["scores"] for r in studio_models.rows(folder)] == [r["scores"] for r in before]        # Models keeps each one's own
+
+
+def test_waiting_compare_jobs_never_hold_back_a_models_own_score(two):
+    """QC on PR 398: with one paused, a model trained after it was never scored."""
+    client, folder, one, second = two
+    a, b = run(folder, "a", one, "2026-12-18T10:00:00"), run(folder, "b", second, "2026-12-22T10:00:00")
+    score_own(client, folder)
+    c = run(folder, "c", second, "2026-12-23T10:00:00")
+    sent = []
+
+    class Jobs:
+        def list(self):
+            return [{"kind": "evaluate", "project": str(folder), "state": "paused", "params": {"model_id": m.name, "key": "x", "for_compare": True}} for m in (a, c)]
+
+        def submit(self, kind, p, project):
+            sent.append(p)
+    cfg, rows = config.load(folder.parents[2] / "config.local.toml"), studio_models.rows(folder, None, True)
+    assert score.scoring(Jobs(), folder) == set()
+    assert score.queue(cfg, Jobs(), folder, rows) == c.name and "for_compare" not in sent[0]
+    key = look(folder, "instance")["at"]["key"]    # Compare's own press: c's own Test is its own score, a's is not
+    assert score.score_all(cfg, type("None_", (Jobs,), {"list": lambda self: []})(), folder, rows, "instance", key)[0] == 2
+    assert {p["model_id"]: p.get("for_compare") for p in sent[1:]} == {a.name: True, c.name: None}
 
 
 def test_a_run_that_learned_from_the_test_is_not_scored_on_it(two):
@@ -271,3 +309,15 @@ def test_every_mark_is_inside_the_chart(vals):
     svg = compare.runs_chart(made(*[("Nano", f"2026-12-0{i + 1}", "Dataset 001", v) for i, v in enumerate(vals)]), 358, 260)
     for y in re.findall(r'<rect x="[\d.]+" y="([\d.-]+)"', svg):
         assert 24 <= float(y) + .01 and float(y) + 6 <= 260 - 46 + .1
+
+
+@pytest.mark.parametrize("w,h", [(358, 260), (1004, 320)])
+def test_size_names_stand_clear_of_marks_and_each_other(w, h):
+    sizes = ("Nano", "Tiny", "Small", "Medium", "Base", "Large", "XL", "2XL", "Other")
+    svg = compare.runs_chart(made(*[(s, f"2026-12-{10 + d + n % 3}", "Dataset 001", .5 + n * .02 + d * .01) for n, s in enumerate(sizes) for d in (0, 3)]), w, h)
+    marks = [(float(x) + 6, float(y) + 6) for x, y in re.findall(r'<rect x="([\d.]+)" y="([\d.]+)"', svg)]
+    names = [(float(x), float(y), t) for x, y, t in re.findall(r'class=d x="([\d.]+)" y="([\d.]+)" text-anchor="start">(\w+)<', svg)]
+    assert len(names) == 9 and len(marks) == 18
+    for i, (x, y, t) in enumerate(names):
+        assert not [m for m in marks if x - 5 < m[0] < x + 7 * len(t) + 5 and y - 15 < m[1] < y + 6], t
+        assert not [o for o in names[:i] if abs(o[1] - y) < 12 and o[0] < x + 7 * len(t) and x < o[0] + 7 * len(o[2])], t

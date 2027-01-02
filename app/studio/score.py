@@ -28,21 +28,21 @@ def _evals(jc, folder: Path) -> list[dict]:
 
 
 def _own(jobs: list[dict]) -> list[dict]:
-    """Without Compare's (D269): a score on another run's test set says nothing about the model's own."""
+    """Without Compare's on another run's test set (D269): they say nothing about the model's own score."""
     return [j for j in jobs if not j["params"].get("for_compare")]
 
 
 def scoring(jc, folder: Path) -> set[str]:
-    return {j["params"].get("model_id") for j in _evals(jc, folder) if j["state"] in BUSY}
+    return {j["params"].get("model_id") for j in _own(_evals(jc, folder)) if j["state"] in BUSY}
 
 
 def queue(cfg, jc, folder: Path, rows: list[dict]) -> str:
     """Submit one evaluation if one is due; returns the model id queued, or ""."""
-    jobs = _evals(jc, folder)
+    jobs = _own(_evals(jc, folder))                # Compare's never hold a model's own scoring back (QC on PR 398)
     if any(j["state"] in BUSY for j in jobs):
         return ""
     last = {}
-    for j in reversed(_own(jobs)):                 # jc.list() is newest first: the newest per model wins
+    for j in reversed(jobs):                      # jc.list() is newest first: the newest per model wins
         last[j["params"].get("model_id")] = j["state"]
     for r in rows:                                 # newest first
         if r["status"] != "Trained" or not (r.get("deployable") or r.get("computer")) or r.get("scores"):
@@ -126,6 +126,14 @@ def compare_page(cfg, jc, folder: Path, rows: list[dict], kind: str, key: str, s
 _one_at_a_time = threading.Lock()
 
 
+def _is_own(cfg, folder: Path, mid: str, p: dict) -> bool:
+    """Is this evaluation the model's own, as `queue` would submit it?"""
+    try:
+        return eval_runs.params(folder, mid, outside_dir=cfg.outside_data_dir)["key"] == p["key"]
+    except (JobError, ValueError):
+        return False
+
+
 def score_all(cfg, jc, folder: Path, rows: list[dict], kind: str, key: str) -> tuple[int, str]:
     """Compare's Score button: a job for each run that can be scored on the picked set; a second press while they wait or run
     queues nothing. Returns (jobs queued, why a run was refused)."""
@@ -138,7 +146,9 @@ def score_all(cfg, jc, folder: Path, rows: list[dict], kind: str, key: str) -> t
                 if key == compare.GOLDEN:
                     jc.submit("golden", {"data_dir": str(cfg.data_dir), "folder": str(folder), "model_id": mid}, project=str(folder))
                 else:
-                    p = {**eval_runs.params(folder, mid, test_set=key), "tools_dir": str(cfg.tools_dir), "for_compare": True}
+                    p = {**eval_runs.params(folder, mid, test_set=key), "tools_dir": str(cfg.tools_dir)}
+                    if not _is_own(cfg, folder, mid, p):
+                        p["for_compare"] = True
                     eval_runs.prepare(p)
                     jc.submit("evaluate", p, project=str(folder))
                 n += 1
