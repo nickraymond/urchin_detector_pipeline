@@ -123,6 +123,13 @@ def compare_page(cfg, jc, folder: Path, rows: list[dict], kind: str, key: str, s
     return {**compare.page(folder, rows, kind, key, score, gold, compare_jobs(jc, folder)), "note": note}
 
 
+def compare_kind(cfg, folder: Path, rows: list[dict]) -> str:
+    """The type Compare opens on when none is picked: one with scored runs, else one with runs; detection first."""
+    gold, _ = golden_set(cfg)
+    scored = (k for k in compare.KINDS if compare.page(folder, rows, k, "", "map50", gold, {})["any"])
+    return next(scored, None) or next((k for k in compare.KINDS if any(r["kind"] == k for r in rows)), "detector")
+
+
 _one_at_a_time = threading.Lock()
 
 

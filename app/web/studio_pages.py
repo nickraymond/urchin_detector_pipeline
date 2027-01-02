@@ -85,8 +85,13 @@ def register(app, templates, with_project, jobctl, job_view):
     def studio_compare_page(request: Request, name: str, kind: str = "", test: str = "", score: str = "map50", error: str = ""):
         """How the models did over their runs, on one test set at a time (D269); reads only."""
         def work(cfg, info, conn):
+            rows = model_rows(cfg, info["folder"], True)
+            if not kind:                           # picked once: an open page that looks for news never changes its type (QC on PR 399)
+                q = {"kind": studio_compare.KINDS[studio_score.compare_kind(cfg, info["folder"], rows)], "test": test, "error": error,
+                     "score": score if score != "map50" else ""}
+                return RedirectResponse(f"/p/{name}/studio/compare?" + urlencode({k: v for k, v in q.items() if v}), status_code=303)
             sort = "instance" if kind == "segmentation" else "detector"
-            page = studio_score.compare_page(cfg, jobctl(cfg), info["folder"], model_rows(cfg, info["folder"], True), sort, test, score)
+            page = studio_score.compare_page(cfg, jobctl(cfg), info["folder"], rows, sort, test, score)
             small = mobile.is_mobile(request)
             at = page["at"]["key"] if page["at"] else ""
             return templates.TemplateResponse(request, "studio_compare.html", {
