@@ -216,8 +216,16 @@ def test_it_opens_on_the_type_that_has_scored_runs(two):
     assert "<th>Name</th>" not in client.get(URL).text
     client.post("/p/p/studio/name", data={"model": a.name, "name": "My reef"})
     assert "<th>Name</th>" in client.get(URL).text and "My reef" in client.get(URL).text
-    scored(folder, "d", "yolox-nano-relu6-conv", .88, "2026-12-10T10:00:00")
+    r = client.get(URL + "?score=found", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == URL + "?kind=segmentation&score=found"         # an open page keeps its type
+    d = scored(folder, "d", "yolox-nano-relu6-conv", .88, "2026-12-10T10:00:00")
     assert "d-001" in client.get(URL).text         # both have scores: detection first
+    d2 = run(folder, "e", second, "2026-12-23T10:00:00", kind="detector")
+    score_own(client, folder)
+    (d / "golden.json").write_text(json.dumps({"map50": .88, "truth_sha256": "old"}))
+    gold = {"name": "Golden set v2", "folder": folder, "class": "urchin", "truth": {}, "truth_sha256": "new"}
+    got = look(folder, gold=gold)                  # a score on an old version of the golden set is none: the Test with scores opens
+    assert got["at"]["key"] != "golden" and got["any"] and any(r["id"] == d2.name for g in got["groups"] for r in g["runs"])
 
 
 def test_a_run_that_learned_from_the_test_is_not_scored_on_it(two):
@@ -350,3 +358,10 @@ def test_close_marks_of_one_day_never_cover_each_other(vals, w, h):
     assert len(marks) == len(vals) + 1 and min(x for x, _ in marks) >= 42
     for i, a in enumerate(marks):
         assert all(abs(a[0] - b[0]) >= 11.9 or abs(a[1] - b[1]) >= 11.9 for b in marks[:i])
+
+
+def test_size_names_keep_the_order_of_their_marks():
+    vals = {"Nano": .90, "Tiny": .91, "Small": .92, "Medium": .93, "Base": .94, "Large": .95}
+    svg = compare.runs_chart(made(*[(s, "2026-12-10", "Dataset 001", v) for s, v in vals.items()]), 1004, 320)
+    at = {t: float(y) for y, t in re.findall(r'class=d x="[\d.]+" y="([\d.]+)" text-anchor="start">(\w+)<', svg)}
+    assert sorted(at, key=at.get, reverse=True) == list(vals)

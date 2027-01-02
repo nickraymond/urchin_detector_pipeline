@@ -81,12 +81,13 @@ def _on_golden(recipe: dict, gold: dict | None) -> bool:
         return False
 
 
-def sets(folder: Path, kind: str, rows: list[dict], gold: dict | None, before: list[dict]) -> list[dict]:
+def sets(folder: Path, kind: str, rows: list[dict], gold: dict | None, before: list[dict], truth: str | None) -> list[dict]:
     """[{"key", "name"}], the golden set first, then the newest dataset's Test. `rows`: this kind's."""
     out, found = [], {}
     done = [g for r in rows if (g := golden.result(models.root(folder) / r["id"]))]
     if before or done or any(r["has_best"] and _on_golden(_recipe(folder, r["id"]), gold) for r in rows):
-        out.append({"key": GOLDEN, "name": (gold or {}).get("name") or next((g["set"] for g in done if g.get("set")), "Golden set"), "scored": bool(before or done)})
+        out.append({"key": GOLDEN, "name": (gold or {}).get("name") or next((g["set"] for g in done if g.get("set")), "Golden set"),
+                    "scored": bool(before) or any(g.get("truth_sha256") == truth for g in done)})
     for r in rows:
         for e in r["evals"]:
             m = runs.TEST_SET.match(test_set(e["key"]))
@@ -236,7 +237,8 @@ def page(folder: Path, rows: list[dict], kind: str, key: str, score: str, gold: 
     folder = Path(folder)
     mine = [r for r in rows if r["kind"] == kind and r["status"] not in ("Stopped", "Failed")]
     before = [r for r in _before(folder) if r["type"] in SIZES] if kind == "detector" else []
-    have = sets(folder, kind, mine, gold, before)
+    truth = _truth(folder, rows, gold)
+    have = sets(folder, kind, mine, gold, before, truth)
     at = next((s for s in have if s["key"] == key), None)
     if at is None:                                 # detectors: the golden set, which every one of them shares
         at = next((s for s in have if s["scored"] and (s["key"] != GOLDEN or kind == "detector")), have[0] if have else None)
@@ -245,7 +247,6 @@ def page(folder: Path, rows: list[dict], kind: str, key: str, score: str, gold: 
     if at is None:
         return got
     ids_ = [] if at["key"] == GOLDEN else runs.set_classes(folder, at["key"]) or []
-    truth = _truth(folder, rows, gold) if at["key"] == GOLDEN else None
     shown = [r for r in (_row(folder, r, at, ids_, gold, truth, jobs.get((r["id"], at["key"]))) for r in reversed(mine)) if r.get("done") or not r["archived"]]
     if at["key"] == GOLDEN:
         old = [{"id": "", "code": "–", "name": re.split(r"[ /]m\d+-", str(r.get("id") or ""))[0], "arch": "YOLOX", "size": SIZES[r["type"]], "type": r["type"],
@@ -319,6 +320,20 @@ def _apart(labels: list[tuple], gap: float = 15) -> list[tuple]:
         while hit := [oy for ox, oy, *_ in out if abs(x - ox) < 60 and abs(y - oy) < gap]:
             y = min(hit) - gap
         out.append((x, y, t, a))
+    return out
+
+
+def _list(labels: list[tuple], gap: float = 15) -> list[tuple]:
+    """The labels with one x, `gap` apart and in the order of their marks, each as near to its own as that allows."""
+    out = []
+    for at in sorted({v[0] for v in labels}):
+        groups: list[list] = []                    # [labels, the height of the first]
+        for v in sorted((v for v in labels if v[0] == at), key=lambda v: v[1]):
+            groups.append([[v], v[1]])
+            while len(groups) > 1 and groups[-1][1] < groups[-2][1] + gap * len(groups[-2][0]):
+                vs = groups[-2][0] + groups.pop()[0]
+                groups[-1] = [vs, sum(o[1] - n * gap for n, o in enumerate(vs)) / len(vs)]
+        out += [(x, y + n * gap, t, a) for vs, y in groups for n, (x, _, t, a) in enumerate(vs)]
     return out
 
 
@@ -402,15 +417,17 @@ def _beside(cols: list[dict[int, float]], gap: float, room: float) -> dict[tuple
     """(column, group's place) -> px aside, for the marks of one column that would cover each other: they stand side by side."""
     out = {}
     for i, c in enumerate(cols):
-        near: list[list[int]] = []
-        for k in sorted(c, key=c.get):
-            if near and c[k] - c[near[-1][-1]] < 13:
-                near[-1].append(k)
-            else:
-                near.append([k])
+        near: list[dict[int, int]] = []            # marks that touch one after the other -> their places, as few as will do
+        last = None
+        for k in sorted(c, key=lambda k: (c[k], k)):
+            if last is None or c[k] - c[last] >= 13:
+                near.append({})
+            taken = {n for o, n in near[-1].items() if c[k] - c[o] < 13}
+            near[-1][k], last = next(n for n in range(len(c)) if n not in taken), k
         for ks in near:
-            step = min(14, gap / len(ks), 2 * room / max(1, len(ks) - 1))
-            out.update({(i, k): (n - (len(ks) - 1) / 2) * step for n, k in enumerate(sorted(ks))})
+            many = max(ks.values()) + 1
+            step = min(14, gap / many, 2 * room / max(1, many - 1))
+            out.update({(i, k): (n - (many - 1) / 2) * step for k, n in ks.items()})
     return out
 
 
@@ -455,5 +472,5 @@ def runs_chart(got: dict, w: int, h: int) -> str:
             s += _mark(got["kind"], g["color"], a, b, f'{html.escape(r["code"] if r["code"] != "–" else r["name"])} {g["name"]}, {r["date"]}: {r[score]:.2f}')
         end = max(i for i, c in enumerate(cols) if k in c["runs"] and c["runs"][k][score] is not None)
         labels.append((x(end) + max(v for (i, _), v in aside.items() if i == end) + 14, at[-1][1] + 4, g["size"], "start"))
-    s += "".join(_text(a, b, t, how, True) for a, b, t, how in _clear(labels, marks, top, h - bottom - 4))
+    s += "".join(_text(a, b, t, how, True) for a, b, t, how in _clear(_list(labels), marks, top, h - bottom - 4))
     return f'<svg class="c" viewBox="0 0 {w} {h}" role="img" aria-label="Runs">{s}</svg>'
