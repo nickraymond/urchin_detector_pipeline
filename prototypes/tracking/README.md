@@ -131,3 +131,22 @@ draws 2 "fish" that look like dark background shapes, not fish.
 
     python two_draw.py pair look_tiny.json look_rfdetr.json compare.mp4 --labels "Tiny, cut-off 0.30" "RF-DETR Large, cut-off 0.30" --cut 0.3
     python two_draw.py one look_tiny.json urchins_tiny.mp4 --plain --cut 0.3 --crf 14        # website: urchin masks, no IDs or text
+
+## Nano against RF-DETR Large, trained on the same data (2027-01-01)
+
+Both trained on s-007 with the same four classes (Nano is RF-DETR-Reef-Check m3). Same clip, tracker and cut-off (0.30) as above.
+Files: `<data_dir>/tracking_nano_vs_rfdetr_2027-01-01/`; Nano's finds, scores and speed: `<data_dir>/yolox_sizes_2027-01-01/`.
+
+| | Nano | RF-DETR Seg Large |
+|---|---|---|
+| outline AP50, urchins: 119 Validate stills / 476 Test stills | 0.667 / 0.828 | 0.874 / 0.946 |
+| a 4K frame on the M1 Max GPU, tiles overlapping by half | 131 ms (120 tiles) | 918 ms (18 tiles) |
+| IDs in the clip: urchin, sea star, anemone, fish | 247, 6, 13, 67 | 104, 3, 1, 2 |
+| average time an urchin ID is on screen | 1.48 s | 1.93 s |
+| fish finds over the clip's 125 looks | 946 | 23 |
+
+Nano's fish are background: in a random sample of 60 of the 946, judged by eye, almost all are rocks, shadows, gaps in the sand or
+loose algae, and none is clearly a fish. None of RF-DETR's 23 is clearly a fish either. ID counts are not true counts.
+
+    python two_draw.py pair look_nano.json look_rfdetr.json compare.mp4 --labels "Nano, cut-off 0.30" "RF-DETR Large, cut-off 0.30" --cut 0.3 --by-class
+    ... --only urchin        # the version without the other classes

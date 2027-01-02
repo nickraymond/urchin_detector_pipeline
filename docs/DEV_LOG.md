@@ -14,6 +14,8 @@ what broke, what's next.*
 **Later the same day:** both models again at one cut-off (0.30), four stills of where they agree and differ, and two website
 videos (urchin masks only, no IDs). Files are on the SSD, not in git.
 **Broke/surprised us:** some urchins in the FullersResto Validate stills have no label, so wrong finds are overcounted.
+**That evening:** `two_draw.py --by-class` and `--only`; a new comparison video with the Nano trained on RF-DETR's own dataset.
+Nano marks rocks and shadows as fish all through the clip, so there is a second version with urchins only.
 **Next:** Nick looks at the website videos and decides about the missing labels.
 
 ## 2026-12-29 — Prototype — tracked masks with the small segmenter (m3), and a baseline next to the nano

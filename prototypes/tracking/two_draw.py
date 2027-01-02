@@ -4,6 +4,7 @@
     python two_draw.py one LOOKS.json OUT.mp4 --plain                                  urchin masks only: no IDs, no other classes
     --cut 0.3: the same cut-off for both models, in place of each model's own START and KEEP
     python two_draw.py pair TOP.json BOTTOM.json OUT.mp4 --labels "..." "..."          both models, one above the other
+    --by-class: one color a class, with a legend that counts each class's IDs; --only urchin: that class alone
 
 track.py is used as it is: one Tracker per class, all fed the same camera motion, with START and KEEP from two_models.CUTS.
 """
@@ -20,6 +21,7 @@ from render import FONT, color
 from two_models import CUTS
 
 W, H, S = 1920, 1080, 1.5            # drawn size; the tracker and the looks are in 1280x720
+CLASS_COLOR = {"urchin": (0, 215, 255), "sea star": (170, 70, 255), "anemone": (90, 255, 110), "fish": (255, 110, 40)}     # BGR
 
 
 class Given:
@@ -33,9 +35,10 @@ class Given:
 class Side:
     """One model's looks: a tracker per class and the masks that go with its tracks."""
 
-    def __init__(self, path):
-        self.d = json.load(open(path))
-        self.cuts = CUTS[self.d["model"].removesuffix("-lean")]
+    def __init__(self, path, cut=None, by_class=False, only=None):
+        self.d, self.by_class = json.load(open(path)), by_class
+        self.d["classes"] = {n: self.d["classes"][n] for n in CLASS_COLOR if n in self.d["classes"] and n in (only or n)}
+        self.cuts = {n: (cut, cut) for n in self.d["classes"]} if cut else CUTS[self.d["model"].removesuffix("-lean")]
         self.tr, self.now, self.soft, self.out = {}, {}, {}, {}
         for n in self.d["classes"]:
             self.tr[n] = track.Tracker("camera")
@@ -72,7 +75,7 @@ class Side:
         for n, k in self.shown:
             if plain and n != "urchin":
                 continue
-            key, c = (n, id(k)), color(k.id + 7 * list(self.tr).index(n))
+            key, c = (n, id(k)), CLASS_COLOR[n] if self.by_class else color(k.id + 7 * list(self.tr).index(n))
             hard = np.zeros(size, np.float32)
             cv2.fillPoly(hard, [np.round(p * S / 2 * 16).astype(np.int32) for p in self.now.get(key, [])], 1.0, cv2.LINE_AA, 4)
             old = self.soft.get(key)
@@ -113,16 +116,29 @@ def bar(f, left, right):
     cv2.putText(f, right, (f.shape[1] - w - 24, 44), FONT, 1.1, (255,) * 3, 2, cv2.LINE_AA)
 
 
+def legend(f, left, side):
+    """The bar with a swatch, the name and the IDs so far of each class, from the right."""
+    bar(f, left, "")
+    x = f.shape[1] - 24
+    for n in reversed(side.tr):
+        s = f"{n} {side.count(n)}"
+        x -= cv2.getTextSize(s, FONT, .95, 2)[0][0]
+        cv2.putText(f, s, (x, 43), FONT, .95, (255,) * 3, 2, cv2.LINE_AA)
+        cv2.rectangle(f, (x - 36, 20), (x - 10, 46), CLASS_COLOR[n], -1)
+        x -= 66
+    w = cv2.getTextSize("IDs so far", FONT, .8, 1)[0][0]
+    cv2.putText(f, "IDs so far", (x - w, 42), FONT, .8, (190,) * 3, 1, cv2.LINE_AA)
+
+
 if __name__ == "__main__":
     a = argparse.ArgumentParser()
     a.add_argument("kind", choices=["one", "pair"]); a.add_argument("files", nargs="+")
     a.add_argument("--labels", nargs=2, default=("", "")); a.add_argument("--dump"); a.add_argument("--plain", action="store_true")
     a.add_argument("--cut", type=float, help="one cut-off for every class and model, to start and to keep an ID"); a.add_argument("--crf", type=int, default=18)
+    a.add_argument("--by-class", action="store_true"); a.add_argument("--only", nargs="+")
     a = a.parse_args()
     *inp, out = a.files
-    sides = [Side(p) for p in inp]
-    for s in sides if a.cut else []:
-        s.cuts = {n: (a.cut, a.cut) for n in s.cuts}
+    sides = [Side(p, a.cut, a.by_class, a.only) for p in inp]
     d, cam, ms = sides[0].d, track.Camera(), []
     cap = cv2.VideoCapture(d["video"])
     fps = cap.get(cv2.CAP_PROP_FPS)
@@ -144,7 +160,7 @@ if __name__ == "__main__":
             if a.kind == "pair":
                 g = cv2.copyMakeBorder(cv2.resize(g, (1440, 810), interpolation=cv2.INTER_AREA), 50, 0, 0, 0, cv2.BORDER_CONSTANT)
                 bar50 = np.zeros((64, 1440, 3), np.uint8)
-                bar(bar50, lab, f"urchin IDs so far: {s.count()}")
+                legend(bar50, lab, s) if a.by_class else bar(bar50, lab, f"urchin IDs so far: {s.count()}")
                 g[:50] = cv2.resize(bar50, (1440, 50), interpolation=cv2.INTER_AREA)
             pics.append(g)
         enc.stdin.write(np.vstack(pics).tobytes())
