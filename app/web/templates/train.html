@@ -8,11 +8,10 @@
 {% elif not types %}<p class="problem">No model type can be trained yet (the first one, YOLOX, comes with S8 bite 4b).</p>
 {% else %}
 {# D125p: the main actions on top with their line, the dataset version on a sub-line, then the settings table #}
-{% set busy = job.state in ("scheduled", "queued", "running", "pausing", "paused", "interrupted") %}
 <div class="band rg-band" id="train-top"><div class="rg-row1">
-  <div class="run"><button class="primary" form="train-form" data-job-lock="scheduled queued running pausing paused interrupted"{% if busy %} disabled{% endif %}>Run</button>
+  <div class="run"><button class="primary" form="train-form">Run</button>
     <span class="est">{% if estimate %}~{{ minutes(estimate.total_seconds) }} · {{ estimate.epochs }} epochs{% else %}time not known{% endif %}</span></div>
-  <div class="run"><button form="train-form" formaction="/p/{{ info.name }}/train/estimate" data-job-lock="scheduled queued running pausing paused interrupted"{% if busy %} disabled{% endif %}>Estimate</button>
+  <div class="run"><button form="train-form" formaction="/p/{{ info.name }}/train/estimate" data-job-lock="scheduled queued running pausing"{% if under_way %} disabled{% endif %}>Estimate</button>
     <span class="est">{{ estimate_steps }} steps + 1 validation</span></div>
 </div>
 <form method="get" action="/p/{{ info.name }}/train" class="rg-filters"><span class="lbl">Dataset version</span>

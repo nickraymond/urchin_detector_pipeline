@@ -116,19 +116,6 @@ def test_run_is_refused_with_a_reason_and_makes_no_model(page):
     assert not (folder / "models").exists()
 
 
-def test_one_training_job_per_project_at_a_time(page, monkeypatch):
-    client, folder = page
-    frozen(folder)
-    monkeypatch.setattr(train_job, "MODEL_TYPES", {"fake-tiny": FAKE_TYPE})
-    assert "model=m1-" in run(client, epochs="200")
-    assert "waiting+or+running" in run(client)
-    assert models.list_ids(folder) == ["m1-fake-tiny-64-c1"]
-    jid = client.app.state.jobctl(__import__("app.config", fromlist=["x"]).load(
-        folder.parents[2] / "config.local.toml")).latest("train", str(folder))["id"]
-    client.post(f"/jobs/{jid}/cancel", data={"back": "/p/p/train"})
-    assert wait_for(lambda: "model=m2-" in run(client), 30)
-
-
 def test_estimate_times_a_few_steps_as_a_job_and_makes_no_model(page):
     """Bite 5 part 2 (spec stage 8, the D35 pattern): Estimate runs the form's settings for a
     few steps, shows what the whole run would take, and leaves no model behind."""
@@ -384,3 +371,28 @@ def test_the_model_line_and_the_model_list_follow_the_run(page):
     (mdir / "checkpoints" / "best.pt").write_bytes(b"weights")
     assert 'class="problem no-best"' not in client.get(f"/p/p/train/live/model?model={mdir.name}").text
     assert client.get("/p/p/train/live/model?model=m9-nope").text == ""
+
+
+def test_runs_line_up_and_a_paused_one_blocks_nothing(page):
+    """D271: Advanced › Train queues a run while another trains or is paused, never the same one twice."""
+    client, folder = page
+    frozen(folder)
+    assert run(client, epochs="400") == "/p/p/train?model=m1-fake-tiny-64-c1"
+    assert wait_for(lambda: "running" in client.get("/jobs").text, 30)
+    assert "already+waits+or+trains" in run(client, epochs="400") and len(models.list_ids(folder)) == 1
+    estimate = lambda: client.post("/p/p/train/estimate", data={"version": 1, "model_type": "fake-tiny", "classes": ["1"]},  # noqa: E731
+                                   follow_redirects=False).headers["location"]
+    assert "waiting+or+running" in estimate()
+    assert "m2-fake-tiny-96-c1" in run(client, epochs="400", input="96")
+    assert not models.read_metrics(folder / "models" / "m2-fake-tiny-96-c1")         # one trains at a time: it waits
+    html = client.get("/p/p/train").text
+    assert 'form="train-form">Run</button>' in html and ' disabled>Estimate</button>' in html
+    newest = html.split('action="/jobs/')[1].split("/")[0]
+    first = str(int(newest) - 1)
+    client.post(f"/jobs/{newest}/cancel", data={"back": "/p/p/train"})
+    client.post(f"/jobs/{first}/pause", data={"back": "/p/p/train"})
+    assert wait_for(lambda: f"/jobs/{first}/resume" in client.get("/jobs").text, 30)
+    assert " disabled>Estimate</button>" not in client.get("/p/p/train").text
+    assert "m3-fake-tiny-64-c1" in run(client, epochs="1", seed="8")                # trains while m1 stays paused
+    assert wait_for(lambda: len(models.read_metrics(folder / "models" / "m3-fake-tiny-64-c1")) == 1, 60)
+    assert f"/jobs/{first}/resume" in client.get("/jobs").text

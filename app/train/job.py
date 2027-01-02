@@ -83,6 +83,31 @@ def progress(params: dict) -> tuple[int, int]:
     return len(models.read_metrics(mdir)), int(models.read_recipe(mdir)["train"]["epochs"])
 
 
+UNDER_WAY = ("scheduled", "queued", "running", "pausing")
+
+
+def under_way(jobs: list[dict], folder: Path) -> list[dict]:
+    """The project's trainings that wait or run. A paused or interrupted one isn't: it uses no GPU, keeps its checkpoint, and
+    waits its turn in the queue when it is resumed (D271)."""
+    return [j for j in jobs if j["kind"] == "train" and j.get("project") == str(folder) and j["state"] in UNDER_WAY]
+
+
+def waiting_twin(jobs: list[dict], folder: Path, recipe: dict) -> str:
+    """The model of a training under way with these very settings (Run pressed twice), or ""."""
+    def key(r: dict) -> tuple:
+        t = r["train"]
+        return r["arch"], t["dataset"]["version"], {k: t.get(k) for k in (
+            "model_type", "data", "class_ids", "tile", "epochs", "augment", "seed", "start", "val_every", "mosaic")}
+    for j in under_way(jobs, folder):
+        mdir = Path((j.get("params") or {}).get("model_dir", ""))
+        try:
+            if not j["params"].get("estimate") and key(models.read_recipe(mdir)) == key(recipe):
+                return mdir.name
+        except (models.ModelError, KeyError):
+            continue
+    return ""
+
+
 def train_kind():
     from app.jobctl import Kind
     return Kind("train", module="app.train.worker", prepare=prepare, progress=progress,
