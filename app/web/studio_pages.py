@@ -82,30 +82,29 @@ def register(app, templates, with_project, jobctl, job_view):
         return with_project(request, name, work)
 
     @app.get("/p/{name}/studio/compare", response_class=HTMLResponse)
-    def studio_compare_page(request: Request, name: str, kind: str = "", score: str = "map50"):
-        """Accuracy, N6 speed and versions per model size (D218), with the trained models that have no
-        golden score yet; reads only."""
+    def studio_compare_page(request: Request, name: str, kind: str = "", test: str = "", score: str = "map50", error: str = ""):
+        """How the models did over their runs, on one test set at a time (D269); reads only."""
         def work(cfg, info, conn):
-            if kind == "segmentation":
-                page = {"any": False}
-            else:
-                page = {**studio_compare.page(info["folder"], score), **studio_score.unscored(
-                    cfg, jobctl(cfg), info["folder"], model_rows(cfg, info["folder"]))}
-            if page["any"]:
-                small = mobile.is_mobile(request)
-                page["speed"] = studio_compare.speed_chart(page["cards"], *((358, 330) if small else (1004, 380)))
-                page["history"] = studio_compare.version_chart(page["versions"], page["score"],
-                                                               *((358, 220) if small else (1004, 270)))
+            sort = "instance" if kind == "segmentation" else "detector"
+            page = studio_score.compare_page(cfg, jobctl(cfg), info["folder"], model_rows(cfg, info["folder"], True), sort, test, score)
+            small = mobile.is_mobile(request)
+            at = page["at"]["key"] if page["at"] else ""
             return templates.TemplateResponse(request, "studio_compare.html", {
-                "cfg": cfg, "info": info, "kind": kind, "score_names": studio_compare.SCORES, **page})
+                "cfg": cfg, "info": info, "error": error, "score_names": studio_compare.SCORES, **page,
+                "legend": studio_compare.legend(page), "chart": studio_compare.runs_chart(page, *((358, 260) if small else (1004, 320))),
+                "speed": studio_compare.n6_chart(page, *((358, 330) if small else (1004, 380))) if page["n6"] else "",
+                "here": lambda **q: "?" + urlencode({k: v for k, v in {"kind": studio_compare.KINDS[sort], "test": at, "score": page["score"], **q}.items()
+                                                     if v and (k, v) != ("score", "map50")})}, headers={"Cache-Control": "no-store"})
         return with_project(request, name, work)
 
     @app.post("/p/{name}/studio/compare/score")
-    def studio_compare_score(request: Request, name: str, model: str = Form("")):
-        """Score one trained model on the golden set."""
+    def studio_compare_score(request: Request, name: str, kind: str = Form(""), test: str = Form("")):
+        """Score the runs that have no score on the picked test set."""
         def work(cfg, info, conn):
-            studio_score.score_golden(cfg, jobctl(cfg), info["folder"], model_rows(cfg, info["folder"]), model)
-            return RedirectResponse(f"/p/{name}/studio/compare", status_code=303)
+            sort = "instance" if kind == "segmentation" else "detector"
+            n, why = studio_score.score_all(cfg, jobctl(cfg), info["folder"], model_rows(cfg, info["folder"], True), sort, test)
+            q = {k: v for k, v in {"kind": studio_compare.KINDS[sort], "test": test, "error": "" if n else why}.items() if v}
+            return RedirectResponse(f"/p/{name}/studio/compare" + (f"?{urlencode(q)}" if q else ""), status_code=303)
         return with_project(request, name, work)
 
     def back_to(name: str, back: str) -> str:
@@ -325,9 +324,9 @@ def register(app, templates, with_project, jobctl, job_view):
                 jobs[Path(j["params"].get("model_dir", "")).name] = j
         return {mid: job_view(j) for mid, j in jobs.items()}
 
-    def model_rows(cfg, folder: Path) -> list[dict]:
+    def model_rows(cfg, folder: Path, archived: bool = False) -> list[dict]:
         """The Models rows with each model's training job applied: a stopped or unfinished model is not deployable."""
-        rows, jobs = studio_models.rows(folder, cfg.data_dir), training(cfg, folder)
+        rows, jobs = studio_models.rows(folder, cfg.data_dir, archived), training(cfg, folder)
         for r in rows:
             r.update(studio_models.progress(r, jobs.get(r["id"]), templates.env.globals["minutes"]))
             r["results"] = r["status"] == "Trained" and r["kind"] in ("detector", "instance") and not r["outside"]      # D264

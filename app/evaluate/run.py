@@ -189,9 +189,8 @@ def params(folder: Path, model_id: str, predictor: str | None = None, sensor_wid
         from app.evaluate import segment
         return segment.params(folder, model_id, recipe)
     instance = recipe.get("arch", {}).get("kind") == "instance"
-    if instance and (sensor_width is not None or test_set):     # S10: the smallest path to the boards first
-        raise JobError("An instance segmenter is evaluated on its own test set at its own scale for now: sensor "
-                       "widths and another model's test set are not built for one.")
+    if instance and sensor_width is not None:     # S10: the smallest path to the boards first
+        raise JobError("An instance segmenter is evaluated at its own scale for now: sensor widths are not built for one.")
     if not predictor and train.get("trainer") not in PREDICTORS:
         raise JobError(f"No evaluation is built for trainer {train.get('trainer')!r} yet.")
     version, ids = int(train["dataset"]["version"]), list(train["class_ids"])
@@ -204,6 +203,8 @@ def params(folder: Path, model_id: str, predictor: str | None = None, sensor_wid
             raise JobError(f"Test set {test_set} is {'at a ' + str(set_width) + ' px sensor' if set_width else 'at full frames'}: "
                            f"its width is part of the set, so a sensor width of {sensor_width} px cannot be added. "
                            "Pick the test set with that width instead.")
+        if instance and set_width:
+            raise JobError("An instance segmenter is evaluated at its own scale for now: sensor widths are not built for one.")
         sensor_width = set_width
         if sorted(on["test_class_ids"]) == sorted(ids):
             on = {}                            # the model's own classes: the plain eval, keyed the same

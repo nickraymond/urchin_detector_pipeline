@@ -11,6 +11,7 @@ from pathlib import Path
 from app.evaluate import golden
 from app.evaluate import run as eval_runs
 from app.jobctl import JobError
+from app.studio import compare
 from app.train import models
 
 BUSY = ("scheduled", "queued", "running", "pausing", "paused", "interrupted")
@@ -26,6 +27,11 @@ def _evals(jc, folder: Path) -> list[dict]:
     return [j for j in jc.list() if j["kind"] == "evaluate" and j.get("project") == str(folder)]
 
 
+def _own(jobs: list[dict]) -> list[dict]:
+    """Without Compare's (D269): a score on another run's test set says nothing about the model's own."""
+    return [j for j in jobs if not j["params"].get("for_compare")]
+
+
 def scoring(jc, folder: Path) -> set[str]:
     return {j["params"].get("model_id") for j in _evals(jc, folder) if j["state"] in BUSY}
 
@@ -36,7 +42,7 @@ def queue(cfg, jc, folder: Path, rows: list[dict]) -> str:
     if any(j["state"] in BUSY for j in jobs):
         return ""
     last = {}
-    for j in reversed(jobs):                       # jc.list() is newest first: the newest per model wins
+    for j in reversed(_own(jobs)):                 # jc.list() is newest first: the newest per model wins
         last[j["params"].get("model_id")] = j["state"]
     for r in rows:                                 # newest first
         if r["status"] != "Trained" or not (r.get("deployable") or r.get("computer")) or r.get("scores"):
@@ -57,7 +63,7 @@ def queue(cfg, jc, folder: Path, rows: list[dict]) -> str:
 def notes(jc, folder: Path, rows: list[dict]) -> dict[str, str]:
     """model id -> why it has no score yet (QE on PR 290: a bare "—" said nothing), for the "—" cell's tooltip."""
     last = {}
-    for j in reversed(_evals(jc, folder)):
+    for j in reversed(_own(_evals(jc, folder))):
         last[j["params"].get("model_id")] = j
     out = {}
     for r in rows:
@@ -89,47 +95,53 @@ def after_train(cfg, jc, job: dict | None) -> str:
     return queue(cfg, jc, folder, studio_models.rows(folder, cfg.data_dir))
 
 
-def unscored(cfg, jc, folder: Path, rows: list[dict]) -> dict:
-    """D218, for Compare: {"note": why the golden set cannot be used, or "", "unscored": [{"id", "name", "scoring",
-    "can", "why"}]}, the trained models with no golden score (the set's disk was away when they were evaluated). Reads only:
-    opening the page never starts a job. Only a queued or running job counts as scoring."""
+def golden_set(cfg) -> tuple[dict | None, str]:
+    """(the golden set's settings or None, why it cannot be used or "")."""
     try:
-        gold = golden.settings(cfg.data_dir)
+        return golden.settings(cfg.data_dir), ""
     except golden.GoldenError as e:
-        return {"note": str(e), "unscored": []}
-    if gold is None:
-        return {"note": "", "unscored": []}
-    last: dict = {}
-    for j in jc.list():                            # newest first: the newest job per model wins
-        if j["kind"] in ("golden", "evaluate") and j.get("project") == str(folder):
-            last.setdefault(j["params"].get("model_id"), j)
-    out = []
-    for r in rows:
-        try:
-            if r["status"] != "Trained":
-                continue
-            mdir = models.root(folder) / r["id"]
-            other = golden.other_name(models.read_recipe(mdir), gold)
-            if other:
-                out.append({"id": r["id"], "name": r["name"], "scoring": False, "can": False,
-                            "why": f"not scored: its class is \"{other}\", the golden set's is \"{gold['class']}\""})
-            if other or not golden.due(mdir, gold):
-                continue
-        except (models.ModelError, KeyError):
-            continue                               # a model that cannot be read says so on Models
-        j = last.get(r["id"]) or {}
-        out.append({"id": r["id"], "name": r["name"], "scoring": j.get("state") in ("queued", "running"), "can": True,
-                    "why": why(j) if j.get("kind") == "golden" and j["state"] in GAVE_UP else ""})
-    return {"note": "", "unscored": out}
+        return None, str(e)
+
+
+def compare_jobs(jc, folder: Path) -> dict[tuple, dict]:
+    """(model id, test set) -> the newest job that scores it there. An evaluation ends with the golden set (D218)."""
+    out: dict[tuple, dict] = {}
+    for j in jc.list():                            # newest first
+        if j["kind"] not in ("golden", "evaluate") or j.get("project") != str(folder):
+            continue
+        mid = j["params"].get("model_id")
+        if j["kind"] == "evaluate":
+            out.setdefault((mid, compare.test_set(str(j["params"].get("key") or ""))), j)
+        if j["kind"] == "golden" or j["state"] in ("queued", "running"):
+            out.setdefault((mid, compare.GOLDEN), j)
+    return out
+
+
+def compare_page(cfg, jc, folder: Path, rows: list[dict], kind: str, key: str, score: str = "map50") -> dict:
+    """Compare's page (D269). Reads only: opening it never starts a job. `rows`: the model list's, archived ones too."""
+    gold, note = golden_set(cfg)
+    return {**compare.page(folder, rows, kind, key, score, gold, compare_jobs(jc, folder)), "note": note}
 
 
 _one_at_a_time = threading.Lock()
 
 
-def score_golden(cfg, jc, folder: Path, rows: list[dict], model_id: str) -> bool:
-    """Compare's Score button: queue one `golden` job; a second press while it waits or runs queues nothing."""
+def score_all(cfg, jc, folder: Path, rows: list[dict], kind: str, key: str) -> tuple[int, str]:
+    """Compare's Score button: a job for each run that can be scored on the picked set; a second press while they wait or run
+    queues nothing. Returns (jobs queued, why a run was refused)."""
     with _one_at_a_time:
-        if not any(u["id"] == model_id and u["can"] and not u["scoring"] for u in unscored(cfg, jc, folder, rows)["unscored"]):
-            return False
-        jc.submit("golden", {"data_dir": str(cfg.data_dir), "folder": str(folder), "model_id": model_id}, project=str(folder))
-        return True
+        got, n, refused = compare_page(cfg, jc, folder, rows, kind, key), 0, ""
+        if not got["at"] or got["at"]["key"] != key:
+            return 0, "This test set is gone."
+        for mid in got["can"]:
+            try:
+                if key == compare.GOLDEN:
+                    jc.submit("golden", {"data_dir": str(cfg.data_dir), "folder": str(folder), "model_id": mid}, project=str(folder))
+                else:
+                    p = {**eval_runs.params(folder, mid, test_set=key), "tools_dir": str(cfg.tools_dir), "for_compare": True}
+                    eval_runs.prepare(p)
+                    jc.submit("evaluate", p, project=str(folder))
+                n += 1
+            except (JobError, ValueError) as e:
+                refused = str(e)
+        return n, refused

@@ -80,22 +80,30 @@ def _chain(folder: Path, mid: str):
             mid = f"{began['project']}/{mid}"
 
 
+SCORED = (("test", ("train", "valid")), ("valid", ("train",)))      # what a run is scored with, and what may not have taught it
+
+
+def learned_from(folder: Path, number: int, mid: str, scored=SCORED) -> bool:
+    """Has the model, or one it started from, learned from what version `number` of `folder` scores with? Raises Unknown."""
+    none = (frozenset(),) * 3
+    new = _parts(folder, number)[1]
+    trained = new.get("train", none)
+    for where, t in _chain(folder, mid):
+        if t.get("data") == "outside":
+            continue
+        digest, old = _parts(where, (t.get("dataset") or {}).get("version"))
+        if digest != t["dataset"].get("hash"):
+            raise Unknown("its dataset changed")
+        for part, saw in scored:
+            if any((mine - learned) & seen for s in saw
+                   for mine, learned, seen in zip(new.get(part, none), trained, old.get(s, none))):
+                return True
+    return False
+
+
 def clean(folder: Path, number: int, mid: str) -> bool:
     """True when neither the model nor one it started from has seen what version `number` of `folder` scores with."""
-    none = (frozenset(),) * 3
     try:
-        new = _parts(folder, number)[1]
-        trained = new.get("train", none)
-        for where, t in _chain(folder, mid):
-            if t.get("data") == "outside":
-                continue
-            digest, old = _parts(where, (t.get("dataset") or {}).get("version"))
-            if digest != t["dataset"].get("hash"):
-                raise Unknown("its dataset changed")
-            for scored, saw in (("test", ("train", "valid")), ("valid", ("train",))):
-                if any((mine - learned) & seen for s in saw
-                       for mine, learned, seen in zip(new.get(scored, none), trained, old.get(s, none))):
-                    return False
+        return not learned_from(folder, number, mid)
     except Unknown:
         return False
-    return True

@@ -1,4 +1,4 @@
-"""A detector's score on the golden set: stills Nick checked by hand that no model ever learns from (Compare, D218).
+"""A YOLOX model's score on the golden set: stills Nick checked by hand that no model ever learns from (Compare, D218).
 
 `<data folder>/golden.json` says where the set is: {"name": "Golden set v1", "folder": <a folder with truth.json and
 frames/>, "class": "urchin"}. Without it nothing is scored. truth.json: {still: {"urchin": [[x0, y0, x1, y1]], "star":
@@ -11,7 +11,7 @@ found when a box overlaps it by IoU 0.5. The rules are those of the benchmark th
 
 The result is `<model folder>/golden.json`, written once per best.pt at the end of the model's evaluation, or by the
 `golden` job, which Compare's Score button starts for a trained model that has none. It is a report: nothing picks weights, cut-offs or
-a starting model with it.
+a starting model with it. A segmenter is scored by its boxes (D269): the set has no outlines.
 """
 
 from __future__ import annotations
@@ -98,7 +98,7 @@ def look(predictor, im: Image.Image, width: int) -> np.ndarray:
     out = [np.zeros((0, 5))]
     for a in range(0, len(at), predictor.batch):
         for (x, y), d in zip(at[a:a + predictor.batch], predictor.predict(cut[a:a + predictor.batch])):
-            d = np.asarray(d, float).reshape(-1, 6)
+            d = np.asarray(d[0] if isinstance(d, tuple) else d, float)         # a segmenter gives (boxes, masks).reshape(-1, 6)
             x0, y0, x1, y1 = d[:, 0] - d[:, 2] / 2, d[:, 1] - d[:, 3] / 2, d[:, 0] + d[:, 2] / 2, d[:, 1] + d[:, 3] / 2
             seam = ((x > 0) & (x0 < EDGE)) | ((y > 0) & (y0 < EDGE)) | ((x + TILE < w) & (x1 > TILE - EDGE)) \
                 | ((y + TILE < h) & (y1 > TILE - EDGE))
@@ -177,15 +177,18 @@ def result(mdir: Path) -> dict | None:
         return None
 
 
+TRAINERS = ("yolox", "yoloxproto")
+
+
 def takes(recipe: dict, golden: dict) -> bool:
-    """Only a one-class YOLOX detector of the set's own class is scored."""
-    return recipe["train"].get("trainer") == "yolox" and recipe["arch"].get("classes") == [golden["class"]]
+    """Only a one-class YOLOX detector or segmenter of the set's own class is scored."""
+    return recipe["train"].get("trainer") in TRAINERS and recipe["arch"].get("classes") == [golden["class"]]
 
 
 def other_name(recipe: dict, golden: dict) -> str:
     """The class of a one-class YOLOX model that looks like the set's under another name ("purple urchin"), else ""."""
     c = recipe["arch"].get("classes") or []
-    near = recipe["train"].get("trainer") == "yolox" and len(c) == 1 and golden["class"].lower() in str(c[0]).lower()
+    near = recipe["train"].get("trainer") in TRAINERS and len(c) == 1 and golden["class"].lower() in str(c[0]).lower()
     return c[0] if near and c[0] != golden["class"] else ""
 
 
@@ -206,8 +209,8 @@ def score_model(data_dir: Path, folder: Path, model_id: str, predictor=None) -> 
     if not takes(recipe, golden):
         return None
     if predictor is None:
-        from app.evaluate import yolox
-        predictor = yolox.Predictor(mdir, recipe, {})
+        from app.evaluate import instance, yolox
+        predictor = (instance if recipe["train"]["trainer"] == "yoloxproto" else yolox).Predictor(mdir, recipe, {})
     return score(mdir, predictor, golden)
 
 
