@@ -56,7 +56,7 @@ import torch
 from PIL import Image, ImageDraw
 
 from app import modeldefs
-from app.datasets import loaders
+from app.datasets import loaders, versions
 from app.modeldefs import yolox as ydef
 from app.train import samples, tiles, yolox_mps
 
@@ -254,8 +254,13 @@ class Trainer:
         self.partial = None      # loss sums of an epoch paused part-way (kept in the checkpoint)
 
     def _eval_scale(self) -> dict:
-        """One factor per model (D90): the cameras' tools cut their tiles with it."""
-        return tiles.eval_scale(self.train)
+        """One factor per model (D90): the cameras' tools cut their tiles with it. By each still's height when the dataset is
+        validated or tested on stills of another height than it trains on (D270)."""
+        if self.t.get("data") == "outside":
+            return tiles.eval_scale(self.train)
+        made = next((m for m in versions.list_versions(self.dir.parents[1]) if m["number"] == self.t["dataset"]["version"]), None)
+        other = {f["height"] for f in (made or {}).get("frames", []) if f["split"] in ("valid", "test") and f.get("split_ok") != "no"}
+        return tiles.eval_scale_for_set(self.train, other, self.canvas)
 
     def _outside_samples(self, folder: Path, version: int, outside_dir) -> None:
         """A pre-training run: every outside source of the version, as one class (index 0)."""

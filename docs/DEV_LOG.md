@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2027-01-01 — Urchins — YOLOX scored fairly on stills of another size, and trained beside a paused run (D270, D271)
+**Branch:** claude/project-thread-u2pd3l
+**Done:** before the three YOLOX segmenters train on RF-DETR's dataset (s-007): they are validated and scored by each still's own height there, as RF-DETR is. Other datasets keep one factor. A paused training no longer blocks a new one, and Advanced › Train lines runs up (D271).
+**Broke/surprised us:** found before any run: one factor from the large Train stills would have shown them the Test animals at under half the size they learn.
+**Next:** Nano, Tiny and Small on s-007 from COCO weights, next to RF-DETR Large on Compare; the board test for such a model.
+
 ## 2027-01-01 — Urchins — Compare after its first try on the real runs (D269)
 **Branch:** claude/project-thread-qz8ydk
 **Done:** on the Mac all ship rounds and the urchin segmenters were scored by one press, without a failure. Fixed from that try: Compare opens on the type that has scored runs (RF-DETR-Reef-Check opened on an empty Detection page), close marks of one day stand side by side, and no Name column when no run has a name.

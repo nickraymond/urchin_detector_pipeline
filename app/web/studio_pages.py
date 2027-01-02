@@ -146,7 +146,7 @@ def register(app, templates, with_project, jobctl, job_view):
             if row is None or row["status"] not in ("Stopped", "Failed"):
                 return RedirectResponse(with_error(to, "Only a stopped or failed run can be restarted."),
                                         status_code=303)
-            if job_view(jc.latest("train", str(folder))).get("state") in BUSY:
+            if train_job.under_way(jc.list(), folder):
                 return RedirectResponse(with_error(to, "A model is still training. Wait for it, or cancel it."),
                                         status_code=303)
             old = models.root(folder) / model
@@ -293,20 +293,20 @@ def register(app, templates, with_project, jobctl, job_view):
 
             def back(problem: str):
                 return RedirectResponse(f"/p/{name}/studio/new?" + urlencode({"error": problem}), status_code=303)
-            if job_view(jc.latest("train", str(folder))).get("state") in BUSY:
+            if train_job.under_way(jc.list(), folder):
                 return back("A model is still training. Wait for it, or cancel it on the Models list.")
             try:
                 if ticked_sets:
                     studio_train.check_types(mtypes)         # before datasets are combined
                     where, number, _ = picked_sets(cfg, name, ticked_sets)
-                    if where != folder and job_view(jc.latest("train", str(where))).get("state") in BUSY:
+                    if where != folder and train_job.under_way(jc.list(), where):
                         raise ValueError(f"A model is still training in {where.name}. Wait for it, or cancel it.")
                     planned = studio_train.plans(where, number, mtypes, lambda: cfg.outside_data_dir, classes,
                                                  best_scores(cfg, where))
                 else:
                     where, planned = studio_train.plan_set(folder, version, mtypes, lambda: cfg.outside_data_dir,
                                                            classes, best_scores(cfg, folder))
-                if where != folder and job_view(jc.latest("train", str(where))).get("state") in BUSY:
+                if where != folder and train_job.under_way(jc.list(), where):
                     raise ValueError("Urchinbot is still training. Wait for it, or cancel it.")
                 for _, recipe in planned:          # refused before any model exists
                     train_job.tool_python(recipe["train"]["trainer"], cfg.tools_dir)

@@ -363,3 +363,25 @@ def test_stills_with_some_and_with_no_outlines_train(run):
     t = trainer(mdir, recipe)
     t.load()
     assert all(r["mask_loss"] == 0 and math.isfinite(r["iou_loss"]) for r in epochs(t, mdir, 1))
+
+
+@needs_yolox
+def test_a_dataset_tested_at_another_height_is_scaled_by_each_stills_height(run, tmp_path):
+    """D270: the trainer reads the dataset's heights; validation runs at that scale, and a resume keeps it."""
+    import json
+    make, _ = run
+    mdir, recipe = make("a", epochs=1)
+    at = mdir.parents[1] / "datasets" / "v1"
+    at.mkdir(parents=True)
+
+    def heights(test, ok="yes"):
+        (at / "manifest.json").write_text(json.dumps({"number": 1, "frames": [
+            {"split": "train", "height": 128}, {"split": "valid", "height": 128}, {"split": "test", "height": test, "split_ok": ok}]}))
+        return trainer(mdir, recipe)
+    assert "per_height" not in heights(128).eval_scale and "per_height" not in heights(64, "no").eval_scale
+    t = heights(64)
+    t.load()
+    scale = t.describe()["eval_scale"]
+    assert scale["per_height"] and epochs(t, mdir, 1)[0]["val_objects"] > 0
+    recipe["train"]["eval_scale"] = scale
+    assert heights(128).eval_scale == scale

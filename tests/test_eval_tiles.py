@@ -115,3 +115,15 @@ def test_a_computer_models_scale_goes_by_each_stills_height():
     one = tiles.eval_scale(same)["factor"]
     assert tiles.factor_of(tiles.eval_scale_by_height(same, 504), same[0], 504) == pytest.approx(one, rel=1e-4)
     assert tiles.eval_scale_by_height([{**same[0], "boxes": []}], 504)["factor"] is None
+
+
+def test_a_yolox_models_scale_goes_by_height_only_when_validate_or_test_has_another_height():
+    """D270: s-007 trains on 2160 and 2988 px stills and is tested on 960 px ones."""
+    def still(h):
+        return {"file": str(h), "height": h, "width": h * 2, "boxes": [[0, 0, 0, .04 * h, .05 * h]], "ignore": []}
+    train = [still(2160), still(2988), still(2988)]
+    for known in ([], [2160], [2160, 2988]):
+        assert tiles.eval_scale_for_set(train, known, 256) == tiles.eval_scale(train)            # D90, as before
+    new = tiles.eval_scale_for_set(train, [2160, 960], 256)
+    assert new == tiles.eval_scale_by_height(train, 256)
+    assert tiles.factor_of(new, {"height": 960}, 256) * .04 * 960 == pytest.approx(44, abs=.1)

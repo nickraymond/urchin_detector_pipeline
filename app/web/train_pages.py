@@ -167,8 +167,6 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
                 "info": info, "picked": picked, "frame_counts": counts, "counts_error": counts_error})
         return with_project(request, name, work)
 
-    BUSY = ("scheduled", "queued", "running", "pausing", "paused", "interrupted")
-
     @app.get("/p/{name}/train", response_class=HTMLResponse)
     def train_page(request: Request, name: str, error: str = "", version: int = 0,
                    model: str = ""):
@@ -215,7 +213,8 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
                 "form": form, "estimate": est, "estimate_steps": train_job.ESTIMATE_STEPS,
                 "types": train_job.MODEL_TYPES, "models": rows, "shown": shown,
                 "pretrained": pre, "not_offered": starting.NOT_OFFERED, "published": starting.PUBLISHED,
-                "job": job_view(jobctl(cfg).latest("train", str(folder)))})
+                "job": job_view(jobctl(cfg).latest("train", str(folder))),
+                "under_way": bool(train_job.under_way(jobctl(cfg).list(), folder))})
         return with_project(request, name, work)
 
     # S8 Demo rehearsal (2026-11-27): the model's line and the model list were drawn once, when
@@ -252,9 +251,6 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
             def back(problem: str):
                 return RedirectResponse(f"/p/{name}/train?" + urlencode(
                     {"error": problem, "version": version}), status_code=303)
-            if job_view(jc.latest("train", str(folder))).get("state") in BUSY:
-                return back("A training job of this project is waiting or running: finish, "
-                            "resume or cancel it first.")
             start_at, stop_by, problem = read_schedule(start, stop)
             if problem:
                 return back(problem)
@@ -262,6 +258,8 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
                 key, recipe = plan(folder, version, form, model_type, start_kind, start_model,
                                    lambda: cfg.outside_data_dir)
                 train_job.tool_python(recipe["train"]["trainer"], cfg.tools_dir)   # refused before a model exists
+                if twin := train_job.waiting_twin(jc.list(), folder, recipe):
+                    raise ValueError(f"{twin} with these settings already waits or trains.")
                 mdir = models.create(folder, key, recipe)
             except (loaders.DatasetError, starting.StartError, models.ModelError,
                     ValueError) as e:
@@ -289,9 +287,9 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
             def back(problem: str):
                 return RedirectResponse(f"/p/{name}/train?" + urlencode(
                     {"error": problem, "version": version}), status_code=303)
-            if job_view(jc.latest("train", str(folder))).get("state") in BUSY:
-                return back("A training job of this project is waiting or running: finish, "
-                            "resume or cancel it first.")
+            if train_job.under_way(jc.list(), folder):
+                return back("A training job of this project is waiting or running: an estimate would time both. "
+                            "Wait for it, pause it or cancel it first.")
             try:
                 _, recipe = plan(folder, version, form, model_type, start_kind, start_model,
                                  lambda: cfg.outside_data_dir)
