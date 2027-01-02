@@ -4,6 +4,7 @@
     python two_draw.py one LOOKS.json OUT.mp4 --plain                                  urchin masks only: no IDs, no other classes
     --cut 0.3: the same cut-off for both models, in place of each model's own START and KEEP
     python two_draw.py pair TOP.json BOTTOM.json OUT.mp4 --labels "..." "..."          both models, one above the other
+    python two_draw.py grid A.json B.json C.json D.json OUT.mp4 --labels A B C D        2 by 2, each 1280x720, thicker lines and bigger IDs
     --by-class: one color a class, with a legend that counts each class's IDs; --only urchin: that class alone
 
 track.py is used as it is: one Tracker per class, all fed the same camera motion, with START and KEEP from two_models.CUTS.
@@ -68,7 +69,7 @@ class Side:
         self.out[i] = [[n, k.id, *k.box.round(1).tolist(), k.missed] for n, k in shown]
         self.shown = shown
 
-    def draw(self, f, plain=False):
+    def draw(self, f, plain=False, big=1):
         """Masks and IDs onto a 1920x1080 frame, in place. A mask fades from its old shape to the new one in a few frames."""
         size = (H // 2, W // 2)
         paint, cover, at = np.zeros((*size, 3), np.float32), np.zeros(size, np.float32), []
@@ -90,13 +91,13 @@ class Side:
         flat = cv2.resize(paint / np.maximum(cover, 1e-3)[..., None], (W, H))
         f[:] = np.clip(f * (1 - a) + flat * a, 0, 255).astype(np.uint8)
         for _, c, *_, edge in at:
-            cv2.polylines(f, edge, True, c, 2, cv2.LINE_AA)
+            cv2.polylines(f, edge, True, c, 2 * big, cv2.LINE_AA)
         for s, c, x, y, _ in [] if plain else at:
-            (w, h), _ = cv2.getTextSize(s, FONT, .62, 1)
+            (w, h), _ = cv2.getTextSize(s, FONT, .62 * (1 + big) / 2, big)
             x, y = int(np.clip(x - w // 2 - 4, 0, W - w - 8)), max(y - 2, h + 9)
             cv2.rectangle(f, (x, y - h - 9), (x + w + 8, y), c, -1)
             dark = .11 * c[0] + .59 * c[1] + .3 * c[2] < 130
-            cv2.putText(f, s, (x + 4, y - 5), FONT, .62, (255,) * 3 if dark else (0,) * 3, 1, cv2.LINE_AA)
+            cv2.putText(f, s, (x + 4, y - 5), FONT, .62 * (1 + big) / 2, (255,) * 3 if dark else (0,) * 3, big, cv2.LINE_AA)
         return f
 
     def count(self, n="urchin"):
@@ -132,10 +133,10 @@ def legend(f, left, side):
 
 if __name__ == "__main__":
     a = argparse.ArgumentParser()
-    a.add_argument("kind", choices=["one", "pair"]); a.add_argument("files", nargs="+")
-    a.add_argument("--labels", nargs=2, default=("", "")); a.add_argument("--dump"); a.add_argument("--plain", action="store_true")
+    a.add_argument("kind", choices=["one", "pair", "grid"]); a.add_argument("files", nargs="+")
+    a.add_argument("--labels", nargs="+", default=("", "")); a.add_argument("--dump"); a.add_argument("--plain", action="store_true")
     a.add_argument("--cut", type=float, help="one cut-off for every class and model, to start and to keep an ID"); a.add_argument("--crf", type=int, default=18)
-    a.add_argument("--by-class", action="store_true"); a.add_argument("--only", nargs="+")
+    a.add_argument("--until", type=int, help="stop after this many frames"); a.add_argument("--by-class", action="store_true"); a.add_argument("--only", nargs="+")
     a = a.parse_args()
     *inp, out = a.files
     sides = [Side(p, a.cut, a.by_class, a.only) for p in inp]
@@ -143,9 +144,9 @@ if __name__ == "__main__":
     cap = cv2.VideoCapture(d["video"])
     fps = cap.get(cv2.CAP_PROP_FPS)
     cap.set(cv2.CAP_PROP_POS_FRAMES, round(d["t0"] * fps))
-    size = (W, H) if a.kind == "one" else (1440, 2 * 860)
+    size = {"one": (W, H), "pair": (1440, 2 * 860), "grid": (2560, 2 * 784)}[a.kind]
     enc = encoder(out, *size, fps, a.crf)
-    for i in range(d["frames"]):
+    for i in range(a.until or d["frames"]):
         ok, big = cap.read()
         if not ok:
             break
@@ -156,13 +157,19 @@ if __name__ == "__main__":
         pics = []
         for s, lab in zip(sides, a.labels):
             s.step(i, small, m)
-            g = s.draw(f.copy(), a.plain)
+            g = s.draw(f.copy(), a.plain, 2 if a.kind == "grid" else 1)
             if a.kind == "pair":
                 g = cv2.copyMakeBorder(cv2.resize(g, (1440, 810), interpolation=cv2.INTER_AREA), 50, 0, 0, 0, cv2.BORDER_CONSTANT)
                 bar50 = np.zeros((64, 1440, 3), np.uint8)
                 legend(bar50, lab, s) if a.by_class else bar(bar50, lab, f"urchin IDs so far: {s.count()}")
                 g[:50] = cv2.resize(bar50, (1440, 50), interpolation=cv2.INTER_AREA)
+            elif a.kind == "grid":
+                top = np.zeros((64, 1280, 3), np.uint8)
+                legend(top, lab, s) if a.by_class else bar(top, lab, f"urchin IDs so far: {s.count()}")
+                g = np.vstack([top, cv2.resize(g, (1280, 720), interpolation=cv2.INTER_AREA)])
             pics.append(g)
+        if a.kind == "grid":
+            pics = [np.hstack(pics[:2]), np.hstack(pics[2:])]
         enc.stdin.write(np.vstack(pics).tobytes())
     enc.stdin.close()
     if enc.wait():
