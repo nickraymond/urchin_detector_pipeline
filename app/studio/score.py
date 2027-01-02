@@ -85,10 +85,10 @@ def notes(jc, folder: Path, rows: list[dict]) -> dict[str, str]:
 
 
 def after_train(cfg, jc, job: dict | None) -> str:
-    """QE on PR 290 (03b4520): when a training run ends done, queue its project's due score at once instead of
-    waiting for the Models or Deploy page to open (a scored model is a start for the next run). Returns the model id
-    queued, or ""."""
-    if not job or job.get("kind") != "train" or not job.get("project"):
+    """QE on PR 290 (03b4520): when a training run ends, queue its project's due score at once instead of
+    waiting for the Models or Deploy page to open (a scored model is a start for the next run). When an evaluation ends, the next
+    one: of several trainings in a row each gets its score (D272). Returns the model id queued, or ""."""
+    if not job or job.get("kind") not in ("train", "evaluate") or not job.get("project"):
         return ""
     from app.studio import models as studio_models
     folder = Path(job["project"])

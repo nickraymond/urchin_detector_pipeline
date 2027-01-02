@@ -226,6 +226,7 @@ def test_a_finished_training_run_is_scored_at_once(tmp_path, monkeypatch):
     assert score.after_train(cfg, jc, {"kind": "convert", "project": str(folder)}) == ""
     assert score.after_train(cfg, jc, {"kind": "train", "project": str(folder)}) == "x"
     assert seen == [(folder, [mdir.name])]
+    assert score.after_train(cfg, jc, {"kind": "evaluate", "project": str(folder)}) == "x"      # several in a row: the next one (D272)
 
 
 def test_the_runner_calls_its_done_hooks_and_survives_a_bad_one(tmp_path):
@@ -238,6 +239,11 @@ def test_the_runner_calls_its_done_hooks_and_survives_a_bad_one(tmp_path):
     r.on_done += [lambda job: 1 / 0, lambda job: got.append(job["id"])]
     r._finish(jid, "done", 0, None, "ok", 1)
     assert got == [jid] and store.get(jid)["state"] == "done"
+    ended = []
+    r.on_end += [lambda job: 1 / 0, lambda job: ended.append(job["state"])]
+    for last, code, want in (("done", 0, None), ("error", 1, None), (None, 0, "cancel"), ("paused", 0, "pause")):
+        r._finish(jid, last, code, want, "ok", 1)
+    assert ended == ["done", "error"] and got == [jid, jid]          # after an error too, never after Cancel or Pause
 
 
 def test_an_urchinbot_run_shows_on_this_projects_models_list(tmp_path, monkeypatch):

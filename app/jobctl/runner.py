@@ -76,6 +76,7 @@ class Runner:
         # called with the job (its row) after a job ends "done"; a hook's error is logged, never raised (UI review 2:
         # a finished training run is scored at once)
         self.on_done: list = []
+        self.on_end: list = []        # as on_done, also after an error: what waits behind a job goes on (not after Cancel)
         self._thread = threading.Thread(target=self._loop, name="jobctl", daemon=True)
 
     def start(self) -> None:
@@ -373,11 +374,7 @@ class Runner:
             self.store.update(jid, state="done", ended=now(), message=final,
                               stop_reason="finished")
             self.log(jid, f"done in {took} s: {final}")
-            for hook in list(self.on_done):
-                try:
-                    hook(self.store.get(jid))
-                except Exception as e:          # noqa: BLE001 - a hook never breaks the queue
-                    self.log(jid, f"after-done hook failed: {type(e).__name__}: {e}")
+            self._call(jid, self.on_done + self.on_end)
         elif want or last == "paused":
             state = "cancelled" if want == "cancel" else "paused"
             reason = {"cancel": "cancelled", "pause": why or "paused"}.get(want, "worker paused")
@@ -391,6 +388,14 @@ class Runner:
             self.store.update(jid, state="error", ended=now(), stop_reason=reason,
                               message=err or reason)
             self.log(jid, f"error: {reason}")
+            self._call(jid, self.on_end)
+
+    def _call(self, jid: int, hooks: list) -> None:
+        for hook in hooks:
+            try:
+                hook(self.store.get(jid))
+            except Exception as e:          # noqa: BLE001 - a hook never breaks the queue
+                self.log(jid, f"after-done hook failed: {type(e).__name__}: {e}")
 
     def _on_event(self, jid: int, ev: dict) -> None:
         e = ev.get("event")

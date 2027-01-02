@@ -213,7 +213,7 @@ def register(app, templates, with_project, jobctl, job_view, read_schedule) -> N
                 "form": form, "estimate": est, "estimate_steps": train_job.ESTIMATE_STEPS,
                 "types": train_job.MODEL_TYPES, "models": rows, "shown": shown,
                 "pretrained": pre, "not_offered": starting.NOT_OFFERED, "published": starting.PUBLISHED,
-                "job": job_view(jobctl(cfg).latest("train", str(folder))),
+                "job": job_view(train_job.at_work(jobctl(cfg), folder)),
                 "under_way": bool(train_job.under_way(jobctl(cfg).list(), folder))})
         return with_project(request, name, work)
 

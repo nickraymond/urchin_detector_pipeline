@@ -2,7 +2,8 @@
 time, detection and segmentation apart.
 
 A test set is the golden set (app/evaluate/golden.py; YOLOX models, by their boxes) or the Test part of a dataset one of the
-runs was scored on. Scores of two sets are never in one chart or one gain. A run without a score on the picked set can be
+runs was scored on. Scores of two sets are never in one chart or one gain, and on a Test neither are those of runs that cut their
+stills at one factor and by each still's height (D270): those have a line each. A run without a score on the picked set can be
 scored on it (app/studio/score.py on_set), unless it learned from those stills (app/train/clean.py) or lacks a class.
 Archived runs stay when they have a score. `<project>/golden_before.json` can add detectors trained outside this project:
 [{"type", "id", "date", "map50", "found", "correct"}].
@@ -24,7 +25,7 @@ from pathlib import Path
 from app.evaluate import golden
 from app.evaluate import run as runs
 from app.studio import ids
-from app.train import clean, models
+from app.train import clean, models, tiles
 
 GOLDEN = "golden"
 KINDS = {"detector": "detection", "instance": "segmentation"}         # kind -> the page's ?kind=
@@ -186,7 +187,8 @@ def _row(folder: Path, r: dict, at: dict, ids_: list[int], gold: dict | None, tr
     recipe = _recipe(folder, r["id"])
     out = {"id": r["id"], "code": r["code"], "name": r["label"], "arch": r["arch"], "size": r["arch_size"], "type": r["model_type"],
            "date": r["date"], "dataset": r["dataset_name"] or r["dataset"], "map50": None, "found": None, "correct": None,
-           "s": None, "status": r["status"], "css": r["css"], "why": "", "can": False, "cost": 0, "archived": r["archived"]}
+           "s": None, "status": r["status"], "css": r["css"], "why": "", "can": False, "cost": 0, "archived": r["archived"],
+           "by_height": _by_height(folder, r, at["key"], recipe)}
     if r["status"] != "Trained":                   # the model list's own word: Paused 5 %, Training 40 %
         return out
     status, why = _saw(folder, r, at)
@@ -213,20 +215,39 @@ def _row(folder: Path, r: dict, at: dict, ids_: list[int], gold: dict | None, tr
     return {**out, "status": status or "Not scored", "css": "", "why": why, "can": can and not r["archived"]}
 
 
+def _by_height(folder: Path, r: dict, key: str, recipe: dict) -> bool | None:
+    """Are this run's stills scaled by their own height (D270), not by one factor: as its score on the set was made, else as
+    its recipe says. None: not known before its first start, and on the golden set, which has one way for every model."""
+    if key == GOLDEN:
+        return None
+    scale = (recipe.get("train") or {}).get("eval_scale")
+    if e := _eval(r, key):
+        try:
+            scale = json.loads((runs.eval_dir(folder, r["id"], e["key"]) / "eval.json").read_text()).get("eval_scale") or scale
+        except (OSError, ValueError):
+            pass
+    return tiles.per_height(scale) is not None if scale else False if r["status"] == "Trained" else None
+
+
 def _groups(rows: list[dict]) -> list[dict]:
     """The runs of each architecture and size, oldest first, with what each gained on the scored run before it."""
     by: dict[tuple, list[dict]] = {}
+    newest = {(r["arch"], r["size"], r["type"]): r["by_height"] for r in rows if r.get("by_height") is not None}
     for r in rows:
-        by.setdefault((r["arch"], r["size"], r["type"]), []).append(r)
-    place = lambda k: (k[0] != "YOLOX", k[0], ORDER.index(k[1]) if k[1] in ORDER else len(ORDER), k[2])  # noqa: E731
+        k = (r["arch"], r["size"], r["type"])
+        way = r.get("by_height")
+        by.setdefault((*k, newest.get(k, False) if way is None else way), []).append(r)
+    place = lambda k: (k[0] != "YOLOX", k[0], ORDER.index(k[1]) if k[1] in ORDER else len(ORDER), k[2], not k[3])  # noqa: E731
     out = []
-    for arch, size, kind in sorted(by, key=place):
-        twice = sum(k[:2] == (arch, size) for k in by) > 1          # two builds of one size never share a line
-        rs, last = by[arch, size, kind], None
+    for arch, size, kind, way in sorted(by, key=place):
+        twice = len({k[2] for k in by if k[:2] == (arch, size)}) > 1           # two builds of one size never share a line
+        fixed = not way and (arch, size, kind, True) in by          # nor do two scales: the older way is grey
+        rs, last = by[arch, size, kind, way], None
         for r in rs:
             r["gain"] = None if r["map50"] is None or last is None else round(round(r["map50"], 2) - round(last, 2), 2)
             last = r["map50"] if r["map50"] is not None else last
-        out.append({"arch": arch, "size": size, "name": f"{arch} {size}" + (f" {kind}" if twice else ""), "color": color(arch, size), "runs": rs,
+        out.append({"arch": arch, "size": size, "name": f"{arch} {size}" + (f" {kind}" if twice else "") + (", fixed scale" if fixed else ""),
+                    "color": OTHER if fixed else color(arch, size), "runs": rs,
                     "best": max((r for r in rs if r["map50"] is not None), key=lambda r: r["map50"], default=None)})
     return out
 

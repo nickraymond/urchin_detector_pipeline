@@ -387,8 +387,8 @@ def test_runs_line_up_and_a_paused_one_blocks_nothing(page):
     assert not models.read_metrics(folder / "models" / "m2-fake-tiny-96-c1")         # one trains at a time: it waits
     html = client.get("/p/p/train").text
     assert 'form="train-form">Run</button>' in html and ' disabled>Estimate</button>' in html
-    newest = html.split('action="/jobs/')[1].split("/")[0]
-    first = str(int(newest) - 1)
+    first = html.split('action="/jobs/')[1].split("/")[0]                           # the page shows the one that trains (D272)
+    newest = str(int(first) + 1)
     client.post(f"/jobs/{newest}/cancel", data={"back": "/p/p/train"})
     client.post(f"/jobs/{first}/pause", data={"back": "/p/p/train"})
     assert wait_for(lambda: f"/jobs/{first}/resume" in client.get("/jobs").text, 30)
@@ -396,3 +396,20 @@ def test_runs_line_up_and_a_paused_one_blocks_nothing(page):
     assert "m3-fake-tiny-64-c1" in run(client, epochs="1", seed="8")                # trains while m1 stays paused
     assert wait_for(lambda: len(models.read_metrics(folder / "models" / "m3-fake-tiny-64-c1")) == 1, 60)
     assert f"/jobs/{first}/resume" in client.get("/jobs").text
+
+
+def test_pause_acts_on_the_run_that_trains_and_a_cancelled_run_can_be_made_again(page):
+    """D272: with runs waiting behind it, the page still shows the one that trains. Cancelled, the same settings are accepted again."""
+    client, folder = page
+    frozen(folder)
+    run(client, epochs="400")
+    assert wait_for(lambda: "running" in client.get("/jobs").text, 30)
+    first = client.get("/p/p/train").text.split('action="/jobs/')[1].split("/")[0]
+    run(client, epochs="400", input="96")
+    for html in (client.get("/p/p/train").text, client.get("/p/p/live/train").text):
+        assert f"/jobs/{first}/pause" in html and f"/jobs/{int(first) + 1}/" not in html
+    assert "already+waits+or+trains" in run(client, epochs="400")
+    client.post(f"/jobs/{first}/cancel", data={"back": "/p/p/train"})
+    assert wait_for(lambda: "model=m3-fake-tiny-64-c1" in run(client, epochs="400"), 30)
+    for n in (1, 2):
+        client.post(f"/jobs/{int(first) + n}/cancel", data={"back": "/p/p/train"})

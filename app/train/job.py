@@ -92,6 +92,12 @@ def under_way(jobs: list[dict], folder: Path) -> list[dict]:
     return [j for j in jobs if j["kind"] == "train" and j.get("project") == str(folder) and j["state"] in UNDER_WAY]
 
 
+def at_work(jc, folder: Path) -> dict | None:
+    """The training the page shows, and its Pause acts on: the one that trains now, else the newest (D272)."""
+    now = [j for j in under_way(jc.list(), folder) if j["state"] in ("running", "pausing")]
+    return now[0] if now else jc.latest("train", str(folder))
+
+
 def waiting_twin(jobs: list[dict], folder: Path, recipe: dict) -> str:
     """The model of a training under way with these very settings (Run pressed twice), or ""."""
     def key(r: dict) -> tuple:
