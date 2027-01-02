@@ -1,22 +1,32 @@
 {% extends "m/_base.html" %}
-{# Compare on the phone (D218), as Nick's approved picture of 2026-12-29. #}
+{# Compare on the phone (D269), as Nick's approved pictures of 2027-01-01. #}
+{% from "_compare.html" import gain, num, status, style, card %}
 {% block page %}Compare{% endblock %}
 {% block tab %}train{% endblock %}
-{% block css %}.cd{padding:12px 16px;border-top:1px solid #dcdce1}.cd .t{display:flex;align-items:center;gap:8px;font-size:17px}.cd .t i{width:10px;height:10px}.cd .t .k{margin-left:auto}
-.cd .n{display:flex;align-items:baseline;gap:10px}.cd .n b{font-size:32px;font-weight:600}.cd .n .s{margin-left:auto;font-size:22px}.cd em{font:600 13px "JetBrains Mono",ui-monospace,Menlo,monospace;color:#07717a;background:#d8eeef;padding:2px 6px}.cd em.dn{color:#8a4b00;background:#f7e8d3}
-.k{font:12px "JetBrains Mono",ui-monospace,Menlo,monospace;color:#6b6b70}.cd .ks{display:flex;justify-content:space-between}
-.cs{border-top:1px solid #dcdce1;margin-top:14px}.seg{padding:4px 16px 8px}.seg a{min-height:44px}
-svg.c{display:block;margin:0 16px;width:calc(100% - 32px);height:auto}svg.c text{font:500 11px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:#6b6b70}svg.c text.d,svg.c tspan.d{font:600 13px -apple-system,system-ui,sans-serif;fill:#141414;paint-order:stroke;stroke:#fff;stroke-width:3px}{% endblock %}
+{% block css %}{{ style() }}
+.cm-c{padding:12px 0;border-bottom:1px solid #dcdce1}.cm-r{display:flex;justify-content:space-between;align-items:baseline;gap:10px}.cm-r .t{font-size:17px}.cm-r .t svg{vertical-align:-2px;margin-right:6px}.cm-r .n{font-size:36px;font-weight:600;line-height:1.25}.cm-r .s{font-size:22px;font-weight:600}.cm-nr .cm-g{margin-left:10px;vertical-align:6px}
+.cm-p{padding:0 16px}.cm-bar{border-top:1px solid #dcdce1;border-bottom:1px solid #dcdce1;margin:14px 16px 0;padding:14px 0}.cm-bar form{margin:0}.cm-bar .pri{width:100%;margin-top:12px}.cm-bar .cm-k{display:block;text-align:center;padding-top:6px}
+.seg{padding:4px 16px 8px}.seg a{min-height:44px}svg.c{display:block;width:100%;height:auto;margin-top:12px}svg.c text{font:500 11px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:#6b6b70}svg.c text.d,svg.c tspan.d{font:600 12.5px Inter,system-ui,sans-serif;fill:#141414;paint-order:stroke;stroke:#fff;stroke-width:3px}
+.cm-t{width:calc(100% - 32px);margin:0 16px 8px;border-collapse:collapse;font:14px "JetBrains Mono",ui-monospace,Menlo,monospace}.cm-t th{text-align:left;padding:10px 0;border-bottom:1px solid #dcdce1}.cm-t td{padding:12px 0;border-bottom:1px solid #dcdce1}.cm-t .r{text-align:right}{% endblock %}
 {% block body %}
 <h1>Compare</h1>
-<div class="seg"><a class="btn sm{{ ' on' if kind != 'segmentation' }}" href="?">Detection</a><a class="btn sm{{ ' on' if kind == 'segmentation' }}" href="?kind=segmentation">Segmentation</a></div>
+<div class="seg"><a class="btn sm{{ ' on' if kind == 'detector' }}" href="?">Detection</a><a class="btn sm{{ ' on' if kind == 'instance' }}" href="?kind=segmentation">Segmentation</a></div>
+{% if error %}<p class="err">{{ error }}</p>{% endif %}
 {% if note %}<div class="sub">{{ note }}</div>{% endif %}
-{% for u in unscored or [] %}<form class="sub" method="post" action="{{ base }}/p/{{ info.name }}/studio/compare/score"><input type="hidden" name="model" value="{{ u.id }}"><span>{{ u.name }}{% if u.why %} · {{ u.why }}{% endif %}</span> {% if u.scoring %}<span>Scoring</span>{% elif u.can %}<button class="btn sm">Score</button>{% endif %}</form>{% endfor %}
-{% if not any %}<p class="sub cs" style="padding-top: 14px">No model scored yet.</p>{% else %}
-{% for c in cards %}<div class="cd"><div class="t"><i style="background: {{ c.color }}"></i><b>{{ c.name }}</b><span class="k">{{ c.best.v | upper if c.best }}</span></div>
-<div class="n"><b>{{ "%.2f" | format(c.best.map50) if c.best else "–" }}</b>{% if c.gain %}<em{% if c.gain < 0 %} class="dn"{% endif %}>{{ "%+.2f" | format(c.gain) }}</em>{% endif %}<b class="s">{{ "%.2f" | format(c.picture_s) }} s</b></div>
-<div class="ks"><span class="k">mAP50</span><span class="k">N6, full frame</span></div></div>{% endfor %}
-<section class="cs"><h2>Accuracy and speed</h2><div class="sub">N6, while recording</div>{{ speed | safe }}</section>
-<section class="cs" id="versions"><h2>Versions</h2><div class="sub">golden set, on the Mac</div><div class="seg">{% for k, t in score_names %}<a class="btn sm{{ ' on' if k == score }}" href="?score={{ k }}#versions">{{ t }}</a>{% endfor %}</div>{{ history | safe }}</section>
-{% endif %}
+<div id="compare"{% if active %} data-active{% endif %}>
+{% if not at %}<p class="sub" style="padding-top: 14px">No model scored yet.</p>{% else %}
+<div class="cm-bar"><form method="get"><input type="hidden" name="kind" value="{{ 'segmentation' if kind == 'instance' }}"><input type="hidden" name="score" value="{{ score }}"><label><span class="lbl" style="display: block; padding-bottom: 6px">Test set</span><select name="test" onchange="this.form.submit()">{% for s in sets %}<option value="{{ s.key }}"{% if s.key == at.key %} selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></label></form>
+{% if can %}<form method="post" action="{{ base }}/p/{{ info.name }}/studio/compare/score"><input type="hidden" name="kind" value="{{ 'segmentation' if kind == 'instance' }}"><input type="hidden" name="test" value="{{ at.key }}"><button class="pri">Score {{ can | length }} run{{ "s" if can | length > 1 }}</button>{% if cost %}<span class="cm-k">~{{ minutes(cost) }}</span>{% endif %}</form>{% endif %}</div>
+{% for r in failed %}<p class="err">{{ r }}</p>{% endfor %}
+<div class="cm-p">{% for c in cards %}{{ card(c, kind, masks) }}{% endfor %}</div>
+<h2 id="runs">Runs</h2>
+{% if any %}<div class="seg">{% for k, t in score_names %}<a class="btn sm{{ ' on' if k == score }}" href="{{ here(score=k) }}#runs">{{ t }}</a>{% endfor %}</div>{% endif %}
+{% if chart %}<div class="cm-p" style="padding-bottom: 12px">{% if legend %}<div class="cm-lg" style="margin-top: 4px">{{ legend | safe }}</div>{% endif %}{{ chart | safe }}</div>{% endif %}
+{% for g in groups %}<details class="fold" data-k="{{ g.name }}"{% if loop.first %} open{% endif %}><summary class="row grp"><span class="tw" style="width: 14px"></span><span class="g" style="font-weight: 600; font-size: 14px">{{ g.name }}</span><span class="m mut" style="font-size: 12px">{{ g.runs | length }} run{{ "s" if g.runs | length > 1 }}</span></summary>
+<table class="cm-t"><tr><th class="lbl">ID</th><th class="lbl">Date</th><th class="lbl r">{{ "Mask mAP50" if masks else "mAP50" }}</th><th class="lbl r">Change</th></tr>
+{% for r in g.runs | reverse %}<tr><td><b>{{ r.code }}</b></td><td>{{ r.date }}</td>{% if r.done %}<td class="r">{{ num(r.map50) }}</td><td class="r">{{ gain(r) }}</td>{% else %}<td class="r" colspan="2">{{ status(r) }}</td>{% endif %}</tr>
+{% endfor %}</table></details>{% endfor %}
+{% if speed %}<h2>Accuracy and speed</h2><div class="sub">N6, while recording</div><div class="cm-p">{{ speed | safe }}</div>{% endif %}
+{% endif %}</div>
+<script>{% include "_swap_live.js" %}</script>
 {% endblock %}

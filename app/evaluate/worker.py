@@ -169,7 +169,7 @@ def main() -> None:
     tmp = out / ".eval.json.tmp"
     tmp.write_text(json.dumps(body, indent=1, sort_keys=True))
     os.replace(tmp, out / "eval.json")
-    if not outside and not width and not instance:    # D218: a report for Compare; it never fails the evaluation
+    if not outside and not width:             # D218: a report for Compare; it never fails the evaluation
         try:
             golden.score_model(folder.parent.parent, folder, mid, predictor)     # <data folder>/projects/<name>
         except Exception as e:

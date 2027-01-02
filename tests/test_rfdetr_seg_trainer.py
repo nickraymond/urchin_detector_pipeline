@@ -66,7 +66,7 @@ def test_train_new_never_starts_it_from_scratch_and_missing_weights_say_what_to_
 
 def test_a_finished_one_is_listed_and_scored_by_itself_but_never_offered_on_deploy(tmp_path, monkeypatch):
     row = {"id": "m1", "kind": "instance", "type": "rfdetr-seg-large", "size": "seg-large", "status": "trained", "evals": []}
-    monkeypatch.setattr(studio_models.listing, "rows", lambda folder, data_dir=None: [row])
+    monkeypatch.setattr(studio_models.listing, "rows", lambda folder, data_dir=None, show_archived=False: [row])
     got = studio_models.rows(tmp_path)[0]
     assert (got["arch"], got["arch_size"], got["status"]) == ("RF-DETR", "Large", "Trained")
     assert got["computer"] and not got["deployable"]

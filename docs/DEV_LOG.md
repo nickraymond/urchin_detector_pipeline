@@ -5,6 +5,12 @@ what broke, what's next.*
 
 ---
 
+## 2027-01-01 — Urchins — Compare over the runs, one test set at a time (D269)
+**Branch:** claude/project-thread-qz8ydk
+**Done:** the page Nick approved, laptop and phone: RF-DETR and the segmenters are on it, and a press scores the earlier runs on the picked test set, unless they learned from it. Segmenters get a golden score by their boxes.
+**Broke/surprised us:** the N6 chart printed "Small" over a line once Tiny scored higher than Small; a name now stands clear of a line that goes up.
+**Next:** on the Mac, "Score" for the ship rounds and for the urchin segmenters on the golden set; outlines for the golden set, so masks can be scored there too.
+
 ## 2027-01-01 — Urchins — First Large run in the app: the time it takes, and its start by class name (D268)
 **Branch:** claude/project-thread-qz8ydk
 **Done:** the short run on the Mac worked (2.3 s a step, 8.2 GB, Pause and Resume at the same step, no errors). Fixed: Train new's 46 h (it is about 10), the time left that did not spread the validations, and the score layers lost when a run starts from a model with the same classes in another order.

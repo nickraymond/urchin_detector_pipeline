@@ -10,6 +10,7 @@ from PIL import Image
 
 from app.evaluate import golden
 from app.jobctl import JobControl
+from app.studio import models as studio_models
 from app.studio import score as studio_score
 from app.train import models
 
@@ -65,7 +66,7 @@ def test_a_box_on_a_left_out_area_counts_neither_way(tmp_path):
     assert got["found"] == 0 and got["correct"] is None
 
 
-@pytest.mark.parametrize("kw", [{"classes": ("ship",)}, {"classes": ("urchin", "star")}, {"trainer": "yoloxproto"}])
+@pytest.mark.parametrize("kw", [{"classes": ("ship",)}, {"classes": ("urchin", "star")}, {"trainer": "rfdetr-seg"}])
 def test_other_models_are_not_scored(tmp_path, kw):
     data, folder, mdir = make(tmp_path, {"urchin": []}, **kw)
     assert golden.score_model(data, folder, mdir.name, Squares()) is None and golden.result(mdir) is None
@@ -105,31 +106,42 @@ def jobs(tmp_path):
     jc.close()
 
 
-def test_compare_names_an_unscored_model_and_score_queues_one_job(tmp_path, jobs):
+def test_compare_offers_an_unscored_model_and_score_queues_one_job(tmp_path, jobs):
     data, folder, mdir = make(tmp_path, {"urchin": []})
-    cfg, rows = SimpleNamespace(data_dir=data), [{"id": mdir.name, "name": "d-001", "status": "Trained"}]
-    look = lambda: studio_score.unscored(cfg, jobs, folder, rows)["unscored"]  # noqa: E731
-    press = lambda: studio_score.score_golden(cfg, jobs, folder, rows, mdir.name)  # noqa: E731
-    assert look() == [{"id": mdir.name, "name": "d-001", "scoring": False, "can": True, "why": ""}] and jobs.list() == []
+    cfg, rows = SimpleNamespace(data_dir=data, tools_dir=data), studio_models.rows(folder)
+    look = lambda: studio_score.compare_page(cfg, jobs, folder, rows, "detector", "")  # noqa: E731
+    one = lambda: look()["groups"][0]["runs"][0]  # noqa: E731
+    press = lambda: studio_score.score_all(cfg, jobs, folder, rows, "detector", "golden")[0]  # noqa: E731
+    assert look()["can"] == [mdir.name] and one()["status"] == "Not scored" and jobs.list() == []
     with ThreadPoolExecutor(8) as ex:
         assert sum(ex.map(lambda _: press(), range(8))) == 1
-    assert look()[0]["scoring"] and len(jobs.list()) == 1
-    for state in ("interrupted", "paused", "cancelled"):       # after a restart, a pause or a cancel: the button is back
-        jobs.store.update(jobs.list()[0]["id"], state=state)
-        assert not look()[0]["scoring"]
+    assert one()["status"] == "Scoring" and look()["active"] and len(jobs.list()) == 1
+    jobs.store.update(jobs.list()[0]["id"], state="paused")     # a paused job is resumed, never doubled
+    assert one()["status"] == "Scoring paused" and not press()
+    jobs.store.update(jobs.list()[0]["id"], state="cancelled")
+    assert one()["status"] == "Not scored"
     jobs.store.update(jobs.list()[0]["id"], state="error", message="No room on the disk", stop_reason="error")
-    assert look()[0]["why"] == "No room on the disk"
-    assert press() and look()[0]["scoring"] and not studio_score.score_golden(cfg, jobs, folder, rows, "m9-none")
+    assert (one()["status"], one()["why"]) == ("Scoring failed", "No room on the disk")
+    assert press() and one()["status"] == "Scoring"
     golden.score_model(data, folder, mdir.name, Squares())
-    assert look() == [] and not press()
+    assert one()["done"] and not press()
     (tmp_path / "gold" / "truth.json").unlink()
-    assert "not found" in studio_score.unscored(cfg, jobs, folder, rows)["note"]
+    assert "not found" in look()["note"] and one()["done"]      # its score stays
 
 
-@pytest.mark.parametrize("name,said", [("purple urchin", True), ("Urchin", True), ("ship", False)])
+@pytest.mark.parametrize("name,said", [("purple urchin", 'Its class is "purple urchin"'), ("Urchin", 'Its class is "Urchin"'), ("ship", 'find "urchin" only')])
 def test_a_model_left_out_for_its_class_name_says_so(tmp_path, jobs, name, said):
     data, folder, mdir = make(tmp_path, {"urchin": []}, classes=(name,))
-    cfg, rows = SimpleNamespace(data_dir=data), [{"id": mdir.name, "name": "d-001", "status": "Trained"}]
-    got = studio_score.unscored(cfg, jobs, folder, rows)["unscored"]
-    assert [u["why"] for u in got] == ([f'not scored: its class is "{name}", the golden set\'s is "urchin"'] if said else [])
-    assert not studio_score.score_golden(cfg, jobs, folder, rows, mdir.name)
+    (folder / "golden_before.json").write_text('[{"type": "yolox-s-conv", "id": "x", "date": "2026-12-01", "map50": 0.8}]')
+    cfg, rows = SimpleNamespace(data_dir=data, tools_dir=data), studio_models.rows(folder)
+    got = studio_score.compare_page(cfg, jobs, folder, rows, "detector", "golden")
+    run = next(r for g in got["groups"] for r in g["runs"] if r["id"])
+    assert run["status"] == "Not scored here" and said in run["why"] and got["can"] == []
+
+
+def test_a_segmenter_is_scored_by_its_boxes(tmp_path):
+    class WithMasks(Squares):
+        def predict(self, tiles):
+            return [(d, [None] * len(d)) for d in super().predict(tiles)]
+    data, folder, mdir = make(tmp_path, {"urchin": [[300, 300, 360, 360]]}, trainer="yoloxproto")
+    assert golden.score_model(data, folder, mdir.name, WithMasks())["map50"] == pytest.approx(1)

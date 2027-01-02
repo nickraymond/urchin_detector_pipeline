@@ -16,3 +16,10 @@ class FakePredictor:
         time.sleep(self.delay)
         c = tiles.shape[1] / 2
         return [np.array([[c, c, 10, 10, 0.9, 0]], np.float32) for _ in tiles]
+
+
+class FakeSegmenter(FakePredictor):
+    """The same box, with a mask as large as the box."""
+
+    def predict(self, tiles):
+        return [(d, [(int(d[0, 0] - 5), int(d[0, 1] - 5), np.ones((10, 10), bool))]) for d in super().predict(tiles)]

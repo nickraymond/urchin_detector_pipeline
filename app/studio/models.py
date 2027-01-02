@@ -134,9 +134,9 @@ def names(folder) -> dict[str, str]:
     return {mid: v["id"] for mid, v in ids.ensure(folder).items()}
 
 
-def rows(folder, data_dir=None) -> list[dict]:
+def rows(folder, data_dir=None, show_archived: bool = False) -> list[dict]:
     """Newest first (listing.rows' order); names from names(), so they never change."""
-    raw = listing.rows(folder, data_dir)
+    raw = listing.rows(folder, data_dir, show_archived)
     reg = ids.ensure(folder)          # over every model, archived too: archiving one never renumbers another
     out = []
     for r in raw:
@@ -162,7 +162,7 @@ def rows(folder, data_dir=None) -> list[dict]:
             "deployable": label == "Trained" and (r.get("kind"), family(r)) in DEPLOYABLE,
             "computer": str(r.get("type") or "").startswith(COMPUTER),
             "kind": r.get("kind", ""), "scores": scores(folder, r) if label == "Trained" else {},
-            "start": start(folder, r["id"]), "has_best": r.get("status") != "training" and not r.get("error")})
+            "archived": bool(r.get("archived")), "evals": r.get("evals") or [], "start": start(folder, r["id"]), "has_best": r.get("status") != "training" and not r.get("error")})
     return out
 
 

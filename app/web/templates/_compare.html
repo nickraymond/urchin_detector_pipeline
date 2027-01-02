@@ -1,0 +1,11 @@
+{# Compare's parts on the laptop and the phone (D269) #}
+{% macro gain(r) %}{% if r.gain is not none %}<em class="cm-g{{ ' dn' if r.gain < 0 else ' z' if r.gain == 0 }}">{{ "%+.2f" | format(r.gain) if r.gain else "0.00" }}</em>{% endif %}{% endmacro %}
+{% macro num(v) %}{{ "–" if v is none else "%.2f" | format(v) }}{% endmacro %}
+{% macro status(r) %}<span class="st {{ r.css }}"{% if r.why %} title="{{ r.why }}"{% endif %}>{{ r.status }}</span>{% endmacro %}
+{% macro mark(kind, color) %}<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">{% if kind == "instance" %}<rect x="2" y="2" width="12" height="12" fill="{{ color }}"/>{% else %}<circle cx="8" cy="8" r="6" fill="{{ color }}"/>{% endif %}</svg>{% endmacro %}
+{% macro style() %}.cm-g{font:600 13px "JetBrains Mono",ui-monospace,Menlo,monospace;color:#07717a;background:#d8eeef;padding:2px 6px}.cm-g.dn{color:#8a4b00;background:#f7e8d3}.cm-g.z{color:#6b6b70;background:#f3f3f5}
+.cm-k{font:12px "JetBrains Mono",ui-monospace,Menlo,monospace;color:#6b6b70}.cm-lg{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:14px;font-size:13px}.cm-lg span{display:inline-flex;align-items:center;gap:7px}
+.st:not(.done):not(.runn):not(.run){background:#f3f3f5;color:#6b6b70}.st.runn{background:#fae5fc;color:#a21caf}{% endmacro %}
+{% macro card(c, kind, masks) %}<div class="cm-c"><div class="cm-r"><b class="t">{{ mark(kind, c.color) }}{{ c.name }}</b><span class="cm-k">{{ c.best.code if c.best.id else c.best.date }}</span></div>
+<div class="cm-r"><span class="cm-nr"><b class="n">{{ num(c.best.map50) }}</b>{{ gain(c.best) }}</span>{% if c.s %}<b class="s">{{ "%.2f" | format(c.s) }} s</b>{% endif %}</div>
+<div class="cm-r"><span class="cm-k">{{ "mask mAP50" if masks else "mAP50, boxes" if kind == "instance" else "mAP50" }}</span>{% if c.s %}<span class="cm-k">{{ c.where }}</span>{% endif %}</div></div>{% endmacro %}

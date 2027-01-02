@@ -1,27 +1,37 @@
 {% extends "base.html" %}
-{# Compare (D218), as Nick's approved picture of 2026-12-29: no tables, no bars, no hint lines. #}
+{# Compare (D269), as Nick's approved pictures of 2027-01-01: one test set at a time, no hint lines. #}
 {% block title %}Compare · {{ info.name }}{% endblock %}
 {% block crumb %}<span class="crumb">{{ info.name }} / Compare</span>{% endblock %}
 {% block content %}
+{% from "_compare.html" import gain, num, status, style, card %}
 <style>
+{{ style() }}
 .cm-h{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.cm-h h1,.cm-h h2{margin:0}.cm-h h2{font:600 16px Inter,system-ui,sans-serif;letter-spacing:0;text-transform:none;color:#141414;border:0;padding:0}
 .cm-seg{display:inline-flex;border:1px solid #bdbdc3}.cm-seg a{padding:5px 11px;font-size:13px;font-weight:600;color:#141414;text-decoration:none}.cm-seg a+a{border-left:1px solid #bdbdc3}.cm-seg a.on{background:#141414;color:#fff}
-.cm-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid #dcdce1;margin-top:18px;padding-top:18px}.cm-cards>div{padding:0 24px}.cm-cards>div:first-child{padding-left:0}.cm-cards>div+div{border-left:1px solid #dcdce1}
-.cm-r{display:flex;justify-content:space-between;align-items:baseline;gap:10px}.cm-r b{font-weight:600}.cm-r .n{font-size:36px;line-height:1.25}.cm-r .s{font-size:22px}.cm-r em{font:600 13px "JetBrains Mono",ui-monospace,Menlo,monospace;color:#07717a;background:#d8eeef;padding:2px 6px;margin-left:10px;vertical-align:4px}.cm-r em.dn{color:#8a4b00;background:#f7e8d3}
-.cm-r .k{font:12px "JetBrains Mono",ui-monospace,Menlo,monospace;color:#6b6b70}.cm-r .t{font-size:17px}
-.cm-note{margin-top:14px;font-size:14px}
+.cm-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid #dcdce1;margin-top:18px;padding-top:14px;min-height:38px}.cm-bar form{margin:0}.cm-bar label{display:flex;align-items:center;gap:12px;margin:0}.cm-bar label span{font:12px "JetBrains Mono",ui-monospace,Menlo,monospace;color:#6b6b70;text-transform:uppercase;letter-spacing:.06em}.cm-bar select{width:auto;min-width:250px;max-width:460px;margin:0}
+.cm-do{display:flex;flex-direction:column;align-items:center;gap:4px}
+.cm-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px 0;border-top:1px solid #dcdce1;margin-top:14px;padding-top:18px}.cm-c{padding:0 24px;border-left:1px solid #dcdce1}.cm-c:nth-child(3n+1){padding-left:0;border-left:0}
+.cm-r{display:flex;justify-content:space-between;align-items:baseline;gap:10px}.cm-r b{font-weight:600}.cm-r .t{font-size:17px}.cm-r .t svg{vertical-align:-2px;margin-right:6px}.cm-r .n{font-size:36px;line-height:1.25}.cm-r .s{font-size:22px}.cm-nr .cm-g{margin-left:10px;vertical-align:4px}
 .cm-s{border-top:1px solid #dcdce1;margin-top:26px;padding-top:18px}
 svg.c{display:block;width:100%;height:auto;margin-top:12px}svg.c text{font:500 11px "JetBrains Mono",ui-monospace,Menlo,monospace;fill:#6b6b70}svg.c text.d,svg.c tspan.d{font:600 12.5px Inter,system-ui,sans-serif;fill:#141414;paint-order:stroke;stroke:#fff;stroke-width:3px}
+table.cm-t{margin-top:18px}table.cm-t tr.g td{background:#f3f3f5;font-weight:600;font-size:14px;padding:8px 10px}table.cm-t .stc{padding-left:28px}table.cm-t th.num,table.cm-t td.mono{white-space:nowrap}
 </style>
-<div class="cm-h"><h1>Compare</h1><nav class="cm-seg" aria-label="Model type"><a href="?"{% if kind != "segmentation" %} class="on" aria-current="page"{% endif %}>Detection</a><a href="?kind=segmentation"{% if kind == "segmentation" %} class="on" aria-current="page"{% endif %}>Segmentation</a></nav></div>
-{% if note %}<div class="cm-note">{{ note }}</div>{% endif %}
-{% for u in unscored or [] %}<form class="cm-note" method="post" action="/p/{{ info.name }}/studio/compare/score"><input type="hidden" name="model" value="{{ u.id }}"><span>{{ u.name }}{% if u.why %} · {{ u.why }}{% endif %}</span> {% if u.scoring %}<span>Scoring</span>{% elif u.can %}<button>Score</button>{% endif %}</form>{% endfor %}
-{% if not any %}<p class="cm-s">No model scored yet.</p>{% else %}
-<div class="cm-cards">{% for c in cards %}<div>
-<div class="cm-r"><b class="t">{{ c.name }}</b><span class="k">{{ c.best.v | upper if c.best }}</span></div>
-<div class="cm-r"><span><b class="n">{{ "%.2f" | format(c.best.map50) if c.best else "–" }}</b>{% if c.gain %}<em{% if c.gain < 0 %} class="dn"{% endif %}>{{ "%+.2f" | format(c.gain) }}</em>{% endif %}</span><b class="s">{{ "%.2f" | format(c.picture_s) }} s</b></div>
-<div class="cm-r"><span class="k">mAP50</span><span class="k">N6, full frame</span></div></div>{% endfor %}</div>
-<section class="cm-s"><div class="cm-h"><h2>Accuracy and speed while recording · N6</h2></div>{{ speed | safe }}</section>
-<section class="cm-s" id="versions"><div class="cm-h"><h2>Versions · golden set, on the Mac</h2><nav class="cm-seg" aria-label="Score">{% for k, t in score_names %}<a href="?score={{ k }}#versions"{% if k == score %} class="on" aria-current="true"{% endif %}>{{ t }}</a>{% endfor %}</nav></div>{{ history | safe }}</section>
-{% endif %}
+<div class="cm-h"><h1>Compare</h1><nav class="cm-seg" aria-label="Model type"><a href="?"{% if kind == "detector" %} class="on" aria-current="page"{% endif %}>Detection</a><a href="?kind=segmentation"{% if kind == "instance" %} class="on" aria-current="page"{% endif %}>Segmentation</a></nav></div>
+{% if error %}<section class="problem"><p>{{ error }}</p></section>{% endif %}
+{% if note %}<p>{{ note }}</p>{% endif %}
+<div id="compare"{% if active %} data-active{% endif %}>
+{% if not at %}<p class="cm-s">No model scored yet.</p>{% else %}
+<div class="cm-bar"><form method="get"><input type="hidden" name="kind" value="{{ 'segmentation' if kind == 'instance' }}"><input type="hidden" name="score" value="{{ score }}"><label><span>Test set</span><select name="test" onchange="this.form.submit()">{% for s in sets %}<option value="{{ s.key }}"{% if s.key == at.key %} selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></label></form>
+{% if can %}<form class="cm-do" method="post" action="/p/{{ info.name }}/studio/compare/score"><input type="hidden" name="kind" value="{{ 'segmentation' if kind == 'instance' }}"><input type="hidden" name="test" value="{{ at.key }}"><button class="primary">Score {{ can | length }} run{{ "s" if can | length > 1 }}</button>{% if cost %}<span class="cm-k">~{{ minutes(cost) }}</span>{% endif %}</form>{% endif %}</div>
+{% for r in failed %}<section class="problem" style="margin-top: 14px"><p>{{ r }}</p></section>{% endfor %}
+{% if cards %}<div class="cm-cards">{% for c in cards %}{{ card(c, kind, masks) }}{% endfor %}</div>{% endif %}
+<section class="cm-s" id="runs"><div class="cm-h"><h2>Runs</h2>{% if any %}<nav class="cm-seg" aria-label="Score">{% for k, t in score_names %}<a href="{{ here(score=k) }}#runs"{% if k == score %} class="on" aria-current="true"{% endif %}>{{ t }}</a>{% endfor %}</nav>{% endif %}</div>
+{% if chart %}{% if legend %}<div class="cm-lg">{{ legend | safe }}</div>{% endif %}{{ chart | safe }}{% endif %}
+<table class="data cm-t"><thead><tr><th>ID</th><th>Name</th><th>Date</th><th>Dataset</th><th class="num">{{ "Mask mAP50" if masks else "mAP50" }}</th><th class="num">Change</th><th class="num">Found</th><th class="num">Correct</th><th class="stc">Status</th></tr></thead><tbody>
+{% for g in groups %}<tr class="g"><td colspan="9">{{ g.name }}</td></tr>
+{% for r in g.runs | reverse %}<tr><td class="mono"><strong>{{ r.code }}</strong></td><td>{{ r.name }}</td><td class="mono">{{ r.date }}</td><td>{{ r.dataset }}</td><td class="num">{{ num(r.map50) }}</td><td class="num">{{ gain(r) }}</td><td class="num">{{ num(r.found) }}</td><td class="num">{{ num(r.correct) }}</td><td class="stc">{{ status(r) }}</td></tr>
+{% endfor %}{% endfor %}</tbody></table></section>
+{% if speed %}<section class="cm-s"><div class="cm-h"><h2>Accuracy and speed while recording · N6</h2></div>{{ speed | safe }}</section>{% endif %}
+{% endif %}</div>
+<script>{% include "_swap_live.js" %}</script>
 {% endblock %}
