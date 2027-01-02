@@ -1,6 +1,8 @@
 """Prototype: the tracker over the looks of two_models.py, drawn as filled masks with IDs.
 
     python two_draw.py one LOOKS.json OUT.mp4 [--dump tracks.json]                     1920x1080, masks and IDs only
+    python two_draw.py one LOOKS.json OUT.mp4 --plain                                  urchin masks only: no IDs, no other classes
+    --cut 0.3: the same cut-off for both models, in place of each model's own START and KEEP
     python two_draw.py pair TOP.json BOTTOM.json OUT.mp4 --labels "..." "..."          both models, one above the other
 
 track.py is used as it is: one Tracker per class, all fed the same camera motion, with START and KEEP from two_models.CUTS.
@@ -63,11 +65,13 @@ class Side:
         self.out[i] = [[n, k.id, *k.box.round(1).tolist(), k.missed] for n, k in shown]
         self.shown = shown
 
-    def draw(self, f):
+    def draw(self, f, plain=False):
         """Masks and IDs onto a 1920x1080 frame, in place. A mask fades from its old shape to the new one in a few frames."""
         size = (H // 2, W // 2)
         paint, cover, at = np.zeros((*size, 3), np.float32), np.zeros(size, np.float32), []
         for n, k in self.shown:
+            if plain and n != "urchin":
+                continue
             key, c = (n, id(k)), color(k.id + 7 * list(self.tr).index(n))
             hard = np.zeros(size, np.float32)
             cv2.fillPoly(hard, [np.round(p * S / 2 * 16).astype(np.int32) for p in self.now.get(key, [])], 1.0, cv2.LINE_AA, 4)
@@ -84,7 +88,7 @@ class Side:
         f[:] = np.clip(f * (1 - a) + flat * a, 0, 255).astype(np.uint8)
         for _, c, *_, edge in at:
             cv2.polylines(f, edge, True, c, 2, cv2.LINE_AA)
-        for s, c, x, y, _ in at:
+        for s, c, x, y, _ in [] if plain else at:
             (w, h), _ = cv2.getTextSize(s, FONT, .62, 1)
             x, y = int(np.clip(x - w // 2 - 4, 0, W - w - 8)), max(y - 2, h + 9)
             cv2.rectangle(f, (x, y - h - 9), (x + w + 8, y), c, -1)
@@ -112,10 +116,13 @@ def bar(f, left, right):
 if __name__ == "__main__":
     a = argparse.ArgumentParser()
     a.add_argument("kind", choices=["one", "pair"]); a.add_argument("files", nargs="+")
-    a.add_argument("--labels", nargs=2, default=("", "")); a.add_argument("--dump"); a.add_argument("--crf", type=int, default=18)
+    a.add_argument("--labels", nargs=2, default=("", "")); a.add_argument("--dump"); a.add_argument("--plain", action="store_true")
+    a.add_argument("--cut", type=float, help="one cut-off for every class and model, to start and to keep an ID"); a.add_argument("--crf", type=int, default=18)
     a = a.parse_args()
     *inp, out = a.files
     sides = [Side(p) for p in inp]
+    for s in sides if a.cut else []:
+        s.cuts = {n: (a.cut, a.cut) for n in s.cuts}
     d, cam, ms = sides[0].d, track.Camera(), []
     cap = cv2.VideoCapture(d["video"])
     fps = cap.get(cv2.CAP_PROP_FPS)
@@ -133,7 +140,7 @@ if __name__ == "__main__":
         pics = []
         for s, lab in zip(sides, a.labels):
             s.step(i, small, m)
-            g = s.draw(f.copy())
+            g = s.draw(f.copy(), a.plain)
             if a.kind == "pair":
                 g = cv2.copyMakeBorder(cv2.resize(g, (1440, 810), interpolation=cv2.INTER_AREA), 50, 0, 0, 0, cv2.BORDER_CONSTANT)
                 bar50 = np.zeros((64, 1440, 3), np.uint8)

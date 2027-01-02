@@ -11,7 +11,10 @@ what broke, what's next.*
 119 Validate stills of s-007, and times on the Mac's GPU. Numbers and limits in `prototypes/tracking/README.md`.
 `track.py` is unchanged. Nothing in the app or its data changed.
 **Not done:** no unit tests, no suite run. IDs last under 2 s on average in this clip, so ID counts are far from true counts.
-**Next:** two website videos, once Nick has settled whether the footage may be shown.
+**Later the same day:** both models again at one cut-off (0.30), four stills of where they agree and differ, and two website
+videos (urchin masks only, no IDs). Files are on the SSD, not in git.
+**Broke/surprised us:** some urchins in the FullersResto Validate stills have no label, so wrong finds are overcounted.
+**Next:** Nick looks at the website videos and decides about the missing labels.
 
 ## 2026-12-29 — Prototype — tracked masks with the small segmenter (m3), and a baseline next to the nano
 **Branch:** claude/project-thread-1d559v

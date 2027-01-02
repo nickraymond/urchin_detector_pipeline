@@ -119,3 +119,15 @@ Cut-offs come from saved results on the Test dive (rule in `CUTS`). ID counts ar
     python two_draw.py pair look_tiny.json look_rfdetr.json compare.mp4 --labels Tiny "RF-DETR Large" --dump tracks.json
 
 Tiny runs in the app's own environment, RF-DETR in `<tools_dir>/rfdetr-train-venv`, drawing in `convert-venv`.
+
+### Both models at the same cut-off, 0.30 (Nick, 2027-01-01)
+
+Urchins on the 119 Validate stills (185 labeled): both found 145, only RF-DETR 16, only Tiny 12, both missed 12. Wrong finds:
+only Tiny 452, only RF-DETR 20, both on the same spot 39. Some labels look missing in the FullersResto video (in still 147147,
+21 of 28 wrong finds look like real urchins, judged by eye), so both wrong counts are too high by an unknown amount.
+
+On the clip, `--cut 0.3` gives 187 urchin IDs for Tiny and 104 for RF-DETR (mean 1.71 s and 1.93 s on screen). RF-DETR also
+draws 2 "fish" that look like dark background shapes, not fish.
+
+    python two_draw.py pair look_tiny.json look_rfdetr.json compare.mp4 --labels "Tiny, cut-off 0.30" "RF-DETR Large, cut-off 0.30" --cut 0.3
+    python two_draw.py one look_tiny.json urchins_tiny.mp4 --plain --cut 0.3 --crf 14        # website: urchin masks, no IDs or text
