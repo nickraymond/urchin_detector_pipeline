@@ -27,7 +27,7 @@ from app.studio import ids
 from app.train import clean, models
 
 GOLDEN = "golden"
-KINDS = {"detector": "", "instance": "segmentation"}         # kind -> the page's ?kind=
+KINDS = {"detector": "detection", "instance": "segmentation"}         # kind -> the page's ?kind=
 SCORES = (("map50", "mAP50"), ("found", "Found"), ("correct", "Correct"))
 SIZES = {"yolox-nano-relu6-conv": "Nano", "yolox-tiny-conv": "Tiny", "yolox-s-conv": "Small"}      # the N6's three, and golden_before's
 ORDER = ("Nano", "Tiny", "Small", "Medium", "Base", "Large", "XL", "2XL")
@@ -241,7 +241,7 @@ def page(folder: Path, rows: list[dict], kind: str, key: str, score: str, gold: 
     if at is None:                                 # detectors: the golden set, which every one of them shares
         at = next((s for s in have if s["scored"] and (s["key"] != GOLDEN or kind == "detector")), have[0] if have else None)
     got = {"kind": kind, "sets": have, "at": at, "score": score if score in dict(SCORES) else "map50", "groups": [], "cards": [],
-           "any": False, "can": [], "failed": [], "cost": 0, "active": False, "n6": False, "masks": kind == "instance" and bool(at) and at["key"] != GOLDEN}
+           "any": False, "can": [], "failed": [], "cost": 0, "active": False, "n6": False, "names": False, "masks": kind == "instance" and bool(at) and at["key"] != GOLDEN}
     if at is None:
         return got
     ids_ = [] if at["key"] == GOLDEN else runs.set_classes(folder, at["key"]) or []
@@ -272,7 +272,7 @@ def page(folder: Path, rows: list[dict], kind: str, key: str, score: str, gold: 
         if r["status"] == "Scoring failed" and r["why"]:
             failed.setdefault(r["why"], []).append(r["code"])
     return {**got, "groups": groups, "failed": [f"{', '.join(codes)} not scored: {why}" for why, codes in failed.items()],
-            "any": any(r["map50"] is not None for r in shown), "can": [r["id"] for r in can],
+            "names": any(r["name"] for r in shown), "any": any(r["map50"] is not None for r in shown), "can": [r["id"] for r in can],
             "active": any(r.get("scoring") or r["css"] == "runn" for r in shown), "n6": n6 and any(SIZES.get(g["best"]["type"]) for g in groups if g["best"])}
 
 
@@ -398,6 +398,22 @@ def _columns(groups: list[dict]) -> list[dict]:
     return cols
 
 
+def _beside(cols: list[dict[int, float]], gap: float, room: float) -> dict[tuple, float]:
+    """(column, group's place) -> px aside, for the marks of one column that would cover each other: they stand side by side."""
+    out = {}
+    for i, c in enumerate(cols):
+        near: list[list[int]] = []
+        for k in sorted(c, key=c.get):
+            if near and c[k] - c[near[-1][-1]] < 13:
+                near[-1].append(k)
+            else:
+                near.append([k])
+        for ks in near:
+            step = min(14, gap / len(ks), 2 * room / max(1, len(ks) - 1))
+            out.update({(i, k): (n - (len(ks) - 1) / 2) * step for n, k in enumerate(sorted(ks))})
+    return out
+
+
 def runs_chart(got: dict, w: int, h: int) -> str:
     """Inline SVG: a line per architecture and size through its runs on the picked test set. A run without a score there keeps
     its column, without a mark."""
@@ -428,15 +444,16 @@ def runs_chart(got: dict, w: int, h: int) -> str:
                 name = c["dataset"] if 7 * len(c["dataset"]) < wide else re.sub(r"^Dataset (?=\d+$)", "", c["dataset"])
                 s += _text(x(i), h - bottom + 33, html.escape(name if 7 * len(name) < wide else name[:max(1, int(wide / 7) - 1)] + "…"))
     labels, marks, lined = [], [], [k for k, g in enumerate(groups) if any(r[score] is not None for r in g["runs"])]
+    aside = _beside([{k: y(r[score]) for k, r in c["runs"].items() if r[score] is not None} for c in cols], gap, first - left - 6)
     for k in lined:
         g = groups[k]
-        off = (lined.index(k) - (len(lined) - 1) / 2) * min(5, gap / 8)         # two lines on one score: side by side
-        at = [(x(i) + off, y(c["runs"][k][score]), c["runs"][k]) for i, c in enumerate(cols) if k in c["runs"] and c["runs"][k][score] is not None]
+        at = [(x(i) + aside.get((i, k), 0), y(c["runs"][k][score]), c["runs"][k]) for i, c in enumerate(cols) if k in c["runs"] and c["runs"][k][score] is not None]
         if len(at) > 1:
             s += f'<polyline fill="none" stroke="{g["color"]}" stroke-width="2" points="' + " ".join(f"{a:.1f},{b:.1f}" for a, b, _ in at) + '"/>'
         marks += [(a, b) for a, b, _ in at]
         for a, b, r in at:
             s += _mark(got["kind"], g["color"], a, b, f'{html.escape(r["code"] if r["code"] != "–" else r["name"])} {g["name"]}, {r["date"]}: {r[score]:.2f}')
-        labels.append((max(a for a, *_ in at) + 14, at[-1][1] + 4, g["size"], "start"))
+        end = max(i for i, c in enumerate(cols) if k in c["runs"] and c["runs"][k][score] is not None)
+        labels.append((x(end) + max(v for (i, _), v in aside.items() if i == end) + 14, at[-1][1] + 4, g["size"], "start"))
     s += "".join(_text(a, b, t, how, True) for a, b, t, how in _clear(labels, marks, top, h - bottom - 4))
     return f'<svg class="c" viewBox="0 0 {w} {h}" role="img" aria-label="Runs">{s}</svg>'

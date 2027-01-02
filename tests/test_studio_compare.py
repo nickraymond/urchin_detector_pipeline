@@ -203,6 +203,23 @@ def test_waiting_compare_jobs_never_hold_back_a_models_own_score(two):
     assert {p["model_id"]: p.get("for_compare") for p in sent[1:]} == {a.name: True, c.name: None}
 
 
+def test_it_opens_on_the_type_that_has_scored_runs(two):
+    """Nick's RF-DETR project has segmenters only: Compare opened on an empty Detection page."""
+    client, folder, one, second = two
+    a = run(folder, "a", second, "2026-12-22T10:00:00")
+    assert 'href="?kind=segmentation" class="on"' in client.get(URL).text        # runs, none scored yet
+    score_own(client, folder)
+    for headers in ({}, PHONE):
+        page = client.get(URL, headers=headers).text
+        assert "s-001" in page and "MASK MAP50" in page and "No model scored yet." not in page
+        assert "No model scored yet." in client.get(URL + "?kind=detection", headers=headers).text and 'href="?kind=detection"' in page
+    assert "<th>Name</th>" not in client.get(URL).text
+    client.post("/p/p/studio/name", data={"model": a.name, "name": "My reef"})
+    assert "<th>Name</th>" in client.get(URL).text and "My reef" in client.get(URL).text
+    scored(folder, "d", "yolox-nano-relu6-conv", .88, "2026-12-10T10:00:00")
+    assert "d-001" in client.get(URL).text         # both have scores: detection first
+
+
 def test_a_run_that_learned_from_the_test_is_not_scored_on_it(two):
     client, folder, one, second = two
     test = next(f for f in second["manifest"]["frames"] if f["split"] == "test")
@@ -321,3 +338,15 @@ def test_size_names_stand_clear_of_marks_and_each_other(w, h):
     for i, (x, y, t) in enumerate(names):
         assert not [m for m in marks if x - 5 < m[0] < x + 7 * len(t) + 5 and y - 15 < m[1] < y + 6], t
         assert not [o for o in names[:i] if abs(o[1] - y) < 12 and o[0] < x + 7 * len(t) and x < o[0] + 7 * len(o[2])], t
+
+
+@pytest.mark.parametrize("w,h", [(358, 260), (1004, 320)])
+@pytest.mark.parametrize("vals", [(.93, .92), (.9, .9, .9), (.90, .91, .92, .93)])
+def test_close_marks_of_one_day_never_cover_each_other(vals, w, h):
+    """On the phone Tiny's 0.92 was hidden under Small's 0.93."""
+    sizes = ("Nano", "Tiny", "Small", "Medium")
+    svg = compare.runs_chart(made(*[(s, "2026-12-10", "Dataset 001", v) for s, v in zip(sizes, vals)], ("Nano", "2026-12-12", "Dataset 001", .5)), w, h)
+    marks = [(float(x), float(y)) for x, y in re.findall(r'<rect x="([\d.]+)" y="([\d.]+)"', svg)]
+    assert len(marks) == len(vals) + 1 and min(x for x, _ in marks) >= 42
+    for i, a in enumerate(marks):
+        assert all(abs(a[0] - b[0]) >= 11.9 or abs(a[1] - b[1]) >= 11.9 for b in marks[:i])

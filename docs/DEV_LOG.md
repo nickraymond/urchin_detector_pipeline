@@ -5,6 +5,11 @@ what broke, what's next.*
 
 ---
 
+## 2027-01-01 — Urchins — Compare after its first try on the real runs (D269)
+**Branch:** claude/project-thread-qz8ydk
+**Done:** on the Mac all ship rounds and the urchin segmenters were scored by one press, without a failure. Fixed from that try: Compare opens on the type that has scored runs (RF-DETR-Reef-Check opened on an empty Detection page), close marks of one day stand side by side, and no Name column when no run has a name.
+**Next:** outlines for the golden set.
+
 ## 2027-01-01 — Urchins — Compare over the runs, one test set at a time (D269)
 **Branch:** claude/project-thread-qz8ydk
 **Done:** the page Nick approved, laptop and phone: RF-DETR and the segmenters are on it, and a press scores the earlier runs on the picked test set, unless they learned from it. Segmenters get a golden score by their boxes.

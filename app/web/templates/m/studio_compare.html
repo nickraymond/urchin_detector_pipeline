@@ -10,13 +10,13 @@
 .cm-t{width:calc(100% - 32px);margin:0 16px 8px;border-collapse:collapse;font:14px "JetBrains Mono",ui-monospace,Menlo,monospace}.cm-t th{text-align:left;padding:10px 0;border-bottom:1px solid #dcdce1}.cm-t td{padding:12px 0;border-bottom:1px solid #dcdce1}.cm-t .r{text-align:right}{% endblock %}
 {% block body %}
 <h1>Compare</h1>
-<div class="seg"><a class="btn sm{{ ' on' if kind == 'detector' }}" href="?">Detection</a><a class="btn sm{{ ' on' if kind == 'instance' }}" href="?kind=segmentation">Segmentation</a></div>
+<div class="seg"><a class="btn sm{{ ' on' if kind == 'detector' }}" href="?kind=detection">Detection</a><a class="btn sm{{ ' on' if kind == 'instance' }}" href="?kind=segmentation">Segmentation</a></div>
 {% if error %}<p class="err">{{ error }}</p>{% endif %}
 {% if note %}<div class="sub">{{ note }}</div>{% endif %}
 <div id="compare"{% if active %} data-active{% endif %}>
 {% if not at %}<p class="sub" style="padding-top: 14px">No model scored yet.</p>{% else %}
-<div class="cm-bar"><form method="get"><input type="hidden" name="kind" value="{{ 'segmentation' if kind == 'instance' }}"><input type="hidden" name="score" value="{{ score }}"><label><span class="lbl" style="display: block; padding-bottom: 6px">Test set</span><select name="test" onchange="this.form.submit()">{% for s in sets %}<option value="{{ s.key }}"{% if s.key == at.key %} selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></label></form>
-{% if can %}<form method="post" action="{{ base }}/p/{{ info.name }}/studio/compare/score"><input type="hidden" name="kind" value="{{ 'segmentation' if kind == 'instance' }}"><input type="hidden" name="test" value="{{ at.key }}"><button class="pri">Score {{ can | length }} run{{ "s" if can | length > 1 }}</button>{% if cost %}<span class="cm-k">~{{ minutes(cost) }}</span>{% endif %}</form>{% endif %}</div>
+<div class="cm-bar"><form method="get"><input type="hidden" name="kind" value="{{ 'segmentation' if kind == 'instance' else 'detection' }}"><input type="hidden" name="score" value="{{ score }}"><label><span class="lbl" style="display: block; padding-bottom: 6px">Test set</span><select name="test" onchange="this.form.submit()">{% for s in sets %}<option value="{{ s.key }}"{% if s.key == at.key %} selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></label></form>
+{% if can %}<form method="post" action="{{ base }}/p/{{ info.name }}/studio/compare/score"><input type="hidden" name="kind" value="{{ 'segmentation' if kind == 'instance' else 'detection' }}"><input type="hidden" name="test" value="{{ at.key }}"><button class="pri">Score {{ can | length }} run{{ "s" if can | length > 1 }}</button>{% if cost %}<span class="cm-k">~{{ minutes(cost) }}</span>{% endif %}</form>{% endif %}</div>
 {% for r in failed %}<p class="err">{{ r }}</p>{% endfor %}
 <div class="cm-p">{% for c in cards %}{{ card(c, kind, masks) }}{% endfor %}</div>
 <h2 id="runs">Runs</h2>
