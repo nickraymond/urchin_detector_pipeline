@@ -1307,6 +1307,8 @@ needs beyond it is asked, not added. A separate UI reviewer compares every page 
 - [x] Compare follows the runs on one test set at a time, RF-DETR and segmenters too; earlier runs are scored on it with one press, never on
       stills they learned from (D269)
 - [ ] Outlines for the golden set, so segmenters are scored there by their masks too (today by their boxes)
+- [ ] All YOLOX segmenter sizes trained on RF-DETR's dataset (s-007), from COCO weights, graded the same way as RF-DETR Large (Nick, 2027-01-01);
+      the scale they are scored at is fair since D270
 - [ ] Compare shows how the models evolve over the runs (Nick, 2027-01-01); pictures first
 **Demo (Nick):** add a Nereus entry and a local video, slice, leave stills out, label all, clean up on the phone,
 create the dataset, and see it in Train.

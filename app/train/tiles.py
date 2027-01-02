@@ -51,6 +51,13 @@ def eval_scale_by_height(train: list[dict], canvas: int) -> dict:
     return {**out, "factor": factor_of(out, {"height": middle}, canvas)}
 
 
+def eval_scale_for_set(train: list[dict], other_heights, canvas: int) -> dict:
+    """A YOLOX run's (D270): `eval_scale`, one factor, as the cameras' tools use it; but by each still's height when the
+    dataset's Validate or Test has a height that no training still has (`other_heights`). One factor from 2160 and 2988 px
+    stills would show the model the animals of a 960 px Test at under half the size it learned them at."""
+    return eval_scale_by_height(train, canvas) if set(other_heights) - {s["height"] for s in train} else eval_scale(train)
+
+
 def overlap_of(train: list[dict], scale: dict, canvas: int) -> tuple[int, bool]:
     """(the tiles' overlap, whether it was capped) with each still at its own factor."""
     at = [{"boxes": [[*b[:3], b[3] * k, b[4] * k] for b in s["boxes"]]} for s in train for k in [factor_of(scale, s, canvas)]]
@@ -58,8 +65,9 @@ def overlap_of(train: list[dict], scale: dict, canvas: int) -> tuple[int, bool]:
 
 
 def per_height(scale: dict) -> float | None:
-    """Every still is cut into tiles of its own height / this number, whatever its size: a run brought in (D265), and an
-    RF-DETR model trained here (D266); None for a model with one factor. The first model brought in says it in its rule only."""
+    """Every still is cut into tiles of its own height / this number, whatever its size: a run brought in (D265), an
+    RF-DETR model trained here (D266), a YOLOX one on a dataset with other heights in Test (D270); None for a model with one
+    factor. The first model brought in says it in its rule only."""
     got = scale.get("per_height") or (re.match(r"tiles of a still's height / ([\d.]+)", scale.get("rule") or "") or [None, None])[1]
     return float(got) if got else None
 
