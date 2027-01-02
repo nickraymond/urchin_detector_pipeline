@@ -261,7 +261,7 @@ def test_runs_scaled_by_height_and_by_one_factor_never_share_a_line(two):
     assert {g["name"]: [r["id"] for r in g["runs"]] for g in got["groups"]} == {
         "YOLOX Nano": [m.name for m in runs_[2:]], "YOLOX Nano, fixed scale": [m.name for m in runs_[:2]]}
     assert all(g["runs"][0]["gain"] is None and g["runs"][1]["gain"] is not None for g in got["groups"])
-    assert len({g["color"] for g in got["groups"]}) == 2 and compare.runs_chart(got, 358, 260).count("<polyline") == 2
+    assert [g["fixed"] for g in got["groups"]] == [False, True] and compare.runs_chart(got, 358, 260).count("stroke-dasharray") == 1
     for headers in ({}, PHONE):
         assert "YOLOX Nano, fixed scale" in client.get(URL, headers=headers).text
     recipe = json.loads((runs_[3] / "recipe.json").read_text())        # as it was scored, whatever its recipe says later

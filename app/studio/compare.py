@@ -241,13 +241,13 @@ def _groups(rows: list[dict]) -> list[dict]:
     out = []
     for arch, size, kind, way in sorted(by, key=place):
         twice = len({k[2] for k in by if k[:2] == (arch, size)}) > 1           # two builds of one size never share a line
-        fixed = not way and (arch, size, kind, True) in by          # nor do two scales: the older way is grey
+        fixed = not way and (arch, size, kind, True) in by          # nor do two scales: the older way is hollow and dashed
         rs, last = by[arch, size, kind, way], None
         for r in rs:
             r["gain"] = None if r["map50"] is None or last is None else round(round(r["map50"], 2) - round(last, 2), 2)
             last = r["map50"] if r["map50"] is not None else last
         out.append({"arch": arch, "size": size, "name": f"{arch} {size}" + (f" {kind}" if twice else "") + (", fixed scale" if fixed else ""),
-                    "color": OTHER if fixed else color(arch, size), "runs": rs,
+                    "color": color(arch, size), "fixed": fixed, "runs": rs,
                     "best": max((r for r in rs if r["map50"] is not None), key=lambda r: r["map50"], default=None)})
     return out
 
@@ -298,8 +298,12 @@ def page(folder: Path, rows: list[dict], kind: str, key: str, score: str, gold: 
             "active": any(r.get("scoring") or r["css"] == "runn" for r in shown), "n6": n6 and any(SIZES.get(g["best"]["type"]) for g in groups if g["best"])}
 
 
-def _mark(kind: str, fill: str, x: float, y: float, title: str = "") -> str:
+def _mark(kind: str, fill: str, x: float, y: float, title: str = "", hollow: bool = False) -> str:
     """A circle is a detector, a square a segmenter, as on Models' plot."""
+    if hollow:
+        at = f'fill="#fff" stroke="{fill}" stroke-width="2.5"><title>{title}</title>'
+        return (f'<rect x="{x - 5:.1f}" y="{y - 5:.1f}" width="10" height="10" {at}</rect>' if kind == "instance" else
+                f'<circle cx="{x:.1f}" cy="{y:.1f}" r="5" {at}</circle>')
     at = f'fill="{fill}" stroke="#fff" stroke-width="2"><title>{title}</title>'
     if kind == "instance":
         return f'<rect x="{x - 6:.1f}" y="{y - 6:.1f}" width="12" height="12" {at}</rect>'
@@ -309,7 +313,7 @@ def _mark(kind: str, fill: str, x: float, y: float, title: str = "") -> str:
 def legend(got: dict) -> str:
     """"" for one line, which its own label names."""
     gs = [g for g in got["groups"] if g["best"]]
-    return "" if len(gs) < 2 else "".join(f'<span><svg width="16" height="16" viewBox="0 0 16 16">{_mark(got["kind"], g["color"], 8, 8)}</svg>{g["name"]}</span>' for g in gs)
+    return "" if len(gs) < 2 else "".join(f'<span><svg width="16" height="16" viewBox="0 0 16 16">{_mark(got["kind"], g["color"], 8, 8, hollow=g.get("fixed"))}</svg>{g["name"]}</span>' for g in gs)
 
 
 def _text(x: float, y: float, t: str, anchor: str = "middle", strong: bool = False) -> str:
@@ -487,10 +491,11 @@ def runs_chart(got: dict, w: int, h: int) -> str:
         g = groups[k]
         at = [(x(i) + aside.get((i, k), 0), y(c["runs"][k][score]), c["runs"][k]) for i, c in enumerate(cols) if k in c["runs"] and c["runs"][k][score] is not None]
         if len(at) > 1:
-            s += f'<polyline fill="none" stroke="{g["color"]}" stroke-width="2" points="' + " ".join(f"{a:.1f},{b:.1f}" for a, b, _ in at) + '"/>'
+            dash = ' stroke-dasharray="5 4"' if g.get("fixed") else ""
+            s += f'<polyline fill="none" stroke="{g["color"]}" stroke-width="2"{dash} points="' + " ".join(f"{a:.1f},{b:.1f}" for a, b, _ in at) + '"/>'
         marks += [(a, b) for a, b, _ in at]
         for a, b, r in at:
-            s += _mark(got["kind"], g["color"], a, b, f'{html.escape(r["code"] if r["code"] != "–" else r["name"])} {g["name"]}, {r["date"]}: {r[score]:.2f}')
+            s += _mark(got["kind"], g["color"], a, b, f'{html.escape(r["code"] if r["code"] != "–" else r["name"])} {g["name"]}, {r["date"]}: {r[score]:.2f}', g.get("fixed"))
         end = max(i for i, c in enumerate(cols) if k in c["runs"] and c["runs"][k][score] is not None)
         labels.append((x(end) + max(v for (i, _), v in aside.items() if i == end) + 14, at[-1][1] + 4, g["size"], "start"))
     s += "".join(_text(a, b, t, how, True) for a, b, t, how in _clear(_list(labels), marks, top, h - bottom - 4))

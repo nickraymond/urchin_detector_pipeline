@@ -16,6 +16,7 @@ from app.train import models
 
 BUSY = ("scheduled", "queued", "running", "pausing", "paused", "interrupted")
 GAVE_UP = ("failed", "error", "cancelled")
+_one_at_a_time = threading.Lock()              # around "what is under way" and the submit that follows
 
 
 def why(job: dict) -> str:
@@ -38,25 +39,26 @@ def scoring(jc, folder: Path) -> set[str]:
 
 def queue(cfg, jc, folder: Path, rows: list[dict]) -> str:
     """Submit one evaluation if one is due; returns the model id queued, or ""."""
-    jobs = _own(_evals(jc, folder))                # Compare's never hold a model's own scoring back (QC on PR 398)
-    if any(j["state"] in BUSY for j in jobs):
-        return ""
-    last = {}
-    for j in reversed(jobs):                      # jc.list() is newest first: the newest per model wins
-        last[j["params"].get("model_id")] = j["state"]
-    for r in rows:                                 # newest first
-        if r["status"] != "Trained" or not (r.get("deployable") or r.get("computer")) or r.get("scores"):
-            continue
-        if last.get(r["id"]) in GAVE_UP or last.get(r["id"]) == "done":
-            continue                               # failed: the Advanced page says why; done: scores of old weights
-        try:
-            p = eval_runs.params(folder, r["id"], outside_dir=cfg.outside_data_dir)
-            p["tools_dir"] = str(cfg.tools_dir)
-            eval_runs.prepare(p)
-            jc.submit("evaluate", p, project=str(folder))
-        except (JobError, ValueError):
-            continue
-        return r["id"]
+    with _one_at_a_time:                           # an open page and the end of a job can ask at once (QC on PR 401)
+        jobs = _own(_evals(jc, folder))                # Compare's never hold a model's own scoring back (QC on PR 398)
+        if any(j["state"] in BUSY for j in jobs):
+            return ""
+        last = {}
+        for j in reversed(jobs):                      # jc.list() is newest first: the newest per model wins
+            last[j["params"].get("model_id")] = j["state"]
+        for r in rows:                                 # newest first
+            if r["status"] != "Trained" or not (r.get("deployable") or r.get("computer")) or r.get("scores"):
+                continue
+            if last.get(r["id"]) in GAVE_UP or last.get(r["id"]) == "done":
+                continue                               # failed: the Advanced page says why; done: scores of old weights
+            try:
+                p = eval_runs.params(folder, r["id"], outside_dir=cfg.outside_data_dir)
+                p["tools_dir"] = str(cfg.tools_dir)
+                eval_runs.prepare(p)
+                jc.submit("evaluate", p, project=str(folder))
+            except (JobError, ValueError):
+                continue
+            return r["id"]
     return ""
 
 
@@ -128,9 +130,6 @@ def compare_kind(cfg, folder: Path, rows: list[dict]) -> str:
     gold, _ = golden_set(cfg)
     scored = (k for k in compare.KINDS if compare.page(folder, rows, k, "", "map50", gold, {})["any"])
     return next(scored, None) or next((k for k in compare.KINDS if any(r["kind"] == k for r in rows)), "detector")
-
-
-_one_at_a_time = threading.Lock()
 
 
 def _is_own(cfg, folder: Path, mid: str, p: dict) -> bool:
